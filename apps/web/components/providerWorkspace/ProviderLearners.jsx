@@ -8,6 +8,7 @@ import { Loading, Search, getQuery, setQuery } from "./providerParts";
 import { formatOrderDay } from "./moneyParts";
 import { EmptyState } from "@/components/states/States";
 import { useProviderAccess } from "@/lib/providerAccess";
+import { ColWidths, SortTh, useSort } from "@/components/admin/adminParts";
 import { useFromLink } from "@/lib/backLink";
 
 const PER_PAGE = 10;
@@ -20,6 +21,7 @@ export default function ProviderLearners() {
   const link = useFromLink();
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const sorter = useSort(); // none chosen: by name, A to Z
   useEffect(() => {
     setQ(getQuery("q") || "");
   }, []);
@@ -42,7 +44,14 @@ export default function ProviderLearners() {
     .sort((a, b) => a.first.localeCompare(b.first) || a.last.localeCompare(b.last));
   const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   const at = Math.min(page, pages);
-  const rows = list.slice((at - 1) * PER_PAGE, at * PER_PAGE);
+  const sorted = sorter.apply(list, {
+    name: (l) => `${l.first} ${l.last}`.toLowerCase(),
+    email: (l) => l.email.toLowerCase(),
+    town: (l) => (l.town || "").toLowerCase(),
+    bookings: (l) => l.bookings,
+    last: (l) => l.lastAt || null,
+  });
+  const rows = sorted.slice((at - 1) * PER_PAGE, at * PER_PAGE);
   const filtered = words.length > 0;
   const search = (v) => { setQ(v); setQuery("q", v.trim()); };
   const clear = () => search("");
@@ -50,19 +59,29 @@ export default function ProviderLearners() {
   return (
     <div className="rt-acc__stack">
       <div className="rt-cx" role="search" aria-label="Find learners">
+        {/* the search, and how many learners it shows on the right of the same bar */}
         <div className="rt-cx__bar">
           <Search value={q} onChange={search} label="Name, email or phone" />
+          <div className="rt-lr-count">
+            <p aria-live="polite"><b>{list.length}</b> {list.length === 1 ? "learner" : "learners"}{filtered ? " match" : ""}</p>
+            {filtered && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
+          </div>
         </div>
-      </div>
-      <div className="rt-lr-count">
-        <p aria-live="polite"><b>{list.length}</b> {list.length === 1 ? "learner" : "learners"}{filtered ? " match" : ""}</p>
-        {filtered && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
       </div>
       {list.length ? (
         <div className="rt-acc__card rt-biz__tablecard rt-lr-table">
           <table className="rt-biz__table rt-adm-table">
+            {/* measured from real rows so every gap between columns is the same, as the Cohorts list's */}
+            <ColWidths widths={["20%", "24.5%", "16.7%", "13.9%", "5.7%", null]} />
             <thead>
-              <tr><th scope="col">Name</th><th scope="col">Email address</th><th scope="col">Contact number</th><th scope="col">Town</th><th scope="col">Bookings</th><th scope="col">Last booking</th></tr>
+              <tr>
+                <SortTh label="Name" col="name" sorter={sorter} />
+                <SortTh label="Email address" col="email" sorter={sorter} />
+                <th scope="col">Contact number</th>
+                <SortTh label="Town" col="town" sorter={sorter} />
+                <SortTh label="Bookings" col="bookings" sorter={sorter} numeric right />
+                <SortTh label="Last booking" col="last" sorter={sorter} numeric />
+              </tr>
             </thead>
             <tbody>
               {rows.map((l) => (
@@ -76,7 +95,7 @@ export default function ProviderLearners() {
                   <td data-label="Email address">{l.email}</td>
                   <td data-label="Contact number">{l.phone || "—"}</td>
                   <td data-label="Town">{l.town || "—"}</td>
-                  <td data-label="Bookings" className="rt-pws-money__num">{l.bookings}</td>
+                  <td data-label="Bookings" className="rt-adm-num-cell rt-pws-money__num">{l.bookings}</td>
                   <td data-label="Last booking">{l.lastAt ? formatOrderDay(l.lastAt) : "—"}</td>
                 </tr>
               ))}

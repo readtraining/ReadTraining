@@ -188,13 +188,13 @@ function CohortsTab({ course }) {
       {list.length ? (
         <div className="rt-acc__card rt-biz__tablecard">
           <table className="rt-biz__table rt-adm-table rt-pws-coh__table">
-            <ColWidths widths={["38%", "23%", "9%", "12%", null, "64px"]} />
+            <ColWidths widths={[null, "15.5%", "8.9%", "14.7%", "18.8%", "64px"]} />
             <thead>
               <tr>
                 <th scope="col">Cohort</th>
                 <th scope="col">Tutor</th>
-                <th scope="col">Places</th>
-                <th scope="col">Price</th>
+                <th scope="col" className="rt-adm-num">Places</th>
+                <th scope="col" className="rt-adm-num">Price</th>
                 <th scope="col">Status</th>
                 <th scope="col"><span className="rt-sr">Actions</span></th>
               </tr>
@@ -204,8 +204,8 @@ function CohortsTab({ course }) {
                 <tr key={k.id}>
                   <td data-label="Cohort"><CohortCell k={k} forCourse /></td>
                   <td data-label="Tutor">{tutorName(k.tutorUserId, k) || <span className="rt-adm-muted">Not assigned</span>}</td>
-                  <td data-label="Places"><Seats booked={0} max={k.capacity} /></td>
-                  <td data-label="Price">{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}{k.wasPricePence ? <small className="rt-adm-muted"> was {formatPrice(k.wasPricePence / 100)}</small> : null}</td>
+                  <td data-label="Places" className="rt-adm-num-cell"><Seats booked={0} max={k.capacity} /></td>
+                  <td data-label="Price" className="rt-adm-num-cell rt-pws-coh__price">{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}{k.wasPricePence ? <small className="rt-adm-muted"> was {formatPrice(k.wasPricePence / 100)}</small> : null}</td>
                   <td data-label="Status">
                     <CohortStatus k={k} status={k.status} />
                   </td>

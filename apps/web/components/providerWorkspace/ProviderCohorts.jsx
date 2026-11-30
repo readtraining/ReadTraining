@@ -55,7 +55,8 @@ const offSale = (k) => OFF_SALE[k.courseStatus] || null;
 // A cohort's status, as every list shows it: its own status (Upcoming, In progress…) is the one pill, and why learners can't book it
 // (the course isn't on sale, its learning option has stopped taking bookings, or its own bookings are off) is plain text under it,
 // so a row never carries several coloured badges (one badge per cell, the reasons as text)
-export const whyNotOnSale = (k) => (k.cancelledAt ? "" : [offSale(k), k.optionClosed ? "Bookings stopped" : !k.bookable ? "Bookings off" : null].filter(Boolean).join(" · "));
+// a cancelled or finished date has no reason under it: nobody books those, so "Course in review" there would only confuse
+export const whyNotOnSale = (k) => (k.cancelledAt || k.endsOn < todayIso() ? "" : [offSale(k), k.optionClosed ? "Bookings stopped" : !k.bookable ? "Bookings off" : null].filter(Boolean).join(" · "));
 export function CohortStatus({ k, status }) {
   const why = whyNotOnSale(k);
   return (
@@ -249,7 +250,6 @@ export default function ProviderCohorts() {
   const change = (id, patch) => setChanging((x) => (patch ? { ...x, [id]: { ...x[id], ...patch } } : Object.fromEntries(Object.entries(x).filter(([k]) => k !== id))));
   const s = useSchedule(askWhen(when));
   const utils = api.useUtils();
-  const assignTutor = api.provider.cohorts.setTutor.useMutation();
   const refresh = () =>
     Promise.all([utils.provider.cohorts.list.invalidate(), utils.provider.courses.list.invalidate({ organisationId }), utils.provider.courses.get.invalidate()]);
   const actions = useCohortActions({ refresh, toast: (message, { error = false } = {}) => setToast({ message, error }), say: setSaid, change });
@@ -338,15 +338,6 @@ export default function ProviderCohorts() {
     setWhenNote("");
     [...(keepTab ? [] : ["mode"]), "course", "venue", "tutor", "when", "q", "date"].forEach((k) => keep(k, ""));
   };
-  const fail = (e) => setToast({ message: errorText(e), error: true });
-  // only the tutor changes (nothing else on the dates is sent, so a colleague's change to them stays)
-  const setTutorOf = (k, v) => {
-    change(k.id, { tutorUserId: v || null });
-    assignTutor.mutate({ organisationId, cohortId: k.id, tutorUserId: v || null }, {
-      onSuccess: async () => { setSaid(v ? `${tutorName(v, k) || "Tutor"} assigned` : "Tutor removed"); await refresh(); change(k.id, null); },
-      onError: (e) => { change(k.id, null); fail(e); },
-    });
-  };
   const create = add && <button type="button" className="button -md -purple-1 text-white" onClick={() => setFormOpen(true)} disabled={!datedCourses.length}>Create cohort</button>;
   const nothingYet = !scoped.length && when === "upcoming" && !filtered;
 
@@ -411,13 +402,14 @@ export default function ProviderCohorts() {
           ) : list.length ? (
             <div className="rt-acc__card rt-biz__tablecard">
               <table className="rt-biz__table rt-adm-table rt-pws-coh__table">
-                <ColWidths widths={["38%", "23%", "9%", "12%", null, "64px"]} />
+                {/* measured from real rows (course and dates, tutor, places, price) so every gap between columns is the same, growing with the screen as the admin's do */}
+                <ColWidths widths={["35.7%", "15.4%", "8.9%", "14.7%", null, "64px"]} />
                 <thead>
                   <tr>
                     <th scope="col">Cohorts</th>
                     <th scope="col">Tutor</th>
-                    <th scope="col">Places</th>
-                    <th scope="col">Price</th>
+                    <th scope="col" className="rt-adm-num">Places</th>
+                    <th scope="col" className="rt-adm-num">Price</th>
                     <th scope="col">Status</th>
                     <th scope="col"><span className="rt-sr">Actions</span></th>
                   </tr>
@@ -429,16 +421,9 @@ export default function ProviderCohorts() {
                     return (
                       <tr key={k.id}>
                         <td data-label="Cohort"><CohortCell k={k} /></td>
-                        <td data-label="Tutor">
-                          {edit && !cancelled && tutors.length ? (
-                            <div className="rt-field rt-adm-select -inline">
-                              <label htmlFor={`rt-coh-tu-${k.id}`} className="rt-sr">Tutor for {name}</label>
-                              <FieldSelect id={`rt-coh-tu-${k.id}`} label={`Tutor for ${name}`} value={k.tutorUserId || ""} onChange={(v) => setTutorOf(k, v)} options={tutorOptions(tutors, k)} disabled={assignTutor.isPending} compact />
-                            </div>
-                          ) : (tutorName(k.tutorUserId, k) || <span className="rt-adm-muted">Not assigned</span>)}
-                        </td>
-                        <td data-label="Places"><Seats booked={k.taken ?? 0} max={k.capacity} /></td>
-                        <td data-label="Price">{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}{k.wasPricePence ? <small className="rt-adm-muted"> was {formatPrice(k.wasPricePence / 100)}</small> : null}</td>
+                        <td data-label="Tutor">{tutorName(k.tutorUserId, k) || <span className="rt-adm-muted">Not assigned</span>}</td>
+                        <td data-label="Places" className="rt-adm-num-cell"><Seats booked={k.taken ?? 0} max={k.capacity} /></td>
+                        <td data-label="Price" className="rt-adm-num-cell rt-pws-coh__price">{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}{k.wasPricePence ? <small className="rt-adm-muted"> was {formatPrice(k.wasPricePence / 100)}</small> : null}</td>
                         <td data-label="Status">
                           <CohortStatus k={k} status={k.status} />
                         </td>
@@ -467,22 +452,24 @@ export default function ProviderCohorts() {
 }
 
 // A cohort's first cell, as the Cohorts list shows it: the date tile, then the course (a link to the cohort), the venue or Online,
-// and the dates, times and number of sessions. `forCourse` (one course's cohorts, on the course overview, whose title already
-// names the course): the link reads the dates instead, and the last line has only the times and sessions.
+// and the dates and times. `forCourse` (one course's cohorts, on the course overview, whose title already
+// names the course): the link reads the dates instead, and the last line has only the times.
 export function CohortCell({ k, forCourse = false }) {
   const links = useWorkspaceLinks();
   const link = useFromLink();
   const s0 = k.sessions[0];
   const range = dayRange(k.startsOn, k.endsOn);
-  const times = s0 ? `${forCourse ? "From" : " from"} ${s0.from} to ${s0.to}` : "";
-  const sessions = k.sessions.length > 1 ? `${times || !forCourse ? " · " : ""}${k.sessions.length} sessions` : "";
+  // the times, when every session has the same ones; otherwise they vary (the cohort's page lists each)
+  const same = k.sessions.every((s) => s.from === s0?.from && s.to === s0?.to);
+  const times = !s0 ? "" : same ? `${forCourse ? "From" : " from"} ${s0.from} to ${s0.to}` : forCourse ? "Times vary" : ", times vary";
   return (
     <div className="rt-pws-coh__cohort">
       <span className="rt-pws-coh__date" aria-hidden="true"><small>{monthShort(k.startsOn)}</small><b>{k.startsOn.slice(8)}</b></span>
       <div>
         {links.cohort(k.id) ? <Link href={link(links.cohort(k.id))} className="rt-adm-strong">{forCourse ? range : k.courseTitle}</Link> : <span className="rt-adm-strong">{forCourse ? range : k.courseTitle}</span>}
         <small>{k.venue ? `${k.venue.name}, ${k.venue.city}` : ONLINE}</small>
-        {(!forCourse || times || sessions) && <small>{forCourse ? "" : range}{times}{sessions}</small>}
+        {/* the dates and their times; how many sessions it has is on the cohort's page, so every row is three lines */}
+        {(!forCourse || times) && <small>{forCourse ? "" : range}{times}</small>}
       </div>
     </div>
   );

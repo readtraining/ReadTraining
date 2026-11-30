@@ -50,6 +50,7 @@ export default function ProviderCohortDetail({ cohortId }) {
   const [bookableNow, setBookableNow] = useState(null);
   const k = query.data && (bookableNow === null ? query.data : { ...query.data, bookable: bookableNow });
 
+  const [tutorError, setTutorError] = useState(""); // a refused tutor: shown under the field until it is changed again
   if (query.error?.data?.code === "NOT_FOUND") return <EmptyState title="This cohort was not found." text="It may have been deleted." action={{ href: "/provider/cohorts", label: "All cohorts" }} />;
   if (query.isError) return <ErrorState title="We couldn't load this cohort." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!k) return <Loading detail />;
@@ -75,11 +76,14 @@ export default function ProviderCohortDetail({ cohortId }) {
   };
 
   // only the tutor changes (nothing else on the dates is sent, so a colleague's change to them stays)
-  const setTutor = (v) =>
+  // a refusal (the tutor teaches at the same time somewhere else) shows under the field until the tutor is changed again
+  const setTutor = (v) => {
+    setTutorError("");
     assignTutor.mutate({ organisationId, cohortId, tutorUserId: v || null }, {
       onSuccess: () => { setSaid(v ? "Tutor assigned" : "Tutor removed"); refresh(); },
-      onError: (e) => setToast({ message: errorText(e), error: true }),
+      onError: (e) => setTutorError(errorText(e)),
     });
+  };
   const tutors = tutorsQ.data || [];
   const today = todayIso();
 
@@ -114,9 +118,11 @@ export default function ProviderCohortDetail({ cohortId }) {
             <dd>
               {edit && !cancelled && tutors.length ? (
                 <div className="rt-field rt-adm-select -inline">
-                  <FieldSelect id="rt-coh-det-tutor" label="Tutor" value={k.tutorUserId || ""} onChange={setTutor} options={tutorOptions(tutors, k)} disabled={assignTutor.isPending} compact />
+                  <FieldSelect id="rt-coh-det-tutor" label="Tutor" value={k.tutorUserId || ""} onChange={setTutor} options={tutorOptions(tutors, k)} disabled={assignTutor.isPending} invalid={Boolean(tutorError)} describedBy={tutorError ? "rt-coh-det-tutor-e" : undefined} compact />
                 </div>
               ) : (k.tutorName || <span className="rt-adm-muted">Not assigned</span>)}
+              {/* the refusal runs the row's width under the field, not squeezed to the dropdown's */}
+              {tutorError && <p className="rt-q__err rt-pws-coh__tutorerr" id="rt-coh-det-tutor-e" role="alert"><span className="rt-sr">Error: </span>{tutorError}</p>}
             </dd>
           </div>
           {k.details && <div><dt>Cohort structure</dt><dd>{k.details}</dd></div>}

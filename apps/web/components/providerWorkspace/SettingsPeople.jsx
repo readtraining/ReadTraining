@@ -196,7 +196,7 @@ export function TeamTab({ say }) {
       ) : (
         <div className="rt-acc__card rt-biz__tablecard">
           <table className="rt-biz__table rt-adm-table">
-            <ColWidths widths={manage ? ["36%", "36%", null, "64px"] : ["36%", "36%", null]} />
+            <ColWidths widths={manage ? ["35.6%", "35.5%", null, "64px"] : ["35.6%", "35.5%", null]} />
             <thead><tr><th scope="col">Member</th><th scope="col">Role</th><th scope="col">Status</th>{manage && <th scope="col"><span className="rt-sr">Actions</span></th>}</tr></thead>
             <tbody>
               {shown.map((m) => {
