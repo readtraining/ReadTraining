@@ -139,9 +139,13 @@ export async function syncPlanPrices(tx: Writer, planId: string) {
   await tx.update(courses).set({ pricePence: from.pricePence }).where(eq(courses.planId, planId))
 }
 
-// the packages as saved: the database keeps an object's keys in its own order, so they are compared key by key, sorted
+// the packages as saved: the database keeps an object's keys in its own order, so they are compared key by key, sorted. A field
+// left at its default reads the same as one that isn't there (null, '', false, an empty list): plans saved before a field existed
+// (firstAid and courses, added with "Courses included") don't have it, and the editor sends it as false or [], so without this an
+// unchanged package would count as changed (staff couldn't change an older plan's wording, and every save re-priced its dates).
+const isDefault = (x: unknown) => x == null || x === '' || x === false || (Array.isArray(x) && x.length === 0)
 const sameTiers = (a: unknown, b: unknown) => {
-  const plain = (v: unknown): unknown => (Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null && x !== '').sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, plain(x)])) : v)
+  const plain = (v: unknown): unknown => (Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => !isDefault(x)).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, plain(x)])) : v)
   return JSON.stringify(plain(a)) === JSON.stringify(plain(b))
 }
 
