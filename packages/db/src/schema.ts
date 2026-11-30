@@ -828,6 +828,11 @@ export const orders = pgTable(
       .references(() => organisations.id, { onDelete: 'restrict' }),
     courseId: integer('course_id').notNull(),
     courseTitle: text('course_title').notNull(),
+    // the date (cohort) these places are on: what every count of a date's places, and its delete and move, go by. Null for a
+    // self-paced place, a "date to be arranged" booking, or an order made before dates were linked (migration 0055). A date with
+    // orders can't be deleted (restrict), so a booking never loses its date.
+    cohortId: uuid('cohort_id').references(() => cohorts.id, { onDelete: 'restrict' }),
+    // the first day as it was booked (kept as the record of what was bought; the date's own days are the cohort's)
     startsOn: date('starts_on'),
     quantity: integer('quantity').notNull(),
     unitPence: integer('unit_pence').notNull(),
@@ -847,6 +852,7 @@ export const orders = pgTable(
     index('orders_created_idx').on(t.createdAt.desc()),
     index('orders_buyer_idx').on(t.buyerUserId),
     index('orders_booked_by_idx').on(t.bookedBy),
+    index('orders_cohort_idx').on(t.cohortId),
     check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity}`),
     check('orders_free_is_zero', sql`(${t.method} = 'free') = (${t.grossPence} = 0)`),
     check('orders_rates', sql`${t.feeBps} between 0 and 2000 and ${t.commissionBps} between 0 and 6000`),

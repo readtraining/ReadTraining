@@ -8,7 +8,6 @@ import { useProviderAccess } from "@/lib/providerAccess";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useFromLink } from "@/lib/backLink";
 import { api } from "@/lib/trpc/react";
-import { waysOf } from "@/lib/courseModes";
 import { ErrorState } from "@/components/states/States";
 import { COURSE_TONE, Pill } from "./providerParts";
 import { Seats, datedOf, todayIso, useSchedule, whyNotOnSale } from "./ProviderCohorts";
@@ -101,7 +100,7 @@ export default function ProviderDashboard() {
     access.can("provider.profile.edit") && !(p.headline && p.bio && p.logoUrl),
     access.can("provider.terms.edit") && !p.cancellationPolicy,
     editsCourses && !courses.length,
-    access.can("provider.cohorts.edit") && !courses.some((c) => c.upcomingCohorts > 0 || waysOf(c).includes("self-paced")),
+    access.can("provider.cohorts.edit") && !courses.some((c) => c.onSale),
   ].filter(Boolean).length;
   // Create cohort only once there is a course taught on dates to add one to
   const datedCourse = courses.some((c) => datedOf(c).length);
