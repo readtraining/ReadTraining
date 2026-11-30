@@ -200,6 +200,8 @@ const draftOf = (c) => {
   };
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// a course's ways taught on dates, in the options' own order (so two lists compare whatever order they were picked in)
+const datedOf = (list = []) => LEARNING_OPTIONS.filter((m) => isDatedMethod(m) && list.includes(m));
 // the course's learning options retired in Catalogue settings that are still on sale (one not taking bookings holds nothing back:
 // lib/retired.mts in the API)
 const retiredOnSale = (course) => (course.retiredMethods || []).filter((m) => !isClosedWay(course, m));
@@ -872,7 +874,8 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {tab === "review" && <ReviewSection ticks={ticks.filter((x) => !x.final)} stepStatus={stepStatus} needed={needed} admin={ep.admin} guide={guide.saved} onChange={(key) => changeTab(key, { scroll: true })} />}
           {tab === "faqs" && <FaqSection {...sectionProps} />}
           {!ep.admin && tab === "mode" && <ModeSection {...sectionProps} onBookings={setOptionOpen} bookingsBusy={ep.settingOption} />}
-          {!ep.admin && tab === "pricing" && <PricingSection {...sectionProps} onSaved={saved} saving={saving} />}
+          {/* "saving" lasts until the reloaded course has the learning options just saved (base), so the dates never say "save first" in between */}
+          {!ep.admin && tab === "pricing" && <PricingSection {...sectionProps} onSaved={saved} saving={saving || !same(datedOf(base.methods), datedOf(waysOf(course)))} />}
           {ep.admin && tab === "providers" && <ProvidersSection course={course} />}
           {/* kept open (hidden) on the other sections, so SEO words typed there aren't lost and the bar's Save saves them */}
           <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-seo-h" hidden={tab !== "seo"}>
