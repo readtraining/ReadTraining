@@ -6007,7 +6007,9 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 /* editor: Learning options, the other ways a course is offered (option cards with a checkbox, one under another); an option kept on
    by its upcoming dates says why under its words */
 .rt-pws-ce__ways { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.rt-pws-ce__ways legend { float: none; width: auto; margin: 0; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
+/* a fieldset's legend isn't one of its grid items, so the gap doesn't reach it: its own 12px keeps the question as far from its
+   cards as the cards are from each other (Learning options in the editor, Learning option in Create cohort) */
+.rt-pws-ce__ways legend { float: none; width: auto; margin: 0 0 12px; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
 .rt-pws-ce__ways > .rt-field__hint { margin-top: -6px; }
 .rt-pws-optcard.is-held { cursor: default; }
 .rt-pws-optcard .rt-pws-ce__waynote { margin-top: 8px; font-weight: 600; color: var(--rt-c-text); }
