@@ -7,10 +7,12 @@ import { disputes, ledgerEntries, orders, organisations, platformSettings, refun
 import { can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
+import { placesBooked, placesBookedSql } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { reversalOf, splitOf, type Split } from '../../lib/money.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
+import { ukToday } from '../provider/courses.mjs'
 import { defaultCommission } from './commission.mjs'
 
 // Orders, refunds and disputes (Part B, B4), real in the database, with no payment provider yet. Orders come from staff bookings
@@ -178,8 +180,26 @@ export const ordersRouter = createTRPCRouter({
       }
     }),
 
+  // The dates a staff booking can be for (the booking form's Date list): a provider course's dates that learners could book now
+  // or that are under way (not cancelled, not finished, bookings on, its learning option taking bookings), soonest first, with
+  // the places left (lib/bookings.mts). `book` checks every one of these again under the date's lock.
+  bookingDates: adminProcedure('admin.orders.book')
+    .input(z.object({ courseId: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const rows = await ctx.db.execute<{ id: string; method: string; starts_on: string; ends_on: string; capacity: number; taken: number; venue: string | null; city: string | null }>(sql`
+        select k.id, k.method, k.starts_on::text, k.ends_on::text, k.capacity, ${placesBookedSql(sql`k.id`)} taken, v.name venue, v.city
+        from public.cohorts k join public.courses c on c.id = k.course_id left join public.venues v on v.id = k.venue_id
+        where k.course_id = ${input.courseId} and c.kind = 'provider' and k.cancelled_at is null and k.bookable
+          and k.ends_on >= ${ukToday()}::date and k.method <> all(c.closed_methods)
+        order by k.starts_on, k.created_at
+        limit 200`)
+      return rows.map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null }))
+    }),
+
   // A staff booking ("Booked by" staff sales): invoice or payment link, or free with the "free bookings" switch. The order
-  // takes today's payment fee and the provider's commission rate, and its purchase goes into the ledger.
+  // takes today's payment fee and the provider's commission rate, and its purchase goes into the ledger. It is for one of the
+  // course's dates (`cohortId`, which it then belongs to: its places count against that date) or, without one, a self-paced place
+  // or a date to be arranged.
   book: adminProcedure('admin.orders.book')
     .input(
       z.object({
@@ -188,7 +208,7 @@ export const ordersRouter = createTRPCRouter({
         buyerCompany: z.string().trim().max(120).optional(),
         providerId: z.string().uuid('Choose a training provider.'),
         courseId: z.number().int().positive('Choose a course.'),
-        startsOn: day.nullable(),
+        cohortId: z.string().uuid().nullable(),
         quantity: z.number().int('Enter a whole number.').min(1, 'Enter 1 or more.').max(500, 'Enter 500 or fewer.'),
         unitPence: z.number().int().min(0).max(5_000_00, 'Enter £5,000 or less a place.'),
         method: z.enum(['invoice', 'payment_link', 'free']),
@@ -216,25 +236,36 @@ export const ordersRouter = createTRPCRouter({
         // row, modules/provider/courses.mts deleteCourse) either goes first, and this booking is refused, or sees the booking
         const [held] = await tx.execute(sql`select 1 from public.courses where id = ${input.courseId} and organisation_id = ${prov.id}::uuid and kind = 'provider' and status = 'live' for share`)
         if (!held) throw fieldError('courseId', 'Choose one of this provider’s live courses.')
-        // the course's dates on that day are of a learning option its provider has stopped taking bookings for (courses.closed_methods;
-        // read under the same row lock that stopping it takes): not booked
-        if (input.startsOn) {
-          const day = await tx.execute<{ name: string; closed: boolean }>(sql`
-            select (select name from public.delivery_methods where slug = k.method) name, k.method = any(c.closed_methods) closed
+        // the date: locked after the course (the order the provider's own changes to it take), so its places, its bookings switch and
+        // whether it is cancelled are read as they are, and a second booking or a change to its places at the same moment waits
+        let startsOn: string | null = null
+        if (input.cohortId) {
+          const [k] = await tx.execute<{ course_id: number; starts_on: string; ends_on: string; capacity: number; bookable: boolean; cancelled: boolean; closed: boolean; name: string }>(sql`
+            select k.course_id, k.starts_on::text, k.ends_on::text, k.capacity, k.bookable, k.cancelled_at is not null cancelled,
+                   k.method = any(c.closed_methods) closed, (select name from public.delivery_methods where slug = k.method) name
             from public.cohorts k join public.courses c on c.id = k.course_id
-            where k.course_id = ${input.courseId} and k.starts_on = ${input.startsOn}::date and k.cancelled_at is null`)
-          if (day.length && day.every((d) => d.closed)) throw fieldError('startsOn', `${day[0].name} isn’t taking bookings on this course: its provider has stopped new bookings for it.`)
+            where k.id = ${input.cohortId}::uuid
+            for update of k`)
+          if (!k || k.course_id !== input.courseId) throw fieldError('cohortId', 'Choose one of this course’s dates.')
+          if (k.cancelled) throw fieldError('cohortId', 'This date has been cancelled. Choose another.')
+          if (k.ends_on < ukToday()) throw fieldError('cohortId', 'This date has already finished. Choose another.')
+          if (!k.bookable) throw fieldError('cohortId', 'This date isn’t taking bookings: its provider has turned bookings off for it.')
+          // its learning option isn't taking new bookings on the course (courses.closed_methods, read under the course's row lock)
+          if (k.closed) throw fieldError('cohortId', `${k.name} isn’t taking bookings on this course: its provider has stopped new bookings for it.`)
+          const left = k.capacity - (await placesBooked(tx, input.cohortId))
+          if (input.quantity > left) throw fieldError('quantity', left > 0 ? `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date.` : 'This date is full. Choose another.')
+          startsOn = k.starts_on
         } else {
           // no date: a place on its self-paced option, refused when that option isn't taking bookings (a course without one keeps
           // "date to be arranged")
           const [sp] = await tx.execute<{ name: string; closed: boolean }>(sql`
             select (select name from public.delivery_methods where slug = 'self-paced') name, 'self-paced' = any(c.closed_methods) closed
             from public.courses c where c.id = ${input.courseId}`)
-          if (sp?.closed) throw fieldError('startsOn', `${sp.name} isn’t taking bookings on this course: its provider has stopped new bookings for it. Choose a date instead.`)
+          if (sp?.closed) throw fieldError('cohortId', `${sp.name} isn’t taking bookings on this course: its provider has stopped new bookings for it. Choose a date instead.`)
         }
         const [row] = await tx
           .insert(orders)
-          .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, startsOn: input.startsOn, quantity: input.quantity, unitPence: input.unitPence, grossPence: gross, method: input.method, feeBps, commissionBps, bookedBy: ctx.user.id, note: input.note || null })
+          .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, quantity: input.quantity, unitPence: input.unitPence, grossPence: gross, method: input.method, feeBps, commissionBps, bookedBy: ctx.user.id, note: input.note || null })
           .returning({ id: orders.id })
         await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: prov.id, orderId: row.id, ...splitOf(gross, feeBps, commissionBps), note: `Staff booking (${input.method.replace('_', ' ')})`, createdBy: ctx.user.id })
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: prov.id, action: 'admin.order_booked', targetType: 'order', targetId: ref, metadata: { pounds: (gross / 100).toFixed(2), method: input.method }, ip: ctx.ip })

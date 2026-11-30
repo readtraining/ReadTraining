@@ -6440,6 +6440,11 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 /* the dates: the calendar, and beside it the dates picked in a framed list as tall as the calendar (on a computer it scrolls inside
    itself with the site's scroll pill, FilterScrollPill, and a scroll past its end goes on to the pop-up); on a phone they stack */
 .rt-pws-coh__dates { display: grid; gap: 12px var(--rt-gap); }
+/* a date learners have booked: its days and times as a plain list under why they can't change (the form's dates part, read only) */
+.rt-pws-coh__booked { display: grid; gap: 12px; }
+.rt-pws-coh__booked .rt-acc__notice { margin: 0; }
+.rt-pws-coh__bookedlist { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--rt-text-sm); color: var(--rt-c-text); }
+.rt-pws-coh__bookedlist b { font-weight: 600; margin-right: 8px; }
 .rt-pws-coh__pickcol { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .rt-pws-coh__slotpanel { display: flex; flex-direction: column; }
 .rt-pws-coh__slotshead { margin-top: 12px; }

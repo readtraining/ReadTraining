@@ -703,7 +703,7 @@ export const providerCoursesRouter = createTRPCRouter({
   // (`submittedAt`); the first day of its next date (`nextDate`, YYYY-MM-DD, a date running now included); a draft's (or a course sent back's) editor steps still to finish (`stepsLeft`, null on the others); and for its ⋮ menu, Pause or Put
   // back live, and Delete with deleteBlock's reason when it can't be deleted.
   list: orgProcedure('provider.courses.view').query(async ({ ctx, input }) => {
-    const rows = await ctx.db.execute<{ id: number; title: string; slug: string; status: Course['status']; status_note: string | null; published_at: string | null; method: string | null; methods: string[]; closed_methods: string[]; model: string; category: string | null; subcategory: string | null; is_public: boolean; listed: boolean; updated_at: string; submitted_at: string | null; parent: string | null; cover: string | null; upcoming: number; next_on: string | null; pending_change: boolean; has_title: boolean; has_summary: boolean; has_description: boolean; filed: boolean; has_level: boolean; has_compliance: boolean; outcomes: number; has_units: boolean; priced: boolean; dates_ok: boolean; used: boolean }>(sql`
+    const rows = await ctx.db.execute<{ id: number; title: string; slug: string; status: Course['status']; status_note: string | null; published_at: string | null; method: string | null; methods: string[]; closed_methods: string[]; model: string; category: string | null; subcategory: string | null; is_public: boolean; listed: boolean; updated_at: string; submitted_at: string | null; parent: string | null; cover: string | null; upcoming: number; next_on: string | null; pending_change: boolean; has_title: boolean; has_summary: boolean; has_description: boolean; filed: boolean; has_level: boolean; has_compliance: boolean; outcomes: number; has_units: boolean; priced: boolean; dates_ok: boolean; used: boolean; on_sale: boolean }>(sql`
       select c.id, c.title, c.slug, c.status, c.status_note, c.published_at, c.method, c.methods, c.closed_methods, c.model, c.is_public, c.listed, c.updated_at,
              -- when it was last sent for approval (edits made while it waits move submitted_at, the version, but not this)
              coalesce((select max(l.at) from public.activity_log l where l.action = 'course.submitted' and l.target_type = 'course' and l.target_id = c.id::text), c.submitted_at) submitted_at,
@@ -719,14 +719,18 @@ export const providerCoursesRouter = createTRPCRouter({
              exists (select 1 from public.course_units u where u.course_id = c.id) has_units, c.price_pence is not null or c.plan_id is not null priced,
              not exists (select 1 from unnest(c.methods) m where m in ('classroom', 'live-online') and m <> all(c.closed_methods)
                and not exists (select 1 from public.cohorts k where k.course_id = c.id and k.method = m and k.cancelled_at is null and k.bookable and k.starts_on > ${ukToday()}::date)) dates_ok,
-             exists (select 1 from public.orders o where o.provider_id = c.organisation_id and o.course_id = c.id) or exists (select 1 from public.reviews v where v.course_id = c.id) used
+             exists (select 1 from public.orders o where o.provider_id = c.organisation_id and o.course_id = c.id) or exists (select 1 from public.reviews v where v.course_id = c.id) used,
+             -- learners have been able to book it: it has gone live (published_at stays once set) and has a date taking bookings, not
+             -- cancelled (one that has since run still counts), or a self-paced option. The set-up checklist's "first date" step.
+             c.published_at is not null and ('self-paced' = any(c.methods)
+               or exists (select 1 from public.cohorts k where k.course_id = c.id and k.cancelled_at is null and k.bookable)) on_sale
       from public.courses c
       where c.organisation_id = ${input.organisationId}::uuid and c.kind = 'provider'
       order by c.updated_at desc`)
     return rows.map((r) => ({
       id: r.id, title: r.title, slug: r.slug, status: r.status, statusNote: r.status_note, publishedAt: r.published_at, method: r.method, methods: r.methods, closedMethods: r.closed_methods, model: r.model, category: r.category, subcategory: r.subcategory, isPublic: r.is_public, listed: r.listed,
       // ISO times: the database's own text form ("2026-11-14 11:46:40.1+00") isn't a date every browser reads
-      updatedAt: new Date(r.updated_at).toISOString(), submittedAt: r.submitted_at ? new Date(r.submitted_at).toISOString() : null, parent: r.parent, coverUrl: mediaUrl(r.cover), upcomingCohorts: r.upcoming, nextDate: r.next_on, pendingChange: r.pending_change,
+      updatedAt: new Date(r.updated_at).toISOString(), submittedAt: r.submitted_at ? new Date(r.submitted_at).toISOString() : null, parent: r.parent, coverUrl: mediaUrl(r.cover), upcomingCohorts: r.upcoming, nextDate: r.next_on, onSale: r.on_sale, pendingChange: r.pending_change,
       stepsLeft: r.status === 'draft' || r.status === 'changes'
         ? stepsLeft({ title: r.has_title, summary: r.has_summary, description: r.has_description, filed: r.filed, level: r.has_level, compliance: r.has_compliance, images: Boolean(r.cover), outcomes: r.outcomes, units: r.has_units, method: r.method, methods: r.methods, priced: r.priced, datesOk: r.dates_ok })
         : null,
