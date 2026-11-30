@@ -729,6 +729,8 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
   const ready = Boolean(f && venuesQ.data);
   const course = ready ? courseOf(f.courseId) : null;
   const method = cohort ? cohort.method : studyMode;
+  // places learners have booked on the date being edited (the list's and the cohort page's count): its days, times and venue are fixed
+  const booked = cohort?.taken || 0;
   const today = todayIso();
   // a running cohort's sessions already started: they can stay (or be taken off), but no other day before today can be picked
   const heldPast = cohort ? cohort.sessions.map((s) => s.date).filter((d) => d < today) : [];
@@ -928,7 +930,17 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
 
           {/* the calendar picks the days; beside it, the dates picked as one row each (its days and its times), in a panel as tall as
               the calendar that scrolls inside itself on a computer. The two headings share a row above them, so the two boxes start
-              and end level; on a phone the calendar comes first, then the dates picked */}
+              and end level; on a phone the calendar comes first, then the dates picked. A date learners have booked keeps its days,
+              times and venue (the API refuses a change: telling them comes with the booking emails), so they are shown, not offered */}
+          {booked > 0 ? (
+            <section className="rt-pws-coh__booked" aria-labelledby="rt-cf-slots-h">
+              <h3 className="rt-pws-coh__h3" id="rt-cf-slots-h">Dates</h3>
+              <p className="rt-acc__notice">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, cancel this cohort and create a new one.</p>
+              <ol className="rt-pws-coh__bookedlist">
+                {ordered.map(({ s }) => <li key={s.date}><b>{daySpan(s)}</b> {s.from} to {s.to}</li>)}
+              </ol>
+            </section>
+          ) : (
           <div className="rt-pws-coh__dates">
             <div className="rt-pws-coh__pickhead">
               <SegmentedControl id="rt-cf-pick" legend="How does the course run?" value={pickMode} onChange={(v) => { setPickMode(v); setAnchor(null); }}
@@ -976,6 +988,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
               </div>
             </section>
           </div>
+          )}
 
           <section className="rt-pws-coh__settings" aria-labelledby="rt-cf-set-h">
             <h3 className="rt-pws-coh__h3" id="rt-cf-set-h">Cohort settings</h3>
@@ -993,7 +1006,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
                   {err("venueId")}
                   {/* the list ends with "Add a new venue", which opens the venue form here (it is saved to the provider's venues); with no venue
                       yet, the notice above the dates has that button */}
-                  <FieldSelect id="rt-cf-venueId" label="Venue" placeholder={venues.length ? "Choose a venue" : "No venues yet"} value={f.venueId} onChange={(value) => (value === NEW_VENUE ? setAddingVenue(true) : set({ venueId: value }))} options={[...venues.map((v) => ({ value: v.id, label: `${v.name}, ${v.city}` })), ...(venues.length && addVenues ? [{ value: NEW_VENUE, label: "+ Add a new venue", action: true }] : [])]} invalid={Boolean(errors.venueId)} describedBy={aria("venueId")["aria-describedby"]} />
+                  <FieldSelect id="rt-cf-venueId" label="Venue" disabled={booked > 0} placeholder={venues.length ? "Choose a venue" : "No venues yet"} value={f.venueId} onChange={(value) => (value === NEW_VENUE ? setAddingVenue(true) : set({ venueId: value }))} options={[...venues.map((v) => ({ value: v.id, label: `${v.name}, ${v.city}` })), ...(venues.length && addVenues ? [{ value: NEW_VENUE, label: "+ Add a new venue", action: true }] : [])]} invalid={Boolean(errors.venueId)} describedBy={aria("venueId")["aria-describedby"]} />
                   {venueAdded && <p className="rt-acc__note rt-pws-coh__added" role="status">{venueAdded}</p>}
                   {venueNote && <p className="rt-acc__notice -warn" id="rt-cf-venuenote" role="status">{venueNote}</p>}
                   {venues.length > 0 && addingVenue && venueForm}

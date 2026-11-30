@@ -5,6 +5,7 @@ import { and, asc, cohorts, courses, eq, gte, inArray, isNull, lte, ne, organisa
 import { can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
+import { hasOrders, placesBooked, placesBookedSql } from '../../lib/bookings.mjs'
 import { formatPostcode, lookupDown, placeVenue, POSTCODE } from '../../lib/postcode.mjs'
 import { createTRPCRouter, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
@@ -506,8 +507,8 @@ export const providerCohortsRouter = createTRPCRouter({
         .select({
           cohort: cohorts, courseTitle: courses.title, courseStatus: courses.status, optionClosed: sql<boolean>`${cohorts.method} = any(${courses.closedMethods})`, venueName: venues.name, venueCity: venues.city,
           tutorFirst: profiles.firstName, tutorLast: profiles.lastName,
-          // places taken: the places booked on its course and start day (orders paid or part refunded)
-          taken: sql<number>`(select coalesce(sum(o.quantity), 0)::int from public.orders o where o.course_id = ${cohorts.courseId} and o.starts_on = ${cohorts.startsOn} and o.status in ('paid', 'part_refunded'))`,
+          // places taken: the places booked on this date (lib/bookings.mts)
+          taken: placesBookedSql(sql`${cohorts.id}`),
         })
         .from(cohorts)
         .innerJoin(courses, eq(courses.id, cohorts.courseId))
@@ -536,14 +537,14 @@ export const providerCohortsRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const { cohort, course } = await ownCohort(ctx.db, input.organisationId, input.cohortId)
       if (!can(ctx.actor, 'provider.cohorts.view', { organisationId: input.organisationId, tutorUserId: cohort.tutorUserId })) throw new TRPCError({ code: 'NOT_FOUND', message: 'These dates were not found.' })
-      const [[c], [venue], [tutor], [booked]] = await Promise.all([
+      const [[c], [venue], [tutor], taken] = await Promise.all([
         ctx.db.select({ title: courses.title, status: courses.status, optionClosed: sql<boolean>`${cohort.method} = any(${courses.closedMethods})` }).from(courses).where(eq(courses.id, course.id)),
         cohort.venueId ? ctx.db.select({ name: venues.name, street: venues.street, city: venues.city, postcode: venues.postcode }).from(venues).where(eq(venues.id, cohort.venueId)) : Promise.resolve([]),
         cohort.tutorUserId ? ctx.db.select({ firstName: profiles.firstName, lastName: profiles.lastName }).from(profiles).where(eq(profiles.id, cohort.tutorUserId)) : Promise.resolve([]),
         // places taken, as the list counts them
-        ctx.db.execute<{ taken: number }>(sql`select coalesce(sum(quantity), 0)::int taken from public.orders where course_id = ${cohort.courseId} and starts_on = ${cohort.startsOn}::date and status in ('paid', 'part_refunded')`),
+        placesBooked(ctx.db, cohort.id),
       ])
-      return { ...cohort, taken: booked?.taken ?? 0, courseTitle: c.title, courseStatus: c.status, optionClosed: c.optionClosed, venue: venue ?? null, tutorName: tutor ? `${tutor.firstName} ${tutor.lastName}`.trim() || 'Team member' : null }
+      return { ...cohort, taken, courseTitle: c.title, courseStatus: c.status, optionClosed: c.optionClosed, venue: venue ?? null, tutorName: tutor ? `${tutor.firstName} ${tutor.lastName}`.trim() || 'Team member' : null }
     }),
 
   // The team members who can be a date's tutor (everyone who has joined and can see the dates: canTutor), A to Z.
@@ -593,8 +594,8 @@ export const providerCohortsRouter = createTRPCRouter({
       })
     }),
 
-  // Delete dates added by mistake: only ones nobody has booked (any order on the course and start day, even refunded: it is a record
-  // of what they bought) and that haven't finished (a finished date is the record of a course that ran). Others are cancelled instead.
+  // Delete dates added by mistake: only ones nobody has booked (any order on the date, even refunded: it is a record of what they
+  // bought; the database refuses it too) and that haven't finished (a finished date is the record of a course that ran). Others are cancelled instead.
   // ReadTraining staff edit or cancel dates, never delete them.
   remove: orgProcedure('provider.cohorts.edit')
     .input(z.object({ cohortId: z.string().uuid() }))
@@ -604,8 +605,7 @@ export const providerCohortsRouter = createTRPCRouter({
       return ctx.db.transaction(async (tx) => {
         const { date: now } = await lockDate(tx, course.id, cohort.id)
         if (now.endsOn < today()) throw new TRPCError({ code: 'CONFLICT', message: 'These dates have run, so they are kept as a record and can’t be deleted.' })
-        const [booked] = await tx.execute<{ n: number }>(sql`select count(*)::int n from public.orders where course_id = ${course.id} and starts_on = ${cohort.startsOn}::date`)
-        if (booked.n) throw new TRPCError({ code: 'CONFLICT', message: `Learners have booked these dates, so they can’t be deleted.${now.cancelledAt ? '' : ' Cancel them instead.'}` })
+        if (await hasOrders(tx, cohort.id)) throw new TRPCError({ code: 'CONFLICT', message: `Learners have booked these dates, so they can’t be deleted.${now.cancelledAt ? '' : ' Cancel them instead.'}` })
         await tx.delete(cohorts).where(eq(cohorts.id, cohort.id))
         await log(tx, ctx, input.organisationId, 'cohort.deleted', 'cohort', cohort.id, { courseId: course.id, startsOn: cohort.startsOn })
         return { ok: true }
@@ -672,19 +672,23 @@ export const providerCohortsRouter = createTRPCRouter({
         if (input.seen && now.updatedAt.getTime() > new Date(input.seen).getTime()) throw new TRPCError({ code: 'CONFLICT', message: DATES_CHANGED })
         // finished dates are the record of what ran, so they don't change (their tutor can still be set, setTutor)
         if (now.endsOn < today()) throw new TRPCError({ code: 'CONFLICT', message: 'This cohort has already finished, so it can’t be changed.' })
-        // never fewer places than are already booked (paid or part-refunded orders on its course and start day, as the lists count them)
-        if (values.capacity < cohort.capacity) {
-          const [booked] = await tx.execute<{ taken: number }>(sql`select coalesce(sum(quantity), 0)::int taken from public.orders where course_id = ${cohort.courseId} and starts_on = ${cohort.startsOn}::date and status in ('paid', 'part_refunded')`)
-          const taken = booked?.taken ?? 0
-          if (values.capacity < taken) throw bad(`${taken} ${taken === 1 ? 'place is' : 'places are'} already booked, so this cohort needs at least ${taken} ${taken === 1 ? 'place' : 'places'}.`, 'capacity')
+        // the places booked on it (read under the date's lock, which a staff booking takes too, so neither misses the other)
+        const taken = await placesBooked(tx, cohort.id)
+        // never fewer places than are already booked
+        if (values.capacity < taken) throw bad(`${taken} ${taken === 1 ? 'place is' : 'places are'} already booked, so this cohort needs at least ${taken} ${taken === 1 ? 'place' : 'places'}.`, 'capacity')
+        const retimed = !sameSessions(values.sessions, now.sessions as Session[])
+        // what learners booked stays as they booked it: the days, the times and the venue. Telling them of a change comes with the
+        // booking emails (Milestone 4); until then such a date is cancelled and new dates made instead.
+        if (taken && (retimed || (values.venueId ?? null) !== (now.venueId ?? null))) {
+          throw bad(`${taken} ${taken === 1 ? 'place is' : 'places are'} booked on this cohort, so its days, times and venue stay as they are. To run it at another time or place, cancel it and create a new cohort.`, retimed ? 'sessions' : 'venueId')
         }
-        // a run under way keeps the sessions it has had, or drops one, but no day before today is added to it
-        const held = new Set((now.sessions as Session[]).map((s) => s.date))
-        if (values.sessions.some((s) => s.date < today() && !held.has(s.date))) throw bad('Dates in the past can’t be added.', 'sessions')
+        // a run under way keeps the sessions it has had as they ran (or drops one), and no day before today is added to it
+        const before = new Map((now.sessions as Session[]).map((s) => [s.date, `${s.end}|${s.from}|${s.to}`]))
+        if (values.sessions.some((s) => s.date < today() && !before.has(s.date))) throw bad('Dates in the past can’t be added.', 'sessions')
+        if (values.sessions.some((s) => s.date < today() && before.get(s.date) !== `${s.end}|${s.from}|${s.to}`)) throw bad('Sessions that have already started keep their days and times. You can remove one, but not change it.', 'sessions')
         if (values.venueId && values.venueId !== cohort.venueId) await refuseArchivedNow(tx, values.venueId)
         await refuseClash(tx, course.id, values.venueId, values.sessions, cohort.id)
         // the tutor's other dates: checked when the tutor or the times change, for dates still to run
-        const retimed = !sameSessions(values.sessions, now.sessions as Session[])
         if (values.tutorUserId && values.endsOn >= today() && (retimed || values.tutorUserId !== cohort.tutorUserId)) await refuseTutorClash(tx, input.organisationId, values.tutorUserId, values.sessions, cohort.id)
         // asked again only when the venue or the times change (an unrelated edit isn't stopped by a question already answered)
         if (values.venueId && !input.sharedVenue && values.endsOn >= today() && (retimed || values.venueId !== cohort.venueId)) await askSharedVenue(tx, course.id, values.venueId, values.sessions, cohort.id)
@@ -713,8 +717,8 @@ export const providerCohortsRouter = createTRPCRouter({
 
   // Move dates to another of the provider's own courses (dates added under the wrong course): one that offers the same way of
   // learning and is taking bookings for it. Everything else stays (dates, times, venue, link, tutor, places, price, colour).
-  // Refused once anyone has booked them (paid or part-refunded orders on the course and start day: what they bought is this
-  // course), once cancelled or finished, and when the other course already has dates at that venue at the same time. Both
+  // Refused once anyone has booked them (any order on the date, even refunded: what they bought is this course), once cancelled or
+  // finished, for a learning option retired from the catalogue (as new dates are), and when the other course already has dates at that venue at the same time. Both
   // courses' rows are locked (the lower id first, so two moves can't wait on each other; a staff booking locks the same row).
   move: orgProcedure('provider.cohorts.edit')
     .input(z.object({ cohortId: z.string().uuid(), courseId: z.number().int().positive() }))
@@ -733,10 +737,9 @@ export const providerCohortsRouter = createTRPCRouter({
         const way = k.method === 'live-online' ? 'live online' : 'in the classroom'
         if (!t.methods.includes(k.method)) throw bad(`That course isn’t taught ${way}.`, 'courseId')
         if (t.closedMethods.includes(k.method)) throw bad(`That course isn’t taking bookings ${way}.`, 'courseId')
-        const [booked] = await tx.execute<{ n: number }>(sql`
-          select count(*)::int n from public.orders
-          where course_id = ${course.id} and starts_on = ${k.startsOn}::date and status in ('paid', 'part_refunded')`)
-        if (booked.n) throw new TRPCError({ code: 'CONFLICT', message: 'Learners have booked this cohort, so it can’t be moved.' })
+        const [method] = await tx.execute<{ name: string; active: boolean }>(sql`select name, active from public.delivery_methods where slug = ${k.method}`)
+        if (method && !method.active) throw bad(`${method.name} has been retired from the catalogue, so no dates can be moved to it.`, 'courseId')
+        if (await hasOrders(tx, k.id)) throw new TRPCError({ code: 'CONFLICT', message: 'Learners have booked this cohort, so it can’t be moved.' })
         await refuseClash(tx, target.id, k.venueId, k.sessions, k.id, true)
         await tx.update(cohorts).set({ courseId: target.id, updatedAt: new Date() }).where(eq(cohorts.id, k.id))
         await log(tx, ctx, input.organisationId, 'cohort.moved', 'cohort', k.id, { courseId: course.id, toCourseId: target.id, from: course.title, to: target.title, startsOn: k.startsOn })

@@ -7,7 +7,6 @@ import { api } from "@/lib/trpc/react";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useFromLink } from "@/lib/backLink";
-import { waysOf } from "@/lib/courseModes";
 
 const copy = pw.checklist;
 // who can do each step (the shared permission table), so a step's link shows only to someone who can follow it
@@ -40,8 +39,9 @@ export default function ProviderChecklist({ heading = 2, compact = false }) {
     profile: Boolean(p.headline && p.bio && p.logoUrl),
     policy: Boolean(p.cancellationPolicy),
     course: list.length > 0,
-    // a date still to run (not cancelled, not finished), read from the courses list so every role that sees the list counts it alike
-    date: list.some((c) => c.upcomingCohorts > 0 || waysOf(c).includes("self-paced")),
+    // learners have been able to book a date: a course that has gone live with a date taking bookings (one that has run since
+    // still counts) or a self-paced option (`onSale`, provider.courses.list). A draft's dates, or ones with bookings off, aren't yet.
+    date: list.some((c) => c.onSale),
     payouts: false, // no payout account can be connected before Milestone 4
   };
   const keys = Object.keys(copy.steps);
