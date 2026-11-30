@@ -6010,7 +6010,9 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 /* editor: Learning options, the other ways a course is offered (option cards with a checkbox, one under another); an option kept on
    by its upcoming dates says why under its words */
 .rt-pws-ce__ways { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.rt-pws-ce__ways legend { float: none; width: auto; margin: 0; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
+/* a fieldset's legend isn't one of its grid items, so the gap doesn't reach it: its own 12px keeps the question as far from its
+   cards as the cards are from each other (Learning options in the editor, Learning option in Create cohort) */
+.rt-pws-ce__ways legend { float: none; width: auto; margin: 0 0 12px; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
 .rt-pws-ce__ways > .rt-field__hint { margin-top: -6px; }
 .rt-pws-optcard.is-held { cursor: default; }
 .rt-pws-optcard .rt-pws-ce__waynote { margin-top: 8px; font-weight: 600; color: var(--rt-c-text); }
@@ -6441,6 +6443,11 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 /* the dates: the calendar, and beside it the dates picked in a framed list as tall as the calendar (on a computer it scrolls inside
    itself with the site's scroll pill, FilterScrollPill, and a scroll past its end goes on to the pop-up); on a phone they stack */
 .rt-pws-coh__dates { display: grid; gap: 12px var(--rt-gap); }
+/* a date learners have booked: its days and times as a plain list under why they can't change (the form's dates part, read only) */
+.rt-pws-coh__booked { display: grid; gap: 12px; }
+.rt-pws-coh__booked .rt-acc__notice { margin: 0; }
+.rt-pws-coh__bookedlist { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--rt-text-sm); color: var(--rt-c-text); }
+.rt-pws-coh__bookedlist b { font-weight: 600; margin-right: 8px; }
 .rt-pws-coh__pickcol { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .rt-pws-coh__slotpanel { display: flex; flex-direction: column; }
 .rt-pws-coh__slotshead { margin-top: 12px; }
@@ -7106,8 +7113,12 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 @media (min-width: 992px) { .rt-pws-pkg__tiers.-n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1320px) {
   .rt-pws-pkg__sheet .rt-dd__panel:has(.rt-pws-pkg__tiers.-n4) { width: 1280px; }
+  /* its Learner preview keeps that width (four cards side by side fit), not the booking pop-up's */
+  .rt-pws-pkg__sheet .rt-dd__panel:has(.rt-pk__grid.-n4) { width: 1280px; }
   .rt-pws-pkg__tiers.-n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+/* narrower screens: the preview's four cards two by two, inside the pop-up */
+@media (min-width: 576px) and (max-width: 1319px) { .rt-pws-pkg__preview .rt-pk__grid.-n4 { grid-template-columns: repeat(2, 264px); } }
 .rt-pws-pkg__tier > .rt-field, .rt-pws-pkg__tier > .rt-pws-toggle { width: 100%; margin: 0; }
 .rt-pws-pkg__courses { display: grid; gap: 8px; min-width: 0; }
 .rt-pws-pkg__courses .rt-pws-pkg__ctags { margin: 0; }
@@ -7772,6 +7783,16 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 .rt-cg__pkg, .rt-cg__pkg:hover { cursor: default; border-color: var(--cd-border-strong); }
 .rt-cg__pkgs > li { margin: 0; list-style: none; }
 .rt-cg__pkg-was { margin-left: 6px; font-size: 13px; color: var(--cd-muted); }
+/* a provider's own Packages section: every card one size, as in "Choose your package" (264px wide, at least 420px tall, whatever
+   its words), its price at the foot; up to three a row, four two by two; phones one under another, full width */
+.rt-lc.rt-cg__pkgs { column-gap: 16px; }
+.rt-lc.rt-cg__pkgs > .rt-cg__pkg { display: flex; flex-direction: column; grid-row: auto; margin-bottom: 16px; }
+.rt-cg__pkg > .rt-lc__price { margin-top: auto; }
+@container rt-lo (min-width: 560px) {
+  .rt-lc.rt-lc.rt-cg__pkgs { grid-template-columns: repeat(2, 264px); justify-content: start; }
+  .rt-lc.rt-cg__pkgs > .rt-cg__pkg { min-height: 420px; }
+}
+@container rt-lo (min-width: 840px) { .rt-lc.rt-lc.rt-cg__pkgs.-n3 { grid-template-columns: repeat(3, 264px); } }
 .rt-cd__staff a.rt-cg__inline, .rt-cd a.rt-cg__inline { font-weight: 600; color: var(--cd-brand) !important; text-decoration: underline; text-underline-offset: 2px; }
 .rt-cg__steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: rt-step; }
 .rt-cg__steps li { position: relative; display: grid; gap: 2px; padding-left: 40px; counter-increment: rt-step; font-size: 15px; line-height: 1.6; color: var(--color-light-1); }
