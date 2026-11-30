@@ -200,6 +200,8 @@ const draftOf = (c) => {
   };
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// a course's ways taught on dates, in the options' own order (so two lists compare whatever order they were picked in)
+const datedOf = (list = []) => LEARNING_OPTIONS.filter((m) => isDatedMethod(m) && list.includes(m));
 // the course's learning options retired in Catalogue settings that are still on sale (one not taking bookings holds nothing back:
 // lib/retired.mts in the API)
 const retiredOnSale = (course) => (course.retiredMethods || []).filter((m) => !isClosedWay(course, m));
@@ -326,9 +328,8 @@ function alreadySaved(patch, fresh, access) {
 // One course in the editor: the "Publish your course" list on the left (one item per section, ticked when complete, kept in
 // ?tab=), the section on the right. The sections' fields are one draft saved with "Save"; images and SEO save themselves. The
 // header shows the status and performance model, with Preview and the gear (course settings). The bar under the form saves and
-// moves on; on the last step its "Send for approval" sends a draft, then goes back to the course list. Once every required step is
-// complete, "Send for approval" also shows in the steps list on every other step, so a fix on an earlier step can be sent from
-// there. Leaving with unsaved changes asks first. Course data comes from the API.
+// moves on; only the last step (Review and send) has "Send for approval", which sends a draft, then goes back to the course list,
+// so a course is always sent after its review. Leaving with unsaved changes asks first. Course data comes from the API.
 // scope "admin": the same editor for a shared course page in the admin (lib/courseEditorApi.js): no pricing or learning options,
 // changes go live on Save, and the page is published from here instead of sent for approval.
 // The page title (ProviderShell's h1): the course's name once it has loaded.
@@ -352,7 +353,6 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
   const [said, setSaid] = useState("");
   const [showNeed, setShowNeed] = useState(false); // "Almost ready to send" is open: Send for approval was pressed with something missing
   const [submitError, setSubmitError] = useState("");
-  const [sendAt, setSendAt] = useState("bar"); // which Send for approval was pressed (the steps list's or the bar's), for its message
   // sent (or published) just now: the button gives way at once, without waiting for the course to load again
   const [sent, setSent] = useState(false);
   // a save was refused because the course changed somewhere else since this draft was loaded
@@ -524,10 +524,6 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
   const building = course.status === "draft" || course.status === "changes";
   // every step but the last moves on with Continue; the last step's main button is Send for approval (Publish, for a shared page)
   const send = canSubmit && (building ? !next : true);
-  // and once every required step is complete, from the steps list on the other steps too (never when something is missing: the
-  // list already marks what is left, and the last step's button lists it)
-  const sendFromList = canSubmit && building && Boolean(next) && ready;
-  const errorAt = sendAt === "list" && sendFromList ? "list" : "bar";
   const unsaved = dirty || seo.dirty;
   const saving = ep.updating || seo.busy || guide.busy;
   const refresh = ep.refresh;
@@ -788,7 +784,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
     }
   };
   const busy = ep.updating || ep.submitting;
-  // a send the server refused: said under the Send for approval that was pressed
+  // a send the server refused: said under the bar with Send for approval
   const needError = <p className="rt-q__err rt-pws-ce__need" id="rt-pws-ce-need" tabIndex={-1} ref={needRef} role="alert"><span className="rt-sr">Error: </span>{submitError}</p>;
   const sectionProps = { course, draft, setDraft, errors, access };
 
@@ -847,8 +843,6 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
             <p>{done === steps.length ? "Every required step is complete" : `${done} of ${steps.length} required steps complete`}</p>
             <div className="rt-pws-wiz__bar" aria-hidden="true"><span style={{ "--rt-wiz": `${(done / steps.length) * 100}%` }}></span></div>
           </div>
-          {sendFromList && <button type="button" className="button -md -purple-1 text-white rt-btn-block" onClick={async () => { setSendAt("list"); setPressed("send"); await submit(); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-describedby={submitError && errorAt === "list" ? "rt-pws-ce-need" : undefined} aria-busy={(pressed === "send" && (busy || saving)) || undefined}><KeepWidth label={ep.admin ? "Publish" : "Send for approval"} busy={pressed === "send" && (busy || saving)} working={ep.admin ? "Publishing…" : "Sending…"} /></button>}
-          {submitError && errorAt === "list" && needError}
           <ol className="rt-pws-ce__steps">
             {ticks.map((x) => (
               <li key={x.key}>
@@ -872,7 +866,8 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {tab === "review" && <ReviewSection ticks={ticks.filter((x) => !x.final)} stepStatus={stepStatus} needed={needed} admin={ep.admin} guide={guide.saved} onChange={(key) => changeTab(key, { scroll: true })} />}
           {tab === "faqs" && <FaqSection {...sectionProps} />}
           {!ep.admin && tab === "mode" && <ModeSection {...sectionProps} onBookings={setOptionOpen} bookingsBusy={ep.settingOption} />}
-          {!ep.admin && tab === "pricing" && <PricingSection {...sectionProps} onSaved={saved} saving={saving} />}
+          {/* "saving" lasts until the reloaded course has the learning options just saved (base), so the dates never say "save first" in between */}
+          {!ep.admin && tab === "pricing" && <PricingSection {...sectionProps} onSaved={saved} saving={saving || !same(datedOf(base.methods), datedOf(waysOf(course)))} />}
           {ep.admin && tab === "providers" && <ProvidersSection course={course} />}
           {/* kept open (hidden) on the other sections, so SEO words typed there aren't lost and the bar's Save saves them */}
           <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-seo-h" hidden={tab !== "seo"}>
@@ -889,11 +884,11 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
               <div className="rt-pws-ce__baractions">
                 {access.page && <button type="button" className={`button -md ${(building && next) || send ? "-outline-purple-1 text-purple-1" : "-purple-1 text-white"}`} onClick={async () => { setPressed("save"); await saveAll(); setPressed(""); }} disabled={busy || saving || imagesBusy || !unsaved} aria-busy={(pressed === "save" && saving) || undefined}><KeepWidth label="Save" busy={pressed === "save" && saving} working="Saving…" /></button>}
                 {building && next && <button type="button" className="button -md -purple-1 text-white" onClick={async () => { setPressed("continue"); await goTo(next, { check: true }); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-busy={(pressed === "continue" && saving) || undefined}><KeepWidth label={access.page && unsaved ? "Save and continue" : "Continue"} busy={pressed === "continue" && saving} working="Saving…" /><span className="rt-sr">: {next.label}</span></button>}
-                {send && <button type="button" className={`button -md ${ready ? "-purple-1 text-white" : "-outline-purple-1 text-purple-1"}`} onClick={async () => { setSendAt("bar"); setPressed("send"); await submit(); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-haspopup={ready ? undefined : "dialog"} aria-describedby={submitError && errorAt === "bar" ? "rt-pws-ce-need" : undefined} aria-busy={(pressed === "send" && (busy || saving)) || undefined}><KeepWidth label={ep.admin ? "Publish" : "Send for approval"} busy={pressed === "send" && (busy || saving)} working={ep.admin ? "Publishing…" : "Sending…"} /></button>}
+                {send && <button type="button" className={`button -md ${ready ? "-purple-1 text-white" : "-outline-purple-1 text-purple-1"}`} onClick={async () => { setPressed("send"); await submit(); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-haspopup={ready ? undefined : "dialog"} aria-describedby={submitError ? "rt-pws-ce-need" : undefined} aria-busy={(pressed === "send" && (busy || saving)) || undefined}><KeepWidth label={ep.admin ? "Publish" : "Send for approval"} busy={pressed === "send" && (busy || saving)} working={ep.admin ? "Publishing…" : "Sending…"} /></button>}
               </div>
             </div>
           )}
-          {submitError && errorAt === "bar" && needError}
+          {submitError && needError}
         </div>
       </div>
 
@@ -1688,7 +1683,7 @@ function PricingSection({ draft, setDraft, errors, access, course, onSaved, savi
         {/* the main way's part first: Dates when the course is mainly taught on dates, else the self-paced price */}
         {isDatedMethod(draft.method) ? <>{datesPart}{selfPart}</> : <>{selfPart}{datesPart}</>}
       </section>
-      <CohortForm open={adding} onClose={() => { setAdding(false); ep.refresh(); }} suggestCourseId={course.id} onAnother={(id, saved) => { counted(saved); ep.refresh(); }} onSaved={(id, saved) => {
+      <CohortForm open={adding} onClose={() => { setAdding(false); ep.refresh(); }} fixedCourse={course} onAnother={(id, saved) => { counted(saved); ep.refresh(); }} onSaved={(id, saved) => {
         setAdding(false);
         counted(saved);
         ep.refresh();
