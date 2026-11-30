@@ -109,8 +109,8 @@ export default function AdminShell({ current, title, lead, actions = null, detai
             <Image width={150} height={38} src="/assets/img/general/readtraining-logo.svg" alt="" priority />
             <span className="rt-adm__tag">Admin</span>
           </Link>
-          <AdminSearch pages={items} />
           <div className="rt-adm__topside">
+            <AdminSearch pages={items} />
             {me?.name && (
               <RowMenu label={`${initials(me.name)}, account menu for ${me.name}`} triggerClass="rt-pws__avatar" trigger={<span className="rt-acc__avatar" aria-hidden="true">{initials(me.name)}</span>}
                 head={<><strong title={me.name}>{me.name}</strong>{switcher.email && <span title={switcher.email}>{switcher.email}</span>}<small title={access}>Admin · {access}</small></>}

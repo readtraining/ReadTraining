@@ -75,19 +75,19 @@ export const admin = {
   noAccess: { title: "You don’t have access to this page", back: "Go to the dashboard" },
   // the top bar's search (components/admin/AdminSearch.jsx)
   search: {
-    button: "Search",
     title: "Search the admin",
-    placeholder: "Pages, courses, people, providers, orders, coupons…",
+    placeholder: "Search learners, orders, providers, courses…",
+    recent: "Recent",
     pages: "Pages",
     courses: "Courses",
     providers: "Providers",
     learners: "Learners",
     orders: "Orders",
     coupons: "Coupons",
+    seeAll: (page) => `See all in ${page}`,
     searching: "Searching…",
-    none: "Nothing found. Try a course, a name, an email, a phone number, an order reference or a coupon code.",
-    more: "Keep typing to search people, providers, orders and coupons.",
-    hint: "↑ ↓ to move, Enter to open, Esc to close",
+    none: (q) => `No matches for “${q}”. Try a name, an email, a phone number, an order reference, a course or a coupon code.`,
+    more: "Keep typing to search learners, orders, providers, courses and coupons.",
   },
 
   // Admin Users & Roles (Part B, B1): real data from the API (admin.team). One role with switches and presets.

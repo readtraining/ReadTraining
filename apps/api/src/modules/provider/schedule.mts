@@ -392,7 +392,7 @@ async function refuseTutorClash(tx: Tx, organisationId: string, tutorUserId: str
     const name = `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim() || 'This tutor'
     // another provider's course stays private: only that the time is taken
     const what = other.organisationId === organisationId ? other.title : 'a course for another provider'
-    const message = `${name} already teaches ${what} on ${whenOf(o)}. Choose another tutor, or change the dates or times.`
+    const message = `${name} already teaches ${what} on ${whenOf(o)}. Choose another tutor, or change this cohort's dates or times.`
     throw new TRPCError({ code: 'CONFLICT', message, cause: Object.assign(new Error(message), { field: 'tutorUserId' }) })
   }
 }
