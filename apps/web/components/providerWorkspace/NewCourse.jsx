@@ -26,8 +26,9 @@ import { Req } from "./settingsForm";
 // (an unticked opt-in, changeable later in the editor's Dates and prices step). Where learners find it is not asked: when the subject has a shared course page, the course goes on it (sharedPageFor), said in one quiet line, and the
 // course settings (the gear) can change it later. The pop-up also does some of the work: the subject is suggested from the
 // title (subjectFor; "Use this" fills both), and a title the provider already has is pointed out (a note, not a block).
-// The cursor starts in the title, Enter creates the draft, and the performance model (Bookings to start) is set in its editor
-// step. Create course saves it as a draft and opens the editor.
+// How learners reach the provider (the performance model, the brief's pricing model) is asked here too, as the editor's
+// Learning options step asks it: Bookings (revenue share) chosen, Enquiries (pay per lead) shown as coming later.
+// The cursor starts in the title, Enter creates the draft. Create course saves it as a draft and opens the editor.
 const NewCourseContext = createContext(() => {});
 export const NewCourseProvider = NewCourseContext.Provider;
 export const useNewCourse = () => useContext(NewCourseContext);
@@ -84,7 +85,7 @@ const sharedPageFor = (pages) => (pages.length === 1 ? pages[0] : null);
 const WAY_TEXT = { classroom: "At a venue, on your dates", "live-online": "By video, on your dates", "self-paced": "Any time, at their own pace" };
 // and its icon from the site's own line icons (the header's set): a building, a screen, a clock
 
-const BLANK = { title: "", method: "classroom", category: "", subcategory: "", compliance: "", skillSaver: false };
+const BLANK = { title: "", method: "classroom", category: "", subcategory: "", compliance: "", model: "bookings", skillSaver: false };
 
 // anything typed or chosen: closing (×, Esc, the backdrop, Cancel), a link or closing the tab asks first; none once it is created
 export function NewCourseSheet({ open, onClose }) {
@@ -176,7 +177,7 @@ function NewCourseForm({ onCancel, onDirty }) {
     if (Object.keys(e).length) return focusFirstError(ref.current);
     setFailed("");
     create.mutate(
-      { organisationId, title: t, category: f.category, subcategory: f.subcategory, compliance: f.compliance === "yes", method: f.method, model: "bookings", skillSaver: f.skillSaver },
+      { organisationId, title: t, category: f.category, subcategory: f.subcategory, compliance: f.compliance === "yes", method: f.method, model: f.model, skillSaver: f.skillSaver },
       {
         onSuccess: ({ id }) => {
           onDirty(false);
@@ -251,7 +252,7 @@ function NewCourseForm({ onCancel, onDirty }) {
         <p className="rt-pws-nc__hint">{pw.compliance.hint}</p>
       </div>
 
-      {/* how it is taught (its primary learning option) and Skill Saver */}
+      {/* how it is taught (its primary learning option), how learners reach the provider, and Skill Saver */}
       <div className="rt-pws-nc__group">
         <fieldset className="rt-field rt-pws-nc__ways" aria-describedby="rt-pws-nc-ways-h">
           <legend>How will you teach it?</legend>
@@ -259,6 +260,10 @@ function NewCourseForm({ onCancel, onDirty }) {
           <WayCards name="rt-pws-nc-method" value={f.method} onChange={(m) => set({ method: m })}
             options={LEARNING_OPTIONS.filter((m) => methodName(m)).map((m) => ({ value: m, label: methodName(m), text: WAY_TEXT[m] }))} />
         </fieldset>
+        {/* the editor's own question and cards (pw.models); one not offered yet is shown, tagged, and can't be chosen (the API refuses it too) */}
+        <CardChoice name="rt-pws-nc-model" legend={pw.modelQuestion.legend} value={f.model} onChange={(v) => set({ model: v })}
+          options={Object.entries(pw.models).map(([value, m]) => ({ value, label: m.label, text: m.text, tag: m.soon, disabled: Boolean(m.soon) }))} />
+        <p className="rt-pws-nc__hint">{pw.modelQuestion.hint}</p>
         <div className="rt-pws-nc__check">
           <input id="rt-pws-nc-saver" name="skillSaver" type="checkbox" className="rt-fp__check" checked={f.skillSaver} onChange={(e) => set({ skillSaver: e.target.checked })} aria-describedby="rt-pws-nc-saver-h" />
           <div>
