@@ -228,6 +228,13 @@ export function useCohortActions({ refresh, toast, say, change = () => {} }) {
 }
 
 export default function ProviderCohorts() {
+  const { staff, status } = useProviderAccess();
+  // an account our team hasn't approved yet can't add dates: the page says why, as Courses and Price plans do
+  if (!staff && (status === "pending" || status === "changes_requested")) return <EmptyState title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
+  return <CohortsPage />;
+}
+
+function CohortsPage() {
   const links = useWorkspaceLinks();
   const link = useFromLink();
   const { organisationId, can } = useProviderAccess();
@@ -630,7 +637,12 @@ export const datedOf = (c, { open = false } = {}) => waysOf(c, { open }).filter(
 // The panel for one cohort. `cohort` (from the list) edits it; otherwise it creates one, asking which course (or for
 // `suggestCourseId`). New dates are for one of the course's dated learning options: `mode` (the list's Classroom / Live online tab)
 // picks the one the form starts on, a suggested course starts on its first, and one offering both asks which. Dates keep theirs.
-export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", cohort = null, onSaved, onAnother }) {
+// `fixedCourse`: the course these dates are for, as its page has it (the course editor's Dates and prices): never asked or
+// changed, and read from the page rather than the provider's course list, which may not have caught up with a course just made
+// or its learning options just saved.
+// The course is chosen once: a suggested course that is on sale on dates shows as "For <course>", otherwise the Course field
+// stays, so a course picked from it can still be changed.
+export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = null, mode = "", cohort = null, onSaved, onAnother }) {
   const links = useWorkspaceLinks();
   const { organisationId, can } = useProviderAccess();
   // a date's prices and the venues are the provider's own (ReadTraining staff see them as they are)
@@ -648,6 +660,8 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
   const [venueAdded, setVenueAdded] = useState("");
   const [view, setView] = useState(() => monthStart(todayIso()));
   const [studyMode, setStudyMode] = useState("classroom");
+  // the course was settled when the form opened (fixed, or a suggestion on sale on dates): no Course field
+  const [pinned, setPinned] = useState(false);
   // how the calendar picks: "range" (first day, then last day: one session) or "days" (each click one day); `anchor` is the
   // first day of a range still waiting for its last day
   const [pickMode, setPickMode] = useState("range");
@@ -666,7 +680,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
   const update = api.provider.cohorts.update.useMutation();
   const utils = api.useUtils();
   const courses = coursesQ.data || [];
-  const courseOf = (id) => courses.find((c) => String(c.id) === String(id));
+  const courseOf = (id) => (fixedCourse && String(id) === String(fixedCourse.id) ? fixedCourse : courses.find((c) => String(c.id) === String(id)));
 
   // pricing: "flat" (the date's own price) or "tiered" (a price plan's packages, Tiered)
   const blankFor = (c) => ({ courseId: c ? String(c.id) : "", sessions: [], tutorUserId: "", venueId: "", joinUrl: "", pricing: "flat", planId: "", price: "", wasPrice: "", capacity: "", details: "", colour: "" });
@@ -681,9 +695,10 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
       setView(monthStart(cohort.startsOn || todayIso()));
       setPickMode(cohort.sessions.length > 1 && cohort.sessions.every((s) => !s.end || s.end === s.date) ? "days" : "range");
     } else {
-      const c = courseOf(suggestCourseId);
+      const c = courseOf(fixedCourse ? fixedCourse.id : suggestCourseId);
       const ways = c ? datedOf(c, { open: true }) : [];
-      const blank = blankFor(ways.length ? c : null);
+      const blank = blankFor(fixedCourse || ways.length ? c : null);
+      setPinned(Boolean(fixedCourse || ways.length));
       setF(blank);
       setStart(JSON.stringify(blank));
       setView(monthStart(todayIso()));
@@ -701,6 +716,8 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
   const ready = Boolean(f && venuesQ.data);
   const course = ready ? courseOf(f.courseId) : null;
   const method = cohort ? cohort.method : studyMode;
+  // places learners have booked on the date being edited (the list's and the cohort page's count): its days, times and venue are fixed
+  const booked = cohort?.taken || 0;
   const today = todayIso();
   // a running cohort's sessions already started: they can stay (or be taken off), but no other day before today can be picked
   const heldPast = cohort ? cohort.sessions.map((s) => s.date).filter((d) => d < today) : [];
@@ -858,7 +875,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
 
   // the courses offering the chosen way; a suggested course offering both dated ways asks which these dates are
   const datedCourses = courses.filter((c) => datedOf(c, { open: true }).includes(studyMode));
-  const askMode = !cohort && (!suggestCourseId || (course && datedOf(course, { open: true }).length > 1));
+  const askMode = !cohort && (!pinned || (course && datedOf(course, { open: true }).length > 1));
   const tutors = tutorsQ.data || [];
   const venues = ready ? venuesQ.data.filter((v) => v.active || v.id === f.venueId) : [];
   const ordered = ready ? f.sessions.map((s, i) => ({ s, i })).sort((a, b) => a.s.date.localeCompare(b.s.date)) : [];
@@ -878,10 +895,10 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
               {errors.method && <p className="rt-q__err" id="rt-cf-mode-e"><span className="rt-sr">Error: </span>{errors.method}</p>}
               <WayCards name="rt-cf-mode" value={studyMode} invalid={Boolean(errors.method)}
                 onChange={(v) => { setStudyMode(v); setErrors((e) => ({ ...e, method: undefined })); if (course && !datedOf(course, { open: true }).includes(v)) setF((x) => ({ ...blankFor(null), sessions: x.sessions })); }}
-                options={pw.formats.filter((x) => (course && suggestCourseId ? datedOf(course, { open: true }) : ["classroom", "live-online"]).includes(x.key)).map((x) => ({ value: x.key, label: methodName(x.key), text: x.text }))} />
+                options={pw.formats.filter((x) => (course && pinned ? datedOf(course, { open: true }) : ["classroom", "live-online"]).includes(x.key)).map((x) => ({ value: x.key, label: methodName(x.key), text: x.text }))} />
             </fieldset>
           )}
-          {!cohort && !(suggestCourseId && course) ? (
+          {!cohort && !pinned ? (
             <div className="rt-field">
               <label htmlFor="rt-cf-courseId">Course<Req /></label>
               {err("courseId")}
@@ -900,7 +917,17 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
 
           {/* the calendar picks the days; beside it, the dates picked as one row each (its days and its times), in a panel as tall as
               the calendar that scrolls inside itself on a computer. The two headings share a row above them, so the two boxes start
-              and end level; on a phone the calendar comes first, then the dates picked */}
+              and end level; on a phone the calendar comes first, then the dates picked. A date learners have booked keeps its days,
+              times and venue (the API refuses a change: telling them comes with the booking emails), so they are shown, not offered */}
+          {booked > 0 ? (
+            <section className="rt-pws-coh__booked" aria-labelledby="rt-cf-slots-h">
+              <h3 className="rt-pws-coh__h3" id="rt-cf-slots-h">Dates</h3>
+              <p className="rt-acc__notice">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, cancel this cohort and create a new one.</p>
+              <ol className="rt-pws-coh__bookedlist">
+                {ordered.map(({ s }) => <li key={s.date}><b>{daySpan(s)}</b> {s.from} to {s.to}</li>)}
+              </ol>
+            </section>
+          ) : (
           <div className="rt-pws-coh__dates">
             <div className="rt-pws-coh__pickhead">
               <SegmentedControl id="rt-cf-pick" legend="How does the course run?" value={pickMode} onChange={(v) => { setPickMode(v); setAnchor(null); }}
@@ -948,6 +975,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
               </div>
             </section>
           </div>
+          )}
 
           <section className="rt-pws-coh__settings" aria-labelledby="rt-cf-set-h">
             <h3 className="rt-pws-coh__h3" id="rt-cf-set-h">Cohort settings</h3>
@@ -965,7 +993,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", mode = "", coh
                   {err("venueId")}
                   {/* the list ends with "Add a new venue", which opens the venue form here (it is saved to the provider's venues); with no venue
                       yet, the notice above the dates has that button */}
-                  <FieldSelect id="rt-cf-venueId" label="Venue" placeholder={venues.length ? "Choose a venue" : "No venues yet"} value={f.venueId} onChange={(value) => (value === NEW_VENUE ? setAddingVenue(true) : set({ venueId: value }))} options={[...venues.map((v) => ({ value: v.id, label: `${v.name}, ${v.city}` })), ...(venues.length && addVenues ? [{ value: NEW_VENUE, label: "+ Add a new venue", action: true }] : [])]} invalid={Boolean(errors.venueId)} describedBy={aria("venueId")["aria-describedby"]} />
+                  <FieldSelect id="rt-cf-venueId" label="Venue" disabled={booked > 0} placeholder={venues.length ? "Choose a venue" : "No venues yet"} value={f.venueId} onChange={(value) => (value === NEW_VENUE ? setAddingVenue(true) : set({ venueId: value }))} options={[...venues.map((v) => ({ value: v.id, label: `${v.name}, ${v.city}` })), ...(venues.length && addVenues ? [{ value: NEW_VENUE, label: "+ Add a new venue", action: true }] : [])]} invalid={Boolean(errors.venueId)} describedBy={aria("venueId")["aria-describedby"]} />
                   {venueAdded && <p className="rt-acc__note rt-pws-coh__added" role="status">{venueAdded}</p>}
                   {venueNote && <p className="rt-acc__notice -warn" id="rt-cf-venuenote" role="status">{venueNote}</p>}
                   {venues.length > 0 && addingVenue && venueForm}

@@ -18,7 +18,6 @@ import { ColWidths, Pager, Search, SortTh, TableSkeleton, Tabs, formatWhen, getQ
 import { describedBy, field } from "./contentParts";
 import { DisputeForm, RefundRequestForm, toPence, useMoneyRefresh } from "./moneyParts";
 import { CancelForm } from "./AdminOrder";
-import DateField from "./DateField";
 import { AdminStatus } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 
@@ -32,6 +31,9 @@ const SHEETS = { refund: [A.refunds.requestTitle, RefundRequestForm], dispute: [
 // a page at a time. With the "book for a customer" switch an admin books by invoice or payment link (or free, with that
 // switch), as staff do for phone sales; the order opens straight away. Each row's ⋯ menu asks for a refund, records a dispute or
 // cancels the booking with the order page's own forms, by the same rules as its buttons.
+// the ways a date is taught, as the booking form's Date list names them
+const WAY = { classroom: "Classroom", "live-online": "Live online" };
+
 export default function AdminOrders() {
   const me = useAdminAccess();
   const link = useFromLink();
@@ -140,7 +142,7 @@ function BookForm() {
   const refresh = useMoneyRefresh();
   const providers = api.admin.providers.list.useQuery({ tab: "active", limit: 100, sort: "name", dir: "asc" });
   const book = api.admin.orders.book.useMutation();
-  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", startsOn: "", quantity: "1", unit: "", method: "invoice", note: "" });
+  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", cohortId: "", quantity: "1", unit: "", method: "invoice", note: "" });
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState("");
   const ref = useRef(null);
@@ -148,9 +150,15 @@ function BookForm() {
   const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
   // the chosen provider's live courses; picking one fills in its lowest price
   const courses = (options.data ?? []).filter((x) => x.kind === "provider" && x.providerId === v.providerId);
+  // the chosen course's dates that can take a booking (with the places left; a full one isn't offered); none chosen is a
+  // self-paced place or a date to be arranged. The API checks the date again when booking.
+  const dates = api.admin.orders.bookingDates.useQuery({ courseId: Number(v.courseId) }, { enabled: Boolean(v.courseId) });
+  const openDates = (dates.data ?? []).filter((d) => d.placesLeft > 0);
+  const dateLabel = (d) => [formatDate(d.startsOn) + (d.endsOn !== d.startsOn ? ` to ${formatDate(d.endsOn)}` : ""), WAY[d.method] || d.method, d.place, `${d.placesLeft} ${d.placesLeft === 1 ? "place" : "places"} left`].filter(Boolean).join(" · ");
+  const dateHint = !v.courseId ? null : dates.isLoading ? b.datesLoading : openDates.length ? b.dateHint : b.noDates;
   const pickCourse = (id) => {
     const course = courses.find((x) => String(x.id) === id);
-    setV((x) => ({ ...x, courseId: id, unit: x.method === "free" ? "0" : course?.fromPence != null ? (course.fromPence / 100).toFixed(2) : x.unit }));
+    setV((x) => ({ ...x, courseId: id, cohortId: x.courseId === id ? x.cohortId : "", unit: x.method === "free" ? "0" : course?.fromPence != null ? (course.fromPence / 100).toFixed(2) : x.unit }));
   };
   const free = v.method === "free";
   const qty = /^\d+$/.test(v.quantity) ? Number(v.quantity) : 0;
@@ -171,7 +179,7 @@ function BookForm() {
     if (Object.keys(found).length) return focusFirstError(ref.current);
     const course = courses.find((x) => String(x.id) === v.courseId);
     try {
-      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, startsOn: v.startsOn || null, quantity: qty, unitPence: unit, method: v.method, note: v.note.trim() || undefined });
+      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, method: v.method, note: v.note.trim() || undefined });
       await refresh();
       router.push(`/admin/orders/${r.ref}`);
     } catch (err) {
@@ -189,12 +197,16 @@ function BookForm() {
       {field("rt-bk-buyerEmail", <>{b.buyerEmail}<Req /></>, b.buyerEmailHint, errors.buyerEmail, input("buyerEmail", { type: "email", autoComplete: "off", hint: b.buyerEmailHint }))}
       {field("rt-bk-buyerCompany", b.buyerCompany, null, errors.buyerCompany, input("buyerCompany", { type: "text" }))}
       {field("rt-bk-providerId", <>{b.provider}<Req /></>, b.providerHint, errors.providerId, (
-        <FieldSelect id="rt-bk-providerId" label={b.provider} value={v.providerId} onChange={(id) => setV((x) => ({ ...x, providerId: id, courseId: x.providerId === id ? x.courseId : "" }))} options={(providers.data?.providers ?? []).map((p) => ({ value: p.id, label: p.name }))} invalid={Boolean(errors.providerId)} describedBy={describedBy("rt-bk-providerId", b.providerHint, errors.providerId)} />
+        <FieldSelect id="rt-bk-providerId" label={b.provider} value={v.providerId} onChange={(id) => setV((x) => ({ ...x, providerId: id, courseId: x.providerId === id ? x.courseId : "", cohortId: x.providerId === id ? x.cohortId : "" }))} options={(providers.data?.providers ?? []).map((p) => ({ value: p.id, label: p.name }))} invalid={Boolean(errors.providerId)} describedBy={describedBy("rt-bk-providerId", b.providerHint, errors.providerId)} />
       ))}
       {field("rt-bk-courseId", <>{b.course}<Req /></>, v.providerId ? (courses.length ? null : b.noCourses) : b.courseFirst, errors.courseId, (
         <FieldSelect id="rt-bk-courseId" label={b.course} value={v.courseId} onChange={pickCourse} options={courses.map((x) => ({ value: String(x.id), label: x.title }))} disabled={!courses.length} invalid={Boolean(errors.courseId)} describedBy={describedBy("rt-bk-courseId", v.providerId ? (courses.length ? null : b.noCourses) : b.courseFirst, errors.courseId)} />
       ))}
-      {field("rt-bk-startsOn", b.startsOn, null, errors.startsOn, <DateField id="rt-bk-startsOn" clearable value={v.startsOn} onChange={(d) => setV((x) => ({ ...x, startsOn: d }))} />)}
+      {field("rt-bk-cohortId", b.startsOn, dateHint, errors.cohortId, (
+        <FieldSelect id="rt-bk-cohortId" label={b.startsOn} value={v.cohortId} onChange={(id) => setV((x) => ({ ...x, cohortId: id }))} placeholder={b.noDate}
+          options={[{ value: "", label: b.noDate }, ...openDates.map((d) => ({ value: d.id, label: dateLabel(d) }))]} disabled={!v.courseId || !openDates.length}
+          invalid={Boolean(errors.cohortId)} describedBy={describedBy("rt-bk-cohortId", dateHint, errors.cohortId)} />
+      ))}
       <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m, unit: m === "free" ? "0" : x.unit === "0" ? "" : x.unit }))} options={["invoice", "payment_link", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
       <div className="rt-adm-couponform__two">
         {field("rt-bk-quantity", <>{b.quantity}<Req /></>, null, errors.quantity, input("quantity", { type: "text", inputMode: "numeric", className: "rt-adm-num" }))}
