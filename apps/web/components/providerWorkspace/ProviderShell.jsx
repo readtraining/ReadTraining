@@ -14,6 +14,7 @@ import { signOut } from "@/lib/auth/authClient";
 import { actAs } from "@/lib/providerWorkspace";
 import { useMe } from "@/lib/useMe";
 import { useSwitchAccount } from "@/lib/useSwitchAccount";
+import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { SHOW_DEMO } from "@/lib/demo";
@@ -121,7 +122,7 @@ export default function ProviderShell({ current, need = null, title, actions = n
   useEffect(() => {
     if (meName || workspace?.name) actAs({ name: meName, email: meEmail, orgName: workspace?.name });
   }, [meName, meEmail, workspace?.name]);
-  const switchItems = switcher.ready ? [{ group: switcher.title }, ...switcher.entries.filter((e) => !e.current).map((e) => ({ key: e.key, label: e.label, onClick: () => switcher.go(e) }))] : [];
+  const switchItems = switcher.ready ? [{ group: switcher.title }, ...switcher.entries.filter((e) => !e.current).map((e) => ({ key: e.key, svg: <SpaceIcon kind={e.kind} />, label: e.label, onClick: () => switcher.go(e) }))] : [];
   const logOut = async () => {
     if (!confirmLeave()) return; // unsaved edits on the page: ask first, as a link would
     await signOut();
@@ -149,8 +150,8 @@ export default function ProviderShell({ current, need = null, title, actions = n
             </Link>
             {meName && (
               <RowMenu label={meName ? `${initials(meName)}, account menu for ${meName}` : "Account menu"} triggerClass="rt-pws__avatar" trigger={<span className="rt-acc__avatar" aria-hidden="true">{initials(meName)}</span>}
-                head={<><strong title={meName}>{meName}</strong><span title={meEmail}>{meEmail}</span><small title={org || undefined}>{org ? `${roleName} · ${org}` : "Provider account"}</small></>}
-                items={[...pw.accountMenu.filter((x) => access.sees(x.need)).map(({ need, ...x }) => x), ...switchItems, { label: "Log out", onClick: logOut }]} />
+                head={<><strong title={meName}>{meName}</strong><span title={meEmail}>{meEmail}</span><SpaceStatus kind="provider" name={org || "Provider account"} role={roleName} /></>}
+                items={[...pw.accountMenu.filter((x) => access.sees(x.need)).map(({ need, ...x }) => x), ...switchItems, { label: "Sign out", onClick: logOut }]} />
             )}
           </div>
         </div>
@@ -224,7 +225,7 @@ export default function ProviderShell({ current, need = null, title, actions = n
               </div>
             )}
             <Link href="/account" className="rt-adm__link" onClick={(e) => { if (student) { e.preventDefault(); switcher.go(student); } }}>Student account</Link>
-            <button type="button" className="rt-adm__link" onClick={logOut}>Log out</button>
+            <button type="button" className="rt-adm__link" onClick={logOut}>Sign out</button>
           </div>
           <FilterScrollPill scrollRef={sideRef} />
         </nav>

@@ -3,17 +3,20 @@ import { AUTH_ROUTES } from "@/lib/routes";
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import { account } from "@/data/account";
 import { signOut, useAuthUser } from "@/lib/auth/authClient";
 import { useSwitchAccount } from "@/lib/useSwitchAccount";
-import NavIcon from "@/components/admin/navIcons";
+import { useWorkspace } from "@/lib/workspaceContext";
+import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
 
 const initials = (p) => (p.firstName ? `${p.firstName[0]}${p.lastName?.[0] || ""}` : p.email[0]).toUpperCase();
 
 // The header's right-hand side. Signed out: "Log in" and "Sign up", as before. Signed in: the person's initials and first name,
-// opening a menu with their account's pages, Switch account (the identities on this login, from the API) and "Sign out" (closes
+// opening a menu with who they are and the space they are in (the student account, or a business account on its pages: SpaceStatus,
+// as in the admin's and the provider workspace's menus), their account's pages, Switch account (the identities on this login, from
+// the API, each with its space's icon) and "Sign out" (closes
 // on a click outside, Escape, or choosing an item). `mobile`:
 // the mobile menu's row (plain links). While the session is being read nothing is shown, so the buttons never flash.
 export default function HeaderAuth({ mobile = false, pathname = "" }) {
@@ -23,7 +26,11 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
   const [switchOpen, setSwitchOpen] = useState(false); // Switch account opens like a dropdown inside the menu, closed each time
   const boxRef = useRef(null);
   const btnRef = useRef(null);
-  const switcher = useSwitchAccount({ kind: "student" });
+  // the space this page belongs to: a business account's pages, or the student account everywhere else
+  const path = usePathname() || "";
+  const workspace = useWorkspace();
+  const inBusiness = path.startsWith("/business") && Boolean(workspace?.id);
+  const switcher = useSwitchAccount(inBusiness ? { kind: "business", organisationId: workspace.id } : { kind: "student" });
   const provider = switcher.entries.find((e) => e.kind === "provider");
 
   useEffect(() => {
@@ -91,6 +98,9 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
           <div className="rt-hauth__who" title={person.email}>
             {(person.firstName || person.lastName) && <strong>{person.name}</strong>}
             <span>{person.email}</span>
+            {inBusiness
+              ? <SpaceStatus kind="business" name={workspace.name || "Business account"} role={{ owner: "Owner", member: "Member" }[workspace.role]} />
+              : <SpaceStatus kind="student" name="Student account" />}
           </div>
           <ul>
             {account.nav.map((x) => (
@@ -110,7 +120,7 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
                 {switcher.entries.filter((e) => !e.current).map((e) => (
                   <li key={e.key}>
                     <Link href={e.href} onClick={(ev) => { ev.preventDefault(); setOpen(false); switcher.go(e); }}>
-                      {e.kind === "admin" ? <NavIcon name="dashboard" className="rt-menuicon" /> : <i className={`${e.kind === "student" ? "icon-person" : e.kind === "provider" || e.key === "add-provider" ? "icon-online-learning-4" : "icon-friend"} text-14`} aria-hidden="true"></i>}{e.label}
+                      <SpaceIcon kind={e.kind} />{e.label}
                     </Link>
                   </li>
                 ))}
