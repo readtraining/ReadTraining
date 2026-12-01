@@ -104,7 +104,7 @@ function DatesTable({ method, dates, planOf }) {
           )}
         </>
       ) : (
-        <p className="rt-acc__notice -warn">No upcoming {label.toLowerCase()} dates yet, so learners would have nothing to book this way.</p>
+        <p className="rt-acc__notice -warn" role="status">No upcoming {label.toLowerCase()} dates yet, so learners would have nothing to book this way.</p>
       )}
     </div>
   );

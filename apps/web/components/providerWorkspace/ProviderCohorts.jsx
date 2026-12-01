@@ -520,7 +520,7 @@ export function CancelSheet({ cohort, onClose, onDone }) {
           <p className="rt-acc__note">{cohort.courseTitle}, {dayRange(cohort.startsOn, cohort.endsOn)}. Learners can&apos;t book it after this, and it can&apos;t be undone.</p>
           {/* learners already booked: nothing tells or refunds them yet (that comes with the booking emails and payments, Milestone 4) */}
           {cohort.taken > 0 && (
-            <p className="rt-acc__notice -warn">{cohort.taken} {cohort.taken === 1 ? "place is" : "places are"} booked on this cohort. Cancelling doesn&apos;t tell those learners or refund them yet: let them know, and contact us about their refunds.</p>
+            <p className="rt-acc__notice -warn" role="status">{cohort.taken} {cohort.taken === 1 ? "place is" : "places are"} booked on this cohort. Cancelling doesn&apos;t tell those learners or refund them yet: let them know, and contact us about their refunds.</p>
           )}
           <div className="rt-field">
             <label htmlFor="rt-coh-cancel-why">Reason<Req /></label>
@@ -926,7 +926,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
           {booked > 0 ? (
             <section className="rt-pws-coh__booked" aria-labelledby="rt-cf-slots-h">
               <h3 className="rt-pws-coh__h3" id="rt-cf-slots-h">Dates</h3>
-              <p className="rt-acc__notice">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, cancel this cohort and create a new one.</p>
+              <p className="rt-acc__notice" role="status">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, cancel this cohort and create a new one.</p>
               <ol className="rt-pws-coh__bookedlist">
                 {ordered.map(({ s }) => <li key={s.date}><b>{daySpan(s)}</b> {s.from} to {s.to}</li>)}
               </ol>

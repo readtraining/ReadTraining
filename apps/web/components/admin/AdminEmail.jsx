@@ -185,10 +185,10 @@ function Editor({ t, initial, canEdit, when, note, onRestart }) {
           <h2 className="rt-acc__h2" id="rt-adm-em-prev-h">{copy.preview}</h2>
           <p className="rt-acc__note">{copy.previewNote}</p>
           {preview.error && !preview.data ? (
-            <p className="rt-acc__notice">{copy.previewError}</p>
+            <p className="rt-acc__notice" role="status">{copy.previewError}</p>
           ) : preview.data ? (
             <>
-              {preview.error && <p className="rt-acc__notice">{copy.previewError}</p>}
+              {preview.error && <p className="rt-acc__notice" role="status">{copy.previewError}</p>}
               <p className="rt-adm-email__subject"><span>{copy.subjectLabel}</span> {preview.data.subject}</p>
               <iframe className="rt-adm-email__frame" title={`${copy.preview}: ${t.name}`} srcDoc={preview.data.html} sandbox="" />
             </>

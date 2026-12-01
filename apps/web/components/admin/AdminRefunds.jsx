@@ -26,7 +26,7 @@ export function AdminRefunds() {
       <div className="rt-adm-toolbar">
         <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show refunds" />
       </div>
-      <p className="rt-acc__notice">{A.recordOnly}{list.data && ` ${limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}`}</p>
+      <p className="rt-acc__notice" role="status">{A.recordOnly}{list.data && ` ${limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}`}</p>
       {list.error ? (
         <ErrorState onRetry={() => list.refetch()} />
       ) : list.isLoading ? (

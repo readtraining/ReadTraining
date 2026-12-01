@@ -127,13 +127,13 @@ export default function AdminContent() {
         </div>
       )}
 
-      <div className="rt-acc__notice rt-adm-content__status">
+      <div className="rt-acc__notice rt-adm-content__status" role="status">
         <p className="rt-acc__note">{when ? copy.lastChanged.replace("{when}", formatWhen(Date.parse(when.at))).replace("{who}", when.by || "an admin") : <BuiltInNote contentKey={contentKey} />}</p>
         {when && canEdit && <button type="button" className="rt-cd__link" onClick={() => setConfirming(true)}>{copy.reset}</button>}
       </div>
       <History contentKey={contentKey} canEdit={canEdit} onUse={(v) => { setLoaded(v); setSaid(""); }} />
       {here && (
-        <p className="rt-acc__notice">
+        <p className="rt-acc__notice" role="status">
           {copy.history.showing.replace("{when}", formatWhen(Date.parse(here.at)))}{" "}
           <button type="button" className="rt-cd__link" onClick={() => setLoaded(null)}>{copy.history.cancel}</button>
         </p>
@@ -213,7 +213,7 @@ function TrustForm({ value, canEdit }) {
     <form className="rt-acc__card" onSubmit={submit} noValidate ref={ref}>
       <h2 className="rt-acc__h2">{c.title}</h2>
       <p className="rt-acc__note">{c.note}</p>
-      <p className="rt-acc__notice -warn rt-adm-mt">{c.legal}</p>
+      <p className="rt-acc__notice -warn rt-adm-mt" role="status">{c.legal}</p>
       <div className="rt-adm-fees__grid rt-adm-content__grid">
         {Object.entries(c.fields).map(([k, f]) => (
           <React.Fragment key={k}>

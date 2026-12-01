@@ -9,7 +9,6 @@ import { useWorkspace } from "@/lib/workspaceContext";
 import { useFromLink } from "@/lib/backLink";
 
 const copy = pw.accountStatus;
-const ICON = { info: "icon-wall-clock", warning: "icon-edit", critical: "icon-flag", success: "icon-check" };
 // news shown once to each person (seen is saved on their membership, so it is gone on every device after one look)
 const ONCE = new Set(["pending", "approved", "reinstated"]);
 // messages already shown on this visit: moving between pages in the browser keeps the first page's workspace record, which
@@ -43,8 +42,9 @@ export default function ProviderAccountStatus({ place = "page" }) {
   const c = here ? copy[key] : null;
   if (!c || !show || path === "/provider/review") return null;
   return (
-    <section className={`rt-pws-status -${c.tone}`} aria-labelledby="rt-pws-status-h">
-      <span className="rt-pws-status__icon" aria-hidden="true"><i className={`${ICON[c.tone]} text-14`}></i></span>
+    <section className={`rt-pws-status -${c.tone}`} role="status" aria-labelledby="rt-pws-status-h">
+      {/* the tone's tile and glyph (i, !, × or tick) are drawn by the style (ONE ALERT in custom.scss) */}
+      <span className="rt-pws-status__icon" aria-hidden="true"></span>
       <div className="rt-pws-status__body">
         <h2 className="rt-pws-status__title" id="rt-pws-status-h">{c.title}</h2>
         <p className="rt-pws-status__text">{c.text}{c.action && <> <Link href={link(c.action.href)} className="rt-pws-status__link">{c.action.label}<i className="icon-arrow-right text-10" aria-hidden="true"></i></Link></>}</p>

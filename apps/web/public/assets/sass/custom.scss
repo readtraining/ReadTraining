@@ -572,6 +572,18 @@
   --rt-c-success-soft: #F0FDF4;            /* the one light green behind success text (badges, chips) */
   --rt-c-error: var(--color-red-3);        /* inline form errors */
 
+  /* alerts (ONE ALERT: .rt-acc__notice and .rt-pws-status): a white card with a light border, a rounded-square tile in the
+     tone's colour with a white glyph of its own (i, tick, !, ×), and dark text. Each tile colour gives its white glyph at least
+     4.5:1 (the template's orange and amber don't reach 3:1, so warning has its own darker orange). */
+  --rt-alert-info: var(--rt-c-brand);      /* 5.7:1 with white */
+  --rt-alert-success: var(--rt-c-success); /* 5.0:1 */
+  --rt-alert-warning: #C2410C;             /* 5.2:1 */
+  --rt-alert-critical: #B91C1C;            /* 6.5:1 */
+  --rt-alert-on: var(--rt-c-surface);      /* the glyph */
+  --rt-alert-line: var(--rt-c-line);       /* the card's border */
+  --rt-alert-tile: 22px;                   /* an inline note's tile (the status card's: 36px) */
+  --rt-alert-tile-lg: 36px;
+
   /* type: marketing pages use the home scale (--rt-h1-size 52px, --rt-h2-size 44px, above); app pages (account, business,
      admin, provider, dashboards) use this smaller step of the same scale */
   --rt-app-h1: clamp(28px, 3vw, 36px);     /* page title (as .rt-bk__h1) */
@@ -4175,9 +4187,23 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__photoactions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
 .rt-acc__linkbtn { padding: 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .rt-acc__linkbtn:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
-.rt-acc__notice { margin: 0; padding: 12px 14px; border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); font-size: var(--rt-text-sm); color: var(--rt-c-text); }
-.rt-acc__notice.-ok { background: var(--rt-c-success-soft); }
-.rt-acc__notice.-warn { border-left: 3px solid var(--color-orange-6); background: var(--color-orange-7); }
+/* ONE ALERT: every note and status card in the account pages, the provider workspace and the admin. The same anatomy in two
+   sizes: an inline note (.rt-acc__notice: a 22px tile, 14px text) and a status card (.rt-pws-status: a 36px tile, a bold title,
+   a line of text, an optional button on the right). Four tones, each with its own glyph so the meaning never rests on colour:
+   info (plain; i), success (-ok / -success; tick), warning (-warn / -warning; !), critical (-critical; ×). The text stays dark
+   whatever the tone. Passive notes carry role="status"; role="alert" is for an error shown after an action. The inline note's
+   tile is drawn here (::before, its glyph ::after), so every existing note gets it without new markup. */
+.rt-acc__notice, .rt-pws-status { --rt-alert-tone: var(--rt-alert-info); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M12 11v7M12 6.5v.01'/%3E%3C/svg%3E"); }
+:is(.rt-acc__notice.-ok, .rt-acc__notice.-success, .rt-pws-status.-success) { --rt-alert-tone: var(--rt-alert-success); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 12.5 4 4 9-9.5'/%3E%3C/svg%3E"); }
+:is(.rt-acc__notice.-warn, .rt-acc__notice.-warning, .rt-pws-status.-warning) { --rt-alert-tone: var(--rt-alert-warning); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M12 6v7M12 17.5v.01'/%3E%3C/svg%3E"); }
+:is(.rt-acc__notice.-critical, .rt-pws-status.-critical) { --rt-alert-tone: var(--rt-alert-critical); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M7.5 7.5l9 9M16.5 7.5l-9 9'/%3E%3C/svg%3E"); }
+.rt-acc__notice { position: relative; margin: 0; padding: 12px 16px 12px calc(var(--rt-alert-tile) + 26px); border: 1px solid var(--rt-alert-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-text); }
+.rt-acc__notice::before, .rt-acc__notice::after { content: ""; position: absolute; left: 14px; top: var(--rt-alert-top, 12px); width: var(--rt-alert-tile); height: var(--rt-alert-tile); }
+.rt-acc__notice::before { border-radius: 6px; background: var(--rt-alert-tone); }
+.rt-acc__notice::after { background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; }
+/* a link or text button inside a note's sentence reads as part of the line (its 44px box would open the line up) */
+.rt-acc__notice .rt-cd__link { min-height: 0; vertical-align: baseline; }
+@media (forced-colors: active) { .rt-acc__notice::before { border: 1px solid CanvasText; } .rt-acc__notice::after { background: CanvasText; } }
 /* Password: "sign in with Google again" before a first password can be set */
 .rt-acc__reauth { display: grid; justify-items: start; gap: 10px; }
 .rt-acc__reauth > p { margin: 0; }
@@ -5181,14 +5207,11 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
    page), as GOV.UK's notification banner and Polaris / Atlassian banners: an icon in the tone's colour, the title and one
    sentence ending in at most one action as a bold link and, for news shown once, a close button. The tones are the status
    system's (info blue, warning amber, critical red, success green). On a phone the close button sits in the corner. */
-.rt-pws-status { position: relative; display: flex; align-items: center; gap: 14px; margin: 0 0 20px; padding: 14px 16px; border-radius: var(--rt-radius-control); background: var(--rt-adm-info-bg); }
-.rt-pws-status.-warning { background: var(--color-orange-7); }
-.rt-pws-status.-critical { background: var(--color-red-2); }
-.rt-pws-status.-success { background: var(--rt-adm-success-bg); }
-.rt-pws-status__icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--rt-c-surface); color: var(--rt-adm-info); }
-.rt-pws-status.-warning .rt-pws-status__icon { color: var(--rt-adm-warning); }
-.rt-pws-status.-critical .rt-pws-status__icon { color: var(--rt-adm-danger); }
-.rt-pws-status.-success .rt-pws-status__icon { color: var(--rt-adm-success); }
+.rt-pws-status { position: relative; display: flex; align-items: center; gap: 14px; margin: 0 0 20px; padding: 14px 16px; border: 1px solid var(--rt-alert-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
+/* its tile: the tone's glyph (ONE ALERT), drawn on the empty span */
+.rt-pws-status__icon { flex: none; width: var(--rt-alert-tile-lg); height: var(--rt-alert-tile-lg); border-radius: var(--rt-radius-sm); background: var(--rt-alert-tone); }
+.rt-pws-status__icon::after { content: ""; display: block; width: 100%; height: 100%; background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 20px 20px no-repeat; mask: var(--rt-alert-glyph) center / 20px 20px no-repeat; }
+@media (forced-colors: active) { .rt-pws-status__icon { border: 1px solid CanvasText; } .rt-pws-status__icon::after { background: CanvasText; } }
 .rt-pws-status__body { flex: 1 1 auto; min-width: 0; }
 /* an admin editing a provider's work from the admin (StaffEdit): one slim line, whose work, Finish */
 .rt-pws-staff { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; margin: 0 0 16px; padding: 4px 4px 4px 14px; border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); font-size: var(--rt-text-sm); color: var(--rt-c-text); }
@@ -5204,13 +5227,13 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-pws-status__link { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; color: var(--rt-c-text) !important; }
 @media (hover: hover) and (pointer: fine) { .rt-pws-status__link:hover { text-decoration-thickness: 2px; } }
 .rt-pws-status__close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -6px -8px -6px 0; padding: 0; border: 0; border-radius: var(--rt-radius-sm); background: transparent; color: var(--rt-c-muted); cursor: pointer; }.rt-pws-status__close:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 0; }
-@media (hover: hover) and (pointer: fine) { .rt-pws-status__close:hover { background: var(--rt-c-surface); } }
+@media (hover: hover) and (pointer: fine) { .rt-pws-status__close:hover { background: var(--rt-c-soft); } }
 @media (max-width: 575px) {
   .rt-pws-status { flex-wrap: wrap; align-items: flex-start; }
   .rt-pws-status:has(.rt-pws-status__close) { padding-right: 52px; }
-  .rt-pws-status__body { flex-basis: calc(100% - 46px); }
+  .rt-pws-status__body { flex-basis: calc(100% - var(--rt-alert-tile-lg) - 14px); }
   .rt-pws-status__close { position: absolute; top: 4px; right: 4px; margin: 0; }
-  .rt-pws-status > .button { margin-left: 46px; } /* the payout banner's button, under its words */
+  .rt-pws-status > .button { margin-left: calc(var(--rt-alert-tile-lg) + 14px); } /* the payout banner's button, under its words */
 }
 
 /* Account review (/provider/review, ProviderReview): the status and progress, our team's message, where each change is made,
@@ -6541,6 +6564,8 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-coh__novenue p { flex: 1 1 200px; margin: 0; }
 .rt-pws-coh__novenue > button { flex: none; }
 .rt-pws-coh__novenue > :not(p, button) { flex: 1 1 100%; }
+/* its words sit centred beside the Add a venue button: the alert's tile lines up with them (on a phone the button goes under) */
+@media (min-width: 576px) { .rt-pws-coh__novenue { --rt-alert-top: 19px; } }
 .rt-pws-coh__added { margin: 0; color: var(--rt-c-success); font-weight: 600; }
 .rt-pws-venueform { padding: 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
 .rt-pws-venueform__actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -8039,12 +8064,6 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, .rt-adm--platform .rt-datefield:not(.-compact) .rt-datefield__btn { height: 44px; }
 .rt-adm--platform .rt-adm-inline .button { height: 44px; } /* a Save next to a field matches the field */
 /* one notice in the admin: the same padding and radius, a left accent in its own colour and its icon (information, warning, done) */
-.rt-adm--platform .rt-acc__notice { position: relative; padding: 12px 16px 12px 44px; border-left: 3px solid var(--rt-c-brand); }
-.rt-adm--platform .rt-acc__notice::before { content: ""; position: absolute; left: 16px; top: 13px; width: 18px; height: 18px; background: var(--rt-c-brand); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 7.5v.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 7.5v.01'/%3E%3C/svg%3E") center / contain no-repeat; }
-.rt-adm--platform .rt-acc__notice.-warn { border-left-color: var(--color-orange-6); }
-.rt-adm--platform .rt-acc__notice.-warn::before { background: var(--color-orange-6); -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20z'/%3E%3Cpath d='M12 10v4M12 17v.01'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20z'/%3E%3Cpath d='M12 10v4M12 17v.01'/%3E%3C/svg%3E"); }
-.rt-adm--platform .rt-acc__notice.-ok { border-left-color: var(--rt-c-success); }
-.rt-adm--platform .rt-acc__notice.-ok::before { background: var(--rt-c-success); -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12 3 3 5-6'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12 3 3 5-6'/%3E%3C/svg%3E"); }
 /* a heading between two cards (Payouts: Payout runs) */
 .rt-adm--platform .rt-adm-sectionh { margin: 12px 0 0; }
 

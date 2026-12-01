@@ -65,7 +65,7 @@ export function TeamTrainingForm({ value, canEdit }) {
       <div className="rt-acc__card">
         <h2 className="rt-acc__h2">{c.title}</h2>
         <p className="rt-acc__note">{c.note}</p>
-        <p className="rt-acc__notice -warn rt-adm-mt">{c.legal}</p>
+        <p className="rt-acc__notice -warn rt-adm-mt" role="status">{c.legal}</p>
         {field("rt-adm-tt-title", <>{c.heading}<Req /></>, "", errors.title, (
           <input id="rt-adm-tt-title" type="text" maxLength={120} value={v.title} readOnly={!canEdit} onChange={set("title")} aria-invalid={errors.title ? true : undefined} aria-describedby={describedBy("rt-adm-tt-title", "", errors.title)} />
         ))}
