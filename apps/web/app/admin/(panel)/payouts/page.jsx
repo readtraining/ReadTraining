@@ -9,7 +9,7 @@ export const metadata = pageMetadata({ title: `${A.payouts.title} | ${A.title}`,
 
 export default function Page() {
   return (
-    <AdminShell current="payouts" title={A.payouts.title} lead={A.payouts.lead}>
+    <AdminShell current="payouts" title={A.payouts.title}>
       <AdminPayouts />
     </AdminShell>
   );

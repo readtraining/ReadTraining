@@ -8,11 +8,10 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import { formatPrice } from "@/lib/format";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import Toast from "@/components/courses/Toast";
-import { COHORT_TONE, Choice, Loading, ORDER_TONE, Pill, RowMenu, formatWhen } from "./providerParts";
+import { Choice, COHORT_TONE, Empty, Loading, ORDER_TONE, Pill, RowMenu, formatWhen } from "./providerParts";
 import { Seats, dayRange } from "./ProviderCohorts";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { methodName } from "@/lib/taxonomy";
-import { EmptyState } from "@/components/states/States";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
 import DateField from "@/components/admin/DateField";
@@ -78,7 +77,7 @@ export default function ProviderCohort({ cohortId }) {
   const k = data.byId.cohort[cohortId];
   if (!k) {
     return (
-      <EmptyState title="This cohort was not found." text="It may have been removed." action={{ href: "/provider/cohorts", label: "All cohorts" }} />
+      <Empty title="This cohort was not found" text="It may have been removed." action={{ href: "/provider/cohorts", label: "All cohorts" }} />
     );
   }
 
@@ -251,7 +250,7 @@ export default function ProviderCohort({ cohortId }) {
                               </button>
                             )}
                             <RowMenu label={`Actions for ${name}`} items={[
-                              ...(may.records ? [{ label: "Edit Details", onClick: () => setDetails(e) }] : []),
+                              ...(may.records ? [{ label: "Edit details", onClick: () => setDetails(e) }] : []),
                               ...(may.records && st !== "cancelled" && !k.cancelled ? [{ label: "Reschedule", onClick: () => setMoving(e) }, { label: "Resit", onClick: () => setResit(e) }] : []),
                               ...(may.records ? [{ label: "Notes", onClick: () => setNotes(e) }] : []),
                               { label: "Timeline", onClick: () => setTimeline(e) },
@@ -292,7 +291,7 @@ export default function ProviderCohort({ cohortId }) {
               </tbody>
             </table>
         ) : (
-          <EmptyState inCard title="No students yet." text="Bookings from ReadTraining, your website and your own orders appear here." />
+          <Empty inCard title="No students yet" text="Bookings from ReadTraining, your website and your own orders appear here." />
         )}
       </section>
 

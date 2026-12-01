@@ -105,7 +105,7 @@ export default function AdminCertificates() {
             </tbody>
           </table>
         </div>
-      ) : <Empty kind="none" title="No certificates match." />}
+      ) : <Empty kind="none" title="No certificates match" />}
 
       <Sheet open={Boolean(revoking)} onClose={() => setRevoking(null)} title={copy.revokeTitle} closeLabel="Close">
         {revoking && (

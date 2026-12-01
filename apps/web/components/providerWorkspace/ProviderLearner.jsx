@@ -5,10 +5,9 @@ import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
 import { learnerName, timeRange, useProvider, editorHref } from "@/lib/providerWorkspace";
 import { useFromLink } from "@/lib/backLink";
-import { CanLink, Loading, ORDER_TONE, Pill, RowMenu, Stats } from "./providerParts";
+import { CanLink, Empty, Loading, ORDER_TONE, Pill, RowMenu, Stats } from "./providerParts";
 import { dayRange } from "./ProviderCohorts";
 import { money } from "./charts";
-import { EmptyState } from "@/components/states/States";
 
 // Student profile: details (name, phone, town, email) and its booking cards (course, dates and times, venue's full address,
 // booking reference, order number and status, View cohort / Order details), in our layout: a header with the learner's numbers,
@@ -24,7 +23,7 @@ export default function ProviderLearner({ learnerId }) {
   const link = useFromLink();
   if (!data) return <Loading detail />;
   const l = data.byId.learner[learnerId];
-  if (!l) return <EmptyState title="This learner was not found." action={{ href: "/provider/learners", label: "Back to learners" }} />;
+  if (!l) return <Empty title="This learner was not found" action={{ href: "/provider/learners", label: "Back to learners" }} />;
 
   const orderOf = (ref) => data.orders.find((o) => o.ref === ref);
   const list = data.enrolments.filter((e) => e.learnerId === l.id).sort((a, b) => (orderOf(b.orderRef)?.at || 0) - (orderOf(a.orderRef)?.at || 0));

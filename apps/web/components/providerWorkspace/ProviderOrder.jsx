@@ -8,13 +8,12 @@ import { formatPrice } from "@/lib/format";
 import { focusFirstError } from "@/lib/focusFirstError";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import Toast from "@/components/courses/Toast";
-import { Choice, Loading, ORDER_TONE, Pill, RowMenu, formatDay, formatWhen } from "./providerParts";
+import { Choice, Empty, Loading, ORDER_TONE, Pill, RowMenu, formatDay, formatWhen } from "./providerParts";
 import { formatOrderDay } from "./moneyParts";
 import { dayRange } from "./ProviderCohorts";
 import { MoveSheet, ResitSheet, bookingPlan, cohortChoices } from "./ProviderCohort";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { methodName } from "@/lib/taxonomy";
-import { EmptyState } from "@/components/states/States";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
 import DateField from "@/components/admin/DateField";
@@ -49,7 +48,7 @@ export default function ProviderOrder({ reference }) {
   if (!data) return <Loading detail />;
   const o = data.orders.find((x) => x.ref === reference);
   if (!o) {
-    return <EmptyState title={`Order ${reference} was not found.`} action={{ href: "/provider/orders", label: "Back to orders" }} />;
+    return <Empty title={`Order ${reference} was not found.`} action={{ href: "/provider/orders", label: "Back to orders" }} />;
   }
 
   const m = o.money;

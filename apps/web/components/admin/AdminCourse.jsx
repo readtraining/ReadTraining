@@ -78,8 +78,8 @@ export default function AdminCourse({ id }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c?.id]);
 
-  if (!courseId || query.error?.data?.code === "NOT_FOUND") return <Empty kind="missing" title="This course was not found." action={{ href: "/admin/catalogue", label: d.back }} />;
-  if (query.isError) return <ErrorState title="We couldn't load this course." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (!courseId || query.error?.data?.code === "NOT_FOUND") return <Empty kind="missing" title="This course was not found" action={{ href: "/admin/catalogue", label: d.back }} />;
+  if (query.isError) return <ErrorState title="We couldn't load this course" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!c) return <DetailSkeleton />;
 
   const shared = c.kind === "shared";

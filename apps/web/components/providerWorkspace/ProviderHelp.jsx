@@ -1,9 +1,10 @@
 "use client";
 
+import { Empty } from "./providerParts";
+
 import React, { useState } from "react";
 import Link from "next/link";
 import { getHelpSearchIndex, getHelpTopic } from "@/lib/help";
-import { EmptyState } from "@/components/states/States";
 import { topBar } from "@/data/home";
 
 // Help: three ways to get help (how-to guides, help and support, contact) in our layout: a search across every help
@@ -38,7 +39,7 @@ export default function ProviderHelp() {
                 <li key={a.href}><Link href={a.href}><b>{a.title}</b><small>{a.topic} · {a.summary}</small><i className="icon-arrow-right text-12" aria-hidden="true"></i></Link></li>
               ))}
             </ul>
-          ) : <EmptyState inCard title={`No articles match “${q.trim()}”.`} action={{ href: "/contact-us", label: "Ask our provider team" }} />
+          ) : <Empty inCard icon="search" title={`No articles match “${q.trim()}”.`} action={{ href: "/contact-us", label: "Ask our provider team" }} />
         )}
       </section>
 

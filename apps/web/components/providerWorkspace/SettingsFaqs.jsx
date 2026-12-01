@@ -3,12 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import TextArea from "@/components/forms/TextArea";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
-import { Loading } from "./providerParts";
+import { Empty, Loading } from "./providerParts";
 import { Confirm, Req } from "./settingsForm";
 
 const MOST = 20;
@@ -79,7 +79,7 @@ function FaqsList({ initial, locked, say }) {
             </li>
           ))}
         </ul>
-      ) : <EmptyState inCard title="No FAQs yet" />}
+      ) : <Empty inCard title="No FAQs yet" />}
       {error && <p className="rt-q__err" role="alert">{error}</p>}
       <FaqSheet open={editing !== undefined} onClose={() => setEditing(undefined)} faq={typeof editing === "number" ? faqs[editing] : null} busy={busy} onSave={async (f) => {
         const isNew = typeof editing !== "number";

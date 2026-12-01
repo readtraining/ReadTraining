@@ -59,7 +59,7 @@ export default function AdminJobs() {
             </tbody>
           </table>
         </div>
-      ) : <Empty kind="none" title="No candidates match." />)}
+      ) : <Empty kind="none" title="No candidates match" />)}
 
       {tab === "roles" && (
         <div className="rt-acc__card rt-biz__tablecard">
