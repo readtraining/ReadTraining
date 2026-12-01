@@ -11,7 +11,6 @@ export const pw = {
   // our team checks it at approval. It never decides where a course is listed (its topic does).
   compliance: {
     legend: "Course type",
-    hint: "Our team checks this before the course goes live. It doesn't change where your course is listed.",
     sharedHint: "Shown on this page as Compliance training. At approval, a provider's answer for a course on it is checked against this one.",
     error: "Choose whether this is a compliance course.",
     options: [
@@ -215,7 +214,7 @@ export const pw = {
   },
   courseStatuses: { draft: "Draft", pending: "In review", changes: "Changes requested", live: "Live", paused: "Paused" },
   // the Courses list on a status tab with none
-  noCourses: { draft: "No drafts.", pending: "No courses in review.", changes: "No courses waiting for changes.", live: "No live courses yet.", paused: "No paused courses." },
+  noCourses: { draft: "No drafts", pending: "No courses in review", changes: "No courses waiting for changes", live: "No live courses yet", paused: "No paused courses" },
 
   // the question that chooses one (New course and the editor's Learning options step)
   modelQuestion: {

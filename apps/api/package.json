@@ -20,6 +20,7 @@
     "clean:dev": "tsx --env-file-if-exists=../../.env src/scripts/clean-dev.mts",
     "remove:test-content": "tsx --env-file-if-exists=../../.env src/scripts/remove-test-content.mts",
     "cleanup:media": "tsx --env-file-if-exists=../../.env src/scripts/cleanup-media.mts",
+    "tidy:towns": "tsx --env-file-if-exists=../../.env src/scripts/tidy-towns.mts",
     "prelaunch:clean": "tsx --env-file-if-exists=../../.env src/scripts/prelaunch-clean.mts"
   },
   "dependencies": {

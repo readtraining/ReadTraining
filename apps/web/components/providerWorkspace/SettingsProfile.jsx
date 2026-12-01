@@ -11,12 +11,13 @@ import { useProviderAccess } from "@/lib/providerAccess";
 import { getSupabase } from "@/lib/supabase/client";
 import { errorsFrom, errorText } from "@/lib/useMe";
 import { focusFirstError } from "@/lib/focusFirstError";
-import { Pill, RowMenu, Search } from "./providerParts";
+import { Empty, Pill, RowMenu, Search } from "./providerParts";
 import { Confirm, Counter, Field, FormatBox, aria, isUrlOn } from "./settingsForm";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
 import { acceptFor, hintFor, prepareImage, whenLoaded } from "@/lib/images";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import { Loading } from "./providerParts";
+import { HeaderAction } from "@/components/admin/adminParts";
 
 // Settings tabs that use the API: provider information (the name while under review, headline, biography, town, social links), the logo, the terms learners
 // see before they book, and the venues used by classroom dates. Every change shows on the public profile and course pages at once.
@@ -29,7 +30,7 @@ const useProfile = () => {
 // shows a loading or error state until the profile is in, then the tab with it
 function WithProfile({ children }) {
   const q = useProfile();
-  if (q.isError) return <ErrorState title="We couldn't load your settings." text="Check your connection, then try again." onRetry={() => q.refetch()} />;
+  if (q.isError) return <ErrorState title="We couldn't load your settings" text="Check your connection, then try again." onRetry={() => q.refetch()} />;
   if (!q.data) return <Loading rows={2} />;
   return children(q.data);
 }
@@ -108,12 +109,16 @@ function InfoForm({ profile, say }) {
 
   return (
     <form className="rt-acc__card rt-q__form rt-pws-set__form" onSubmit={submit} noValidate ref={formRef}>
-      <Field required id="rt-set-name" label="Company or instructor name" hint={canRename || staff ? "Learners see this name." : "Learners see this name. The account owner or an admin can change it."} error={errors.name} count={canRename && <Counter value={f.name} max={100} />}>
-        <input {...aria("rt-set-name", errors.name, true)} type="text" maxLength={100} autoComplete="organization" value={f.name} onChange={set("name")} disabled={!canRename} />
-      </Field>
-      <Field required id="rt-set-headline" label="Headline" error={errors.headline} count={<Counter value={f.headline} max={120} />}>
-        <input {...aria("rt-set-headline", errors.headline)} type="text" maxLength={120} autoComplete="off" value={f.headline} onChange={set("headline")} disabled={locked} />
-      </Field>
+      {/* name and headline side by side (one under the other on phones), lined up on their boxes; the name's note only for
+          someone who can't rename it, saying who can */}
+      <div className="rt-pws-set__grid -two">
+        <Field required id="rt-set-name" label="Company or instructor name" hint={canRename || staff ? undefined : "The account owner or an admin can change it."} error={errors.name} count={<Counter value={f.name} max={100} />}>
+          <input {...aria("rt-set-name", errors.name, !canRename && !staff)} type="text" maxLength={100} autoComplete="organization" value={f.name} onChange={set("name")} disabled={!canRename} />
+        </Field>
+        <Field required id="rt-set-headline" label="Headline" error={errors.headline} count={<Counter value={f.headline} max={120} />}>
+          <input {...aria("rt-set-headline", errors.headline)} type="text" maxLength={120} autoComplete="off" value={f.headline} onChange={set("headline")} disabled={locked} />
+        </Field>
+      </div>
       <Field required id="rt-set-bio" label="Biography" hint="Who you are, where you train and what makes your courses good. Bold words and bullet points show formatted on your public profile." error={errors.bio} count={<Counter value={f.bio} max={5000} />}>
         <FormatBox {...aria("rt-set-bio", errors.bio, true)} label="the biography" rows={6} maxLength={5000} autoComplete="off" value={f.bio} onChange={(bio) => { setF((x) => ({ ...x, bio })); setErrors((x) => ({ ...x, bio: "" })); }} disabled={locked} />
       </Field>
@@ -122,9 +127,10 @@ function InfoForm({ profile, say }) {
       </Field>
       <fieldset className="rt-pws-set__group">
         <legend>Social media</legend>
-        <div className="rt-pws-set__grid">
+        {/* each network's name beside its box, so the group is short and every address still shows in full */}
+        <div className="rt-pws-set__grid -rows">
           {SOCIAL.map((x) => (
-            <Field key={x.key} id={`rt-set-${x.key}`} label={x.label} error={errors[x.key]}>
+            <Field key={x.key} id={`rt-set-${x.key}`} label={x.label} error={errors[x.key]} className="rt-pws-set__row">
               <input {...aria(`rt-set-${x.key}`, errors[x.key])} type="url" inputMode="url" autoComplete="url" placeholder={x.example} value={f[x.key]} onChange={set(x.key)} disabled={locked} />
             </Field>
           ))}
@@ -214,9 +220,11 @@ function LogoForm({ profile, say }) {
   };
 
   return (
-    <div className="rt-acc__card rt-q__form rt-pws-set__form" aria-busy={busy || undefined}>
+    // "Logo" is the group's title, not a label for the hidden file picker (a label there opened the picker when its word was clicked);
+    // the Upload / Change logo button opens it
+    <div className="rt-acc__card rt-q__form rt-pws-set__form" role="group" aria-labelledby="rt-set-logo-t" aria-busy={busy || undefined}>
       <div className="rt-field">
-        <label htmlFor="rt-set-logo">Logo</label>
+        <span id="rt-set-logo-t">Logo</span>
       </div>
       {error && <p className="rt-q__err" id="rt-set-logo-e" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
       <div className="rt-pws-set__logo">
@@ -229,10 +237,10 @@ function LogoForm({ profile, say }) {
             <div className="rt-pws-set__actions">
               <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => fileRef.current?.click()} disabled={busy}>{busy && !removeLogo.isPending ? "Uploading…" : logoUrl ? "Change logo" : "Upload logo"}</button>
               {/* not while a new logo is uploading */}
-              {logoUrl && !(busy && !removeLogo.isPending) && <button type="button" className="button -sm -outline-red-3 text-red-3" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined}>{removeLogo.isPending ? "Removing…" : "Remove logo"}</button>}
+              {logoUrl && !(busy && !removeLogo.isPending) && <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined} aria-label={removeLogo.isPending ? "Removing logo" : "Remove logo"} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>}
             </div>
           )}
-          {!locked && <p className="rt-field__hint">{hintFor("logo")} It is saved as soon as you choose it.</p>}
+          {!locked && <p className="rt-field__hint">{hintFor("logo")}</p>}
         </div>
       </div>
       <Confirm danger open={asking} onClose={() => setAsking(false)} title="Remove your logo?" text="It comes off your public profile and course pages, and your initials show instead. You can upload a logo again at any time." confirmLabel="Remove logo" onConfirm={remove} />
@@ -338,19 +346,17 @@ export function VenuesTab({ say }) {
   const edit = can("provider.venues.edit");
   const refresh = () => utils.provider.venues.list.invalidate({ organisationId });
 
-  if (query.isError) return <ErrorState title="We couldn't load your venues." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (query.isError) return <ErrorState title="We couldn't load your venues" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!query.data) return <Loading rows={2} />;
   const venues = query.data;
   const shown = venues.filter((v) => venueMatches(v, q));
 
   return (
     <div className="rt-acc__stack">
-      <div className="rt-adm-toolbar">
-        {venues.length > 0 && <Search value={q} onChange={setQ} label="Search venues" />}
-        {edit && <div className="rt-adm-toolbar__end"><button type="button" className="button -md -purple-1 text-white" onClick={() => setEditing(null)}>Add venue</button></div>}
-      </div>
+      {edit && <HeaderAction><button type="button" className="button -md -purple-1 text-white" onClick={() => setEditing(null)}>Add venue</button></HeaderAction>}
+      {venues.length > 0 && <div className="rt-adm-toolbar"><Search value={q} onChange={setQ} label="Search venues" /></div>}
       {venues.length && !shown.length ? (
-        <EmptyState title="No venues match your search." action={{ label: "Clear search", onClick: () => setQ("") }} />
+        <Empty icon="search" title="No venues match your search" action={{ label: "Clear search", onClick: () => setQ("") }} />
       ) : venues.length ? (
         <div className="rt-acc__card">
           <ul className="rt-adm-list">
@@ -375,7 +381,7 @@ export function VenuesTab({ say }) {
             ))}
           </ul>
         </div>
-      ) : <EmptyState title="No venues yet" text="Add the places you run classroom courses. Each classroom date picks one." action={edit ? { label: "Add venue", onClick: () => setEditing(null) } : null} />}
+      ) : <Empty title="No venues yet" text="Add the places you run classroom courses. Each classroom date picks one." action={edit ? { label: "Add venue", onClick: () => setEditing(null) } : null} />}
 
       <VenueSheet open={editing !== undefined} venue={editing || null} onClose={() => setEditing(undefined)} onSaved={(r, isNew) => { setEditing(undefined); refresh(); say(r.located ? (isNew ? "Venue added" : "Venue saved") : r.unchecked ? "Venue saved. We couldn't check its town just now; we'll try again." : "Venue saved, but we couldn't find its postcode on the map"); }} />
       <Confirm open={Boolean(archiving)} onClose={() => setArchiving(null)} title="Archive this venue?" text={archiving ? `It won't be offered for new dates; dates already there keep it. You can restore it any time.${archiving.upcoming ? " Turn off bookings on its upcoming dates first." : ""}` : ""} confirmLabel={setActive.isPending ? "Archiving…" : "Archive venue"} busy={setActive.isPending} onConfirm={() => toggleActive(archiving)} />

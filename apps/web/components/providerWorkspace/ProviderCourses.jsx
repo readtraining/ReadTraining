@@ -9,11 +9,11 @@ import { api } from "@/lib/trpc/react";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { errorText } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
-import { COURSE_TONE, Pill, RowMenu, Search, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
+import { COURSE_TONE, Empty, Pill, RowMenu, Search, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { ColWidths, SortTh, useSort } from "@/components/admin/adminParts";
 import { categoryName, categoryOptions, methodName, subcategoryName } from "@/lib/taxonomy";
 import { isDatedMethod, waysLabel, waysOf } from "@/lib/courseModes";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import Toast from "@/components/courses/Toast";
 import { useNewCourse } from "./NewCourse";
@@ -83,8 +83,8 @@ export default function ProviderCourses() {
     }
   }, []);
 
-  if (!can("provider.courses.view")) return <EmptyState title="Courses aren't part of your role" text="Ask your provider's owner or an admin if you need to see the courses." />;
-  if (query.isError) return <ErrorState title="We couldn't load your courses." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (!can("provider.courses.view")) return <Empty title="Courses aren't part of your role" text="Ask your provider's owner or an admin if you need to see the courses." />;
+  if (query.isError) return <ErrorState title="We couldn't load your courses" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!courses) return <CoursesSkeleton />;
   if (!courses.length) {
     // not approved yet: say when courses can be added, and where the application is (the message after deleting the last course
@@ -92,8 +92,8 @@ export default function ProviderCourses() {
     return (
       <>
         {waiting
-          ? <EmptyState title="No courses yet" text={pw.notApproved.text} action={pw.notApproved.action} />
-          : <EmptyState title="No courses yet" text="Create your first course: describe it, add its dates and send it to us for approval." action={can("provider.courses.edit") && !staff ? { label: "New course", onClick: newCourse } : null} />}
+          ? <Empty title="No courses yet" text={pw.notApproved.text} action={pw.notApproved.action} />
+          : <Empty title="No courses yet" text="Create your first course: describe it, add its dates and send it to us for approval." action={can("provider.courses.edit") && !staff ? { label: "New course", onClick: newCourse } : null} />}
         <Toast toast={toast} onDone={() => setToast(null)} />
       </>
     );
@@ -161,10 +161,11 @@ export default function ProviderCourses() {
     if (c.status === "changes") return c.statusNote ? `“${c.statusNote.split("\n")[0]}”` : "";
     return c.status === "live" && c.pendingChange ? "Edits in review" : "";
   };
-  // a course with dates: its next one; one taught only self-paced has none (learners start any time); a live one with none says so
+  // a course with dates: its next one still to start; one taught only self-paced has none (learners start any time); any other
+  // without one says so in the same words, whatever its status
   const dates = (c) => {
     if (!waysOf(c).some(isDatedMethod)) return <span className="rt-cx-muted">Any time</span>;
-    if (!c.nextDate) return <span className="rt-cx-muted">{c.status === "live" ? "No dates yet" : "—"}</span>;
+    if (!c.nextDate) return <span className="rt-cx-muted">No upcoming dates</span>;
     return dayLabel(c.nextDate);
   };
   const rows = sorter.apply(list, {
@@ -196,7 +197,7 @@ export default function ProviderCourses() {
 
         {list.length ? (
           <table className="rt-cx-table">
-            <ColWidths widths={["50%", "14.5%", "15%", null, "80px"]} />
+            <ColWidths widths={[null, "10.1%", "13.3%", "12.2%", "80px"]} />
             <thead>
               <tr>
                 <SortTh label="Course" col="title" sorter={sorter} />
@@ -236,18 +237,9 @@ export default function ProviderCourses() {
           </table>
         ) : (
           filtered
-            ? <EmptyState inCard title="No courses match." text="Try another search or clear the filters." action={{ label: "Clear filters", onClick: reset }} />
-            : <EmptyState inCard title={pw.noCourses[f.status] || "No courses here yet."} />
+            ? <Empty icon="search" inCard title="No courses match" text="Try another search or clear the filters." action={{ label: "Clear filters", onClick: reset }} />
+            : <Empty inCard title={pw.noCourses[f.status] || "No courses here yet"} />
         )}
-      </section>
-
-      <section className="rt-cl-promo" aria-labelledby="rt-pws-cm-h">
-        <span className="rt-cl-promo__icon" aria-hidden="true"><i className="icon-bar-chart-2 text-20"></i></span>
-        <div>
-          <h2 className="rt-cl-promo__title" id="rt-pws-cm-h">Let us help you increase sales</h2>
-          <p className="rt-acc__note">Book a free consultation with our sales and marketing team.</p>
-        </div>
-        <Link href="/contact-us" className="button -sm -outline-purple-1 text-purple-1">Schedule meeting</Link>
       </section>
 
       <CohortForm open={cohortFor.open} onClose={() => setCohortFor((x) => ({ ...x, open: false }))} suggestCourseId={cohortFor.courseId}
