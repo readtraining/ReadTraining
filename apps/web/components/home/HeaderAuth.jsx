@@ -98,7 +98,9 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
           <div className="rt-hauth__who" title={person.email}>
             {(person.firstName || person.lastName) && <strong>{person.name}</strong>}
             <span>{person.email}</span>
-            {inBusiness ? <SpaceStatus kind="business" name={workspace.name || "Business account"} role="Business account" /> : <SpaceStatus kind="student" name="Student account" role="Learner" />}
+            {inBusiness
+              ? <SpaceStatus kind="business" name={workspace.name || "Business account"} role={{ owner: "Owner", member: "Member" }[workspace.role]} />
+              : <SpaceStatus kind="student" name="Student account" />}
           </div>
           <ul>
             {account.nav.map((x) => (

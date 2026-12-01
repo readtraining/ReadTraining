@@ -4,11 +4,12 @@ import NavIcon from "@/components/admin/navIcons";
 // Which space a login is in (the admin panel, a provider workspace, a business account or the student account), shown the same
 // way in every avatar menu: the status at the top of the menu (SpaceStatus) and the icon on each Switch account row (SpaceIcon).
 // Each space has its own colour (the --rt-space-* tokens in custom.scss) and icon (components/admin/navIcons), from this one map,
-// so the status and the rows always match.
+// so the status and the rows always match. `label` is read out only (the icon and colour show it): "Admin panel, Super admin,
+// current account".
 export const SPACES = {
   admin: { label: "Admin", icon: "dashboard" },
   provider: { label: "Provider", icon: "providers" },
-  business: { label: "Business", icon: "businesses" },
+  business: { label: "Business account", icon: "businesses" },
   student: { label: "Student", icon: "student" },
 };
 
@@ -30,18 +31,21 @@ export function SpaceIcon({ kind, size = "sm" }) {
   );
 }
 
-/** The space you are in, at the top of the avatar menu: its icon, ADMIN / PROVIDER / BUSINESS / STUDENT, its name and your role. */
+/**
+ * The space you are in, at the top of the avatar menu, said once: its icon, its name and, when it has one, your role there under
+ * it ("Admin panel" / "Super admin", "as" / "Owner"); the student account has no role line. One compact row on the space's tint
+ * marks it as the current one.
+ */
 export default function SpaceStatus({ kind, name, role }) {
-  const space = SPACES[kind];
-  if (!space) return null;
+  if (!SPACES[kind]) return null;
   return (
     <span className={`rt-space-status -${kind}`}>
       <SpaceIcon kind={kind} size="md" />
       <span className="rt-space-status__text">
-        <span className="rt-space-status__kind">{space.label}<span className="rt-sr"> account, you are here:</span></span>
         <strong className="rt-space-status__name" title={name}>{name}</strong>
         {role && <span className="rt-space-status__role" title={role}>{role}</span>}
       </span>
+      <span className="rt-sr">, current account</span>
     </span>
   );
 }
