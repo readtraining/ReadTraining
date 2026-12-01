@@ -126,17 +126,27 @@ export function BusinessSection({ business, course }) {
   );
 }
 
-// The steps (a numbered list in the card, with a tip under it), what it costs (the course table, worked out from the live prices)
-// and the careers it leads to.
-export function LicenceSection({ licence, costs, careers, course }) {
-  const fee = costs?.licenceFee?.amount ?? 0;
-  const aid = costs?.firstAid?.from ?? 0;
-  const prices = course.sessions.map((s) => s.price);
+/**
+ * A cost table's figures from the live prices (pounds): `prices` the page's dates' prices, `aid` the first aid row's (0 without
+ * one), `fee` the licence fee's (0 without one). `low`: the cheapest date (null with no dates: the table then has no course row
+ * and no total); `total`: "about £X", or "about £X to £Y" from the cheapest date with the fee to the dearest with first aid and
+ * the fee, rounded to £5. The course page and the editor's cost table both use it, so they say the same.
+ */
+export function costTotal({ prices, aid = 0, fee = 0 }) {
   const low = prices.length ? Math.min(...prices) : null;
   const high = prices.length ? Math.max(...prices) : null;
   const pounds = (n) => formatPrice(Math.round(n / 5) * 5).replace(/\.00$/, "");
   // one figure when every date costs the same and there is nothing else to add
   const total = low == null ? null : pounds(low + fee) === pounds(high + aid + fee) ? `about ${pounds(low + fee)}` : `about ${pounds(low + fee)} to ${pounds(high + aid + fee)}`;
+  return { low, high, total };
+}
+
+// The steps (a numbered list in the card, with a tip under it), what it costs (the course table, worked out from the live prices)
+// and the careers it leads to.
+export function LicenceSection({ licence, costs, careers, course }) {
+  const fee = costs?.licenceFee?.amount ?? 0;
+  const aid = costs?.firstAid?.from ?? 0;
+  const { low, total } = costTotal({ prices: course.sessions.map((s) => s.price), aid, fee });
   return (
     <>
       {licence?.steps?.length > 0 && (

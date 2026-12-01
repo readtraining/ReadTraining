@@ -15,8 +15,9 @@ import FilterScrollPill from "@/components/courses/FilterScrollPill";
 // busy: its request is running (saving, deleting): ×, Esc and the backdrop don't close it until the answer comes, so what the
 // answer does (open the new course, reload a list) still happens.
 // aside: a control in the head, beside the title (the price plan editor's Edit / Learner preview).
+// description: one muted line under the title, read out with it (a shared page's optional section pop-ups).
 export const DISCARD_MESSAGE = "Close without saving? What you typed will be lost.";
-export default function Sheet({ open, onClose, title, closeLabel, className = "", fallbackFocus, unsaved = false, noClose = false, busy = false, aside = null, children }) {
+export default function Sheet({ open, onClose, title, closeLabel, className = "", fallbackFocus, unsaved = false, noClose = false, busy = false, aside = null, description = null, children }) {
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(false);
   const panelRef = useRef(null);
@@ -93,9 +94,16 @@ export default function Sheet({ open, onClose, title, closeLabel, className = ""
   if (!mounted) return null;
   return createPortal(
     <div className={`rt-dd rt-tq-sheet${className ? ` ${className}` : ""}${shown ? " is-in" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="rt-dd__panel" role="dialog" aria-modal="true" aria-labelledby="rt-tq-sheet-title" ref={panelRef}>
+      <div className="rt-dd__panel" role="dialog" aria-modal="true" aria-labelledby="rt-tq-sheet-title" aria-describedby={description ? "rt-tq-sheet-desc" : undefined} ref={panelRef}>
         <div className="rt-dd__head">
-          <h2 id="rt-tq-sheet-title" className="rt-dd__title" tabIndex={-1}>{title}</h2>
+          {description ? (
+            <div className="rt-dd__heading">
+              <h2 id="rt-tq-sheet-title" className="rt-dd__title" tabIndex={-1}>{title}</h2>
+              <p id="rt-tq-sheet-desc" className="rt-dd__sub">{description}</p>
+            </div>
+          ) : (
+            <h2 id="rt-tq-sheet-title" className="rt-dd__title" tabIndex={-1}>{title}</h2>
+          )}
           {aside}
           {!noClose && <button type="button" className="rt-icon-btn" aria-label={closeLabel} onClick={close}><Icon name="close" /></button>}
         </div>

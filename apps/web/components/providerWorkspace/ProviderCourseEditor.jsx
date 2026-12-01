@@ -862,7 +862,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {tab === "info" && <InfoSection {...sectionProps} />}
           {tab === "syllabus" && <SyllabusSection {...sectionProps} />}
           {/* a shared page's optional sections: under the landing page's and information's own fields, or the whole step */}
-          {ep.admin && ["landing", "info", "after"].includes(tab) && <GuideExtras form={guide} step={tab} own={EXTRA_STEPS[tab]} onView={openPreview} pageTitle={course.title} />}
+          {ep.admin && ["landing", "info", "after"].includes(tab) && <GuideExtras form={guide} step={tab} own={EXTRA_STEPS[tab]} onView={openPreview} pageTitle={course.title} courseId={course.id} />}
           {tab === "review" && <ReviewSection ticks={ticks.filter((x) => !x.final)} stepStatus={stepStatus} needed={needed} admin={ep.admin} guide={guide.saved} onChange={(key) => changeTab(key, { scroll: true })} />}
           {tab === "faqs" && <FaqSection {...sectionProps} />}
           {!ep.admin && tab === "mode" && <ModeSection {...sectionProps} onBookings={setOptionOpen} bookingsBusy={ep.settingOption} />}
