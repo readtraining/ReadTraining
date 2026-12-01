@@ -5,7 +5,7 @@ import { and, asc, cohorts, courses, eq, gte, inArray, isNull, lte, ne, organisa
 import { can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { hasOrders, placesBooked, placesBookedSql } from '../../lib/bookings.mjs'
+import { hasOrders, placesBooked, placesBookedSql, unlinkDeadOrders } from '../../lib/bookings.mjs'
 import { formatPostcode, lookupDown, placeVenue, POSTCODE, townName } from '../../lib/postcode.mjs'
 import { createTRPCRouter, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
@@ -602,6 +602,7 @@ export const providerCohortsRouter = createTRPCRouter({
 
   // Delete dates added by mistake: only ones nobody has booked (any order on the date, even refunded: it is a record of what they
   // bought; the database refuses it too) and that haven't finished (a finished date is the record of a course that ran). Others are cancelled instead.
+  // A failed or abandoned checkout doesn't count: its order lets go of the date first (unlinkDeadOrders) and stays on record.
   // ReadTraining staff edit or cancel dates, never delete them.
   remove: orgProcedure('provider.cohorts.edit')
     .input(z.object({ cohortId: z.string().uuid() }))
@@ -612,6 +613,7 @@ export const providerCohortsRouter = createTRPCRouter({
         const { date: now } = await lockDate(tx, course.id, cohort.id)
         if (now.endsOn < today()) throw new TRPCError({ code: 'CONFLICT', message: 'These dates have run, so they are kept as a record and can’t be deleted.' })
         if (await hasOrders(tx, cohort.id)) throw new TRPCError({ code: 'CONFLICT', message: `Learners have booked these dates, so they can’t be deleted.${now.cancelledAt ? '' : ' Cancel them instead.'}` })
+        await unlinkDeadOrders(tx, cohort.id)
         await tx.delete(cohorts).where(eq(cohorts.id, cohort.id))
         await log(tx, ctx, input.organisationId, 'cohort.deleted', 'cohort', cohort.id, { courseId: course.id, startsOn: cohort.startsOn })
         return { ok: true }
@@ -747,6 +749,8 @@ export const providerCohortsRouter = createTRPCRouter({
         if (method && !method.active) throw bad(`${method.name} has been retired from the catalogue, so no dates can be moved to it.`, 'courseId')
         if (await hasOrders(tx, k.id)) throw new TRPCError({ code: 'CONFLICT', message: 'Learners have booked this cohort, so it can’t be moved.' })
         await refuseClash(tx, target.id, k.venueId, k.sessions, k.id, true)
+        // a failed or abandoned checkout keeps its own course: it lets go of the date rather than follow it to another course
+        await unlinkDeadOrders(tx, k.id)
         await tx.update(cohorts).set({ courseId: target.id, updatedAt: new Date() }).where(eq(cohorts.id, k.id))
         await log(tx, ctx, input.organisationId, 'cohort.moved', 'cohort', k.id, { courseId: course.id, toCourseId: target.id, from: course.title, to: target.title, startsOn: k.startsOn })
         return { ok: true, courseTitle: target.title }

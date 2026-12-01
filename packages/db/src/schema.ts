@@ -806,13 +806,48 @@ export const reviews = pgTable(
 // (decided, approved, marked sent) without moving money. When Stripe is connected it writes the same rows.
 // Amounts are whole pence. An order keeps the card fee and commission rates it was booked at, so later rate changes never
 // rewrite the past. Read and written by the API only (no grants, and its "API only" policy).
-export const paymentMethod = pgEnum('payment_method', ['card', 'bnpl', 'invoice', 'payment_link', 'free'])
-export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'refunded', 'cancelled'])
+// wallet: an order paid in full by wallet credit or a 100% coupon (no card payment, no card fee)
+export const paymentMethod = pgEnum('payment_method', ['card', 'bnpl', 'invoice', 'payment_link', 'free', 'wallet'])
+// pending: an online checkout waiting for its payment; failed: its payment failed (holds no places, books nothing).
+// Staff bookings and the seeded orders are saved straight away as paid.
+export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'refunded', 'cancelled', 'pending', 'failed'])
+export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed'])
 export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined'])
 export const disputeStatus = pgEnum('dispute_status', ['open', 'won', 'lost'])
 export const payoutStatus = pgEnum('payout_status', ['draft', 'approved', 'held', 'sent'])
 // seven transaction types
 export const ledgerType = pgEnum('ledger_type', ['purchase', 'refund', 'cancel', 'dispute', 'charge', 'adjust', 'payout'])
+
+// One online checkout, paid with one Stripe payment. A basket can hold courses from several providers; each line is its own
+// order (its own provider, date and money split), and every order of the basket points here. So the Stripe payment ID is
+// unique here, not on orders. amount_pence is what the card is charged, after the discount and the wallet credit used; a
+// checkout paid in full by wallet or a 100% coupon charges £0 and has no Stripe payment. While pending, its places are held
+// until hold_expires_at.
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // shown on the confirmation page and the receipt
+    ref: text('ref').notNull(),
+    buyerUserId: uuid('buyer_user_id').references(() => authUsers.id, { onDelete: 'set null' }),
+    stripePaymentIntentId: text('stripe_payment_intent_id'),
+    amountPence: integer('amount_pence').notNull(),
+    discountPence: integer('discount_pence').notNull().default(0),
+    walletPence: integer('wallet_pence').notNull().default(0),
+    status: paymentStatus('status').notNull().default('pending'),
+    holdExpiresAt: timestamp('hold_expires_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('payments_ref_key').on(t.ref),
+    uniqueIndex('payments_intent_key').on(t.stripePaymentIntentId),
+    index('payments_buyer_idx').on(t.buyerUserId),
+    check('payments_amounts', sql`${t.amountPence} >= 0 and ${t.discountPence} >= 0 and ${t.walletPence} >= 0`),
+    check('payments_pending_hold', sql`${t.status} <> 'pending' or ${t.holdExpiresAt} is not null`),
+    apiOnly('payments'),
+  ],
+).enableRLS()
 
 export const orders = pgTable(
   'orders',
@@ -843,11 +878,24 @@ export const orders = pgTable(
     commissionBps: integer('commission_bps').notNull(),
     bookedBy: uuid('booked_by').references(() => authUsers.id, { onDelete: 'set null' }), // a staff booking: the admin
     note: text('note'),
+    // online checkout (Milestone 4); a staff booking and the orders made before it have none of these (pence fields 0)
+    paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'restrict' }),
+    discountPence: integer('discount_pence').notNull().default(0),
+    vatPence: integer('vat_pence').notNull().default(0),
+    couponCode: text('coupon_code'),
+    packageName: text('package_name'),
+    buyerPhone: text('buyer_phone'),
+    billingLine1: text('billing_line1'),
+    billingCity: text('billing_city'),
+    billingPostcode: text('billing_postcode'),
+    companyRole: text('company_role'),
+    companySize: text('company_size'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('orders_ref_key').on(t.ref),
+    index('orders_payment_idx').on(t.paymentId),
     index('orders_provider_idx').on(t.providerId, t.createdAt.desc()),
     index('orders_created_idx').on(t.createdAt.desc()),
     index('orders_buyer_idx').on(t.buyerUserId),
@@ -856,6 +904,7 @@ export const orders = pgTable(
     check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity}`),
     check('orders_free_is_zero', sql`(${t.method} = 'free') = (${t.grossPence} = 0)`),
     check('orders_rates', sql`${t.feeBps} between 0 and 2000 and ${t.commissionBps} between 0 and 6000`),
+    check('orders_discount_vat', sql`${t.discountPence} between 0 and ${t.grossPence} and ${t.vatPence} >= 0`),
     apiOnly('orders'),
   ],
 ).enableRLS()

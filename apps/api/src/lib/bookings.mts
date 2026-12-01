@@ -22,9 +22,21 @@ export async function placesBooked(db: Writer, cohortId: string): Promise<number
   return r?.n ?? 0
 }
 
-/** Whether any order was ever made on a date, refunded or not: such a date is the record of what was bought, so it is never
- *  deleted (the database refuses it too: orders.cohort_id restricts) or moved to another course. */
+/** An order that never went through (`o` is the orders alias): its payment failed, or its checkout was left pending until the
+ *  payment's place hold ran out. It books nothing, so it never keeps a date from being deleted or moved. */
+const deadOrder = sql`(o.status = 'failed' or (o.status = 'pending' and coalesce((select p.hold_expires_at from public.payments p where p.id = o.payment_id), '-infinity') <= now()))`
+
+/** Whether any order was made on a date, refunded or not (an abandoned or failed checkout doesn't count): such a date is the
+ *  record of what was bought, so it is never deleted (the database refuses it too: orders.cohort_id restricts) or moved to
+ *  another course. */
 export async function hasOrders(db: Writer, cohortId: string): Promise<boolean> {
-  const [r] = await db.execute<{ any: boolean }>(sql`select exists (select 1 from public.orders where cohort_id = ${cohortId}::uuid) "any"`)
+  const [r] = await db.execute<{ any: boolean }>(sql`select exists (select 1 from public.orders o where o.cohort_id = ${cohortId}::uuid and not ${deadOrder}) "any"`)
   return Boolean(r?.any)
+}
+
+/** Before a date is deleted: its dead orders let go of it (kept, with no date), so orders.cohort_id's restrict doesn't refuse
+ *  the delete. They stay on record with their payment, and a payment that succeeds after its hold ran out still finds its
+ *  order to refund. Call it under the date's lock, after hasOrders. */
+export async function unlinkDeadOrders(db: Writer, cohortId: string): Promise<void> {
+  await db.execute(sql`update public.orders o set cohort_id = null, updated_at = now() where o.cohort_id = ${cohortId}::uuid and ${deadOrder}`)
 }
