@@ -606,6 +606,16 @@
   --rt-seg-ink: #1E1B4B;                   /* the chosen option's text, and an option's on hover */
   --rt-seg-muted: #5B5876;                 /* the other options' text, and the hint under it (6.6:1 on white) */
   --rt-seg-shadow: 0 1px 3px rgba(30, 27, 75, 0.14); /* the chosen option, raised */
+
+  /* the spaces a login can be in (components/account/SpaceStatus.jsx): each one's colour (a white icon on it) and its tint */
+  --rt-space-admin: #1B1340;
+  --rt-space-admin-tint: #EEEDF5;
+  --rt-space-provider: #0E7A6B;
+  --rt-space-provider-tint: #E4F4F0;
+  --rt-space-business: #9A4A0B;
+  --rt-space-business-tint: #FCEFE3;
+  --rt-space-student: #4F39E0;
+  --rt-space-student-tint: #EFECFF;
 }
 /* end DESIGN TOKENS */
 
@@ -8298,3 +8308,28 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-adm-list__side { flex: 0 0 auto; flex-wrap: nowrap; }
 /* Dashboard grid: every card header is the height of its header link, so the titles in a row line up */
 .rt-adm--platform .rt-adm-dash .rt-acc__cardhead { min-height: 32px; }
+
+/* ---------- The space you are in (components/account/SpaceStatus.jsx): the status at the top of every avatar menu (the admin's,
+   the provider workspace's and the public header's) and the icon on each Switch account row. One colour and icon per space. */
+.rt-space-icon, .rt-space-status { --space: var(--rt-space-student); --space-tint: var(--rt-space-student-tint); }
+:is(.rt-space-icon, .rt-space-status).-admin { --space: var(--rt-space-admin); --space-tint: var(--rt-space-admin-tint); }
+:is(.rt-space-icon, .rt-space-status).-provider { --space: var(--rt-space-provider); --space-tint: var(--rt-space-provider-tint); }
+:is(.rt-space-icon, .rt-space-status).-business { --space: var(--rt-space-business); --space-tint: var(--rt-space-business-tint); }
+.rt-space-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: var(--space); color: var(--rt-c-surface); }
+.rt-space-icon.-md { width: 36px; height: 36px; border-radius: 10px; }
+.rt-space-icon .rt-space-icon__svg { width: 14px; height: 14px; stroke-width: 2; }
+.rt-space-icon.-md .rt-space-icon__svg { width: 18px; height: 18px; }
+.rt-space-icon.-add { border: 1.5px dashed var(--color-border-strong); background: none; color: var(--rt-c-muted); }
+.rt-rowmenu__list :is(a, button) > .rt-space-icon { margin-right: 10px; }
+/* inside a menu's head the menus' own text rules (muted, block spans) mustn't reach the status's icon */
+.rt-space-status > .rt-space-icon { display: inline-flex !important; overflow: visible !important; color: var(--rt-c-surface) !important; }
+/* the status: a tinted row with the space's icon, its kind in its colour, its name and your role */
+.rt-space-status { display: flex !important; align-items: center; gap: 12px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--space-tint); white-space: normal !important; }
+.rt-space-status .rt-space-status__text { display: grid; min-width: 0; gap: 1px; line-height: 1.3; }
+.rt-space-status .rt-space-status__text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-space-status .rt-space-status__kind { font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--space); }
+.rt-space-status .rt-space-status__name { font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
+.rt-space-status .rt-space-status__role { font-size: var(--rt-text-xs); font-weight: 400; color: var(--rt-c-muted); }
+/* in the avatar menus' heads the status sits under the name and email, and the head keeps its line below */
+.rt-rowmenu__head:has(.rt-space-status) { padding-bottom: 10px; }
+.rt-hauth__who:has(.rt-space-status) { padding-bottom: 10px; }
