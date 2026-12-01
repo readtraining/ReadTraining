@@ -1864,7 +1864,7 @@ function ModeSection({ course, draft, setDraft, access, errors, onBookings, book
             );
           })}
         </fieldset>
-        <CardChoice name="rt-pws-ce-model" legend="How do learners reach you?" value={draft.model} onChange={(v) => access.full && set("model")(v)}
+        <CardChoice name="rt-pws-ce-model" legend={pw.modelQuestion.legend} value={draft.model} onChange={(v) => access.full && set("model")(v)}
           options={Object.entries(pw.models).map(([value, m]) => ({ value, label: m.label, text: m.text, tag: m.soon, disabled: (Boolean(m.soon) && value !== course.model) || (!access.full && value !== draft.model) }))} error={errors.model} />
         {draft.methods.includes("self-paced") && <p className="rt-acc__note">{lo.selfPacedNote}</p>}
         {needsPrice && <p className="rt-acc__notice -warn">{lo.liveSelfPaced}</p>}
