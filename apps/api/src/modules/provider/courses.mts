@@ -712,7 +712,7 @@ export const providerCoursesRouter = createTRPCRouter({
              (select p.title from public.courses p where p.id = c.parent_id) parent,
              (select i.path from public.course_images i where i.course_id = c.id order by i.position limit 1) cover,
              (select count(*)::int from public.cohorts k where k.course_id = c.id and k.cancelled_at is null and k.ends_on >= ${ukToday()}::date) upcoming,
-             (select min(k.starts_on)::text from public.cohorts k where k.course_id = c.id and k.cancelled_at is null and k.ends_on >= ${ukToday()}::date) next_on,
+             (select min(k.starts_on)::text from public.cohorts k where k.course_id = c.id and k.cancelled_at is null and k.starts_on > ${ukToday()}::date) next_on, -- the next date still to start (one running isn't "next")
              exists (select 1 from public.course_revisions r where r.course_id = c.id and r.status = 'pending') pending_change,
              btrim(c.title) <> '' has_title, length(btrim(coalesce(c.summary, ''))) >= ${MIN_TEXT.summary} has_summary, length(btrim(coalesce(c.description, ''))) >= ${MIN_TEXT.description} has_description,
              c.category_id is not null and c.subcategory_id is not null filed, c.level is not null has_level, c.compliance is not null has_compliance, cardinality(c.outcomes) outcomes,

@@ -28,6 +28,7 @@ import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { categoryOptions, levelOptions, methodName, subcategoryOptions, topicOptions } from "@/lib/taxonomy";
 import { LEARNING_OPTIONS, isClosedWay, isDatedMethod, waysLabel, waysOf } from "@/lib/courseModes";
 import { EmptyState, ErrorState } from "@/components/states/States";
+import NavIcon from "@/components/admin/navIcons";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
 import TextArea from "@/components/forms/TextArea";
 
@@ -370,6 +371,18 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
   const [seo, setSeo] = useState({ dirty: false, busy: false }); // the SEO step's own form, saved from the bar
   const seoSave = useRef(null); // saves the SEO form (Save and Send for approval save it with the rest)
   const [pressed, setPressed] = useState("");
+  // the bar under each step is pinned to the screen's bottom edge while the step runs on below it; then (only then) it has a shadow,
+  // so the form reads as scrolling under it. Seen by watching the bar against the screen less its last pixel: pinned there, it is
+  // never wholly inside it.
+  const [floating, setFloating] = useState(false);
+  const barWatch = useRef(null);
+  const barRef = useCallback((el) => {
+    barWatch.current?.disconnect();
+    barWatch.current = null;
+    if (!el) return setFloating(false);
+    barWatch.current = new IntersectionObserver(([e]) => setFloating(e.intersectionRatio < 1), { rootMargin: "0px 0px -1px 0px", threshold: 1 });
+    barWatch.current.observe(el);
+  }, []);
   // a picture uploading (or a picture change saving) on Course landing page: the editor waits for it, so nobody moves on before
   // it is in, and an upload that fails says so on the step they are on
   const [imagesBusy, setImagesBusy] = useState(false);
@@ -415,7 +428,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
         const h = document.getElementById("rt-pws-ce-media-h");
         if (h) {
           h.scrollIntoView({ block: "center" });
-          h.closest("section")?.querySelector(".rt-pws-course-mediabar button")?.focus({ preventScroll: true });
+          h.closest("section")?.querySelector(".rt-pws-course-upload")?.focus({ preventScroll: true });
         } else if (tries++ < 40) setTimeout(find, 150);
       };
       find();
@@ -484,7 +497,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
 
   if (!id || query.error?.data?.code === "NOT_FOUND" || (ep.admin && course && course.kind !== "shared")) return <EmptyState title="This course was not found" text={ep.admin ? "It may have been deleted. Only shared course pages are edited here." : "It may have been deleted, or it belongs to another provider."} action={back} />;
   if (query.error?.data?.code === "FORBIDDEN") return <EmptyState title="You can't open this course" text="Your role doesn't include courses. Ask an owner or admin if you need it." action={back} />;
-  if (query.isError) return <ErrorState title="We couldn't load this course." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (query.isError) return <ErrorState title="We couldn't load this course" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!course || !draft) return <Loading detail />;
 
   const status = sent ? "live" : course.status; // a shared page just published (a provider goes back to the course list)
@@ -825,7 +838,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
             <b>A newer version of this course was saved</b>
             <p>Someone else, or you in another tab, saved it after you opened it. Your changes here were not saved, so nothing was overwritten. Copy anything you want to keep, then load the newer version.</p>
           </div>
-          <button type="button" className="button -sm -outline-dark-1 text-dark-1" onClick={loadLatest} disabled={reloading} aria-busy={reloading || undefined}>{reloading ? "Loading…" : "Load newer version"}</button>
+          <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={loadLatest} disabled={reloading} aria-busy={reloading || undefined}>{reloading ? "Loading…" : "Load newer version"}</button>
         </div>
       )}
       {course.pendingChanges && (
@@ -879,8 +892,8 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
               button keeps the width of its own label while it says "Saving…". Nothing to do there (a role that can only look, on a
               course past its building steps): no bar. */}
           {((building && (prev || next)) || access.page || send) && (
-            <div className="rt-acc__card rt-pws-ce__bar">
-              {building && prev ? <button type="button" className="button -md -outline-dark-1 text-dark-1 rt-pws-ce__back" onClick={() => goTo(prev)} disabled={busy || saving || imagesBusy}><i className="icon-arrow-left text-12" aria-hidden="true"></i><span className="rt-pws-ce__backname">Previous</span><span className="rt-sr">: {prev.label}</span></button> : <span></span>}
+            <div className={`rt-acc__card rt-pws-ce__bar${floating ? " is-floating" : ""}`} ref={barRef}>
+              {building && prev ? <button type="button" className="button -md -outline-purple-1 text-purple-1 rt-pws-ce__back" onClick={() => goTo(prev)} disabled={busy || saving || imagesBusy}><i className="icon-arrow-left text-12" aria-hidden="true"></i><span className="rt-pws-ce__backname">Previous</span><span className="rt-sr">: {prev.label}</span></button> : <span></span>}
               <div className="rt-pws-ce__baractions">
                 {access.page && <button type="button" className={`button -md ${(building && next) || send ? "-outline-purple-1 text-purple-1" : "-purple-1 text-white"}`} onClick={async () => { setPressed("save"); await saveAll(); setPressed(""); }} disabled={busy || saving || imagesBusy || !unsaved} aria-busy={(pressed === "save" && saving) || undefined}><KeepWidth label="Save" busy={pressed === "save" && saving} working="Saving…" /></button>}
                 {building && next && <button type="button" className="button -md -purple-1 text-white" onClick={async () => { setPressed("continue"); await goTo(next, { check: true }); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-busy={(pressed === "continue" && saving) || undefined}><KeepWidth label={access.page && unsaved ? "Save and continue" : "Continue"} busy={pressed === "continue" && saving} working="Saving…" /><span className="rt-sr">: {next.label}</span></button>}
@@ -1100,9 +1113,8 @@ function LandingSection({ course, draft, setDraft, errors, access, shared = fals
         {shared && <p className="rt-acc__note">{pw.compliance.sharedHint}</p>}
         <div className="rt-field">
           <label htmlFor="rt-pws-ce-details">Course description<Req /></label>
-          <span className="rt-field__hint" id="rt-pws-ce-details-h">What it covers and how it&apos;s taught and assessed.</span>
           <FieldErr id="rt-pws-ce-details" text={errors.description} />
-          <TextArea id="rt-pws-ce-details" rows={8} maxLength={10000} value={draft.description} onChange={(e) => set("description")(e.target.value)} disabled={page} aria-invalid={errors.description ? true : undefined} aria-describedby={`rt-pws-ce-details-h${errors.description ? " rt-pws-ce-details-e" : ""}`} autoComplete="off" />
+          <TextArea id="rt-pws-ce-details" rows={8} maxLength={10000} value={draft.description} onChange={(e) => set("description")(e.target.value)} disabled={page} aria-invalid={errors.description ? true : undefined} aria-describedby={errors.description ? "rt-pws-ce-details-e" : undefined} autoComplete="off" />
           <Counter value={draft.description} min={MIN.description} />
         </div>
       </section>
@@ -1113,7 +1125,7 @@ function LandingSection({ course, draft, setDraft, errors, access, shared = fals
         <h3 className="rt-adm-h3" id="rt-pws-ce-video-h">Overview video</h3>
         <div className="rt-field">
           <label htmlFor="rt-pws-ce-video">Video link</label>
-          <span className="rt-field__hint" id="rt-pws-ce-video-h2">A YouTube or Vimeo link. Copy it from the video&apos;s Share button.</span>
+          <span className="rt-field__hint" id="rt-pws-ce-video-h2">A YouTube or Vimeo link.</span>
           <FieldErr id="rt-pws-ce-video" text={errors.videoUrl} />
           <input id="rt-pws-ce-video" type="url" inputMode="url" value={draft.videoUrl} onChange={(e) => set("videoUrl")(e.target.value)} disabled={page} placeholder="https://www.youtube.com/watch?v=…" aria-invalid={errors.videoUrl ? true : undefined} aria-describedby={`rt-pws-ce-video-h2${errors.videoUrl ? " rt-pws-ce-video-e" : ""}`} autoComplete="url" />
         </div>
@@ -1168,10 +1180,20 @@ function ImagesCard({ course, disabled, onSaved, required, onBusy }) {
   useUnsavedChanges(changed && !disabled); // ALT text typed but not saved
   const refresh = ep.refresh;
 
-  const onFile = async (e) => {
+  // a picture chosen with the button or the empty tile, or dropped on the empty row: one upload, the same checks and messages
+  const onFile = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) upload(file);
+  };
+  const [over, setOver] = useState(false); // a file is being dragged over the empty row
+  const dropZone = disabled || busy ? {} : {
+    onDragEnter: (e) => { e.preventDefault(); setOver(true); },
+    onDragOver: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => { e.preventDefault(); setOver(false); const file = e.dataTransfer.files?.[0]; if (file) upload(file); },
+  };
+  const upload = async (file) => {
     if (saved.length >= 10) return setError("A course can have up to 10 images. Remove one first.");
     setError("");
     // it counts as uploading from the moment it is chosen (making a big picture smaller takes a moment too)
@@ -1248,39 +1270,53 @@ function ImagesCard({ course, disabled, onSaved, required, onBusy }) {
       <h3 className="rt-adm-h3" id="rt-pws-ce-media-h">Course images<Req /></h3>
       {error && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
       {required && !list.length && !error && <p className="rt-q__err"><span className="rt-sr">Error: </span>{required}</p>}
-      {!disabled && (
-        <div className="rt-pws-course-mediabar">
-          <input ref={fileRef} type="file" accept={acceptFor("course")} className="rt-sr" id="rt-pws-ce-file" onChange={onFile} tabIndex={-1} aria-hidden="true" />
-          <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => fileRef.current?.click()} disabled={busy || saved.length >= 10}>{action === "upload" ? "Uploading…" : "Upload course image"}</button>
-          <span className="rt-field__hint">{saved.length >= 10 ? "A course can have up to 10 images. Remove one to add another." : shortHintFor("course")}</span>
+      {!disabled && <input ref={fileRef} type="file" accept={acceptFor("course")} className="rt-sr" id="rt-pws-ce-file" onChange={onFile} tabIndex={-1} aria-hidden="true" />}
+      {list.length > 0 && (
+        <ul className="rt-pws-course-media">
+          {list.map((m, i) => (
+            <li key={m.id} className={`rt-pws-course-mediaitem${m.uploading ? " is-uploading" : ""}`} aria-busy={m.uploading || undefined}>
+              <img src={m.url} alt="" />
+              {m.uploading ? (
+                <div className="rt-pws-course-mediabody"><Pill tone="info">Uploading…</Pill></div>
+              ) : (
+              <div className="rt-pws-course-mediabody">
+                <div className="rt-pws-course-mediahead">
+                  {i === 0 ? <Pill tone="info">Cover</Pill> : !disabled ? <button type="button" className="fb-textlink rt-pws-course-linkbtn" disabled={busy} onClick={() => saveList([m, ...shown.filter((x) => x.id !== m.id)], "Cover image changed", "cover")}>Make cover</button> : <span></span>}
+                  {!disabled && <button type="button" className="rt-pws-ce__iconbtn -danger" disabled={busy} onClick={() => setRemoving(m)} aria-haspopup="dialog" aria-label={`Remove image ${i + 1}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>}
+                </div>
+                <div className="rt-field">
+                  <label htmlFor={`rt-pws-ce-alt-${i}`}>Alt text</label>
+                  <input id={`rt-pws-ce-alt-${i}`} value={m.alt || ""} maxLength={140} disabled={disabled} onChange={(e) => setList(list.map((x) => (x.id === m.id ? { ...x, alt: e.target.value } : x)))} onBlur={() => changed && !busy && saveList(shown, "Alt text saved", "alt")} placeholder="For example: learners practising CPR on a manikin" autoComplete="off" />
+                </div>
+              </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {/* the add row, always the list's last row in an image's own shape: the Courses list's "no image" tile where the next picture
+          will show, the hint and the Upload button beside it. It stays where it is: off while a picture uploads (that picture's own
+          row says "Uploading…"), ready again after, gone at 10 images. The tile opens the file picker too, and a picture dragged onto
+          the row uploads (the button is the one keyboards and screen readers use). Someone who can only look sees the tile and
+          "No images yet" while there are none. */}
+      {disabled ? (
+        !list.length && (
+          <div className="rt-pws-course-mediaitem">
+            <span className="rt-cx-course__img -none rt-pws-course-mediaph" aria-hidden="true"><i className="icon-cloud text-20"></i></span>
+            <p className="rt-adm-strong rt-pws-course-mediaempty">No images yet</p>
+          </div>
+        )
+      ) : saved.length >= 10 ? (
+        <p className="rt-field__hint">A course can have up to 10 images. Remove one to add another.</p>
+      ) : (
+        <div className="rt-pws-course-mediaitem" {...dropZone}>
+          <button type="button" className={`rt-cx-course__img -none rt-pws-course-mediaph${over ? " is-over" : ""}`} onClick={() => fileRef.current?.click()} disabled={busy} tabIndex={-1} aria-hidden="true"><i className="icon-cloud text-20"></i></button>
+          <div className="rt-pws-course-mediabody">
+            <p className="rt-acc__note rt-pws-course-mediaempty">{shortHintFor("course")}</p>
+            <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-pws-course-upload" onClick={() => fileRef.current?.click()} disabled={busy}>Upload course image</button>
+          </div>
         </div>
       )}
-      {list.length ? (
-        <>
-          <ul className="rt-pws-course-media">
-            {list.map((m, i) => (
-              <li key={m.id} className={`rt-pws-course-mediaitem${m.uploading ? " is-uploading" : ""}`} aria-busy={m.uploading || undefined}>
-                <img src={m.url} alt="" />
-                {m.uploading ? (
-                  <div className="rt-pws-course-mediabody"><Pill tone="info">Uploading…</Pill></div>
-                ) : (
-                <div className="rt-pws-course-mediabody">
-                  <div className="rt-pws-course-mediahead">
-                    {i === 0 ? <Pill tone="info">Cover</Pill> : !disabled ? <button type="button" className="fb-textlink rt-pws-course-linkbtn" disabled={busy} onClick={() => saveList([m, ...shown.filter((x) => x.id !== m.id)], "Cover image changed", "cover")}>Make cover</button> : <span></span>}
-                    {!disabled && <button type="button" className="rt-pws-ce__iconbtn -danger" disabled={busy} onClick={() => setRemoving(m)} aria-haspopup="dialog" aria-label={`Remove image ${i + 1}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>}
-                  </div>
-                  <div className="rt-field">
-                    <label htmlFor={`rt-pws-ce-alt-${i}`}>Alt text</label>
-                    <span className="rt-field__hint">What the picture shows, for people who can&apos;t see it.</span>
-                    <input id={`rt-pws-ce-alt-${i}`} value={m.alt || ""} maxLength={140} disabled={disabled} onChange={(e) => setList(list.map((x) => (x.id === m.id ? { ...x, alt: e.target.value } : x)))} onBlur={() => changed && !busy && saveList(shown, "Alt text saved", "alt")} placeholder="For example: learners practising CPR on a manikin" autoComplete="off" />
-                  </div>
-                </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : <EmptyState inCard title="No images yet" />}
 
       <Sheet open={Boolean(removing)} onClose={() => setRemoving(null)} title={lastOfLive ? "This image can't be removed yet" : "Remove this image?"} closeLabel="Close" noClose>
         {removing && (
@@ -1311,8 +1347,8 @@ function InfoSection({ draft, setDraft, access, errors }) {
     <form className="rt-acc__stack" noValidate onSubmit={(e) => e.preventDefault()}>
       <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-learn-h">
         <h2 className="rt-acc__h2" id="rt-pws-ce-learn-h">Course information</h2>
-        <LineList id="rt-pws-ce-feature" label="Course features" hint={`Short facts shown as tags, like "1 day" or "Certificate valid 3 years". Press Enter or type a comma to add. Up to ${MOST.features}.`} items={draft.features} onChange={set("features")} max={LIMITS.feature} most={MOST.features} commas disabled={page} error={errors.features} />
-        <LineList id="rt-pws-ce-obj" label={<>What will learners learn?<Req /></>} hint={`Add at least 4 (up to ${MOST.outcomes}), each starting with a verb. Press Enter to add. ${draft.outcomes.length} added${draft.outcomes.length < 4 ? `, ${4 - draft.outcomes.length} more to reach 4` : ""}.`} items={draft.outcomes} onChange={set("outcomes")} max={LIMITS.outcome} most={MOST.outcomes} placeholder="For example: Give CPR to an adult" ordered disabled={page} error={errors.outcomes} />
+        <LineList id="rt-pws-ce-feature" label="Course features" hint={`Short facts shown as tags, like "1 day" or "Certificate valid 3 years". Up to ${MOST.features}.`} items={draft.features} onChange={set("features")} max={LIMITS.feature} most={MOST.features} commas disabled={page} error={errors.features} />
+        <LineList id="rt-pws-ce-obj" label={<>What will learners learn?<Req /></>} hint={`At least 4, up to ${MOST.outcomes}. Start each with a verb.`} items={draft.outcomes} onChange={set("outcomes")} max={LIMITS.outcome} most={MOST.outcomes} placeholder="For example: Give CPR to an adult" ordered disabled={page} error={errors.outcomes} />
         <div className="rt-field">
           <label htmlFor="rt-pws-ce-aud">Who is it for?</label>
           <span className="rt-field__hint" id="rt-pws-ce-aud-h">The people and jobs the course suits.</span>
@@ -1321,7 +1357,7 @@ function InfoSection({ draft, setDraft, access, errors }) {
         </div>
         <div className="rt-field">
           <label htmlFor="rt-pws-ce-req">Entry requirements</label>
-          <span className="rt-field__hint" id="rt-pws-ce-req-h">What learners need before they book, like an age, ID or an earlier qualification. Lines starting with "- " show as a list. Leave it empty if there are none.</span>
+          <span className="rt-field__hint" id="rt-pws-ce-req-h">Like a minimum age, ID or an earlier qualification.</span>
           <FieldErr id="rt-pws-ce-req" text={errors.entryRequirements} />
           <TextArea id="rt-pws-ce-req" rows={3} maxLength={2000} value={draft.entryRequirements} onChange={(e) => set("entryRequirements")(e.target.value)} disabled={page} aria-invalid={errors.entryRequirements ? true : undefined} aria-describedby={`rt-pws-ce-req-h${errors.entryRequirements ? " rt-pws-ce-req-e" : ""}`} autoComplete="off" />
         </div>
@@ -1356,8 +1392,8 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
   const setExam = (i, patch) => set("exams")(draft.exams.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
   return (
-    <form className="rt-acc__card rt-pws-ce__groups" noValidate onSubmit={(e) => e.preventDefault()}>
-      <section className="rt-pws-course-form" aria-labelledby="rt-pws-ce-units-h">
+    <form className="rt-acc__stack" noValidate onSubmit={(e) => e.preventDefault()}>
+      <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-units-h">
         <div className="rt-acc__cardhead rt-pws-course-cardhead">
           <h2 className="rt-acc__h2" id="rt-pws-ce-units-h">Syllabus</h2>
           {!locked && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => { setEditing(null); setSheet(true); }} disabled={draft.units.length >= MOST.units}>Add unit</button>}
@@ -1388,15 +1424,15 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
               </li>
             ))}
           </ol>
-        ) : <EmptyState inCard title="No units yet" text={errors.units ? undefined : "A course needs at least one before it can be sent for approval."} />}
+        ) : <EmptyState inCard icon={<NavIcon name="courses" />} title="No units yet" />}
       </section>
 
-      <section className="rt-pws-course-form" aria-labelledby="rt-pws-ce-exam-h">
+      <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-exam-h">
         <div className="rt-acc__cardhead rt-pws-course-cardhead">
-          <h3 className="rt-adm-h3" id="rt-pws-ce-exam-h">Exam and assessment</h3>
+          <h2 className="rt-acc__h2" id="rt-pws-ce-exam-h">Exam and assessment</h2>
           {!locked && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => set("exams")([...draft.exams, { unit: "", passMark: "", duration: "", assessment: "" }])} disabled={draft.exams.length >= MOST.exams}>Add exam</button>}
         </div>
-        <p className="rt-acc__note">One row per paper or practical. Leave it empty if there is no exam.{draft.exams.length >= MOST.exams ? ` That's the most a course can have (${MOST.exams} rows).` : ""}</p>
+        {draft.exams.length >= MOST.exams && <p className="rt-acc__note">{`That's the most a course can have (${MOST.exams} rows).`}</p>}
         {(draft.exams.length > 0 || draft.examsIntro) && (
           <div className="rt-field">
             <label htmlFor="rt-pws-ce-exintro">Assessment introduction</label>
@@ -1412,8 +1448,9 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
               <li key={i} className="rt-pws-ce__exam">
                 <div className="rt-field">
                   <label htmlFor={`rt-pws-ce-ex-u${i}`}>Exam or unit<Req /></label>
+                  {i === 0 && <span className="rt-field__hint" id="rt-pws-ce-ex-u-h">One row per paper or practical.</span>}
                   <FieldErr id={`rt-pws-ce-ex-u${i}`} text={errors[`examUnit${i}`]} />
-                  <input id={`rt-pws-ce-ex-u${i}`} value={e.unit} maxLength={120} onChange={(ev) => setExam(i, { unit: ev.target.value })} disabled={locked} placeholder="For example: Multiple choice paper" autoComplete="off" aria-invalid={errors[`examUnit${i}`] ? true : undefined} aria-describedby={errors[`examUnit${i}`] ? `rt-pws-ce-ex-u${i}-e` : undefined} />
+                  <input id={`rt-pws-ce-ex-u${i}`} value={e.unit} maxLength={120} onChange={(ev) => setExam(i, { unit: ev.target.value })} disabled={locked} placeholder="For example: Multiple choice paper" autoComplete="off" aria-invalid={errors[`examUnit${i}`] ? true : undefined} aria-describedby={[i === 0 && "rt-pws-ce-ex-u-h", errors[`examUnit${i}`] && `rt-pws-ce-ex-u${i}-e`].filter(Boolean).join(" ") || undefined} />
                 </div>
                 <div className="rt-field">
                   <label htmlFor={`rt-pws-ce-ex-d${i}`}>Duration<Req /></label>
@@ -1431,7 +1468,7 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
               </li>
             ))}
           </ol>
-        ) : <EmptyState inCard title="No exam on this course" />}
+        ) : <EmptyState inCard icon={<NavIcon name="certificates" />} title="No exam on this course" />}
       </section>
 
       <UnitSheet open={sheet} onClose={() => setSheet(false)} unit={editing === null ? null : draft.units[editing]} room={MOST.units - draft.units.length} onSave={(rows) => {
@@ -1445,6 +1482,21 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
 }
 
 // Add one or more units (a title and what it covers), or edit one. `room`: how many more units the course can take.
+// After "Add another" (unit, question): the new group comes into view at the top of the pop-up, its first field ready to type in
+// (smoothly, unless the visitor asks for less motion). Only when a group is added, not when the pop-up opens or one is removed.
+function useShowAdded(count, firstFieldId) {
+  const before = useRef(count);
+  useEffect(() => {
+    if (count > before.current) {
+      const field = document.getElementById(firstFieldId(count - 1));
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      field?.closest("fieldset")?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+      field?.focus({ preventScroll: true });
+    }
+    before.current = count;
+  }, [count]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 function UnitSheet({ open, onClose, unit, room, onSave }) {
   const [rows, setRows] = useState([{ title: "", body: "" }]);
   const [errors, setErrors] = useState({});
@@ -1456,6 +1508,7 @@ function UnitSheet({ open, onClose, unit, room, onSave }) {
     }
   }, [open, unit]);
   const change = (i, key, v) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [key]: v } : x)));
+  useShowAdded(rows.length, (i) => `rt-pws-cu-t${i}`);
   const typed = JSON.stringify(rows) !== JSON.stringify([unit ? { ...unit } : { title: "", body: "" }]);
   const submit = (e) => {
     e.preventDefault();
@@ -1469,11 +1522,17 @@ function UnitSheet({ open, onClose, unit, room, onSave }) {
   };
   return (
     <Sheet open={open} onClose={onClose} title={unit ? "Edit unit" : "Add units"} closeLabel="Close" unsaved={typed}>
+      {/* each unit a titled group with its bin in the corner once there are two (as the editor's other rows); "Add another unit"
+          under the last one; the pop-up's footer holds the main button, as the other pop-ups' do */}
       <form className="rt-q__form" noValidate onSubmit={submit} ref={ref}>
-        <p className="rt-acc__note">A title for each unit, and what it covers: one topic per line.</p>
         {rows.map((r, i) => (
-          <fieldset key={i} className="rt-pws-course-repeat">
-            <legend>Unit {i + 1}</legend>
+          <fieldset key={i} className={`rt-pws-course-repeat${unit ? " -plain" : ""}`}>
+            <legend className={unit ? "rt-sr" : undefined}>Unit {i + 1}</legend>
+            {rows.length > 1 && (
+              <div className="rt-pws-course-repeathead">
+                <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setRows((x) => x.filter((_, j) => j !== i))} aria-label={`Remove unit ${i + 1}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
+              </div>
+            )}
             <div className="rt-field">
               <label htmlFor={`rt-pws-cu-t${i}`}>Unit title<Req /></label>
               {errors[`t${i}`] && <p className="rt-q__err" id={`rt-pws-cu-t${i}-e`}><span className="rt-sr">Error: </span>{errors[`t${i}`]}</p>}
@@ -1481,13 +1540,16 @@ function UnitSheet({ open, onClose, unit, room, onSave }) {
             </div>
             <div className="rt-field">
               <label htmlFor={`rt-pws-cu-b${i}`}>What it covers</label>
-              <TextArea id={`rt-pws-cu-b${i}`} rows={4} value={r.body} maxLength={2000} onChange={(e) => change(i, "body", e.target.value)} autoComplete="off" />
+              {/* the course page shows each line as one of the unit's topics */}
+              <span className="rt-field__hint" id={`rt-pws-cu-b${i}-h`}>One topic per line.</span>
+              <TextArea id={`rt-pws-cu-b${i}`} rows={4} value={r.body} maxLength={2000} onChange={(e) => change(i, "body", e.target.value)} aria-describedby={`rt-pws-cu-b${i}-h`} autoComplete="off" />
             </div>
-            {rows.length > 1 && <button type="button" className="fb-textlink rt-pws-course-linkbtn rt-adm-danger" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove unit {i + 1}</button>}
           </fieldset>
         ))}
-        {!unit && (rows.length < room ? <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setRows((x) => [...x, { title: "", body: "" }])}>Add another</button> : <p className="rt-acc__note">That fills the syllabus: a course can have up to {MOST.units} units.</p>)}
-        <button type="submit" className="button -md -purple-1 text-white rt-btn-block">{unit ? "Update unit" : rows.length > 1 ? "Add units" : "Add unit"}</button>
+        {!unit && (rows.length < room ? <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-pws-course-addrow" onClick={() => setRows((x) => [...x, { title: "", body: "" }])}>Add another unit</button> : <p className="rt-acc__note">That fills the syllabus: a course can have up to {MOST.units} units.</p>)}
+        <div className="rt-pws-coh__formfoot">
+          <button type="submit" className="button -md -purple-1 text-white">{unit ? "Update unit" : rows.length > 1 ? "Add units" : "Add unit"}</button>
+        </div>
       </form>
     </Sheet>
   );
@@ -1524,10 +1586,10 @@ function FaqSection({ draft, setDraft, access, errors }) {
               </li>
             ))}
           </ul>
-        ) : <EmptyState inCard title="No FAQs on this course yet" />}
+        ) : <EmptyState inCard icon={<NavIcon name="help" />} title="No FAQs on this course yet" />}
       </section>
-      <FaqSheet open={editing !== undefined} onClose={() => setEditing(undefined)} faq={typeof editing === "number" ? draft.faqs[editing] : null} onSave={(f) => {
-        set("faqs")(typeof editing === "number" ? draft.faqs.map((x, i) => (i === editing ? f : x)) : [...draft.faqs, f]);
+      <FaqSheet open={editing !== undefined} onClose={() => setEditing(undefined)} faq={typeof editing === "number" ? draft.faqs[editing] : null} room={MOST.faqs - draft.faqs.length} onSave={(rows) => {
+        set("faqs")(typeof editing === "number" ? draft.faqs.map((x, i) => (i === editing ? rows[0] : x)) : [...draft.faqs, ...rows]);
         setEditing(undefined);
       }} />
       <Confirm danger open={Boolean(removing)} onClose={() => setRemoving(null)} title="Remove this question?" text={removing ? `“${removing.name}” comes off the course's FAQs when you save the course.` : ""} confirmLabel="Remove question" onConfirm={() => { const r = removing; setRemoving(null); set("faqs")(draft.faqs.filter((_, j) => j !== r.index)); }} />
@@ -1535,40 +1597,60 @@ function FaqSection({ draft, setDraft, access, errors }) {
   );
 }
 
-function FaqSheet({ open, onClose, faq, onSave }) {
-  const [f, setF] = useState({ question: "", answer: "" });
+// Add FAQs (several at once, as Add units: a titled group per question, its bin on the group's top line once there are two, "Add
+// another question" under the last, the main button in the pop-up's footer) or edit one
+const blankFaq = { question: "", answer: "" };
+function FaqSheet({ open, onClose, faq, room, onSave }) {
+  const [rows, setRows] = useState([blankFaq]);
   const [errors, setErrors] = useState({});
   const ref = useRef(null);
   useEffect(() => {
     if (open) {
-      setF(faq ? { ...faq } : { question: "", answer: "" });
+      setRows([faq ? { ...faq } : blankFaq]);
       setErrors({});
     }
   }, [open, faq]);
-  const typed = JSON.stringify(f) !== JSON.stringify(faq ? { ...faq } : { question: "", answer: "" });
+  const change = (i, key, v) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [key]: v } : x)));
+  useShowAdded(rows.length, (i) => `rt-pws-fq-q${i}`);
+  const typed = JSON.stringify(rows) !== JSON.stringify([faq ? { ...faq } : blankFaq]);
   const submit = (e) => {
     e.preventDefault();
     const err = {};
-    if (!f.question.trim()) err.q = "Enter the question.";
-    if (!f.answer.trim()) err.a = "Enter the answer.";
+    rows.forEach((r, i) => {
+      if (!r.question.trim()) err[`q${i}`] = "Enter the question.";
+      if (!r.answer.trim()) err[`a${i}`] = "Enter the answer.";
+    });
     setErrors(err);
     if (Object.keys(err).length) return focusFirstError(ref.current);
-    onSave({ question: f.question.trim(), answer: f.answer.trim() });
+    onSave(rows.map((r) => ({ question: r.question.trim(), answer: r.answer.trim() })));
   };
   return (
-    <Sheet open={open} onClose={onClose} title={faq ? "Edit FAQ" : "Add FAQ"} closeLabel="Close" unsaved={typed}>
+    <Sheet open={open} onClose={onClose} title={faq ? "Edit FAQ" : rows.length > 1 ? "Add FAQs" : "Add FAQ"} closeLabel="Close" unsaved={typed}>
       <form className="rt-q__form" noValidate onSubmit={submit} ref={ref}>
-        <div className="rt-field">
-          <label htmlFor="rt-pws-cf-q">Question<Req /></label>
-          {errors.q && <p className="rt-q__err" id="rt-pws-cf-q-e"><span className="rt-sr">Error: </span>{errors.q}</p>}
-          <input id="rt-pws-cf-q" value={f.question} maxLength={160} onChange={(e) => setF({ ...f, question: e.target.value })} aria-invalid={errors.q ? true : undefined} aria-describedby={errors.q ? "rt-pws-cf-q-e" : undefined} autoComplete="off" />
+        {rows.map((r, i) => (
+          <fieldset key={i} className={`rt-pws-course-repeat${faq ? " -plain" : ""}`}>
+            <legend className={faq ? "rt-sr" : undefined}>Question {i + 1}</legend>
+            {rows.length > 1 && (
+              <div className="rt-pws-course-repeathead">
+                <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setRows((x) => x.filter((_, j) => j !== i))} aria-label={`Remove question ${i + 1}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
+              </div>
+            )}
+            <div className="rt-field">
+              <label htmlFor={`rt-pws-fq-q${i}`}>Question<Req /></label>
+              {errors[`q${i}`] && <p className="rt-q__err" id={`rt-pws-fq-q${i}-e`}><span className="rt-sr">Error: </span>{errors[`q${i}`]}</p>}
+              <input id={`rt-pws-fq-q${i}`} value={r.question} maxLength={160} onChange={(e) => change(i, "question", e.target.value)} aria-invalid={errors[`q${i}`] ? true : undefined} aria-describedby={errors[`q${i}`] ? `rt-pws-fq-q${i}-e` : undefined} autoComplete="off" />
+            </div>
+            <div className="rt-field">
+              <label htmlFor={`rt-pws-fq-a${i}`}>Answer<Req /></label>
+              {errors[`a${i}`] && <p className="rt-q__err" id={`rt-pws-fq-a${i}-e`}><span className="rt-sr">Error: </span>{errors[`a${i}`]}</p>}
+              <TextArea id={`rt-pws-fq-a${i}`} rows={5} value={r.answer} maxLength={1200} onChange={(e) => change(i, "answer", e.target.value)} aria-invalid={errors[`a${i}`] ? true : undefined} aria-describedby={errors[`a${i}`] ? `rt-pws-fq-a${i}-e` : undefined} autoComplete="off" />
+            </div>
+          </fieldset>
+        ))}
+        {!faq && (rows.length < room ? <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-pws-course-addrow" onClick={() => setRows((x) => [...x, blankFaq])}>Add another question</button> : <p className="rt-acc__note">That fills the FAQs: a course can have up to {MOST.faqs}.</p>)}
+        <div className="rt-pws-coh__formfoot">
+          <button type="submit" className="button -md -purple-1 text-white">{faq ? "Update FAQ" : rows.length > 1 ? "Add FAQs" : "Add FAQ"}</button>
         </div>
-        <div className="rt-field">
-          <label htmlFor="rt-pws-cf-a">Answer<Req /></label>
-          {errors.a && <p className="rt-q__err" id="rt-pws-cf-a-e"><span className="rt-sr">Error: </span>{errors.a}</p>}
-          <TextArea id="rt-pws-cf-a" rows={5} value={f.answer} maxLength={1200} onChange={(e) => setF({ ...f, answer: e.target.value })} aria-invalid={errors.a ? true : undefined} aria-describedby={errors.a ? "rt-pws-cf-a-e" : undefined} autoComplete="off" />
-        </div>
-        <button type="submit" className="button -md -purple-1 text-white rt-btn-block">{faq ? "Update FAQ" : "Add FAQ"}</button>
       </form>
     </Sheet>
   );

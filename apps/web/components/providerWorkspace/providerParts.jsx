@@ -12,12 +12,14 @@ import { useProviderAccess } from "@/lib/providerAccess";
 // Shared bits of the provider workspace. The pills, tabs, search, address helpers and date-time format are the admin's
 // (components/admin/adminParts.jsx), so both work layouts look and behave the same. Added here: the status tones, the loading
 // skeleton, the empty state, a toggle switch and a labelled select for toolbars.
-export { Pill, Tabs, Search, Stats, RowMenu, setQuery, getQuery, formatWhen } from "@/components/admin/adminParts";
+// Empty: a list's "nothing here" panel with the page's menu icon (ProviderShell passes it, as AdminShell does), the search icon
+// (`icon="search"`) when filters or a search find nothing
+export { Empty, Pill, Tabs, Search, Stats, RowMenu, setQuery, getQuery, formatWhen } from "@/components/admin/adminParts";
 
 // The status tones, as the admin's (components/admin/AdminStatus.jsx), seen by the provider: ok green (done), info blue (waiting on
 // someone else), warn amber (the provider must act), late red (at risk), muted grey (closed or not started).
 export const COURSE_TONE = { draft: "muted", pending: "info", changes: "warn", live: "ok", paused: "muted" };
-export const COHORT_TONE = { upcoming: "muted", progress: "info", completed: "warn", partial: "warn", certificated: "ok", cancelled: "muted" };
+export const COHORT_TONE = { upcoming: "muted", progress: "info", completed: "muted", partial: "warn", certificated: "ok", cancelled: "muted" };
 export const ORDER_TONE = { paid: "ok", incomplete: "warn", cancelled: "muted", refunded: "muted", partial: "muted", dispute: "late", lost: "muted" };
 
 // "Demo data" beside a heading or record whose contents are made up for now (lib/providerWorkspace.js), with what that means on
@@ -72,11 +74,15 @@ export function WayCards({ name, value, onChange, options, invalid = false }) {
   return (
     <div className="rt-pws-ways">
       {options.map((o) => (
+        // the label is the click area and never moves; its face (border, fill, icon, words) shrinks when pressed, so a press on the
+        // border or a corner still ends inside the label and selects the card
         <label key={o.value} className={`rt-pws-way${value === o.value ? " is-on" : ""}${o.disabled ? " is-off" : ""}`}>
           <input type="radio" name={name} value={o.value} checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} aria-invalid={invalid || undefined} />
-          <span className="rt-pws-way__icon" aria-hidden="true"><NavIcon name={WAY_ICON[o.value]} size={20} /></span>
-          <b>{o.label}</b>
-          {o.text && <small>{o.text}</small>}
+          <span className="rt-pws-way__face">
+            <span className="rt-pws-way__icon" aria-hidden="true"><NavIcon name={WAY_ICON[o.value]} size={20} /></span>
+            <b>{o.label}</b>
+            {o.text && <small>{o.text}</small>}
+          </span>
         </label>
       ))}
     </div>
@@ -116,11 +122,12 @@ export function Choice({ name, legend, value, onChange, options, error, hint, qu
 // One of two to four choices as a segmented control (a pill toggle): a light track holding one button per choice, the chosen one
 // raised in white (`aria-pressed`). `options` are { value, label, icon } (an icon from the work layouts' set, admin/navIcons.jsx).
 // `legend` names the group on screen and to screen readers; `hint` is a line under it (it may change with the choice). onChange
-// gets the value, as Choice's does, so a radio group can become one without touching its state.
-export function SegmentedControl({ id, legend, value, onChange, options, hint, disabled = false }) {
+// gets the value, as Choice's does, so a radio group can become one without touching its state. `quietLegend`: the legend is read by
+// screen readers only, where a heading just above already names the choice.
+export function SegmentedControl({ id, legend, value, onChange, options, hint, disabled = false, quietLegend = false }) {
   return (
     <div className="rt-field rt-seg-field">
-      <p className="rt-seg-field__legend" id={`${id}-l`}>{legend}</p>
+      <p className={quietLegend ? "rt-sr" : "rt-seg-field__legend"} id={`${id}-l`}>{legend}</p>
       <div className="rt-seg" role="group" aria-labelledby={`${id}-l`} aria-describedby={hint ? `${id}-h` : undefined}>
         {options.map((o) => (
           <button key={o.value} type="button" className="rt-seg__opt" aria-pressed={value === o.value} disabled={disabled} onClick={() => value !== o.value && onChange(o.value)}>
