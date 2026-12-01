@@ -198,7 +198,7 @@ export const organisationsRouter = createTRPCRouter({
         throw new TRPCError({ code: 'FORBIDDEN' })
       }
       const [org] = await ctx.db
-        .select({ id: organisations.id, name: organisations.name, slug: organisations.slug, status: organisations.status, statusNote: organisations.statusNote, statusChangedAt: organisations.statusChangedAt })
+        .select({ id: organisations.id, name: organisations.name, slug: organisations.slug, status: organisations.status, statusNote: organisations.statusNote, statusChangedAt: organisations.statusChangedAt, logoPath: organisations.logoPath })
         .from(organisations)
         .where(eq(organisations.id, chosen.organisationId))
       // a provider made active in the last 30 days: approved, or back from a suspension (the workspace says so once)
@@ -217,7 +217,9 @@ export const organisationsRouter = createTRPCRouter({
         .from(organisationMembers)
         .where(and(eq(organisationMembers.organisationId, org.id), eq(organisationMembers.userId, ctx.user.id)))
       const statusSeen = Boolean(member?.seenAt && (!org.statusChangedAt || new Date(member.seenAt) >= new Date(org.statusChangedAt)))
-      return { ...org, statusNote, statusChangedAt: org.statusChangedAt ? new Date(org.statusChangedAt).toISOString() : null, statusSeen, welcome, type: input.type, role: chosen.role, userId: ctx.user.id }
+      // logoUrl: the account's logo (the sidebar's account card shows it instead of the initials)
+      const { logoPath, ...shown } = org
+      return { ...shown, logoUrl: mediaUrl(logoPath), statusNote, statusChangedAt: org.statusChangedAt ? new Date(org.statusChangedAt).toISOString() : null, statusSeen, welcome, type: input.type, role: chosen.role, userId: ctx.user.id }
     }),
 
   // The person has seen the account's status message (shown once on the provider dashboard): it won't show to them again until
