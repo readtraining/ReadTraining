@@ -22,6 +22,12 @@ function stripeNote(): { problem: string | null; note: string | null } {
     const p = `The publishable key isn’t a ${mode} key like the secret key: both must come from the same Stripe mode.`
     return { problem: p, note: p }
   }
+  // the webhook (modules/stripe/webhook.mts) refuses every event without its signing secret
+  const webhook = process.env.STRIPE_WEBHOOK_SECRET?.trim()
+  if (webhook && !webhook.startsWith('whsec_')) {
+    const p = 'STRIPE_WEBHOOK_SECRET must be the webhook’s signing secret (whsec_…).'
+    return { problem: p, note: p }
+  }
   return { problem: null, note: mode === 'test' ? 'Test mode: no real money moves.' : mode === 'live' ? 'Live mode: real payments.' : null }
 }
 

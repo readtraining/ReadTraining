@@ -437,6 +437,7 @@ export const admin = {
       "admin.fees_changed": "Changed the booking fees",
       "admin.email_test_sent": "Sent a test email",
       "system.test_content_removed": "Test providers and courses removed",
+      "stripe.event_received": "Stripe event received",
       "access.denied": "Was refused access",
     },
   },
