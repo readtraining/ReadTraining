@@ -6174,10 +6174,10 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
    (on: on the page) with where it shows under it, the editor's Edit and Remove icon buttons, and what it holds under the switch */
 .rt-pws-extras { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .rt-pws-extra { display: grid; gap: 4px; padding: 12px 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
-.rt-pws-extra__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.rt-pws-extra__head > .rt-pws-toggle { flex: 1 1 auto; min-width: 0; }
+.rt-pws-extra__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.rt-pws-extra__name { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); overflow-wrap: anywhere; }
+.rt-pws-extra__head > .button { flex: none; }
 .rt-pws-extra__actions { display: flex; flex: none; align-items: center; }
-.rt-pws-extra__body { padding-left: 52px; } /* under the switch's label: the track (40px) and its gap (12px) */
 .rt-pws-extra__sum { margin: 0; font-size: var(--rt-text-sm); line-height: 1.45; color: var(--rt-c-text); overflow-wrap: anywhere; }
 .rt-pws-extra__links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 0; font-size: var(--rt-text-sm); }
 .rt-pws-extra__links .rt-pws-course-linkbtn { min-height: 24px; font-size: inherit; }

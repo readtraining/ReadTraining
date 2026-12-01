@@ -11,7 +11,6 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { Confirm, Counter, Field, aria } from "./settingsForm";
-import { Toggle } from "./providerParts";
 import LineList from "./LineList";
 
 // A shared page's optional sections (its Course guide: API admin.courses.saveGuide; their shape and rules are
@@ -20,11 +19,11 @@ import LineList from "./LineList";
 // included on Course information, and a step of their own, Licence, costs and careers (team training, the licence steps, the cost
 // table and careers). A shared page lists every provider's dates, so none of them is a price, a package or a bundle: those are
 // each provider's own (its dates and price plans). In a step a section
-// is one compact card (GuideExtras): its name with its switch and what it holds. Add and Edit open
+// is one compact card (GuideExtras): its name with an Add button, or once added its Edit and Remove buttons and what it holds. Add and Edit open
 // it in a pop-up made for what it is: a table for the comparison, the course week and the costs, titled groups for the licence
 // steps, and the course editor's lists for items. The pop-up's Save saves the section at once (no approval, logged), and Remove asks first, then saves.
 // Prices are never typed: the cost table's course and first aid rows come from live prices, and the licence fee and the team
-// training words are the site's own (Site content), picked or switched on here.
+// training words are the site's own (Site content), picked or added here.
 
 // The sections, in the page's order. `step`: the editor step that holds it; `anchor`: its
 // heading on the page, for "View on page" ("" the top); `toggle`: nothing to fill in, only added or not (the words are the site's);
@@ -216,7 +215,10 @@ function ExtraCard({ s, form, onView, pageTitle }) {
   return (
     <li id={id} className={`rt-pws-extra${on ? " is-on" : ""}`}>
       <div className="rt-pws-extra__head">
-        <Toggle id={`${id}-on`} checked={on} disabled={form.locked || form.busy} onChange={(v) => (v ? add() : setRemoving(true))} label={s.label} />
+        <h3 className="rt-pws-extra__name">{s.label}</h3>
+        {!on && !form.locked && (
+          <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={add} disabled={form.busy} aria-haspopup={s.toggle ? undefined : "dialog"} aria-label={`Add: ${s.label}`}>Add</button>
+        )}
         {on && !form.locked && (
           <div className="rt-pws-extra__actions">
             {!s.toggle && <button type="button" className="rt-pws-ce__iconbtn" onClick={() => setEditing(true)} aria-haspopup="dialog" aria-label={`Edit: ${s.label}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>}
