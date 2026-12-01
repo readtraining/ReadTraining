@@ -6,7 +6,7 @@ import { can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { hasOrders, placesBooked, placesBookedSql } from '../../lib/bookings.mjs'
-import { formatPostcode, lookupDown, placeVenue, POSTCODE } from '../../lib/postcode.mjs'
+import { formatPostcode, lookupDown, placeVenue, POSTCODE, townName } from '../../lib/postcode.mjs'
 import { createTRPCRouter, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
 import { cheapest, usablePlan } from './plans.mjs'
@@ -192,7 +192,7 @@ export const providerVenuesRouter = createTRPCRouter({
       const place = same ? { at: { lat: before.lat!, lng: before.lng! }, problem: null, unchecked: false } : await placeVenue(postcode, input.city)
       if (place.problem) throw new TRPCError({ code: 'BAD_REQUEST', message: place.problem.message, cause: Object.assign(new Error('venue place'), { field: place.problem.field }) })
       const where = place.unchecked ? null : place.at
-      const values = { name: input.name, street: input.street, city: input.city, postcode, lat: where?.lat ?? null, lng: where?.lng ?? null, updatedAt: new Date() }
+      const values = { name: input.name, street: input.street, city: townName(input.city), postcode, lat: where?.lat ?? null, lng: where?.lng ?? null, updatedAt: new Date() }
       return ctx.db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`readtraining.venues:${input.organisationId}`}))`)
         await refuseTwin(tx)
@@ -222,11 +222,17 @@ export const providerVenuesRouter = createTRPCRouter({
         // an archived venue takes no new dates, so dates there still on sale would be sold for a place the provider has stopped
         // using: archiving waits until they are off sale (bookings off, or cancelled). Turning a date's bookings on reads the venue
         // under the same lock.
+        // The message names them (bookings on, which a draft or a course in review has too, so not "taking bookings").
         if (!input.active) {
-          const [onSale] = await tx.execute<{ n: number }>(sql`
-            select count(*)::int n from public.cohorts k join public.courses c on c.id = k.course_id
-            where k.venue_id = ${input.venueId}::uuid and k.cancelled_at is null and k.bookable and k.starts_on > ${today()}::date and not (k.method = any(c.closed_methods))`)
-          if (onSale.n) throw new TRPCError({ code: 'CONFLICT', message: `${onSale.n === 1 ? 'One date at this venue is' : `${onSale.n} dates at this venue are`} taking bookings. Turn their bookings off, or cancel them, before archiving the venue.` })
+          const open = await tx.execute<{ title: string; starts_on: string }>(sql`
+            select c.title, k.starts_on::text from public.cohorts k join public.courses c on c.id = k.course_id
+            where k.venue_id = ${input.venueId}::uuid and k.cancelled_at is null and k.bookable and k.starts_on > ${today()}::date and not (k.method = any(c.closed_methods))
+            order by k.starts_on, c.title`)
+          if (open.length) {
+            const named = open.slice(0, 3).map((k) => `${k.title.trim()} on ${UK_DAY.format(new Date(`${k.starts_on}T00:00:00Z`))}`).join('; ')
+            const more = open.length > 3 ? `, and ${open.length - 3} more` : ''
+            throw new TRPCError({ code: 'CONFLICT', message: `${open.length === 1 ? 'A date' : `${open.length} dates`} at this venue still ${open.length === 1 ? 'has' : 'have'} bookings on: ${named}${more}. In Cohorts, turn their bookings off or cancel them, then archive the venue.` })
+          }
         }
         await tx.update(venues).set({ active: input.active, updatedAt: new Date() }).where(eq(venues.id, input.venueId))
         await log(tx, ctx, input.organisationId, input.active ? 'venue.restored' : 'venue.archived', 'venue', input.venueId)
@@ -393,7 +399,7 @@ async function refuseTutorClash(tx: Tx, organisationId: string, tutorUserId: str
     const name = `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim() || 'This tutor'
     // another provider's course stays private: only that the time is taken
     const what = other.organisationId === organisationId ? other.title : 'a course for another provider'
-    const message = `${name} already teaches ${what} on ${whenOf(o)}. Choose another tutor, or change the dates or times.`
+    const message = `${name} already teaches ${what} on ${whenOf(o)}. Choose another tutor, or change this cohort's dates or times.`
     throw new TRPCError({ code: 'CONFLICT', message, cause: Object.assign(new Error(message), { field: 'tutorUserId' }) })
   }
 }

@@ -107,10 +107,14 @@ Set metadata with `pageMetadata({ title, description, path, noindex })` from `li
 - **Admin:** `AdminShell` (`components/admin`). Its top bar has the one admin search (`AdminSearch`: Ctrl+K or "/", pages
   plus real learners and providers). A record's page passes `detail` to get a breadcrumb back to its list, and puts the
   record's name in its head card as the page's only `h1`.
-- **Provider workspace:** `ProviderShell` (`components/providerWorkspace`), the admin's layout with the provider's organisation in the sidebar. Its extra parts (`Loading`, `Empty`, `Toggle`, `ToolSelect`, `Choice`, `Stats`) are in `providerParts.jsx`; records and actions in `lib/providerWorkspace.js`.
+- **Provider workspace:** `ProviderShell` (`components/providerWorkspace`), the admin's layout with the provider's organisation in the sidebar. Its extra parts (`Loading`, `Toggle`, `ToolSelect`, `Choice`, `WayCards`, `CardChoice`) are in `providerParts.jsx`, with the admin's `Empty`, `Pill`, `Tabs`, `Search`, `Stats` and `RowMenu` re-exported there; records and actions in `lib/providerWorkspace.js`.
 - **Cards and titles:** cards are `.rt-acc__card` and card titles `.rt-acc__h2`.
 - **Status and controls:** status pills use `Pill`; tabs, search and due dates use `Tabs`, `Search` and `Due`; dashboard
-  number strips use `Stats` (`components/admin/adminParts.jsx`). Positive status pills (Active, Paid, Valid, Live) use the brand green with navy text, like the home page's badges.
+  number strips use `Stats` (`components/admin/adminParts.jsx`). Status pills in the admin, the provider workspace and the accounts use
+  the five soft tones set once in custom.scss (green done, blue waiting on someone else, amber the viewer must act, red at risk,
+  grey closed); brand green is never a status there (it is for dark backgrounds).
+- **Empty lists:** `Empty` (`adminParts.jsx`, re-exported by `providerParts.jsx`): the page's menu icon (the shell passes it), or
+  `icon="search"` when filters or a search find nothing. A title has no full stop; its line of text does.
 - **Made-up records** are labelled: the admin nav's `demo` (`data/admin.js`) and `AccountShell`'s `demo` show the
   `.rt-demo-tag` beside the title. Remove the flag when the page's data becomes real.
 - **Breadcrumbs** on the course and test prep heroes use `Crumbs` (`components/courseDetail/Crumbs.jsx`).

@@ -14,7 +14,7 @@ import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
-import { ColWidths, Pager, Search, SortTh, TableSkeleton, Tabs, formatWhen, usePaging, Empty, HeaderAction, Req, RowMenu, Said } from "./adminParts";
+import { ColWidths, Pager, Search, SortTh, TableSkeleton, Tabs, formatWhen, getQuery, usePaging, Empty, HeaderAction, Req, RowMenu, Said } from "./adminParts";
 import { describedBy, field } from "./contentParts";
 import { DisputeForm, RefundRequestForm, toPence, useMoneyRefresh } from "./moneyParts";
 import { CancelForm } from "./AdminOrder";
@@ -46,6 +46,12 @@ export default function AdminOrders() {
   const [search, setSearch] = useState("");
   const [booking, setBooking] = useState(false);
   const paging = usePaging({ key: "booked", dir: -1 });
+  // opened from the admin search's "See all", already searching for its words
+  useEffect(() => {
+    const query = getQuery("q") || "";
+    setQ(query);
+    setSearch(query);
+  }, []);
   useEffect(() => {
     const t = setTimeout(() => setSearch(q.trim()), 300);
     return () => clearTimeout(t);

@@ -11,6 +11,10 @@ import { MEDIA_PATH, MIN_LOGO, mediaUploadUrl, mediaUrl, removeMedia, storedImag
 import { createTRPCRouter, limit, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { staffChangeCount } from '../../lib/staffAccess.mjs'
 
+// a UK VAT number as saved (no spaces, capitals): GB then 9 digits, or 12 with a branch number, or a government department's
+// GBGD 001-499 or a health authority's GBHA 500-999 (HMRC's forms; the database checks the same, organisations_vat)
+const UK_VAT = /^GB(\d{9}|\d{12}|GD[0-4]\d{2}|HA[5-9]\d{2})$/
+
 // the roles that read an organisation's private details: our team's status note and messages (the same rule as the database's
 // "organisations: read where owner or admin")
 export const PRIVATE_ROLES: string[] = ['owner', 'admin']
@@ -190,7 +194,8 @@ export const providerProfileRouter = createTRPCRouter({
       })
     }),
 
-  // VAT (Settings › VAT): owner, admins and the accounts role. Registered with a UK number (GB then 9 digits; spaces dropped,
+  // VAT (Settings › VAT): owner, admins and the accounts role. Registered with a UK number (HMRC's forms: GB then 9 digits, or 12
+  // with a branch number, or a government department's GBGD 001-499 or a health authority's GBHA 500-999; spaces dropped,
   // letters made capitals), or not registered, which clears the number. The database checks the same (organisations_vat).
   vat: orgProcedure('provider.vat.view').query(async ({ ctx, input }) => {
     const [o] = await ctx.db.select({ registered: organisations.vatRegistered, number: organisations.vatNumber }).from(organisations).where(eq(organisations.id, input.organisationId))
@@ -204,7 +209,7 @@ export const providerProfileRouter = createTRPCRouter({
         .object({ registered: z.boolean(), number: z.string().max(40).optional() })
         .transform((v) => ({ registered: v.registered, number: v.registered ? (v.number ?? '').replace(/\s+/g, '').toUpperCase() : null }))
         .superRefine((v, c) => {
-          if (v.registered && !/^GB\d{9}$/.test(v.number ?? '')) c.addIssue({ code: 'custom', path: ['number'], message: 'Enter your VAT number: GB then 9 numbers, like GB 123 4567 89.' })
+          if (v.registered && !UK_VAT.test(v.number ?? '')) c.addIssue({ code: 'custom', path: ['number'], message: 'Enter your VAT number: GB then 9 numbers (12 with a branch number), like GB 123 4567 89.' })
         }),
     )
     .mutation(async ({ ctx, input }) => {

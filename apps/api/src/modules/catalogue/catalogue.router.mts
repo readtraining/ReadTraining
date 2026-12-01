@@ -2,18 +2,15 @@ import { asc, categories, courseLevels, deliveryMethods, eq, subcategories, topi
 
 import { z } from 'zod'
 
+import { townName } from '../../lib/postcode.mjs'
 import { createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
 import { loadCoursePage, loadListings, locate } from './listings.mjs'
 
 // The catalogue's one list (brief §4): categories > sub-categories > topics, delivery methods and levels. Public, read by
 // the website (filters, menus, course pages), the provider's course form and the admin alike. Retired entries are left out.
 
-// a town as the site writes it: as the provider typed it, with capitals when it was typed all in lower case ("bahria"); the
-// website's town pages write it the same way (apps/web/lib/coursePages.js townName)
-const townName = (city: string) => {
-  const t = city.trim()
-  return t === t.toLowerCase() ? t.replace(/\b([a-z])/g, (m) => m.toUpperCase()) : t
-}
+// a town is written as townName (lib/postcode.mts) gives it, which the website's town pages follow too
+// (apps/web/lib/coursePages.js townName)
 // one town however it was typed ("King's Lynn", "kings lynn"), as the website's town page addresses read it (/kings-lynn)
 const townKey = (city: string) => city.trim().toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
 

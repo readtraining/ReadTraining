@@ -78,13 +78,23 @@ export function getCoursePage(slug, courses) {
 
 // ---- town pages (/courses/<page>/<town>, as on the client's current site) ------------------------------------------
 // The towns where a page's courses have a classroom venue. Live online and self-paced pages have no towns. A town is written as
-// the menus write it (API catalogue.nav townName: as typed, with capitals when typed all in lower case) and is one town however it
-// was typed: its address drops apostrophes and joins the words with "-" ("King's Lynn", "kings lynn": /kings-lynn, as ukPlace
-// reads it). A venue whose postcode couldn't be checked when it was saved (no map point) gives its town no page: it can't be
-// told apart from a typing mistake, and the page's "closest first" needs the point.
+// the menus write it and is one town however it was typed: its address drops apostrophes and joins the words with "-" ("King's
+// Lynn", "kings lynn": /kings-lynn, as ukPlace reads it). A venue whose postcode couldn't be checked when it was saved (no map
+// point) gives its town no page: it can't be told apart from a typing mistake, and the page's "closest first" needs the point.
+// A town is written by the same rule as the API's townName (lib/postcode.mts, catalogue.nav): one typed all in capitals or all
+// in small letters gets a town's usual capitals ("GLASGOW" → "Glasgow", "stoke-on-trent" → "Stoke-on-Trent"); one typed with
+// its own mix of capitals is kept as typed.
+const SMALL_WORDS = new Set(["upon", "on", "under", "in", "le", "by", "the", "de", "la", "of", "and", "super"]);
 const townName = (city) => {
-  const t = city.trim();
-  return t === t.toLowerCase() ? t.replace(/\b([a-z])/g, (m) => m.toUpperCase()) : t;
+  const town = city.trim().replace(/\s+/g, " ");
+  if (town !== town.toUpperCase() && town !== town.toLowerCase()) return town;
+  let first = true;
+  return town.toLowerCase().replace(/[a-z]+/g, (word, at) => {
+    if (at > 0 && !/[\s-]/.test(town[at - 1])) return word; // the s of King's
+    const keepSmall = !first && SMALL_WORDS.has(word);
+    first = false;
+    return keepSmall ? word : word[0].toUpperCase() + word.slice(1);
+  });
 };
 const townSlug = (city) => city.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export function getCourseTowns(slug, courses) {

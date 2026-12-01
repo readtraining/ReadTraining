@@ -13,7 +13,7 @@ export const metadata = pageMetadata({ title: `${A.team.title} | ${A.title}`, de
 export default async function Page() {
   const me = await getAdminAccess();
   return (
-    <AdminShell current="team" title={A.team.title} lead={A.team.lead}>
+    <AdminShell current="team" title={A.team.title}>
       {me?.permissions.includes("admins") ? <AdminTeam /> : <Empty kind="missing" icon="team" title="You don't have access to the admin team." text="Ask a Full admin if you need it." />}
     </AdminShell>
   );

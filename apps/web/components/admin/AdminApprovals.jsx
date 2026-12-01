@@ -13,6 +13,7 @@ import { waysLabel } from "@/lib/courseModes";
 import { useFromLink } from "@/lib/backLink";
 import { Tabs, getQuery, setQuery, Said, TableSkeleton, Empty, RowMenu, Req, formatWhen } from "./adminParts";
 import { ErrorState } from "@/components/states/States";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { AdminDue, AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { TOPIC_ERROR, TopicField } from "./AdminCourse";
@@ -59,7 +60,7 @@ export default function AdminApprovals() {
     if (ty && copy.types[ty]) setType(ty);
     if (getQuery("order") === "newest") setOrder("newest");
   }, []);
-  if (query.isError) return <ErrorState title="We couldn't load the approvals." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (query.isError) return <ErrorState title="We couldn't load the approvals" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!query.data) return <TableSkeleton />;
 
   const now = Date.now();
@@ -158,15 +159,14 @@ export default function AdminApprovals() {
 
   return (
     <div className="rt-acc__stack">
-      {/* one row: the status pills on the left; the type and the order on the right. Select all and Approve selected get their
+      {/* one row: the status pills on the left; the type (a dropdown, as a list's second filter is) and the order on the right. Select all and Approve selected get their
           own bar right above the cards, only where there are courses to approve together */}
       <div className="rt-adm-toolbar -oneline">
         <Tabs tabs={tabs} value={tab} onChange={choose} label="Show approvals" />
         <div className="rt-adm-toolbar__end">
-          <div className="rt-adm-seg" role="group" aria-label="Type">
-            {types.map((t) => (
-              <button key={t.key} type="button" className={type === t.key ? "is-on" : undefined} aria-pressed={type === t.key} onClick={() => chooseType(t.key)}>{t.label}</button>
-            ))}
+          <div className="rt-field rt-adm-select -fit">
+            <label htmlFor="rt-adm-atype" className="rt-sr">Type</label>
+            <FieldSelect id="rt-adm-atype" label="Type" value={type} onChange={chooseType} options={types.map((t) => ({ value: t.key, label: t.label }))} compact />
           </div>
           {/* "Sort by" with the sort icon, opening the two orders (the current one ticked), as YouTube's and Google's lists do */}
           {shown.length > 1 && (
@@ -235,7 +235,7 @@ export default function AdminApprovals() {
           })}
         </ul>
       ) : (
-        type === "all" ? <Empty title={copy.empty[tab][0]} text={copy.empty[tab][1]} /> : <Empty kind="none" title="Nothing of this type here." />
+        type === "all" ? <Empty title={copy.empty[tab][0]} text={copy.empty[tab][1]} /> : <Empty kind="none" title="Nothing of this type here" />
       )}
 
       <Sheet open={Boolean(asking)} onClose={() => setAsking(null)} title={asking ? `${{ rejectChange: copy.rejectChange, approve: copy.approve, approveChange: copy.approveChange }[asking.decision] || copy.requestChanges}: ${asking.item.title}` : ""} closeLabel="Close">

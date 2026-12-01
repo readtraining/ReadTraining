@@ -29,7 +29,7 @@ export default function AdminBusiness({ slug }) {
   const noteRef = useRef(null);
   if (!data) return <DetailSkeleton />;
   const b = data.businesses.find((x) => x.slug === slug);
-  if (!b) return <Empty kind="missing" title="This business account was not found." action={{ href: "/admin/businesses", label: d.back }} />;
+  if (!b) return <Empty kind="missing" title="This business account was not found" action={{ href: "/admin/businesses", label: d.back }} />;
 
   const used = b.limit > 0 ? Math.min(100, Math.round((b.used / b.limit) * 100)) : 0;
   const openLimit = () => {
