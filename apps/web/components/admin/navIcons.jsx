@@ -46,6 +46,8 @@ const P = {
   shield: <><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6z" /><path d="m9 12 2 2 4-4" /></>,
   briefcase: <><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" /><path d="M3 13h18" /></>,
   student: <><path d="M2 9.5 12 5l10 4.5-10 4.5z" /><path d="M6 11.5v4.5c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5" /><path d="M22 9.5V15" /></>,
+  // a speech bubble with a question mark (Settings › FAQs' empty list)
+  faq: <><path d="M4 5h16v11H9l-5 4z" /><path d="M10 9a2 2 0 1 1 2.8 1.8c-.5.2-.8.7-.8 1.2" /><path d="M12 14.5h.01" /></>,
 };
 
 export default function NavIcon({ name, className = "rt-adm__icon" }) {

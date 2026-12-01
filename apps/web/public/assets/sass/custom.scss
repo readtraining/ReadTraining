@@ -8475,3 +8475,50 @@ html { scrollbar-gutter: stable; }
 /* in the avatar menus' heads the status sits under the name and email, and the head keeps its line below */
 .rt-rowmenu__head:has(.rt-space-status) { padding-bottom: 10px; }
 .rt-hauth__who:has(.rt-space-status) { padding-bottom: 10px; }
+/* ---------- Settings › FAQs (SettingsFaqs.jsx): a card to add a question (its fields, Add FAQ, common questions as chips) and a
+   card listing them as an accordion (a handle to move, the question opening its answer, edit and remove; a row edited in place).
+   In the form's own sizes, as the other Settings cards. */
+.rt-faqs { display: grid; gap: 16px; }
+.rt-faqs__card { display: grid; gap: 16px; }
+.rt-faqs__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rt-faqs__title { margin: 0; font-size: var(--rt-text); font-weight: 700; line-height: 1.4; color: var(--rt-c-text); }
+.rt-faqs__count { flex: none; font-size: var(--rt-text-xs); color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-faqs__card > .rt-q__err, .rt-faqs__card > .rt-acc__note { margin: 0; }
+.rt-faqs__form { display: grid; gap: 16px; }
+.rt-faqs__labelrow { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rt-faqs__labelrow > label { margin: 0; font-size: 12px; font-weight: 600; color: var(--rt-c-text); }
+.rt-faqs__counter { font-size: var(--rt-text-xs); color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-faqs__form .rt-field textarea { min-height: 96px; }
+.rt-faqs__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.rt-faqs__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.rt-faqs__chipslabel { margin-right: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
+.rt-faqs__chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-pill); background: var(--rt-c-surface); font-size: 13px; font-weight: 500; color: var(--rt-c-text); cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease; }
+.rt-faqs__chip:hover { border-color: var(--rt-c-brand); color: var(--rt-c-brand); background: var(--rt-c-brand-soft); }
+.rt-faqs__chip:focus-visible, .rt-faqs__q:focus-visible, .rt-faqs__handle:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
+.rt-faqs__add { flex: none; margin-left: auto; }
+.rt-faqs__add:disabled { opacity: 0.5; cursor: not-allowed; }
+/* the list: rows divided by a line, each a handle, the question with its chevron, then edit and remove */
+.rt-faqs__list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
+.rt-faqs__row { list-style: none; background: var(--rt-c-surface); }
+.rt-faqs__row + .rt-faqs__row { border-top: 1px solid var(--rt-c-line); }
+.rt-faqs__row:first-child { border-radius: var(--rt-radius-control) var(--rt-radius-control) 0 0; }
+.rt-faqs__row:last-child { border-radius: 0 0 var(--rt-radius-control) var(--rt-radius-control); }
+.rt-faqs__row:only-child { border-radius: var(--rt-radius-control); }
+.rt-faqs__row.is-dragging { box-shadow: var(--rt-shadow-raised); }
+.rt-faqs__row.is-editing { background: var(--rt-c-soft); }
+.rt-faqs__line { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px 8px 4px 4px; }
+.rt-faqs__handle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 40px; padding: 0; border: 0; border-radius: var(--rt-radius-sm); background: none; color: var(--rt-c-muted); cursor: grab; touch-action: none; }
+.rt-faqs__handle:hover:not(:disabled) { background: var(--rt-c-soft); color: var(--rt-c-text); }
+.rt-faqs__handle:disabled { opacity: 0.4; cursor: not-allowed; }
+.rt-faqs__row.is-dragging .rt-faqs__handle { cursor: grabbing; color: var(--rt-c-brand); }
+.rt-faqs__q { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--rt-radius-sm); background: none; text-align: left; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); cursor: pointer; }
+.rt-faqs__q > span { min-width: 0; overflow-wrap: anywhere; }
+.rt-faqs__q:hover { color: var(--rt-c-brand); }
+.rt-faqs__chev { flex: none; color: var(--rt-c-muted); transition: transform 0.15s ease; }
+.rt-faqs__q[aria-expanded="true"] .rt-faqs__chev { transform: rotate(180deg); }
+.rt-faqs__tools { display: inline-flex; flex: none; }
+.rt-faqs__answer { margin: -4px 0 0; padding: 0 16px 14px 44px; font-size: var(--rt-text-sm); line-height: 1.6; color: var(--rt-c-muted); white-space: pre-line; overflow-wrap: anywhere; }
+.rt-faqs__edit { padding: 16px; }
+.rt-faqs__editfoot { display: flex; justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .rt-faqs__chev, .rt-faqs__chip { transition: none; } }
+@media (max-width: 575px) { .rt-faqs__answer { padding-left: 16px; } .rt-faqs__add { width: 100%; } }
