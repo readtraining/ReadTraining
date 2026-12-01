@@ -8522,3 +8522,8 @@ html { scrollbar-gutter: stable; }
 .rt-faqs__editfoot { display: flex; justify-content: flex-end; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .rt-faqs__chev, .rt-faqs__chip { transition: none; } }
 @media (max-width: 575px) { .rt-faqs__answer { padding-left: 16px; } .rt-faqs__add { width: 100%; } }
+/* the course editor's lists move by a drag handle (SortableList.jsx: the syllabus units, the learning outcomes, the course's FAQs):
+   the handle in the row's tools where the up and down arrows were, and the row being moved lifted over the others */
+.rt-pws-drag { cursor: grab; touch-action: none; }
+.is-dragging .rt-pws-drag { cursor: grabbing; color: var(--rt-c-brand); }
+:is(.rt-adm-list, .rt-pws-course-list) > li.is-dragging { border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); box-shadow: var(--rt-shadow-raised); }
