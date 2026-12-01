@@ -7,9 +7,9 @@ import NavIcon from "@/components/admin/navIcons";
 // so the status and the rows always match. `label` is read out only (the icon and colour show it): "Admin panel, Super admin,
 // current account".
 export const SPACES = {
-  admin: { label: "Admin", icon: "dashboard" },
+  admin: { label: "Admin", icon: "shield" },
   provider: { label: "Provider", icon: "providers" },
-  business: { label: "Business account", icon: "businesses" },
+  business: { label: "Business account", icon: "briefcase" },
   student: { label: "Student", icon: "student" },
 };
 
