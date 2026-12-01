@@ -8298,3 +8298,9 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-adm-list__side { flex: 0 0 auto; flex-wrap: nowrap; }
 /* Dashboard grid: every card header is the height of its header link, so the titles in a row line up */
 .rt-adm--platform .rt-adm-dash .rt-acc__cardhead { min-height: 32px; }
+
+/* the course editor's lists move by a drag handle (SortableList.jsx: the syllabus units, the learning outcomes, the course's FAQs):
+   the handle in the row's tools where the up and down arrows were, and the row being moved lifted over the others */
+.rt-pws-drag { cursor: grab; touch-action: none; }
+.is-dragging .rt-pws-drag { cursor: grabbing; color: var(--rt-c-brand); }
+:is(.rt-adm-list, .rt-pws-course-list) > li.is-dragging { border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); box-shadow: var(--rt-shadow-raised); }

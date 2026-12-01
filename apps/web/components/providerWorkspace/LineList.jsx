@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
+import { SortableList, arrayMove, useSortRow } from "./SortableList";
 
-// A list of short lines added one at a time (features, learning outcomes), with Enter or the Add button; outcomes can be reordered.
+// A list of short lines added one at a time (features, learning outcomes), with Enter or the Add button; outcomes can be reordered
+// by their drag handles (SortableList: a pointer or the keyboard).
 // `max` is each line's length, `most` how many lines there can be (adding stops there, and says so); `error` a save's message.
 export default function LineList({ id, label, hint, items, onChange, max, most, placeholder, ordered = false, commas = false, disabled, error }) {
   const [value, setValue] = useState("");
@@ -19,17 +21,6 @@ export default function LineList({ id, label, hint, items, onChange, max, most, 
     if (fresh.length) onChange([...items, ...fresh].slice(0, most));
     setValue("");
   };
-  const move = (i, by, e) => {
-    const btn = e?.currentTarget;
-    const next = [...items];
-    const [x] = next.splice(i, 1);
-    next.splice(i + by, 0, x);
-    onChange(next);
-    // the item keeps its row; at the top or bottom its arrow turns off, so the keyboard goes to the other one
-    requestAnimationFrame(() => {
-      if (btn?.disabled) (by < 0 ? btn.nextElementSibling : btn.previousElementSibling)?.focus();
-    });
-  };
   return (
     <div className="rt-field">
       <label htmlFor={id}>{label}</label>
@@ -42,20 +33,11 @@ export default function LineList({ id, label, hint, items, onChange, max, most, 
         </div>
       )}
       {items.length > 0 && (ordered ? (
-        <ol className="rt-pws-course-list">
-          {items.map((o, i) => (
-            <li key={o}>
-              <span className="rt-pws-course-list__text">{o}</span>
-              {!disabled && (
-                <span className="rt-pws-course-list__tools">
-                  <button type="button" onClick={(e) => move(i, -1, e)} disabled={i === 0} aria-label={`Move up: ${o}`}><i className="icon-chevron-up text-12" aria-hidden="true"></i></button>
-                  <button type="button" onClick={(e) => move(i, 1, e)} disabled={i === items.length - 1} aria-label={`Move down: ${o}`}><i className="icon-chevron-down text-12" aria-hidden="true"></i></button>
-                  <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => onChange(items.filter((x) => x !== o))} aria-label={`Remove: ${o}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
+        <SortableList ids={items} onMove={(from, to) => onChange(arrayMove(items, from, to))} nameOf={(o) => o}>
+          <ol className="rt-pws-course-list">
+            {items.map((o) => <LineItem key={o} text={o} disabled={disabled} onRemove={() => onChange(items.filter((x) => x !== o))} />)}
+          </ol>
+        </SortableList>
       ) : (
         <ul className="rt-pws-course-tags">
           {items.map((f) => (
@@ -68,3 +50,19 @@ export default function LineList({ id, label, hint, items, onChange, max, most, 
 }
 
 const FieldErr = ({ id, text }) => (text ? <p className="rt-q__err" id={`${id}-e`}><span className="rt-sr">Error: </span>{text}</p> : null);
+
+// one line of an ordered list: its words, then its drag handle and Remove
+function LineItem({ text, disabled, onRemove }) {
+  const row = useSortRow(text);
+  return (
+    <li ref={row.ref} style={row.style} className={row.isDragging ? "is-dragging" : undefined}>
+      <span className="rt-pws-course-list__text">{text}</span>
+      {!disabled && (
+        <span className="rt-pws-course-list__tools">
+          {row.handle(text, "rt-pws-drag")}
+          <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={onRemove} aria-label={`Remove: ${text}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
+        </span>
+      )}
+    </li>
+  );
+}
