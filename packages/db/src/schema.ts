@@ -909,6 +909,31 @@ export const orders = pgTable(
   ],
 ).enableRLS()
 
+// The people an online order's places are for, one row per place (checkout's delegate blocks). Each gets the joining
+// instructions, and My Learning shows the booking to a delegate whose account has the same email, so the email is kept in lower
+// case. Removed with its order. A staff booking has none.
+export const orderDelegates = pgTable(
+  'order_delegates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    firstName: text('first_name').notNull(),
+    lastName: text('last_name').notNull(),
+    email: text('email').notNull(),
+    phone: text('phone'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('order_delegates_order_idx').on(t.orderId),
+    index('order_delegates_email_idx').on(t.email),
+    check('order_delegates_filled', sql`btrim(${t.firstName}) <> '' and btrim(${t.lastName}) <> '' and btrim(${t.email}) <> ''`),
+    check('order_delegates_email_lower', sql`${t.email} = lower(${t.email})`),
+    apiOnly('order_delegates'),
+  ],
+).enableRLS()
+
 export const refunds = pgTable(
   'refunds',
   {
