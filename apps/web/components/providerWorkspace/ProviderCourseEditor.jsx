@@ -31,6 +31,7 @@ import { EmptyState, ErrorState } from "@/components/states/States";
 import NavIcon from "@/components/admin/navIcons";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
 import TextArea from "@/components/forms/TextArea";
+import { SortableList, arrayMove, useRowKeys, useSortRow } from "./SortableList";
 
 // The course editor's sections, in the order a provider fills them in, each ticked in the side list when it is complete. Learning
 // options come before the price, as the price step depends on them: the self-paced option has one price, a course on dates is
@@ -875,7 +876,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {tab === "info" && <InfoSection {...sectionProps} />}
           {tab === "syllabus" && <SyllabusSection {...sectionProps} />}
           {/* a shared page's optional sections: under the landing page's and information's own fields, or the whole step */}
-          {ep.admin && ["landing", "info", "after"].includes(tab) && <GuideExtras form={guide} step={tab} own={EXTRA_STEPS[tab]} onView={openPreview} pageTitle={course.title} />}
+          {ep.admin && ["landing", "info", "after"].includes(tab) && <GuideExtras form={guide} step={tab} own={EXTRA_STEPS[tab]} onView={openPreview} pageTitle={course.title} courseId={course.id} />}
           {tab === "review" && <ReviewSection ticks={ticks.filter((x) => !x.final)} stepStatus={stepStatus} needed={needed} admin={ep.admin} guide={guide.saved} onChange={(key) => changeTab(key, { scroll: true })} />}
           {tab === "faqs" && <FaqSection {...sectionProps} />}
           {!ep.admin && tab === "mode" && <ModeSection {...sectionProps} onBookings={setOptionOpen} bookingsBusy={ep.settingOption} />}
@@ -1376,19 +1377,8 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
   const [removing, setRemoving] = useState(null); // { list: "units" | "exams", index, name }
   const askRemove = (list, index, name, empty) => (empty ? set(list)(draft[list].filter((_, j) => j !== index)) : setRemoving({ list, index, name }));
   const locked = !access.full;
-  // the keyboard follows the moved unit: its same arrow, or the other one at the top or bottom of the list
-  const move = (i, by, e) => {
-    const list = e?.currentTarget.closest("ol");
-    const next = [...draft.units];
-    const [x] = next.splice(i, 1);
-    next.splice(i + by, 0, x);
-    set("units")(next);
-    requestAnimationFrame(() => {
-      const [up, down] = list?.children[i + by]?.querySelectorAll("button") || [];
-      const same = by < 0 ? up : down;
-      (same && !same.disabled ? same : by < 0 ? down : up)?.focus();
-    });
-  };
+  // the units move by their drag handles (SortableList); each keeps its key while it moves
+  const unitKey = useRowKeys();
   const setExam = (i, patch) => set("exams")(draft.exams.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
   return (
@@ -1409,21 +1399,15 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
         )}
         <FieldErr id="rt-pws-ce-units" text={errors.units} />
         {draft.units.length ? (
-          <ol className="rt-adm-list">
-            {draft.units.map((u, i) => (
-              <li key={`${u.title}-${i}`}>
-                <div><b>{i + 1}. {u.title}</b>{u.body && <small className="rt-pws-ce__unitbody">{u.body}</small>}</div>
-                {!locked && (
-                  <div className="rt-adm-list__side">
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={(e) => move(i, -1, e)} disabled={i === 0} aria-label={`Move up: ${u.title}`}><i className="icon-chevron-up text-12" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={(e) => move(i, 1, e)} disabled={i === draft.units.length - 1} aria-label={`Move down: ${u.title}`}><i className="icon-chevron-down text-12" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={() => { setEditing(i); setSheet(true); }} aria-label={`Edit: ${u.title}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => askRemove("units", i, u.title || `unit ${i + 1}`, !u.title && !u.body)} aria-haspopup="dialog" aria-label={`Remove: ${u.title}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
+          <SortableList ids={draft.units.map(unitKey)} onMove={(from, to) => set("units")(arrayMove(draft.units, from, to))}
+            nameOf={(k) => draft.units.find((u) => unitKey(u) === k)?.title || "the unit"}>
+            <ol className="rt-adm-list">
+              {draft.units.map((u, i) => (
+                <UnitRow key={unitKey(u)} id={unitKey(u)} u={u} i={i} locked={locked} onEdit={() => { setEditing(i); setSheet(true); }}
+                  onRemove={() => askRemove("units", i, u.title || `unit ${i + 1}`, !u.title && !u.body)} />
+              ))}
+            </ol>
+          </SortableList>
         ) : <EmptyState inCard icon={<NavIcon name="courses" />} title="No units yet" />}
       </section>
 
@@ -1563,6 +1547,7 @@ function FaqSection({ draft, setDraft, access, errors }) {
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = a new one, a number = that FAQ
   const [removing, setRemoving] = useState(null); // the FAQ waiting for "Remove this question?": { index, name }
   const locked = !access.full;
+  const faqKey = useRowKeys(); // each FAQ keeps its key while it moves by its drag handle
   return (
     <form className="rt-acc__stack" noValidate onSubmit={(e) => e.preventDefault()}>
       <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-faqs-h">
@@ -1573,19 +1558,14 @@ function FaqSection({ draft, setDraft, access, errors }) {
         {draft.faqs.length >= MOST.faqs && <p className="rt-acc__note">{`That's the most a course can have (${MOST.faqs}).`}</p>}
         <FieldErr id="rt-pws-ce-faqs" text={errors.faqs} />
         {draft.faqs.length ? (
-          <ul className="rt-adm-list">
-            {draft.faqs.map((f, i) => (
-              <li key={`${f.question}-${i}`}>
-                <div><b>{f.question}</b><small>{f.answer}</small></div>
-                {!locked && (
-                  <div className="rt-adm-list__side">
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={() => setEditing(i)} aria-label={`Edit: ${f.question}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setRemoving({ index: i, name: f.question })} aria-haspopup="dialog" aria-label={`Remove: ${f.question}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
+          <SortableList ids={draft.faqs.map(faqKey)} onMove={(from, to) => set("faqs")(arrayMove(draft.faqs, from, to))}
+            nameOf={(k) => draft.faqs.find((f) => faqKey(f) === k)?.question || "the question"}>
+            <ul className="rt-adm-list">
+              {draft.faqs.map((f, i) => (
+                <FaqRow key={faqKey(f)} id={faqKey(f)} f={f} locked={locked} onEdit={() => setEditing(i)} onRemove={() => setRemoving({ index: i, name: f.question })} />
+              ))}
+            </ul>
+          </SortableList>
         ) : <EmptyState inCard icon={<NavIcon name="help" />} title="No FAQs on this course yet" />}
       </section>
       <FaqSheet open={editing !== undefined} onClose={() => setEditing(undefined)} faq={typeof editing === "number" ? draft.faqs[editing] : null} room={MOST.faqs - draft.faqs.length} onSave={(rows) => {
@@ -1594,6 +1574,40 @@ function FaqSection({ draft, setDraft, access, errors }) {
       }} />
       <Confirm danger open={Boolean(removing)} onClose={() => setRemoving(null)} title="Remove this question?" text={removing ? `“${removing.name}” comes off the course's FAQs when you save the course.` : ""} confirmLabel="Remove question" onConfirm={() => { const r = removing; setRemoving(null); set("faqs")(draft.faqs.filter((_, j) => j !== r.index)); }} />
     </form>
+  );
+}
+
+// a syllabus unit in the list: its number, title and words, then its drag handle, Edit and Remove
+function UnitRow({ id, u, i, locked, onEdit, onRemove }) {
+  const row = useSortRow(id);
+  return (
+    <li ref={row.ref} style={row.style} className={row.isDragging ? "is-dragging" : undefined}>
+      <div><b>{i + 1}. {u.title}</b>{u.body && <small className="rt-pws-ce__unitbody">{u.body}</small>}</div>
+      {!locked && (
+        <div className="rt-adm-list__side">
+          {row.handle(u.title || `unit ${i + 1}`)}
+          <button type="button" className="rt-pws-ce__iconbtn" onClick={onEdit} aria-label={`Edit: ${u.title}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
+          <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={onRemove} aria-haspopup="dialog" aria-label={`Remove: ${u.title}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+// a course FAQ in the list: its question and answer, then its drag handle, Edit and Remove
+function FaqRow({ id, f, locked, onEdit, onRemove }) {
+  const row = useSortRow(id);
+  return (
+    <li ref={row.ref} style={row.style} className={row.isDragging ? "is-dragging" : undefined}>
+      <div><b>{f.question}</b><small>{f.answer}</small></div>
+      {!locked && (
+        <div className="rt-adm-list__side">
+          {row.handle(f.question)}
+          <button type="button" className="rt-pws-ce__iconbtn" onClick={onEdit} aria-label={`Edit: ${f.question}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
+          <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={onRemove} aria-haspopup="dialog" aria-label={`Remove: ${f.question}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
+        </div>
+      )}
+    </li>
   );
 }
 

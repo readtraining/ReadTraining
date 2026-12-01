@@ -178,10 +178,12 @@ function LogoForm({ profile, say }) {
   const fileRef = useRef(null);
   const locked = !can("provider.profile.edit");
 
-  const pick = async (e) => {
+  const pick = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) upload(file);
+  };
+  const upload = async (file) => {
     setError("");
     let picture;
     try {
@@ -219,28 +221,54 @@ function LogoForm({ profile, say }) {
     });
   };
 
+  // a picture dragged onto the section uploads like one chosen with the button (not while one is uploading, or for a role that
+  // can't change it); `over` shows the drop target
+  const [over, setOver] = useState(false);
+  const canDrop = !locked && !busy;
+  const dropProps = canDrop ? {
+    onDragOver: (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setOver(true); } },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => { e.preventDefault(); setOver(false); const file = e.dataTransfer.files?.[0]; if (file) upload(file); },
+  } : {};
+  const uploading = busy && !removeLogo.isPending;
+  const initials = profile.name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const choose = () => fileRef.current?.click();
+
   return (
-    // "Logo" is the group's title, not a label for the hidden file picker (a label there opened the picker when its word was clicked);
-    // the Upload / Change logo button opens it
-    <div className="rt-acc__card rt-q__form rt-pws-set__form" role="group" aria-labelledby="rt-set-logo-t" aria-busy={busy || undefined}>
+    // "Logo" is the group's title, not a label for the hidden file picker (a label there opened the picker when its word was
+    // clicked); the Upload / Replace button opens it, and so do a click on the preview and a picture dropped on the section
+    <div className={`rt-acc__card rt-q__form rt-pws-set__form rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-describedby="rt-set-logo-d" aria-busy={busy || undefined} {...dropProps}>
       <div className="rt-field">
         <span id="rt-set-logo-t">Logo</span>
+        <p className="rt-field__hint" id="rt-set-logo-d">Shown on your public profile and beside your courses.</p>
       </div>
       {error && <p className="rt-q__err" id="rt-set-logo-e" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
-      <div className="rt-pws-set__logo">
-        <span className="rt-pws-set__logobox">
-          {logoUrl ? <img src={logoUrl} alt="Your logo" width={96} height={96} /> : <span aria-hidden="true">{profile.name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>}
-        </span>
-        <div className="rt-pws-set__logoside">
+      <div className="rt-pws-logo__row">
+        {/* the preview is a second way in for a mouse (the button is the keyboard's): a click opens the picker */}
+        <div className={`rt-pws-logo__preview${logoUrl ? " has-logo" : ""}${!locked && !busy ? " is-clickable" : ""}`} onClick={!locked && !busy ? choose : undefined} aria-hidden="true">
+          {logoUrl ? <img src={logoUrl} alt="" width={96} height={96} /> : <span className="rt-pws-logo__initials">{initials}</span>}
+          {uploading && <span className="rt-pws-logo__busy"><span className="rt-pws-logo__spinner"></span></span>}
+          {!locked && !busy && <span className="rt-pws-logo__overlay">{logoUrl ? "Replace" : "Upload"}</span>}
+        </div>
+        {logoUrl && <span className="rt-sr">Your current logo is shown.</span>}
+        <div className="rt-pws-logo__side">
           <input ref={fileRef} id="rt-set-logo" type="file" accept={acceptFor("logo")} className="rt-sr" tabIndex={-1} aria-hidden="true" onChange={pick} />
           {!locked && (
-            <div className="rt-pws-set__actions">
-              <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => fileRef.current?.click()} disabled={busy}>{busy && !removeLogo.isPending ? "Uploading…" : logoUrl ? "Change logo" : "Upload logo"}</button>
-              {/* not while a new logo is uploading */}
-              {logoUrl && !(busy && !removeLogo.isPending) && <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined} aria-label={removeLogo.isPending ? "Removing logo" : "Remove logo"} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>}
-            </div>
+            <>
+              <div className="rt-pws-logo__actions">
+                <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={choose} disabled={busy} aria-describedby="rt-set-logo-h">
+                  {uploading ? "Uploading…" : logoUrl ? "Replace logo" : "Upload logo"}
+                </button>
+                {/* not while a new logo is uploading */}
+                {logoUrl && !uploading && (
+                  <button type="button" className="rt-pws-logo__remove" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined}>
+                    {removeLogo.isPending ? "Removing…" : "Remove"}
+                  </button>
+                )}
+              </div>
+              <p className="rt-pws-logo__hint" id="rt-set-logo-h">{hintFor("logo")} You can also drop an image here.</p>
+            </>
           )}
-          {!locked && <p className="rt-field__hint">{hintFor("logo")}</p>}
         </div>
       </div>
       <Confirm danger open={asking} onClose={() => setAsking(false)} title="Remove your logo?" text="It comes off your public profile and course pages, and your initials show instead. You can upload a logo again at any time." confirmLabel="Remove logo" onConfirm={remove} />

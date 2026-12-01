@@ -19,6 +19,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { SHOW_DEMO } from "@/lib/demo";
 import { AdminPage, Empty, RowMenu } from "./adminParts";
 import { useSwitchAccount } from "@/lib/useSwitchAccount";
+import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
 import { backTo, useHere } from "@/lib/backLink";
 
 const initials = (name = "") => name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -86,7 +87,7 @@ export default function AdminShell({ current, title, actions = null, detail = nu
   const access = me?.isSuper ? A.team.superAdmin : me?.preset === "custom" && me.roles?.length ? me.roles.map((r) => A.presets[r]).join(" + ") : A.presets[me?.preset] ?? "";
   const accountItems = [
     { label: A.backToSite.label, href: A.backToSite.href, newTab: true },
-    ...(provider ? [{ group: switcher.title }, ...switcher.entries.filter((e) => !e.current && e.kind !== "add").map((e) => ({ key: e.key, label: e.label, onClick: () => switcher.go(e) }))] : []),
+    ...(provider ? [{ group: switcher.title }, ...switcher.entries.filter((e) => !e.current && e.kind !== "add").map((e) => ({ key: e.key, svg: <SpaceIcon kind={e.kind} />, label: e.label, onClick: () => switcher.go(e) }))] : []),
     { label: A.signOut, onClick: () => !leaving && signOut() },
   ];
   const signOut = async () => {
@@ -113,7 +114,7 @@ export default function AdminShell({ current, title, actions = null, detail = nu
             <AdminSearch pages={items} />
             {me?.name && (
               <RowMenu label={`${initials(me.name)}, account menu for ${me.name}`} triggerClass="rt-pws__avatar" trigger={<span className="rt-acc__avatar" aria-hidden="true">{initials(me.name)}</span>}
-                head={<><strong title={me.name}>{me.name}</strong>{switcher.email && <span title={switcher.email}>{switcher.email}</span>}<small title={access}>Admin · {access}</small></>}
+                head={<><strong title={me.name}>{me.name}</strong>{switcher.email && <span title={switcher.email}>{switcher.email}</span>}<SpaceStatus kind="admin" name="Admin panel" role={access} /></>}
                 items={accountItems} />
             )}
           </div>
