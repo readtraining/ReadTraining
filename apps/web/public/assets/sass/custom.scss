@@ -7070,6 +7070,8 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* every question in the pop-up reads in the fields' label style (12px, semibold), whether it labels a field or a group of
    choices; "How will you teach it?" is the site's compact radio row (Choice), one line on a laptop, stacked on phones */
 .rt-pws-nc legend { margin-bottom: 4px; font-size: var(--rt-text-xs); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
+/* a question answered with cards (Course type, How do learners reach you?) sits 12px above them, as "How will you teach it?" does */
+.rt-pws-nc .rt-pws-optcards legend { margin-bottom: 12px; }
 /* hint lines: under a question, under Skill Saver, and the notes under the title and the topic */
 .rt-pws-nc__hint, .rt-pws-nc__check p, .rt-pws-nc__note { margin: 0; font-size: var(--rt-text-xs); line-height: 1.5; color: var(--rt-c-muted); }
 /* "How will you teach it?": three small cards in a row (stacked on phones). The selected one has the brand border and soft fill;
@@ -7077,7 +7079,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
    the press move, never the layout. */
 .rt-pws-ways { display: block; }
 .rt-pws-ways legend { margin: 0 0 4px; }
-.rt-pws-ways .rt-pws-nc__hint { margin-bottom: 12px; }
+.rt-pws-nc__ways .rt-pws-nc__hint { margin-bottom: 6px; } /* with the field's own 6px gap: 12px above the cards, as the other questions */
 /* the ways a course is taught as icon cards (WayCards): as many equal columns as there are ways; one under another on phones */
 .rt-pws-ways { display: grid; gap: 10px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 @media (max-width: 575px) { .rt-pws-ways { grid-auto-flow: row; } }

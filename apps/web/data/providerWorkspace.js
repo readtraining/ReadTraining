@@ -216,6 +216,11 @@ export const pw = {
   // the Courses list on a status tab with none
   noCourses: { draft: "No drafts", pending: "No courses in review", changes: "No courses waiting for changes", live: "No live courses yet", paused: "No paused courses" },
 
+  // the question that chooses one (New course and the editor's Learning options step)
+  modelQuestion: {
+    legend: "How do learners reach you?",
+    hint: "Bookings is revenue share: our commission comes off each booking. Pay per lead comes later.",
+  },
   // performance models: learners book and pay on ReadTraining (revenue share), or send an enquiry (pay per lead)
   models: {
     bookings: { label: "Bookings", short: "Revenue share", text: "Learners book and pay directly on ReadTraining.", points: ["Bookings go straight to your inbox", "Free training management system", "Add learners you booked elsewhere for free"] },
