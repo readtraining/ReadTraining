@@ -139,9 +139,12 @@ export async function syncPlanPrices(tx: Writer, planId: string) {
   await tx.update(courses).set({ pricePence: from.pricePence }).where(eq(courses.planId, planId))
 }
 
-// the packages as saved: the database keeps an object's keys in its own order, so they are compared key by key, sorted
+// the packages as saved: the database keeps an object's keys in its own order, so they are compared key by key, sorted. A field
+// that says nothing (null, "", false, an empty list) counts as left out, so a plan saved before a field existed ("Courses
+// included", the first aid flag) compares equal to the same plan saved now with that field empty
+const unset = (x: unknown) => x == null || x === '' || x === false || (Array.isArray(x) && x.length === 0)
 const sameTiers = (a: unknown, b: unknown) => {
-  const plain = (v: unknown): unknown => (Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null && x !== '').sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, plain(x)])) : v)
+  const plain = (v: unknown): unknown => (Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => !unset(x)).sort(([x], [y]) => x.localeCompare(y)).map(([k, x]) => [k, plain(x)])) : v)
   return JSON.stringify(plain(a)) === JSON.stringify(plain(b))
 }
 

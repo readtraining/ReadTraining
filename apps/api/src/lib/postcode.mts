@@ -32,6 +32,23 @@ async function ask(path: string): Promise<Answer> {
   }
 }
 
+// A venue's town as it is saved and shown (the header's Location menu, town pages, the course page): one typed all in capitals or
+// all in small letters gets a town's usual capitals ("GLASGOW" → "Glasgow", "stoke-on-trent" → "Stoke-on-Trent", "newcastle upon
+// tyne" → "Newcastle upon Tyne"); one typed with its own mix of capitals is kept as typed
+const SMALL_WORDS = new Set(['upon', 'on', 'under', 'in', 'le', 'by', 'the', 'de', 'la', 'of', 'and', 'super'])
+export function townName(typed: string) {
+  const town = typed.trim().replace(/\s+/g, ' ')
+  if (town !== town.toUpperCase() && town !== town.toLowerCase()) return town
+  let first = true
+  return town.toLowerCase().replace(/[a-z]+/g, (word, at: number) => {
+    const startsWord = at === 0 || /[\s-]/.test(town[at - 1])
+    if (!startsWord) return word // the s of King's
+    const keepSmall = !first && SMALL_WORDS.has(word)
+    first = false
+    return keepSmall ? word : word[0].toUpperCase() + word.slice(1)
+  })
+}
+
 // "Stoke-on-Trent" and "stoke on trent" read the same. The town typed counts whole (it can't have a comma, schedule.mts); a
 // postcodes.io name is read up to its comma ("Bristol, City of" is Bristol)
 const placeKey = (v: string) => v.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim()
