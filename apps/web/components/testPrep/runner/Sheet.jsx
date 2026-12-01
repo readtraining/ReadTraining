@@ -16,8 +16,9 @@ import FilterScrollPill from "@/components/courses/FilterScrollPill";
 // answer does (open the new course, reload a list) still happens.
 // aside: a control in the head, beside the title (the price plan editor's Edit / Learner preview).
 // description: one muted line under the title, read out with it (a shared page's optional section pop-ups).
+// bar: a row under the head that doesn't scroll with the body (the comparison table's Edit / Preview tabs).
 export const DISCARD_MESSAGE = "Close without saving? What you typed will be lost.";
-export default function Sheet({ open, onClose, title, closeLabel, className = "", fallbackFocus, unsaved = false, noClose = false, busy = false, aside = null, description = null, children }) {
+export default function Sheet({ open, onClose, title, closeLabel, className = "", fallbackFocus, unsaved = false, noClose = false, busy = false, aside = null, description = null, bar = null, children }) {
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(false);
   const panelRef = useRef(null);
@@ -107,6 +108,7 @@ export default function Sheet({ open, onClose, title, closeLabel, className = ""
           {aside}
           {!noClose && <button type="button" className="rt-icon-btn" aria-label={closeLabel} onClick={close}><Icon name="close" /></button>}
         </div>
+        {bar && <div className="rt-dd__bar">{bar}</div>}
         <div className="rt-tq-sheet__body rt-pill-scroll" ref={bodyRef}>{children}</div>
         <FilterScrollPill scrollRef={bodyRef} />
       </div>

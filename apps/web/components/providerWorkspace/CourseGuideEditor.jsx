@@ -11,7 +11,7 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { Confirm, Req, aria } from "./settingsForm";
-import { CompareTable, costTotal } from "@/components/courseDetail/CourseGuide";
+import { Inline, costTotal } from "@/components/courseDetail/CourseGuide";
 import { pickCourses, toCatalogueCourse, toCourseDetail } from "@/lib/catalogueData";
 import { TOPICS } from "@/data/courseTopics";
 import { ChoiceCell, GField, ItemList, LiveRegion, Lock, Plus, Sortable, TagInput, arrayMove, useSortRow } from "./GuideParts";
@@ -328,16 +328,24 @@ function SectionActions({ f, adding, legend = false }) {
 function SectionSheet({ s, open, value, fees, pageTitle, courseId, onClose, onSave }) {
   const f = useSectionDraft(s, value, onSave, onClose);
   const [live, setLive] = useState(null);
+  const [view, setView] = useState("edit"); // the comparison table's tab: "edit" or "preview"
   useEffect(() => {
-    if (open) f.reset();
+    if (!open) return;
+    f.reset();
+    setView("edit");
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a fresh draft each time it opens
+  const submit = (e) => {
+    setView("edit");
+    f.submit(e);
+  };
+  const bar = s.key === "compare" ? <CompareTabs view={view} onView={setView} d={f.draft} /> : null;
   return (
     <Sheet open={open} onClose={onClose} title={value === undefined ? `Add ${s.label.toLowerCase()}` : s.label} description={s.about} closeLabel="Close"
-      className={`rt-pws-gx__sheet${s.wide ? " rt-pws-pkg__sheet" : ""} -${s.key}`} unsaved={f.dirty} busy={f.saving}>
-      <form className="rt-q__form rt-pws-gx" onSubmit={f.submit} noValidate ref={f.formRef}>
+      className={`rt-pws-gx__sheet${s.wide ? " rt-pws-pkg__sheet" : ""} -${s.key}`} unsaved={f.dirty} busy={f.saving} bar={bar}>
+      <form className="rt-q__form rt-pws-gx" onSubmit={submit} noValidate ref={f.formRef}>
         {f.general && <p className="rt-acc__notice -warn" role="alert">{f.general}</p>}
         <LiveRegion.Provider value={live}>
-          <SectionFields s={s} d={f.draft} set={f.set} errors={f.errors} clear={f.clear} fees={fees} pageTitle={pageTitle} courseId={courseId} />
+          <SectionFields s={s} d={f.draft} set={f.set} errors={f.errors} clear={f.clear} fees={fees} pageTitle={pageTitle} courseId={courseId} view={view} />
         </LiveRegion.Provider>
         <div ref={setLive} />
         <SectionActions f={f} adding={value === undefined} legend />
@@ -415,10 +423,11 @@ function IncludedEditor({ d, set, errors, clear }) {
 
 // a table to fill in, in one bordered grid: the first column the rows' labels, then up to 4 options (their names in the head row,
 // each with its remove button, and + to add one); each cell Yes, No or a few words (ChoiceCell); rows move by their handles and
-// "Add a row" is the grid's last row. Beside it (under it on a small screen) the table as learners will see it, as it is typed.
+// "Add a row" is the grid's last row. The pop-up's tabs (CompareTabs) switch to the table as learners will see it (`view`); the
+// form stays in place while the preview shows, so nothing typed is lost.
 const MOST_ROWS = 20;
 const MOST_COLS = 5;
-function CompareEditor({ d, set, errors, clear }) {
+function CompareEditor({ d, set, errors, clear, view = "edit" }) {
   const cols = d.columns.length;
   const setCol = (i, v) => set({ columns: d.columns.map((c, j) => (j === i ? v : c)) });
   const setRow = (i, patch) => set({ rows: d.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
@@ -428,18 +437,17 @@ function CompareEditor({ d, set, errors, clear }) {
   const rowName = (r, i) => r.label || `row ${i + 1}`;
   const colName = (i) => d.columns[i] || `option ${i}`;
   return (
-    <div className="rt-pws-gx__split">
-      <div className="rt-pws-gx__main">
+    <>
+      <div className="rt-pws-gx__panel" id="g-cmp-edit" role="tabpanel" aria-labelledby="g-tab-edit" hidden={view !== "edit"}>
         <Text id="g-title" label="Heading" required max={120} value={d.title} onChange={(v) => set({ title: v })} errors={errors} clear={clear} />
         <Text id="g-intro" label="Introduction" area rows={2} max={600} value={d.intro} onChange={(v) => set({ intro: v })} errors={errors} clear={clear} />
         <div className="rt-pws-gx__block">
           <div className="rt-pws-gx__labelrow">
             <p className="rt-pws-gx__label" id="g-table-l">The table<Req /></p>
-            <span className="rt-pws-gx__count" aria-hidden="true">{d.rows.length} of {MOST_ROWS} rows</span>
+            <p className="rt-field__hint rt-pws-gx__labelhint" id="g-table-h">Click a cell to change it: Yes, No, then your own words.</p>
           </div>
-          <p className="rt-field__hint">Click a cell to change it: Yes, No, then your own words.</p>
           <div className="rt-pws-gx__grid">
-            <table className="rt-pws-gx__gtable -compare" aria-labelledby="g-table-l">
+            <table className="rt-pws-gx__gtable -compare" aria-labelledby="g-table-l" aria-describedby="g-table-h">
               <thead>
                 <tr>
                   <th scope="col" className="rt-pws-gx__handlecol"><span className="rt-sr">Move</span></th>
@@ -476,15 +484,69 @@ function CompareEditor({ d, set, errors, clear }) {
         </div>
         <Text id="g-note" label="Note" area rows={2} max={400} value={d.note} onChange={(v) => set({ note: v })} errors={errors} clear={clear} />
       </div>
-      <LearnerPreview>
-        <CompareTable compare={{
-          title: d.title.trim() || "Your heading",
-          intro: d.intro.trim(),
-          note: d.note.trim(),
-          columns: d.columns.map((c, i) => c.trim() || (i ? `Option ${i}` : " ")),
-          rows: d.rows.map((r, i) => ({ label: r.label.trim() || `Row ${i + 1}`, cells: r.cells.map((c) => c.trim() || "–") })),
-        }} />
-      </LearnerPreview>
+      {view === "preview" && (
+        <div className="rt-pws-gx__stage" id="g-cmp-preview" role="tabpanel" aria-labelledby="g-tab-preview" tabIndex={0}>
+          <ComparePreview d={d} />
+        </div>
+      )}
+    </>
+  );
+}
+
+// The comparison pop-up's tabs (a segmented control under its head, outside the scrolling part), with how many options and rows
+// the table has on the right. Left and Right move between the tabs.
+function CompareTabs({ view, onView, d }) {
+  const tabs = [["edit", "Edit"], ["preview", "Preview"]];
+  const key = (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = tabs[(tabs.findIndex(([k]) => k === view) + 1) % tabs.length][0];
+    onView(next);
+    requestAnimationFrame(() => document.getElementById(`g-tab-${next}`)?.focus());
+  };
+  return (
+    <>
+      <div className="rt-seg rt-pws-gx__tabs" role="tablist" aria-label="Comparison table" onKeyDown={key}>
+        {tabs.map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`g-tab-${k}`} className="rt-seg__opt" aria-selected={view === k} aria-controls={`g-cmp-${k}`} tabIndex={view === k ? 0 : -1} onClick={() => onView(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="rt-pws-gx__tabcount">{d.columns.length - 1} of {MOST_COLS - 1} options · {d.rows.length} of {MOST_ROWS} rows</p>
+    </>
+  );
+}
+
+// The comparison as it will read: its heading, introduction, the table (Yes a green circle with a tick, No a grey one with a
+// cross, an empty cell blank) and its note, in a white card on a grey stage.
+function ComparePreview({ d }) {
+  const cell = (v) => {
+    const word = v.trim().toLowerCase();
+    if (word === "yes") return <span className="rt-pws-gx__yn -yes" role="img" aria-label="Yes"><i className="icon-check" aria-hidden="true"></i></span>;
+    if (word === "no") return <span className="rt-pws-gx__yn -no" role="img" aria-label="No"><i className="icon-close" aria-hidden="true"></i></span>;
+    return v.trim();
+  };
+  return (
+    <div className="rt-pws-gx__pcard">
+      {d.title.trim() && <h3 className="rt-pws-gx__ptitle">{d.title.trim()}</h3>}
+      {d.intro.trim() && <p className="rt-pws-gx__pintro">{d.intro.trim()}</p>}
+      <div className="rt-pws-gx__pscroll">
+        <table className="rt-pws-gx__ptable">
+          <thead>
+            <tr>{d.columns.map((c, i) => <th key={i} scope="col">{c.trim()}</th>)}</tr>
+          </thead>
+          <tbody>
+            {d.rows.map((r) => (
+              <tr key={r._k}>
+                <th scope="row">{r.label.trim()}</th>
+                {r.cells.map((c, j) => <td key={j}>{cell(c)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {d.note.trim() && <p className="rt-pws-gx__pnote"><Inline text={d.note.trim()} /></p>}
     </div>
   );
 }
@@ -503,16 +565,6 @@ function CompareRow({ r, i, name, colName, setRow, errors, clear, canRemove, onR
       ))}
       <td className="rt-pws-gx__toolcol"><Bin onClick={onRemove} disabled={!canRemove} name={name} /></td>
     </tr>
-  );
-}
-
-// the section as learners will see it, beside the form (the course page's own parts, so it matches the page)
-function LearnerPreview({ children }) {
-  return (
-    <aside className="rt-pws-gx__preview" aria-label="Learner preview">
-      <p className="rt-pws-gx__previewlabel" aria-hidden="true">Learner preview</p>
-      <div className="rt-pws-gx__previewbox">{children}</div>
-    </aside>
   );
 }
 
