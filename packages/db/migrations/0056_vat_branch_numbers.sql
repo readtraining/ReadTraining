@@ -1,0 +1,2 @@
+ALTER TABLE "organisations" DROP CONSTRAINT "organisations_vat";--> statement-breakpoint
+ALTER TABLE "organisations" ADD CONSTRAINT "organisations_vat" CHECK (("organisations"."vat_registered" and "organisations"."vat_number" ~ '^GB([0-9]{9}|[0-9]{12}|GD[0-4][0-9]{2}|HA[5-9][0-9]{2})$') or (not "organisations"."vat_registered" and "organisations"."vat_number" is null));

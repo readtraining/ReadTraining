@@ -105,7 +105,7 @@ export const organisations = pgTable(
     socials: jsonb('socials').$type<{ facebook?: string; linkedin?: string; youtube?: string }>().notNull().default({}),
     bookingTerms: text('booking_terms'),
     cancellationPolicy: text('cancellation_policy'),
-    // VAT (Settings › VAT, provider.profile.saveVat): registered or not, and the number when registered (GB then 9 digits, saved
+    // VAT (Settings › VAT, provider.profile.saveVat): registered or not, and the number when registered (GB then 9 digits, or 12 with a branch number, or GBGD/GBHA and 3 digits; saved
     // without spaces); not registered means no number
     vatRegistered: boolean('vat_registered').notNull().default(false),
     vatNumber: text('vat_number'),
@@ -123,7 +123,7 @@ export const organisations = pgTable(
     index('organisations_created_by_idx').on(t.createdBy),
     check('organisations_commission_range', sql`${t.commissionBps} between 0 and 6000`),
     check('organisations_notice_emails', sql`${t.orderEmail} ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$' and ${t.refundEmail} ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$' and ${t.disputeEmail} ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'`),
-    check('organisations_vat', sql`(${t.vatRegistered} and ${t.vatNumber} ~ '^GB[0-9]{9}$') or (not ${t.vatRegistered} and ${t.vatNumber} is null)`),
+    check('organisations_vat', sql`(${t.vatRegistered} and ${t.vatNumber} ~ '^GB([0-9]{9}|[0-9]{12}|GD[0-4][0-9]{2}|HA[5-9][0-9]{2})$') or (not ${t.vatRegistered} and ${t.vatNumber} is null)`),
     // only the organisation's active owner and admins read the row (its mobile, commission, terms and our status note are private
     // business details); other team members, like a tutor or an assistant, and anyone only invited, get what they need through the API
     pgPolicy('organisations: read where owner or admin', {
