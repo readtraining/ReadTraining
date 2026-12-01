@@ -5221,6 +5221,11 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 /* its tile: the tone's glyph (ONE ALERT), drawn on the empty span */
 .rt-pws-status__icon { flex: none; width: var(--rt-alert-tile-lg); height: var(--rt-alert-tile-lg); border-radius: var(--rt-radius-sm); background: var(--rt-alert-tone); }
 .rt-pws-status__icon::after { content: ""; display: block; width: 100%; height: 100%; background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 20px 20px no-repeat; mask: var(--rt-alert-glyph) center / 20px 20px no-repeat; }
+/* the payout banner (ProviderDashboard) keeps its own look, outside ONE ALERT: a light blue band with no border, and the payouts
+   icon on a round white tile */
+.rt-pws-status.-payout { border: 0; background: var(--rt-adm-info-bg); }
+.rt-pws-status.-payout .rt-pws-status__icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--rt-c-surface); color: var(--rt-adm-info); }
+.rt-pws-status.-payout .rt-pws-status__icon::after { content: none; }
 @media (forced-colors: active) { .rt-pws-status__icon { border: 1px solid CanvasText; } .rt-pws-status__icon::after { background: CanvasText; } }
 .rt-pws-status__body { flex: 1 1 auto; min-width: 0; }
 /* an admin editing a provider's work from the admin (StaffEdit): one slim line, whose work, Finish */
@@ -5244,6 +5249,8 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
   .rt-pws-status__body { flex-basis: calc(100% - var(--rt-alert-tile-lg) - 14px); }
   .rt-pws-status__close { position: absolute; top: 4px; right: 4px; margin: 0; }
   .rt-pws-status > .button { margin-left: calc(var(--rt-alert-tile-lg) + 14px); } /* the payout banner's button, under its words */
+  .rt-pws-status.-payout .rt-pws-status__body { flex-basis: calc(100% - 46px); }
+  .rt-pws-status.-payout > .button { margin-left: 46px; }
 }
 
 /* Account review (/provider/review, ProviderReview): the status and progress, our team's message, where each change is made,

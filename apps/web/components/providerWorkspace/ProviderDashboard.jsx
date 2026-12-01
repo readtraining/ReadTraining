@@ -13,6 +13,7 @@ import { COURSE_TONE, Pill } from "./providerParts";
 import { Seats, datedOf, todayIso, useSchedule, whyNotOnSale } from "./ProviderCohorts";
 import ProviderChecklist from "./ProviderChecklist";
 import ProviderAccountStatus from "./ProviderAccountStatus";
+import NavIcon from "@/components/admin/navIcons";
 import { NewCourseButton } from "./NewCourse";
 import { canSend, useSendForApproval } from "./CourseSettings";
 import Toast from "@/components/courses/Toast";
@@ -219,8 +220,8 @@ export default function ProviderDashboard() {
 function PayoutBanner() {
   const c = pw.payouts;
   return (
-    <section className="rt-pws-status" role="status" aria-labelledby="rt-pws-payout-h">
-      <span className="rt-pws-status__icon" aria-hidden="true"></span>
+    <section className="rt-pws-status -payout" aria-labelledby="rt-pws-payout-h">
+      <span className="rt-pws-status__icon"><NavIcon name="payouts" className="" /></span>
       <div className="rt-pws-status__body"><h2 className="rt-pws-status__title" id="rt-pws-payout-h">{c.banner}</h2></div>
       {c.connect
         ? <Link href={c.connect} className="button -sm -purple-1 text-white">{c.label}</Link>
