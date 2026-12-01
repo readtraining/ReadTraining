@@ -6178,6 +6178,7 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-extra__name { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); overflow-wrap: anywhere; }
 .rt-pws-extra__head > .button { flex: none; }
 .rt-pws-extra__actions { display: flex; flex: none; align-items: center; }
+.rt-pws-extra__form { margin: 4px 0; } /* a short section (main heading, trust strip) filled in inside its card */
 .rt-pws-extra__sum { margin: 0; font-size: var(--rt-text-sm); line-height: 1.45; color: var(--rt-c-text); overflow-wrap: anywhere; }
 .rt-pws-extra__links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 0; font-size: var(--rt-text-sm); }
 .rt-pws-extra__links .rt-pws-course-linkbtn { min-height: 24px; font-size: inherit; }

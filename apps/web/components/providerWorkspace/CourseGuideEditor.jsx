@@ -12,6 +12,7 @@ import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { Confirm, Counter, Field, aria } from "./settingsForm";
 import LineList from "./LineList";
+import { useUnsavedChanges } from "@/lib/unsavedChanges";
 
 // A shared page's optional sections (its Course guide: API admin.courses.saveGuide; their shape and rules are
 // apps/api/src/lib/courseGuide.mts, the page shows them in components/courseDetail/CourseGuide.jsx). Each one sits in the editor
@@ -20,17 +21,17 @@ import LineList from "./LineList";
 // table and careers). A shared page lists every provider's dates, so none of them is a price, a package or a bundle: those are
 // each provider's own (its dates and price plans). In a step a section
 // is one compact card (GuideExtras): its name with an Add button, or once added its Edit and Remove buttons and what it holds. Add and Edit open
-// it in a pop-up made for what it is: a table for the comparison, the course week and the costs, titled groups for the licence
+// it in a pop-up made for what it is (a short one, the main heading and the trust strip, opens in its card instead): a table for the comparison, the course week and the costs, titled groups for the licence
 // steps, and the course editor's lists for items. The pop-up's Save saves the section at once (no approval, logged), and Remove asks first, then saves.
 // Prices are never typed: the cost table's course and first aid rows come from live prices, and the licence fee and the team
 // training words are the site's own (Site content), picked or added here.
 
 // The sections, in the page's order. `step`: the editor step that holds it; `anchor`: its
 // heading on the page, for "View on page" ("" the top); `toggle`: nothing to fill in, only added or not (the words are the site's);
-// `wide`: its pop-up is the wide one (a table or cards side by side).
+// `wide`: its pop-up is the wide one (a table or cards side by side); `inline`: one short field, filled in inside its card, no pop-up.
 export const GUIDE_SECTIONS = [
-  { key: "heroTitle", step: "landing", label: "Main heading", anchor: "" },
-  { key: "trust", step: "landing", label: "Trust strip", anchor: "" },
+  { key: "heroTitle", step: "landing", label: "Main heading", anchor: "", inline: true },
+  { key: "trust", step: "landing", label: "Trust strip", anchor: "", inline: true },
   { key: "compare", step: "info", label: "Comparison table", anchor: "rt-cg-compare-h", wide: true },
   { key: "week", step: "info", label: "Course week", anchor: "rt-cg-week-h", wide: true },
   { key: "included", step: "info", label: "What's included", anchor: "rt-cg-incl-h" },
@@ -208,6 +209,7 @@ function ExtraCard({ s, form, onView, pageTitle }) {
     return problem;
   };
   const add = () => (s.toggle ? save(true, `${s.label} added. The page shows it now.`) : setEditing(true));
+  const here = s.inline && editing; // a short section being filled in inside its card
   const remove = async () => {
     const problem = await save(undefined, `${s.label} removed from the page.`);
     if (!problem || problem === "stale") setRemoving(false);
@@ -216,17 +218,18 @@ function ExtraCard({ s, form, onView, pageTitle }) {
     <li id={id} className={`rt-pws-extra${on ? " is-on" : ""}`}>
       <div className="rt-pws-extra__head">
         <h3 className="rt-pws-extra__name">{s.label}</h3>
-        {!on && !form.locked && (
+        {!on && !here && !form.locked && (
           <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={add} disabled={form.busy} aria-haspopup={s.toggle ? undefined : "dialog"} aria-label={`Add: ${s.label}`}>Add</button>
         )}
-        {on && !form.locked && (
+        {on && !here && !form.locked && (
           <div className="rt-pws-extra__actions">
             {!s.toggle && <button type="button" className="rt-pws-ce__iconbtn" onClick={() => setEditing(true)} aria-haspopup="dialog" aria-label={`Edit: ${s.label}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>}
             <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setRemoving(true)} aria-haspopup="dialog" aria-label={`Remove: ${s.label}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
           </div>
         )}
       </div>
-      {on && (
+      {here && <InlineSection s={s} value={value} onClose={() => setEditing(false)} onSave={(v) => save(v, `${s.label} saved. The page shows it now.`)} />}
+      {on && !here && (
         <div className="rt-pws-extra__body">
           {summaryOf(s, value, fees) && <p className="rt-pws-extra__sum">{summaryOf(s, value, fees)}</p>}
           <p className="rt-pws-extra__links">
@@ -236,7 +239,7 @@ function ExtraCard({ s, form, onView, pageTitle }) {
         </div>
       )}
       {error && !editing && !removing && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
-      {!s.toggle && <SectionSheet s={s} open={editing} value={value} fees={fees} pageTitle={pageTitle} onClose={() => setEditing(false)} onSave={(v) => save(v, `${s.label} saved. The page shows it now.`)} />}
+      {!s.toggle && !s.inline && <SectionSheet s={s} open={editing} value={value} fees={fees} pageTitle={pageTitle} onClose={() => setEditing(false)} onSave={(v) => save(v, `${s.label} saved. The page shows it now.`)} />}
       <Confirm danger open={removing} onClose={() => { setRemoving(false); setError(""); }} busy={form.busy} error={removing ? error : ""}
         title={`Remove ${s.label.toLowerCase()}?`} text="It comes off the page straight away." confirmLabel="Remove" onConfirm={remove} />
     </li>
@@ -251,21 +254,22 @@ function useLicenceFees() {
 
 // ---- one section's pop-up ------------------------------------------------------------------------------------------------
 
-function SectionSheet({ s, open, value, fees, pageTitle, onClose, onSave }) {
+// a section's draft while it is being filled in: `submit` checks it, saves it (`onSave`, resolving to "" or what went wrong) and
+// closes (`onClose`); `cancel` asks first when something was typed; `reset()` starts again from what is saved
+function useSectionDraft(s, value, onSave, onClose) {
   const [draft, setDraft] = useState(() => draftOf(s.key, value));
   const [start, setStart] = useState(draft);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState("");
   const [saving, setSaving] = useState(false);
   const formRef = useRef(null);
-  useEffect(() => {
-    if (!open) return;
+  const reset = () => {
     const d = draftOf(s.key, value);
     setDraft(d);
     setStart(d);
     setErrors({});
     setGeneral("");
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a fresh draft each time it opens
+  };
   const dirty = JSON.stringify(draft) !== JSON.stringify(start);
   const submit = async (e) => {
     e.preventDefault();
@@ -279,27 +283,71 @@ function SectionSheet({ s, open, value, fees, pageTitle, onClose, onSave }) {
     if (!problem || problem === "stale") return onClose();
     setGeneral(problem);
   };
+  const cancel = () => (!dirty || window.confirm(DISCARD_MESSAGE)) && onClose();
   const set = (patch) => setDraft((d) => (typeof patch === "function" ? patch(d) : { ...d, ...patch }));
   const clear = (id) => setErrors((x) => (x[id] ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== id)) : x));
-  const props = { d: draft, set, errors, clear, fees, pageTitle };
+  return { draft, set, errors, clear, general, saving, dirty, submit, cancel, reset, formRef };
+}
+
+// a section's fields, in its pop-up or its card
+function SectionFields({ s, ...props }) {
   return (
-    <Sheet open={open} onClose={onClose} title={value === undefined ? `Add ${s.label.toLowerCase()}` : s.label} closeLabel="Close" className={s.wide ? "rt-pws-pkg__sheet" : ""} unsaved={dirty} busy={saving}>
-      <form className="rt-q__form rt-pws-gx" onSubmit={submit} noValidate ref={formRef}>
-        {general && <p className="rt-acc__notice -warn" role="alert">{general}</p>}
-        {s.key === "heroTitle" && <HeroEditor {...props} />}
-        {s.key === "trust" && <TrustEditor {...props} />}
-        {s.key === "compare" && <CompareEditor {...props} />}
-        {s.key === "week" && <WeekEditor {...props} />}
-        {s.key === "included" && <IncludedEditor {...props} />}
-        {s.key === "licence" && <StepsEditor {...props} />}
-        {s.key === "costs" && <CostsEditor {...props} />}
-        {s.key === "careers" && <CareersEditor {...props} />}
-        <div className="rt-pws-set__actions">
-          <button type="submit" className="button -md -purple-1 text-white" disabled={saving} aria-busy={saving || undefined}>{saving ? "Saving…" : value === undefined ? "Add to the page" : "Save"}</button>
-          <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => (!dirty || window.confirm(DISCARD_MESSAGE)) && onClose()} disabled={saving}>Cancel</button>
-        </div>
+    <>
+      {s.key === "heroTitle" && <HeroEditor {...props} />}
+      {s.key === "trust" && <TrustEditor {...props} />}
+      {s.key === "compare" && <CompareEditor {...props} />}
+      {s.key === "week" && <WeekEditor {...props} />}
+      {s.key === "included" && <IncludedEditor {...props} />}
+      {s.key === "licence" && <StepsEditor {...props} />}
+      {s.key === "costs" && <CostsEditor {...props} />}
+      {s.key === "careers" && <CareersEditor {...props} />}
+    </>
+  );
+}
+
+function SectionActions({ f, adding }) {
+  return (
+    <div className="rt-pws-set__actions">
+      <button type="submit" className="button -md -purple-1 text-white" disabled={f.saving} aria-busy={f.saving || undefined}>{f.saving ? "Saving…" : adding ? "Add to the page" : "Save"}</button>
+      <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={f.cancel} disabled={f.saving}>Cancel</button>
+    </div>
+  );
+}
+
+function SectionSheet({ s, open, value, fees, pageTitle, onClose, onSave }) {
+  const f = useSectionDraft(s, value, onSave, onClose);
+  useEffect(() => {
+    if (open) f.reset();
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a fresh draft each time it opens
+  return (
+    <Sheet open={open} onClose={onClose} title={value === undefined ? `Add ${s.label.toLowerCase()}` : s.label} closeLabel="Close" className={s.wide ? "rt-pws-pkg__sheet" : ""} unsaved={f.dirty} busy={f.saving}>
+      <form className="rt-q__form rt-pws-gx" onSubmit={f.submit} noValidate ref={f.formRef}>
+        {f.general && <p className="rt-acc__notice -warn" role="alert">{f.general}</p>}
+        <SectionFields s={s} d={f.draft} set={f.set} errors={f.errors} clear={f.clear} fees={fees} pageTitle={pageTitle} />
+        <SectionActions f={f} adding={value === undefined} />
       </form>
     </Sheet>
+  );
+}
+
+// a short section filled in inside its card, no pop-up (opened by Add or Edit, a fresh draft each time); Escape is Cancel
+function InlineSection({ s, value, onClose, onSave }) {
+  const f = useSectionDraft(s, value, onSave, onClose);
+  useUnsavedChanges(f.dirty);
+  useEffect(() => {
+    f.formRef.current?.querySelector("input, textarea")?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it opens
+  const escape = (e) => {
+    if (e.key !== "Escape" || f.saving) return;
+    e.preventDefault();
+    f.cancel();
+  };
+  return (
+    <form className="rt-q__form rt-pws-gx rt-pws-extra__form" onSubmit={f.submit} onKeyDown={escape} noValidate ref={f.formRef}>
+      {f.general && <p className="rt-acc__notice -warn" role="alert">{f.general}</p>}
+      <SectionFields s={s} d={f.draft} set={f.set} errors={f.errors} clear={f.clear} />
+      <SectionActions f={f} adding={value === undefined} />
+    </form>
   );
 }
 
