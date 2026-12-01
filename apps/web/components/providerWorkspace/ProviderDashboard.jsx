@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
+import { awaitingApproval } from "@readtraining/permissions";
 import { useMe } from "@/lib/useMe";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -83,8 +84,8 @@ export default function ProviderDashboard() {
       return { key: `tutor-${k.id}`, href: `/provider/cohorts/${k.id}`, cta: "Assign", text: <>No tutor for <b>{k.courseTitle}</b> · {when}</>, label: `No tutor for ${k.courseTitle}, ${when}` };
     }),
     ...(editsCourses ? courses.filter((c) => c.status === "draft") : []).map((c) => {
-      // every required editor step done: it only needs sending (once the provider account is approved)
-      const left = c.stepsLeft ? `${plural(c.stepsLeft, "step", "steps")} to finish` : "ready to send for approval";
+      // every required editor step done: it only needs sending (once the provider account is approved: until then it stays private)
+      const left = c.stepsLeft ? `${plural(c.stepsLeft, "step", "steps")} to finish` : awaitingApproval(status) ? "ready to send once your account is approved" : "ready to send for approval";
       // a ready one is sent from here; the rest open the editor
       const send = canSend(c, access) && { onClick: () => sender.send(c), cta: sender.sendingId === c.id ? "Sending…" : "Send for approval" };
       return { key: `draft-${c.id}`, tone: "muted", href: `/provider/courses/${c.id}`, cta: "Continue", ...send, text: <><b>{c.title}</b> · {left}</>, label: `${c.title}: ${left}` };

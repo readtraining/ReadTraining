@@ -14,6 +14,8 @@ import { ErrorState } from "@/components/states/States";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { Empty, Loading, Pill } from "./providerParts";
 import { CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, longDay, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
+import { awaitingApproval } from "@readtraining/permissions";
+import { pw } from "@/data/providerWorkspace";
 
 // One run of a course (Manage cohort), from the API: its course, dates and times, venue or joining link, places, price,
 // whether it takes bookings and its tutor, with Edit, Move to another course, Cancel and Delete. Learners appear under it once booking opens (a later
@@ -32,7 +34,9 @@ export function CohortDetailTitle({ cohortId, fallback }) {
 
 export default function ProviderCohortDetail({ cohortId }) {
   const router = useRouter();
-  const { organisationId, can } = useProviderAccess();
+  const { organisationId, can, status: providerStatus, staff } = useProviderAccess();
+  // a provider our team hasn't approved yet keeps its dates' bookings off until it is approved (the API refuses them too)
+  const waiting = !staff && awaitingApproval(providerStatus);
   const link = useFromLink();
   const query = useCohort(cohortId);
   const utils = api.useUtils();
@@ -110,7 +114,8 @@ export default function ProviderCohortDetail({ cohortId }) {
               {!cancelled && k.optionClosed
                 ? <Pill tone="warn">Stopped</Pill>
                 : <Pill tone={k.bookable && !cancelled ? "ok" : "muted"}>{k.bookable && !cancelled ? "On" : "Off"}</Pill>}
-              {edit && !cancelled && !k.optionClosed && k.endsOn >= today && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={toggle} disabled={bookable.isPending} aria-busy={bookable.isPending || undefined}>{bookable.isPending ? "Saving…" : k.bookable ? "Turn bookings off" : "Turn bookings on"}</button>}
+              {edit && !cancelled && !k.optionClosed && k.endsOn >= today && waiting && !k.bookable && <span className="rt-field__hint">{pw.notApproved.bookings}</span>}
+              {edit && !cancelled && !k.optionClosed && k.endsOn >= today && !(waiting && !k.bookable) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={toggle} disabled={bookable.isPending} aria-busy={bookable.isPending || undefined}>{bookable.isPending ? "Saving…" : k.bookable ? "Turn bookings off" : "Turn bookings on"}</button>}
             </dd>
           </div>
           <div>

@@ -22,7 +22,7 @@ import {
   subcategories,
   topics,
 } from '@readtraining/db'
-import { can } from '@readtraining/permissions'
+import { awaitingApproval, can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { refuseRetired, retiredEntries, retiredMethods } from '../../lib/retired.mjs'
@@ -32,7 +32,7 @@ import { IMAGE_TYPES, MEDIA_PATH, MIN_COURSE_IMAGE, copyMedia, mediaUploadUrl, m
 import { afterAnswer, notify, notifyApprovers, ownerOf, personOf } from '../../lib/notify.mjs'
 import { freeSlug, slugify } from '../../lib/slug.mjs'
 import { usablePlan } from './plans.mjs'
-import { createTRPCRouter, limit, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
+import { createTRPCRouter, limit, notBeforeApproval, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 
 // A provider's courses (Milestone 2): create one (under a shared course page or on its own), write its page, add images, send it
 // for approval (and withdraw it), pause it, duplicate it, delete it (deleteBlock). Every change is checked against the provider's
@@ -314,12 +314,17 @@ export async function applyContent(tx: Tx, courseId: number, c: Partial<Record<(
 // The course's learning options taught on dates (taking bookings) that have no date learners can book: one not cancelled, taking
 // bookings and starting after today, as the catalogue lists them (catalogue/listings.mts). A course goes to our team, and live,
 // with something to book on every way it is taught on dates; once live, its dates may run out (the editor says so).
+// A provider our team hasn't approved yet can't turn its dates' bookings on (packages/permissions BEFORE_APPROVAL), so while it
+// waits an upcoming date with bookings off counts here: its editor's steps tick and its drafts read as ready (sending is refused
+// until the approval, provider.courses.submit). Once approved, a date needs its bookings on again, as for everyone.
 export async function datesMissing(db: Writer, course: { id: number; kind: string; methods: string[]; closedMethods: string[] }) {
   const open = course.kind === 'provider' ? course.methods.filter((m) => isDated(m) && !course.closedMethods.includes(m)) : []
   if (!open.length) return []
   const rows = await db.execute<{ method: string }>(sql`
-    select distinct method from public.cohorts
-    where course_id = ${course.id} and cancelled_at is null and bookable and starts_on > ${ukToday()}::date`)
+    select distinct k.method from public.cohorts k
+    where k.course_id = ${course.id} and k.cancelled_at is null and k.starts_on > ${ukToday()}::date
+      and (k.bookable or exists (select 1 from public.courses c join public.organisations o on o.id = c.organisation_id
+                                 where c.id = k.course_id and o.status in ('pending', 'changes_requested')))`)
   const has = new Set(rows.map((r) => r.method))
   return open.filter((m) => !has.has(m))
 }
@@ -703,6 +708,8 @@ export const providerCoursesRouter = createTRPCRouter({
   // (`submittedAt`); the first day of its next date (`nextDate`, YYYY-MM-DD, a date running now included); a draft's (or a course sent back's) editor steps still to finish (`stepsLeft`, null on the others); and for its ⋮ menu, Pause or Put
   // back live, and Delete with deleteBlock's reason when it can't be deleted.
   list: orgProcedure('provider.courses.view').query(async ({ ctx, input }) => {
+    // not approved yet: a date with bookings off counts for its steps (datesMissing)
+    const waiting = awaitingApproval(ctx.actor.memberships.find((m) => m.organisationId === input.organisationId && m.status === 'active')?.organisationStatus)
     const rows = await ctx.db.execute<{ id: number; title: string; slug: string; status: Course['status']; status_note: string | null; published_at: string | null; method: string | null; methods: string[]; closed_methods: string[]; model: string; category: string | null; subcategory: string | null; is_public: boolean; listed: boolean; updated_at: string; submitted_at: string | null; parent: string | null; cover: string | null; upcoming: number; next_on: string | null; pending_change: boolean; has_title: boolean; has_summary: boolean; has_description: boolean; filed: boolean; has_level: boolean; has_compliance: boolean; outcomes: number; has_units: boolean; priced: boolean; dates_ok: boolean; used: boolean; on_sale: boolean }>(sql`
       select c.id, c.title, c.slug, c.status, c.status_note, c.published_at, c.method, c.methods, c.closed_methods, c.model, c.is_public, c.listed, c.updated_at,
              -- when it was last sent for approval (edits made while it waits move submitted_at, the version, but not this)
@@ -718,7 +725,7 @@ export const providerCoursesRouter = createTRPCRouter({
              c.category_id is not null and c.subcategory_id is not null filed, c.level is not null has_level, c.compliance is not null has_compliance, cardinality(c.outcomes) outcomes,
              exists (select 1 from public.course_units u where u.course_id = c.id) has_units, c.price_pence is not null or c.plan_id is not null priced,
              not exists (select 1 from unnest(c.methods) m where m in ('classroom', 'live-online') and m <> all(c.closed_methods)
-               and not exists (select 1 from public.cohorts k where k.course_id = c.id and k.method = m and k.cancelled_at is null and k.bookable and k.starts_on > ${ukToday()}::date)) dates_ok,
+               and not exists (select 1 from public.cohorts k where k.course_id = c.id and k.method = m and k.cancelled_at is null and (k.bookable or ${waiting}) and k.starts_on > ${ukToday()}::date)) dates_ok,
              exists (select 1 from public.orders o where o.provider_id = c.organisation_id and o.course_id = c.id) or exists (select 1 from public.reviews v where v.course_id = c.id) used,
              -- learners have been able to book it: it has gone live (published_at stays once set) and has a date taking bookings, not
              -- cancelled (one that has since run still counts), or a self-paced option. The set-up checklist's "first date" step.
@@ -1068,13 +1075,12 @@ export const providerCoursesRouter = createTRPCRouter({
     }),
 
   // Send a draft (or a course an admin asked to change) for approval, once nothing required is missing. Only an approved provider
-  // sends: one still waiting for our approval can build its courses and dates, and sends them once it is approved.
+  // sends: one still waiting for our approval builds its courses and dates as private drafts, and sends them once it is approved.
   submit: orgProcedure('provider.courses.edit')
     .input(z.object({ courseId: id, seen: seenVersion }))
     .mutation(async ({ ctx, input, path }) => {
       await notForStaff(ctx, 'provider.courses.edit', input.organisationId, path)
-      const org = ctx.actor.memberships.find((m) => m.organisationId === input.organisationId)
-      if (org?.organisationStatus !== 'active') throw new TRPCError({ code: 'FORBIDDEN', message: 'Your provider account is waiting for our team’s approval. You can send courses for approval once it is approved.' })
+      await notBeforeApproval(ctx, 'provider.courses.edit', input.organisationId, path, 'Your provider account is waiting for our team’s approval, so courses can’t be sent for approval yet. Drafts stay private until your account is approved: send this course once it is.')
       const course = await ownCourse(ctx.db, input.organisationId, input.courseId)
       await ctx.db.transaction(async (tx) => {
         // checked under the row lock, so a double click (or two people) sends it once, and its emails go once
