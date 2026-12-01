@@ -34,7 +34,7 @@ export default function AdminRequest({ reference }) {
   const noteRef = useRef(null);
   if (!data) return <DetailSkeleton />;
   const r = data.requests.find((x) => x.ref === reference);
-  if (!r) return <Empty kind="missing" title="This request was not found." action={{ href: "/admin/requests", label: d.back }} />;
+  if (!r) return <Empty kind="missing" title="This request was not found" action={{ href: "/admin/requests", label: d.back }} />;
 
   const steps = copy.steps[r.kind];
   const at = steps.indexOf(r.status);

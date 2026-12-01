@@ -10,8 +10,8 @@ import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
 import { formatPrice } from "@/lib/format";
 import { isDatedMethod, waysLabel, waysOf } from "@/lib/courseModes";
-import { EmptyState, ErrorState } from "@/components/states/States";
-import { COURSE_TONE, Loading, Pill, RowMenu, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
+import { ErrorState } from "@/components/states/States";
+import { COURSE_TONE, Empty, Loading, Pill, RowMenu, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { ColWidths } from "@/components/admin/adminParts";
 import { CohortCell, CohortForm, CohortStatus, Seats, WHEN, askWhen, cohortState, dayRange, inWhen, todayIso, useCohortActions, useSchedule } from "./ProviderCohorts";
 
@@ -48,9 +48,9 @@ export default function ProviderCourseOverview({ courseId }) {
   const shown = tab || first;
   const back = { label: "Back to courses", href: "/provider/courses" };
 
-  if (!allowed) return <EmptyState title="Courses aren't part of your role" text="Ask your provider's owner or an admin if you need to see the courses." />;
-  if (!id || query.error?.data?.code === "NOT_FOUND") return <EmptyState title="This course was not found" text="It may have been deleted, or it belongs to another provider." action={back} />;
-  if (query.isError) return <ErrorState title="We couldn't load this course." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (!allowed) return <Empty title="Courses aren't part of your role" text="Ask your provider's owner or an admin if you need to see the courses." />;
+  if (!id || query.error?.data?.code === "NOT_FOUND") return <Empty title="This course was not found" text="It may have been deleted, or it belongs to another provider." action={back} />;
+  if (query.isError) return <ErrorState title="We couldn't load this course" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   const course = query.data;
   if (!course) return <Loading detail />;
 
@@ -67,15 +67,15 @@ export default function ProviderCourseOverview({ courseId }) {
         <>
           <Tabs tabs={tabs} value={shown} onChange={pick} label="Show for this course" sections />
           <section aria-label={label}>
-            {shown === "learners" && <EmptyState title="No learners yet." text="Learners appear here once they book this course." />}
+            {shown === "learners" && <Empty title="No learners yet" text="Learners appear here once they book this course." />}
             {shown === "venues" && <VenuesTab course={course} />}
             {shown === "cohorts" && <CohortsTab course={course} />}
             {shown === "packages" && <PackagesTab course={course} />}
-            {shown === "orders" && <EmptyState title="No orders yet." text="Orders for this course appear here once learners book." />}
+            {shown === "orders" && <Empty title="No orders yet" text="Orders for this course appear here once learners book." />}
           </section>
         </>
       ) : (
-        <EmptyState title="Nothing more to show for your role" text="This course's learners, dates, prices and orders aren't part of your role." />
+        <Empty title="Nothing more to show for your role" text="This course's learners, dates, prices and orders aren't part of your role." />
       )}
     </div>
   );
@@ -113,7 +113,7 @@ function Head({ course }) {
 function NoMethod({ course }) {
   const { can } = useProviderAccess();
   const link = useFromLink();
-  return <EmptyState title="No learning options yet" text="Choose how this course is taught (classroom, live online or self-paced), then add its dates." action={can("provider.courses.edit") ? { label: "Choose learning options", href: link(`/provider/courses/${course.id}?tab=mode`) } : null} />;
+  return <Empty title="No learning options yet" text="Choose how this course is taught (classroom, live online or self-paced), then add its dates." action={can("provider.courses.edit") ? { label: "Choose learning options", href: link(`/provider/courses/${course.id}?tab=mode`) } : null} />;
 }
 
 // ---- Cohorts ----------------------------------------------------------------------------------------------------------------
@@ -148,8 +148,8 @@ function CohortsTab({ course }) {
 
   const dated = waysOf(course).filter(isDatedMethod);
   if (!waysOf(course).length) return <NoMethod course={course} />;
-  if (!dated.length) return <EmptyState title="No dates for a self-paced course" text="This course is offered self-paced only, so it has no dates: learners start as soon as they book." />;
-  if (s.cohorts.isError) return <ErrorState title="We couldn't load this course's cohorts." text="Check your connection, then try again." onRetry={() => s.cohorts.refetch()} />;
+  if (!dated.length) return <Empty title="No dates for a self-paced course" text="This course is offered self-paced only, so it has no dates: learners start as soon as they book." />;
+  if (s.cohorts.isError) return <ErrorState title="We couldn't load this course's cohorts" text="Check your connection, then try again." onRetry={() => s.cohorts.refetch()} />;
 
   // new cohorts only for a dated option still taking bookings
   const selling = waysOf(course, { open: true }).filter(isDatedMethod);
@@ -165,7 +165,7 @@ function CohortsTab({ course }) {
     </>
   );
   const toolbar = (
-    <div className="rt-adm-toolbar">
+    <div className="rt-adm-toolbar rt-pws-cov__bar">
       <ToolSelect id="rt-cov-when" label="When" value={when} onChange={(v) => { setWhen(v); setQuery("when", v === "upcoming" ? "" : v); }} options={WHEN} />
       {edit && <button type="button" className="button -md -purple-1 text-white" onClick={create}>Create cohort</button>}
     </div>
@@ -219,7 +219,7 @@ function CohortsTab({ course }) {
           {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={at} totalPages={pages} hrefFor={(p) => `?tab=cohorts&page=${p}`} onNavigate={setPage} /></div>}
         </div>
       ) : (
-        <EmptyState title={empty[0]} text={empty[1]} action={edit && when !== "past" ? { label: "Create cohort", onClick: create } : null} />
+        <Empty title={empty[0]} text={empty[1]} action={edit && when !== "past" ? { label: "Create cohort", onClick: create } : null} />
       )}
       {form}
     </div>
@@ -237,10 +237,10 @@ function VenuesTab({ course }) {
   const query = api.provider.venues.forCourse.useQuery({ organisationId, courseId: course.id }, { enabled: Boolean(organisationId) && classroom });
 
   if (!ways.length) return <NoMethod course={course} />;
-  if (!classroom) return <EmptyState title="Venues don't apply" text={ways.includes("live-online") ? "This course isn't taught in a classroom: live online learners join from anywhere." : "Self-paced courses are studied online, so they have no venue."} />;
-  if (query.isError) return <ErrorState title="We couldn't load this course's venues." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (!classroom) return <Empty title="Venues don't apply" text={ways.includes("live-online") ? "This course isn't taught in a classroom: live online learners join from anywhere." : "Self-paced courses are studied online, so they have no venue."} />;
+  if (query.isError) return <ErrorState title="We couldn't load this course's venues" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!query.data) return <Loading rows={2} />;
-  if (!query.data.length) return <EmptyState title="No venues yet." text="Venues appear here once this course has classroom dates." />;
+  if (!query.data.length) return <Empty title="No venues yet" text="Venues appear here once this course has classroom dates." />;
 
   return (
     <div className="rt-acc__stack">
@@ -281,15 +281,15 @@ function PackagesTab({ course }) {
   const query = api.provider.plans.forCourse.useQuery({ organisationId, courseId: course.id }, { enabled: Boolean(organisationId) });
   const selfPaced = waysOf(course).includes("self-paced");
 
-  if (query.isError) return <ErrorState title="We couldn't load this course's price plans." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (query.isError) return <ErrorState title="We couldn't load this course's price plans" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!query.data) return <Loading rows={2} />;
   const { plans, ownPriceDates } = query.data;
   const own = ownPriceDates > 0 && <p className="rt-acc__note">{count(ownPriceDates, "upcoming date")} of this course {ownPriceDates === 1 ? "uses its" : "use their"} own price.</p>;
 
   if (!plans.length) {
-    if (selfPaced) return <EmptyState title="No price plan" text="This course has its own price. Choose a price plan in its price settings to sell it in packages." action={can("provider.pricing.edit") ? { label: "Open price settings", href: link(`/provider/courses/${course.id}?tab=pricing`) } : null} />;
+    if (selfPaced) return <Empty title="No price plan" text="This course has its own price. Choose a price plan in its price settings to sell it in packages." action={can("provider.pricing.edit") ? { label: "Open price settings", href: link(`/provider/courses/${course.id}?tab=pricing`) } : null} />;
     const text = ownPriceDates ? "This course's dates use their own prices. Put a date on a price plan to sell it in packages." : "This course has no upcoming dates. Put a date on a price plan to sell it in packages.";
-    return <EmptyState title="No price plans" text={text} action={{ label: "Price plans", href: link("/provider/packages") }} />;
+    return <Empty title="No price plans" text={text} action={{ label: "Price plans", href: link("/provider/packages") }} />;
   }
 
   return (

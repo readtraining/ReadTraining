@@ -140,7 +140,7 @@ export default function AdminSessions() {
           <Pager paging={pages} total={list.length} label="sessions" />
         </div>
       ) : (
-        <Empty title="No sessions here." text="Course dates from every provider show here." />
+        <Empty title="No sessions here" text="Course dates from every provider show here." />
       )}
 
       <Sheet open={Boolean(cancelling)} onClose={() => setCancelling(null)} title={copy.cancelTitle} closeLabel="Close">

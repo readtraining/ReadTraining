@@ -456,7 +456,7 @@ function StepsEditor({ d, set, errors, clear }) {
       {d.steps.map((x, i) => (
         <fieldset key={i} className="rt-pws-course-repeat">
           <legend>Step {i + 1}</legend>
-          <div className="rt-pws-gx__repeathead"><RowTools i={i} count={d.steps.length} name={x.title || `step ${i + 1}`} onMove={(k, by) => set({ steps: moved(d.steps, k, by) })} onRemove={(k) => set({ steps: d.steps.filter((_, j) => j !== k) })} /></div>
+          <div className="rt-pws-course-repeathead"><RowTools i={i} count={d.steps.length} name={x.title || `step ${i + 1}`} onMove={(k, by) => set({ steps: moved(d.steps, k, by) })} onRemove={(k) => set({ steps: d.steps.filter((_, j) => j !== k) })} /></div>
           <Text id={`g-step${i}`} label="Title" required max={80} value={x.title} onChange={(v) => setStep(i, { title: v })} errors={errors} clear={clear} />
           <Text id={`g-steptext${i}`} label="What happens" required area rows={2} max={400} value={x.text} onChange={(v) => setStep(i, { text: v })} errors={errors} clear={clear} />
         </fieldset>

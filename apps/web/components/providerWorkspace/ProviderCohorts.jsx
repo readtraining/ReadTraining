@@ -13,13 +13,13 @@ import { formatPrice } from "@/lib/format";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
 import Toast from "@/components/courses/Toast";
-import { COHORT_TONE, Loading, Pill, RowMenu, Search, SegmentedControl, Tabs, ToolSelect, WayCards, getQuery, setQuery, shortDay } from "./providerParts";
+import { COHORT_TONE, Empty, Loading, Pill, RowMenu, Search, SegmentedControl, Tabs, ToolSelect, WayCards, getQuery, setQuery, shortDay } from "./providerParts";
 import { ColWidths, HeaderAction } from "@/components/admin/adminParts";
 import CataloguePagination from "@/components/courses/CataloguePagination";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { METHOD_ALIASES, methodName } from "@/lib/taxonomy";
 import { isDatedMethod, waysOf } from "@/lib/courseModes";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import DateField from "@/components/admin/DateField";
 import { VenueForm } from "./SettingsProfile";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
@@ -230,7 +230,7 @@ export function useCohortActions({ refresh, toast, say, change = () => {} }) {
 export default function ProviderCohorts() {
   const { staff, status } = useProviderAccess();
   // an account our team hasn't approved yet can't add dates: the page says why, as Courses and Price plans do
-  if (!staff && (status === "pending" || status === "changes_requested")) return <EmptyState title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
+  if (!staff && (status === "pending" || status === "changes_requested")) return <Empty title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
   return <CohortsPage />;
 }
 
@@ -295,9 +295,9 @@ function CohortsPage() {
   useEffect(() => setPage(1), [mode, course, venue, tutor, when, q, date]);
 
   const keep = (key, value, fallback = "") => setQuery(key, value === fallback ? "" : value);
-  if (!s.may.dates) return <EmptyState title="Dates aren't part of your role" text="Ask your provider's owner or an admin if you need to see the dates." />;
+  if (!s.may.dates) return <Empty title="Dates aren't part of your role" text="Ask your provider's owner or an admin if you need to see the dates." />;
   const failed = [s.cohorts, s.courses, s.venues].find((x) => x.isError);
-  if (failed) return <ErrorState title="We couldn't load your dates." text="Check your connection, then try again." onRetry={() => failed.refetch()} />;
+  if (failed) return <ErrorState title="We couldn't load your dates" text="Check your connection, then try again." onRetry={() => failed.refetch()} />;
   if (!s.cohorts.data || !s.courses.data || !s.venues.data) return <Loading rows={2} />;
 
   const today = todayIso();
@@ -351,7 +351,7 @@ function CohortsPage() {
   return (
     <div className="rt-acc__stack">
       {nothingYet && mode !== "self-paced" ? (
-        <EmptyState
+        <Empty
           title="No upcoming dates"
           text="A cohort is one run of a course on set dates. Add one so learners see it once the course is live."
           action={add ? (datedCourses.length ? { label: "Create cohort", onClick: () => setFormOpen(true) } : { label: "Create a course first", onClick: newCourse }) : null}
@@ -405,7 +405,7 @@ function CohortsPage() {
                   </tbody>
                 </table>
               </div>
-            ) : <EmptyState title="No self-paced courses yet." text="A self-paced course has no dates: learners start as soon as they book." />
+            ) : <Empty title="No self-paced courses yet" text="A self-paced course has no dates: learners start as soon as they book." />
           ) : list.length ? (
             <div className="rt-acc__card rt-biz__tablecard">
               <table className="rt-biz__table rt-adm-table rt-pws-coh__table">
@@ -413,7 +413,7 @@ function CohortsPage() {
                 <ColWidths widths={["35.7%", "15.4%", "8.9%", "14.7%", null, "64px"]} />
                 <thead>
                   <tr>
-                    <th scope="col">Cohorts</th>
+                    <th scope="col">Cohort</th>
                     <th scope="col">Tutor</th>
                     <th scope="col" className="rt-adm-num">Places</th>
                     <th scope="col" className="rt-adm-num">Price</th>
@@ -445,7 +445,7 @@ function CohortsPage() {
               {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={at} totalPages={pages} hrefFor={(p) => `?page=${p}`} onNavigate={setPage} /></div>}
             </div>
           ) : (
-            <EmptyState title="No cohorts match these filters." action={filtered ? { label: "Clear filters", onClick: () => clear() } : null} />
+            <Empty icon="search" title="No cohorts match these filters" action={filtered ? { label: "Clear filters", onClick: () => clear() } : null} />
           )}
         </>
       )}
@@ -471,7 +471,7 @@ export function CohortCell({ k, forCourse = false }) {
   const times = !s0 ? "" : same ? `${forCourse ? "From" : " from"} ${s0.from} to ${s0.to}` : forCourse ? "Times vary" : ", times vary";
   return (
     <div className="rt-pws-coh__cohort">
-      <span className="rt-pws-coh__date" aria-hidden="true"><small>{monthShort(k.startsOn)}</small><b>{k.startsOn.slice(8)}</b></span>
+      <span className="rt-pws-coh__date" aria-hidden="true"><small>{monthShort(k.startsOn)}</small><b>{Number(k.startsOn.slice(8))}</b></span>
       <div>
         {links.cohort(k.id) ? <Link href={link(links.cohort(k.id))} className="rt-adm-strong">{forCourse ? range : k.courseTitle}</Link> : <span className="rt-adm-strong">{forCourse ? range : k.courseTitle}</span>}
         <small>{k.venue ? `${k.venue.name}, ${k.venue.city}` : ONLINE}</small>
@@ -518,6 +518,10 @@ export function CancelSheet({ cohort, onClose, onDone }) {
       {cohort && (
         <form className="rt-q__form" onSubmit={submit} noValidate>
           <p className="rt-acc__note">{cohort.courseTitle}, {dayRange(cohort.startsOn, cohort.endsOn)}. Learners can&apos;t book it after this, and it can&apos;t be undone.</p>
+          {/* learners already booked: nothing tells or refunds them yet (that comes with the booking emails and payments, Milestone 4) */}
+          {cohort.taken > 0 && (
+            <p className="rt-acc__notice -warn">{cohort.taken} {cohort.taken === 1 ? "place is" : "places are"} booked on this cohort. Cancelling doesn&apos;t tell those learners or refund them yet: let them know, and contact us about their refunds.</p>
+          )}
           <div className="rt-field">
             <label htmlFor="rt-coh-cancel-why">Reason<Req /></label>
             {error && <p className="rt-q__err" id="rt-coh-cancel-why-e"><span className="rt-sr">Error: </span>{error}</p>}
@@ -884,7 +888,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
     <Sheet open={open} onClose={onClose} unsaved={unsaved} title={cohort ? "Edit cohort" : "Create cohort"} closeLabel="Close" className="rt-pws-coh__sheet">
       {/* its courses or venues didn't load: said, with Try again, instead of loading for ever */}
       {open && !ready && (coursesQ.isError || venuesQ.isError
-        ? <ErrorState title="We couldn't load the form." text="Check your connection, then try again." onRetry={() => { coursesQ.refetch(); venuesQ.refetch(); }} />
+        ? <ErrorState title="We couldn't load the form" text="Check your connection, then try again." onRetry={() => { coursesQ.refetch(); venuesQ.refetch(); }} />
         : <Loading rows={2} />)}
       {ready && (
         <form className="rt-q__form rt-pws-coh__form" onSubmit={save} noValidate ref={formRef}>

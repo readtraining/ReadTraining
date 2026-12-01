@@ -10,9 +10,9 @@ import { useFromLink } from "@/lib/backLink";
 import { errorText } from "@/lib/useMe";
 import { formatPrice } from "@/lib/format";
 import { methodName } from "@/lib/taxonomy";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { Loading, Pill } from "./providerParts";
+import { Empty, Loading, Pill } from "./providerParts";
 import { CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, longDay, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
 
 // One run of a course (Manage cohort), from the API: its course, dates and times, venue or joining link, places, price,
@@ -51,8 +51,8 @@ export default function ProviderCohortDetail({ cohortId }) {
   const k = query.data && (bookableNow === null ? query.data : { ...query.data, bookable: bookableNow });
 
   const [tutorError, setTutorError] = useState(""); // a refused tutor: shown under the field until it is changed again
-  if (query.error?.data?.code === "NOT_FOUND") return <EmptyState title="This cohort was not found." text="It may have been deleted." action={{ href: "/provider/cohorts", label: "All cohorts" }} />;
-  if (query.isError) return <ErrorState title="We couldn't load this cohort." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (query.error?.data?.code === "NOT_FOUND") return <Empty title="This cohort was not found" text="It may have been deleted." action={{ href: "/provider/cohorts", label: "All cohorts" }} />;
+  if (query.isError) return <ErrorState title="We couldn't load this cohort" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!k) return <Loading detail />;
 
   const edit = can("provider.cohorts.edit");
@@ -150,7 +150,7 @@ export default function ProviderCohortDetail({ cohortId }) {
       <section className="rt-acc__card" aria-labelledby="rt-coh-ppl-h">
         <h2 className="rt-acc__h2" id="rt-coh-ppl-h">Students</h2>
         {/* places can already be booked (by our team, for a customer) before the learner list, register and results exist */}
-        <EmptyState inCard title={k.taken ? `${k.taken} ${k.taken === 1 ? "place" : "places"} booked.` : "No learners yet."} text={k.taken ? "Their names, the register, results and certificates show here once online booking opens." : "Learners booked on these dates show here once online booking opens."} />
+        <Empty inCard title={k.taken ? `${k.taken} ${k.taken === 1 ? "place" : "places"} booked.` : "No learners yet."} text={k.taken ? "Their names, the register, results and certificates show here once online booking opens." : "Learners booked on these dates show here once online booking opens."} />
       </section>
 
       <CohortForm open={editing} onClose={() => setEditing(false)} cohort={k} onSaved={() => { setEditing(false); refresh(); setToast({ message: "Cohort saved" }); }} />

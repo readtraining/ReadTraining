@@ -192,9 +192,9 @@ function NewCourseForm({ onCancel, onDirty }) {
   // not approved yet: courses come after our team's approval (the API refuses them too); otherwise it's the person's role
   if (status === "pending" || status === "changes_requested") return <EmptyState title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
   if (status === "suspended") return <EmptyState title={pw.accountStatus.suspended.title} text={pw.accountStatus.suspended.text} action={pw.accountStatus.suspended.action} />;
-  if (!can("provider.courses.edit")) return <ErrorState title="You can't create courses." text="Ask the owner or an admin of your provider account to give you the Course editor role." />;
+  if (!can("provider.courses.edit")) return <ErrorState title="You can't create courses" text="Ask the owner or an admin of your provider account to give you the Course editor role." />;
   // the categories come from the catalogue list; without it a course can't be filed
-  if (!categoryOptions().length) return taxonomy?.loading ? <Loading rows={2} /> : <ErrorState title="We couldn't load the course categories." text="Check your connection, then try again." onRetry={taxonomy?.retry} />;
+  if (!categoryOptions().length) return taxonomy?.loading ? <Loading rows={2} /> : <ErrorState title="We couldn't load the course categories" text="Check your connection, then try again." onRetry={taxonomy?.retry} />;
 
   return (
     <form className="rt-q__form rt-pws-nc" onSubmit={save} noValidate ref={ref}>
@@ -248,7 +248,6 @@ function NewCourseForm({ onCancel, onDirty }) {
           </p>
         )}
         <CardChoice name="rt-pws-nc-compliance" legend={<>{pw.compliance.legend}<Req /></>} value={f.compliance} onChange={(v) => set({ compliance: v })} options={pw.compliance.options} error={errors.compliance} />
-        <p className="rt-pws-nc__hint">{pw.compliance.hint}</p>
       </div>
 
       {/* how it is taught (its primary learning option) and Skill Saver */}

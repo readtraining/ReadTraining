@@ -129,7 +129,7 @@ export const admin = {
     removeText: "They keep their ReadTraining account but can no longer sign in to the admin. You can add them again later.",
     resetTitle: "Reset two-step sign-in?",
     resetText: "Their authenticator stops working. They scan a new QR code the next time they sign in to the admin.",
-    empty: "No admins yet.",
+    empty: "No admins yet",
   },
 
   // Activity log (Part B, B1): the real, append-only log (API admin.activity). Each action in plain words; an action not listed
@@ -148,8 +148,8 @@ export const admin = {
     identityNote: "One login can have several roles. This shows the role the person was using for this action: the admin panel is “as admin”, the website is “as learner”.",
     system: "The platform",
     deleted: "Deleted account",
-    empty: "Nothing has been recorded yet.",
-    none: "Nothing matches these filters.",
+    empty: "Nothing has been recorded yet",
+    none: "Nothing matches these filters",
     clear: "Clear filters",
     // a run of the same entry shown once (API admin.activity: the same person doing the same thing within 10 minutes)
     times: "{n} times since {first}",
@@ -527,13 +527,13 @@ export const admin = {
     columns: { name: "Provider", owner: "Owner", applied: "Signed up", commission: "Commission", status: "Status" },
     ownRate: "Own rate",
     statuses: { pending: "Waiting for a decision", changes_requested: "Changes asked for", active: "Active", suspended: "Suspended", rejected: "Not approved" },
-    none: "No providers match.",
-    empty: "No provider accounts yet.",
+    none: "No providers match",
+    empty: "No provider accounts yet",
     clear: "Clear filters",
     // one provider (API admin.providers)
     detail: {
       back: "All providers",
-      notFound: "This provider was not found.",
+      notFound: "This provider was not found",
       publicProfile: "Public profile",
       // the provider's work in the admin (StaffEdit, by the admin's switches): staff edit its dates and plans' features, and read
       // the rest; each page for the switches that work in it: content (approve), prices to read (pricing)
@@ -615,7 +615,7 @@ export const admin = {
     booked: "Order {ref} booked",
     empty: "No orders yet",
     emptyText: "Orders appear here when customers book, or when your team books for them.",
-    none: "No orders match.",
+    none: "No orders match",
     clear: "Clear search",
     staff: "Booked by {name}",
     bookSheet: {
@@ -670,7 +670,7 @@ export const admin = {
       cancelText: "Everything not already given back is reversed in the ledger, and the booking shows as cancelled.",
       cancelReason: "Why is it cancelled?",
       cancelled: "Booking cancelled",
-      notFound: "This order was not found.",
+      notFound: "This order was not found",
       back: "All orders",
     },
   },
@@ -779,7 +779,7 @@ export const admin = {
     allProviders: "All providers",
     columns: { when: "When", type: "Type", what: "For", provider: "Provider", gross: "Gross", fee: "Fee", commission: "Commission", share: "Provider" },
     totals: "Totals for what is shown",
-    empty: "No transactions yet.",
+    empty: "No transactions yet",
     adjust: "Adjust a balance",
     adjustTitle: "Adjust a provider’s balance",
     adjustType: "Type",
@@ -809,7 +809,7 @@ export const admin = {
     overdue: "Overdue",
     actions: { approve: "Provider approved", refundCard: "Refund to card", refundWallet: "Refund to wallet", decline: "Decline", move: "Confirm new date", evidence: "Evidence sent", won: "Mark won", lost: "Mark lost" },
     walletNote: "Wallet only if the customer chose it.",
-    empty: "No open requests.",
+    empty: "No open requests",
   },
 
   // Site content (Part B, B2): the numbers and homepage content the whole site shares (real, API content.*)
@@ -946,7 +946,7 @@ export const admin = {
     columns: { course: "Course", status: "Status", providers: "Providers", sessions: "Upcoming dates", from: "From" },
     newShared: "New shared page",
     newSharedNote: "A page on ReadTraining that lists every provider running one course, so learners can compare dates and prices. Write it here; providers then list their own courses on it.",
-    empty: "No courses match.",
+    empty: "No courses match",
     detail: {
       back: "All courses",
       edit: "Edit page",
@@ -1022,13 +1022,13 @@ export const admin = {
     states: { active: "Active", unconfirmed: "Email not confirmed", blocked: "Blocked" },
     columns: { name: "Learner", joined: "Joined", last: "Last sign-in", accounts: "Also has", status: "Status" },
     adminTag: "Admin",
-    none: "No learners match.",
-    empty: "No one has signed up yet.",
+    none: "No learners match",
+    empty: "No one has signed up yet",
     clear: "Clear filters",
     // one learner's record
     detail: {
       back: "All learners",
-      notFound: "This account no longer exists.",
+      notFound: "This account no longer exists",
       profile: "Profile",
       fields: { email: "Email", phone: "Phone", dateOfBirth: "Date of birth", address: "Address", marketing: "Marketing emails" },
       marketingOn: "Agreed",
@@ -1139,7 +1139,7 @@ export const admin = {
     lead: "Every email the platform sends automatically: who gets it, when, and what it says.",
     columns: { name: "Email", audience: "Sent to", trigger: "When", status: "Status" },
     search: "Search by email, subject or when it is sent",
-    none: "No emails match.",
+    none: "No emails match",
     statuses: { live: "Sending now", later: "Starts with bookings", auth: "Sent by sign-in" },
     statusNotes: {
       later: "Ready to go. It starts sending when bookings and payments are connected.",
@@ -1195,7 +1195,7 @@ export const admin = {
     usedNote: "Uses are counted once checkout takes real payments.",
     empty: "No coupons yet",
     emptyText: "Create a code for a promotion, a partner or a returning customer.",
-    none: "No coupons match.",
+    none: "No coupons match",
     clear: "Clear search",
     edit: "Edit",
     turnOff: "Turn off",
@@ -1231,7 +1231,7 @@ export const admin = {
     chart: "Sales by week",
     export: "Download CSV",
     exported: "Report downloaded",
-    none: "No orders in this date range.",
+    none: "No orders in this date range",
     commissionNote: "Commission is worked out at the platform rate on each booking’s net amount (after the card fee).",
   },
 
@@ -1257,7 +1257,7 @@ export const admin = {
     homeCount: "{n} of {max} on the home page",
     empty: "No reviews yet",
     emptyText: "Add a real customer's review to show it on the website.",
-    none: "No reviews here.",
+    none: "No reviews here",
     created: "Review from {name} added",
     updated: "Review from {name} saved",
     published: "Review from {name} published",
@@ -1304,7 +1304,7 @@ export const admin = {
     kept: "Challenge closed: the review stays",
     hiddenDone: "Review hidden",
     shown: "Review shown again",
-    none: "No reviews match.",
+    none: "No reviews match",
     clear: "Clear filters",
   },
 

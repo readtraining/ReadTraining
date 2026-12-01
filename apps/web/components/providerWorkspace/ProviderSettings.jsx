@@ -7,10 +7,10 @@ import Toast from "@/components/courses/Toast";
 import { pw } from "@/data/providerWorkspace";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { saveOrg, useProvider } from "@/lib/providerWorkspace";
-import { Choice, Loading, DemoTag } from "./providerParts";
+import { Choice, DemoTag, Empty, Loading } from "./providerParts";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useProviderAccess } from "@/lib/providerAccess";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import { api } from "@/lib/trpc/react";
 import { errorsFrom } from "@/lib/useMe";
 import FormGate from "@/components/forms/FormGate";
@@ -20,6 +20,10 @@ import { QaTab } from "./SettingsPeople";
 import { FaqsTab } from "./SettingsFaqs";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
 import { Confirm } from "./settingsForm";
+
+// a UK VAT number as the API checks it (provider.profile.saveVat): GB then 9 digits, or 12 with a branch number, or a government
+// department's GBGD 001-499 or a health authority's GBHA 500-999
+const UK_VAT = /^GB(\d{9}|\d{12}|GD[0-4]\d{2}|HA[5-9]\d{2})$/;
 
 // Provider settings (/provider/settings?tab=…): provider information (with the logo), terms, FAQs, VAT, affiliate, emails,
 // Q&A (learners' questions) and integrations. A second-level menu (a card list beside the tab from 992px, a chip row that scrolls sideways below) and the
@@ -46,7 +50,7 @@ const NOT_SAVED = new Set(["qa", "integrations"]);
 export default function ProviderSettings() {
   const { can } = useProviderAccess();
   // the accounts role opens Settings for the VAT and Emails tabs only
-  if (!can("provider.settings.view") && !can("provider.vat.view") && !can("provider.emails.view")) return <EmptyState title="Settings aren't part of your role" text="Ask your provider's owner or an admin if something here needs changing." />;
+  if (!can("provider.settings.view") && !can("provider.vat.view") && !can("provider.emails.view")) return <Empty title="Settings aren't part of your role" text="Ask your provider's owner or an admin if something here needs changing." />;
   return (
     <Suspense fallback={<Loading rows={2} />}>
       <Settings />
@@ -139,8 +143,8 @@ function VatTab({ say }) {
   if (!saved.data || reg === null) return <Loading rows={2} />;
   const submit = async (e) => {
     e.preventDefault();
-    if (reg === "yes" && !/^GB\d{9}$/.test(tidy)) {
-      setError("Enter your VAT number: GB then 9 numbers, like GB 123 4567 89.");
+    if (reg === "yes" && !UK_VAT.test(tidy)) {
+      setError("Enter your VAT number: GB then 9 numbers (12 with a branch number), like GB 123 4567 89.");
       return focusFirstError(formRef.current);
     }
     setError("");

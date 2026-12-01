@@ -4,8 +4,8 @@ import React from "react";
 import Link from "next/link";
 import { api } from "@/lib/trpc/react";
 import { useProviderAccess } from "@/lib/providerAccess";
-import { EmptyState, ErrorState } from "@/components/states/States";
-import { Loading } from "./providerParts";
+import { ErrorState } from "@/components/states/States";
+import { Empty, Loading } from "./providerParts";
 import FormattedText from "@/components/forms/FormattedText";
 import { useProviderCourses } from "./ProviderCourses";
 
@@ -17,8 +17,8 @@ export default function ProviderProfile() {
   const allowed = can("provider.settings.view");
   const query = api.provider.profile.get.useQuery({ organisationId }, { enabled: Boolean(organisationId) && allowed });
   const courses = useProviderCourses().data;
-  if (!allowed) return <EmptyState title="Your public profile isn't part of your role" text="Ask your provider's owner or an admin if something on it needs changing." />;
-  if (query.isError) return <ErrorState title="We couldn't load your profile." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (!allowed) return <Empty title="Your public profile isn't part of your role" text="Ask your provider's owner or an admin if something on it needs changing." />;
+  if (query.isError) return <ErrorState title="We couldn't load your profile" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   const o = query.data;
   if (!o) return <Loading detail />;
   const initials = o.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -54,9 +54,9 @@ export default function ProviderProfile() {
       <section className="rt-acc__card" aria-labelledby="rt-pws-prof-pol">
         <h2 className="rt-acc__h2" id="rt-pws-prof-pol">Policies</h2>
         <h3 className="rt-adm-h3">Booking terms</h3>
-        {o.bookingTerms ? <FormattedText text={o.bookingTerms} pClass="rt-pws-prof__body" ulClass="rt-pws-prof__body rt-pws-prof__list" /> : <EmptyState inCard title="No booking terms yet." action={can("provider.terms.edit") ? { label: "Add booking terms", href: "/provider/settings?tab=terms" } : null} />}
+        {o.bookingTerms ? <FormattedText text={o.bookingTerms} pClass="rt-pws-prof__body" ulClass="rt-pws-prof__body rt-pws-prof__list" /> : <Empty inCard title="No booking terms yet" action={can("provider.terms.edit") ? { label: "Add booking terms", href: "/provider/settings?tab=terms" } : null} />}
         <h3 className="rt-adm-h3">Cancellation and refund policy</h3>
-        {o.cancellationPolicy ? <FormattedText text={o.cancellationPolicy} pClass="rt-pws-prof__body" ulClass="rt-pws-prof__body rt-pws-prof__list" /> : <EmptyState inCard title="No cancellation and refund policy yet." action={can("provider.terms.edit") ? { label: "Add your policy", href: "/provider/settings?tab=terms" } : null} />}
+        {o.cancellationPolicy ? <FormattedText text={o.cancellationPolicy} pClass="rt-pws-prof__body" ulClass="rt-pws-prof__body rt-pws-prof__list" /> : <Empty inCard title="No cancellation and refund policy yet" action={can("provider.terms.edit") ? { label: "Add your policy", href: "/provider/settings?tab=terms" } : null} />}
       </section>
     </div>
   );

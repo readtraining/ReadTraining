@@ -33,7 +33,7 @@ export default function AdminCandidate({ reference }) {
   const noteRef = useRef(null);
   if (!data) return <DetailSkeleton />;
   const c = data.candidates.find((x) => x.ref === reference);
-  if (!c) return <Empty kind="missing" title="This candidate was not found." action={{ href: "/admin/jobs", label: d.back }} />;
+  if (!c) return <Empty kind="missing" title="This candidate was not found" action={{ href: "/admin/jobs", label: d.back }} />;
 
   const offered = new Set(c.intros.map((i) => i.role));
   const roleOptions = data.roles.filter((r) => !offered.has(r.id));
