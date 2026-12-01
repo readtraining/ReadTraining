@@ -4209,6 +4209,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__notice::before, .rt-acc__notice::after { content: ""; position: absolute; left: 14px; top: var(--rt-alert-top, 12px); width: var(--rt-alert-tile); height: var(--rt-alert-tile); }
 .rt-acc__notice::before { border-radius: 6px; background: var(--rt-alert-tone); }
 .rt-acc__notice::after { background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; }
+/* a form field straight after a note in a card keeps the room fields keep between them (a grid card's gap does that already) */
+.rt-acc__card:not(.rt-acc__form) > .rt-acc__notice + .rt-field { margin-top: 20px; }
 /* a link or text button inside a note's sentence reads as part of the line (its 44px box would open the line up) */
 .rt-acc__notice .rt-cd__link { min-height: 0; vertical-align: baseline; }
 @media (forced-colors: active) { .rt-acc__notice::before { border: 1px solid CanvasText; } .rt-acc__notice::after { background: CanvasText; } }
