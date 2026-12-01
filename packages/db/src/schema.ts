@@ -882,6 +882,9 @@ export const orders = pgTable(
     paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'restrict' }),
     discountPence: integer('discount_pence').notNull().default(0),
     vatPence: integer('vat_pence').notNull().default(0),
+    // the coupon used: its row (to count its uses, whatever its code is renamed to) and the code as it was typed (the record);
+    // a coupon can only be deleted while unused, and the order then keeps the code
+    couponId: uuid('coupon_id').references(() => coupons.id, { onDelete: 'set null' }),
     couponCode: text('coupon_code'),
     packageName: text('package_name'),
     buyerPhone: text('buyer_phone'),
@@ -896,6 +899,7 @@ export const orders = pgTable(
   (t) => [
     uniqueIndex('orders_ref_key').on(t.ref),
     index('orders_payment_idx').on(t.paymentId),
+    index('orders_coupon_idx').on(t.couponId),
     index('orders_provider_idx').on(t.providerId, t.createdAt.desc()),
     index('orders_created_idx').on(t.createdAt.desc()),
     index('orders_buyer_idx').on(t.buyerUserId),
@@ -1073,6 +1077,78 @@ export const walletEntries = pgTable(
     check('wallet_amount_not_zero', sql`${t.amountPence} <> 0`),
     apiOnly('wallet_entries'),
   ],
+).enableRLS()
+
+// ---- online checkout support (Milestone 4) ------------------------------------------------------------------------------------
+// A signed-in learner's basket, kept between visits and browsers (one row each; the lines as the basket holds them).
+export const savedBaskets = pgTable(
+  'saved_baskets',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    items: jsonb('items').notNull().default(sql`'[]'::jsonb`),
+    updatedAt: updatedAt(),
+  },
+  () => [apiOnly('saved_baskets')],
+).enableRLS()
+
+// The account's notifications (the bell): booking confirmed, payment failed… Unread until opened.
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    link: text('link'),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('notifications_user_idx').on(t.userId, t.createdAt.desc()), apiOnly('notifications')],
+).enableRLS()
+
+// Every Stripe webhook event handled, by its ID: the webhook writes it first, so an event Stripe sends again is never handled twice.
+export const stripeEvents = pgTable(
+  'stripe_events',
+  {
+    id: text('id').primaryKey(),
+    type: text('type').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  () => [apiOnly('stripe_events')],
+).enableRLS()
+
+// Stripe IDs live in their own API-only tables, never on profiles or organisations: those two are the tables the browser can read
+// (its own row), and RLS can't hide a column. A provider's Stripe connected account (Express), which its payouts go to.
+export const stripeAccounts = pgTable(
+  'stripe_accounts',
+  {
+    organisationId: uuid('organisation_id')
+      .primaryKey()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    stripeAccountId: text('stripe_account_id').notNull(),
+    // Stripe's account.updated: whether it can receive payouts yet (onboarding finished and checked)
+    payoutsEnabled: boolean('payouts_enabled').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('stripe_accounts_account_key').on(t.stripeAccountId), apiOnly('stripe_accounts')],
+).enableRLS()
+
+// A learner's Stripe customer, which their saved cards belong to.
+export const stripeCustomers = pgTable(
+  'stripe_customers',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    stripeCustomerId: text('stripe_customer_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('stripe_customers_customer_key').on(t.stripeCustomerId), apiOnly('stripe_customers')],
 ).enableRLS()
 
 // ---- account closure requests ------------------------------------------------------------------------------------------------
