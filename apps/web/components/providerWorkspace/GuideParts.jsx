@@ -88,6 +88,13 @@ export const Lock = () => (
   <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true" focusable="false"><rect x="1" y="6" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M3.5 6V4.2a2.5 2.5 0 0 1 5 0V6" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
 );
 
+// two arrows round a circle: back to clicking through Yes and No
+const Cycle = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M13.5 6.5A5.5 5.5 0 0 0 3.2 4.6" /><path d="M2.5 9.5a5.5 5.5 0 0 0 10.3 1.9" /><path d="M3 2v3h3" /><path d="M13 14v-3h-3" />
+  </svg>
+);
+
 const Tick = () => <i className="icon-check text-10" aria-hidden="true"></i>;
 const Cross = () => <i className="icon-close text-10" aria-hidden="true"></i>;
 
@@ -116,7 +123,7 @@ export function ChoiceCell({ id, label, value, onChange, error, max }) {
           <input id={id} ref={input} className="rt-pws-gx__input" type="text" maxLength={max} autoComplete="off" value={value} placeholder="A few words"
             onChange={(e) => { setTyping(true); onChange(e.target.value); }} aria-invalid={error ? true : undefined} aria-describedby={described} />
           <button type="button" className="rt-pws-gx__swap" onClick={() => { setTyping(false); onChange("Yes"); }} aria-label={`${label}: use Yes or No instead`} title="Use Yes or No">
-            <Tick /><Cross />
+            <Cycle />
           </button>
         </span>
       </>

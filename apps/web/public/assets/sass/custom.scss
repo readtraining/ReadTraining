@@ -6244,11 +6244,10 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-gx__chip.-none { border: 1px dashed var(--color-border-strong); background: var(--rt-c-surface); font-weight: 500; color: var(--rt-c-muted); }
 .rt-pws-gx__chip:hover { border-color: var(--rt-c-brand); }
 .rt-q__err + .rt-pws-gx__chip { border-color: var(--rt-c-error); }
-.rt-pws-gx__words { display: flex; align-items: center; gap: 4px; }
-.rt-pws-gx__words > .rt-pws-gx__input { flex: 1 1 auto; }
-.rt-pws-gx__swap { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 1px; width: 32px; height: 32px; padding: 0; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); color: var(--rt-c-muted); cursor: pointer; }
-.rt-pws-gx__swap:hover { border-color: var(--rt-c-brand); color: var(--rt-c-brand); }
-.rt-pws-gx__swap i { font-size: 8px; }
+.rt-pws-gx__words { position: relative; display: block; }
+.rt-pws-gx__gtable .rt-pws-gx__words > .rt-pws-gx__input { padding-right: 38px; }
+.rt-pws-gx__swap { position: absolute; top: 50%; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--rt-c-muted); cursor: pointer; transform: translateY(-50%); transition: background-color 0.15s ease, color 0.15s ease; }
+.rt-pws-gx__swap:hover, .rt-pws-gx__swap:focus-visible { background: var(--rt-c-brand-soft); color: var(--rt-c-brand); }
 /* the comparison pop-up's tabs: a segmented control in a bar under the head (Sheet's `bar`), its counts on the right; Edit is the
    form at the pop-up's full width, Preview the table as it will read, in a white card on a grey stage */
 .rt-dd__bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 18px; border-bottom: 1px solid var(--cd-border); background: var(--cd-surface); }
