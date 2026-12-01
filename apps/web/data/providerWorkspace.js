@@ -1,3 +1,4 @@
+import { ROLE_NAMES as R } from "@/data/spaces";
 
 // The provider workspace (/provider/*): the words on every page, the choice lists, and the demo records a new browser starts
 // with. DEMO: seedProvider() stands in for the provider API; lib/providerWorkspace.js keeps the records and every change in this
@@ -103,7 +104,8 @@ export const pw = {
 
   // the sidebar: our dashboard, then the sections in order. Courses and Cohorts open to show their pages (the group heading
   // is a button, not a link); Orders and Performance are plain links because their pages already offer Create order and the
-  // Overview / Reviews / Leads tabs. Team, Settings and Help come last; Public profile is in the account menu
+  // Overview / Reviews / Leads tabs. Refund requests after them; Team, Settings, Public profile and Help come last (the profile
+  // menu, ProfileMenu.jsx, holds no workspace pages)
   nav: [
     { key: "dashboard", label: "Dashboard", icon: "icon-bar-chart", href: "/provider" },
     { key: "courses", label: "Courses", icon: "icon-book", can: "provider.courses.view", items: [
@@ -118,17 +120,12 @@ export const pw = {
     { key: "learners", label: "Learners", icon: "icon-person-2", href: "/provider/learners", can: "provider.learners.view" },
     { key: "orders", label: "Orders", icon: "icon-basket", href: "/provider/orders", can: "provider.orders.view" },
     { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", badge: "reviews", can: "provider.performance.view" },
+    { key: "requests", label: "Refund requests", href: "/provider/requests", navIcon: "refunds", can: "provider.refunds.decide" },
     // the provider's team and own account, then help, last
     { key: "team", label: "Team", href: "/provider/team", navIcon: "team", can: "provider.team.view" },
     { key: "settings", label: "Settings", href: "/provider/settings", navIcon: "gear", can: ["provider.settings.view", "provider.vat.view", "provider.emails.view"] },
+    { key: "profile", label: "Public profile", href: "/provider/profile", navIcon: "profile", can: "provider.settings.view" },
     { key: "help", label: "Help", icon: "icon-message", href: "/provider/help" },
-  ],
-  // the account menu under the avatar: account settings, refund requests, public profile; then Switch account (the
-  // identities on this login, added by ProviderShell from the API) and log out
-  accountMenu: [
-    { label: "Account settings", href: "/account/settings" },
-    { label: "Refund requests", href: "/provider/requests", need: "provider.refunds.decide" },
-    { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
 
   // the tag beside a demo page's title (ProviderShell `demo`): on the development and test copies only, where the made-up records
@@ -281,14 +278,14 @@ export const pw = {
     { key: "dispatch", label: "Certificate dispatch date" },
   ],
   roles: [
-    { key: "admin", label: "Admin", can: "Everything except removing the account owner" },
-    { key: "tutor", label: "Tutor", can: "Their cohorts: students, learning records and results" },
-    { key: "course_editor", label: "Course editor", can: "Courses, their dates and venues, and FAQs" },
-    { key: "support", label: "Customer support", can: "Learners, orders and refund requests" },
-    { key: "sales", label: "Sales executive", can: "Orders, new orders and leads" },
-    { key: "accounts", label: "Accounts analyst", can: "Orders, earnings and VAT" },
-    { key: "marketing", label: "Marketing executive", can: "Course pages, SEO and reviews" },
-    { key: "assistant", label: "Account assistant", can: "View everything, change nothing" },
+    { key: "admin", label: R.admin, can: "Everything except removing the account owner" },
+    { key: "tutor", label: R.tutor, can: "Their cohorts: students, learning records and results" },
+    { key: "course_editor", label: R.course_editor, can: "Courses, their dates and venues, and FAQs" },
+    { key: "support", label: R.support, can: "Learners, orders and refund requests" },
+    { key: "sales", label: R.sales, can: "Orders, new orders and leads" },
+    { key: "accounts", label: R.accounts, can: "Orders, earnings and VAT" },
+    { key: "marketing", label: R.marketing, can: "Course pages, SEO and reviews" },
+    { key: "assistant", label: R.assistant, can: "View everything, change nothing" },
   ],
 
   settingsTabs: [

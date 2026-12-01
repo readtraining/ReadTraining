@@ -1,3 +1,4 @@
+import { ADMIN_ROLE_NAMES } from "@/data/spaces";
 // The platform admin (/admin): the back office that runs the marketplace. Phase 1 of the admin plan ("ReadTraining Admin Panel
 // Plan (reviewed)"): dashboard, approvals, providers, catalogue, sessions and venues, orders and bookings, changes and refunds,
 // learners and certificates, settings. Front end only: the records below
@@ -8,7 +9,7 @@
 export const admin = {
   title: "ReadTraining Admin",
   // the signed-in admin's access, as the top bar shows it, and the way out
-  presets: { full: "Full access", support: "Support", finance: "Finance", custom: "Custom access" },
+  presets: { full: ADMIN_ROLE_NAMES.full, support: ADMIN_ROLE_NAMES.support, finance: ADMIN_ROLE_NAMES.finance, custom: ADMIN_ROLE_NAMES.custom },
   signOut: "Sign out",
   // `demo`: the page shows made-up records (true) or some made-up parts ("partly") until bookings and payments are real
   demo: {
@@ -106,7 +107,7 @@ export const admin = {
     cancelTitle: "Cancel this invite?",
     cancelText: "Their invite link stops working. They never set a password, so the login made for the invite is deleted. You can invite them again later.",
     changeTitle: "Change access",
-    superAdmin: "Super admin",
+    superAdmin: ADMIN_ROLE_NAMES.super,
     superNote: "The platform's owner: Full access, and nobody else can change or remove them.",
     handOver: "Make super admin",
     handOverTitle: "Hand over the super admin role",

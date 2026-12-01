@@ -17,15 +17,15 @@ import { actAsAdmin } from "@/lib/adminStore";
 import { AUTH_ROUTES } from "@/lib/routes";
 import { getSupabase } from "@/lib/supabase/client";
 import { SHOW_DEMO } from "@/lib/demo";
-import { AdminPage, Empty, RowMenu } from "./adminParts";
-import { useSwitchAccount } from "@/lib/useSwitchAccount";
+import { AdminPage, Empty } from "./adminParts";
+import ProfileMenu from "@/components/account/ProfileMenu";
+import { adminRoleName } from "@/data/spaces";
 import { backTo, useHere } from "@/lib/backLink";
 
-const initials = (name = "") => name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-
 // The admin's layout: a work layout, not the public site's. The checkout header's dark band with the logo and an "Admin" tag, the
-// signed-in admin (from the server check: name, access level), "View site" and Sign out; a sidebar with the plan's groups (each page with its icon and a live count where
-// something waits); then the page head (title and the page's actions) and the page. Each sidebar group folds (remembered in
+// search and the profile menu (ProfileMenu.jsx, the same in the provider workspace and the student account: the admin panel as the
+// space you are in with this admin's access, Switch to, Account settings, Sign out); a sidebar with the plan's groups (each page with
+// its icon and a live count where something waits) and View site at its foot; then the page head (title and the page's actions) and the page. Each sidebar group folds (remembered in
 // this browser; a folded group still shows how many things wait in it, and the page you are on is marked on its heading), and the
 // button at the sidebar's top right (or Ctrl+B) folds it to a rail of icons, each with its name as a tooltip, and its right edge
 // resizes it (dragged in far enough, it folds), as the provider workspace's (components/admin/workNav.jsx). Below 992px the sidebar is a menu
@@ -79,16 +79,8 @@ export default function AdminShell({ current, title, actions = null, detail = nu
   // on the live site a page made only of demo records shows an honest empty state instead (lib/demo.js)
   const demoOff = !SHOW_DEMO && page?.demo === true ? A.demoOff[current] : null;
   const demoTag = demo && <span className="rt-demo-tag" title={demo.note}>{demo.label}<span className="rt-sr">: {demo.note}</span></span>;
-  // The account menu (the avatar, as in the provider workspace): who is signed in and their access, View site, Switch account
-  // for an admin who also has a provider account (their own workspace with their own role, their student account), Sign out.
-  const switcher = useSwitchAccount({ kind: "admin" });
-  const provider = switcher.entries.find((e) => e.kind === "provider");
-  const access = me?.isSuper ? A.team.superAdmin : me?.preset === "custom" && me.roles?.length ? me.roles.map((r) => A.presets[r]).join(" + ") : A.presets[me?.preset] ?? "";
-  const accountItems = [
-    { label: A.backToSite.label, href: A.backToSite.href, newTab: true },
-    ...(provider ? [{ group: switcher.title }, ...switcher.entries.filter((e) => !e.current && e.kind !== "add").map((e) => ({ key: e.key, label: e.label, onClick: () => switcher.go(e) }))] : []),
-    { label: A.signOut, onClick: () => !leaving && signOut() },
-  ];
+  // this admin's access in words (Super admin, a preset, or their roles), on the profile menu's "where you are" card
+  const access = adminRoleName(me);
   const signOut = async () => {
     if (!confirmLeave()) return; // unsaved edits on the page: ask first, as a link would
     setLeaving(true);
@@ -111,11 +103,7 @@ export default function AdminShell({ current, title, actions = null, detail = nu
           </Link>
           <div className="rt-adm__topside">
             <AdminSearch pages={items} />
-            {me?.name && (
-              <RowMenu label={`${initials(me.name)}, account menu for ${me.name}`} triggerClass="rt-pws__avatar" trigger={<span className="rt-acc__avatar" aria-hidden="true">{initials(me.name)}</span>}
-                head={<><strong title={me.name}>{me.name}</strong>{switcher.email && <span title={switcher.email}>{switcher.email}</span>}<small title={access}>Admin · {access}</small></>}
-                items={accountItems} />
-            )}
+            {me?.name && <ProfileMenu name={me.name} current={{ kind: "admin" }} role={access} onSignOut={() => !leaving && signOut()} triggerClass="rt-pws__avatar" />}
           </div>
         </div>
       </header>
@@ -154,14 +142,13 @@ export default function AdminShell({ current, title, actions = null, detail = nu
               </div>
             );
           })}
-          <div className="rt-adm__drawerfoot">
-            <div className="rt-adm__me">
-              <span className="rt-acc__avatar" aria-hidden="true">{initials(me?.name)}</span>
-              <span className="rt-adm__mewho"><strong>{me?.name}</strong><span>{access}</span></span>
-            </div>
-            {provider && <Link href={provider.href} className="rt-adm__link" onClick={(e) => { e.preventDefault(); switcher.go(provider); }}>{A.providerWorkspace}</Link>}
-            <Link href={A.backToSite.href} className="rt-adm__link">{A.backToSite.label}</Link>
-            <button type="button" className="rt-adm__link" onClick={signOut} disabled={leaving}>{A.signOut}</button>
+          {/* the public site, in a new tab (the profile menu holds no pages) */}
+          <div className="rt-adm__sidefoot">
+            <a href={A.backToSite.href} target="_blank" rel="noopener noreferrer" className="rt-adm__link" {...(closed ? { "data-tip": A.backToSite.label, ...tipProps } : {})}>
+              <NavIcon name="external" />
+              <span>{A.backToSite.label}</span>
+              <span className="rt-sr"> (opens in a new tab)</span>
+            </a>
           </div>
           <FilterScrollPill scrollRef={sideRef} />
         </nav>

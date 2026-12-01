@@ -119,7 +119,8 @@ export const meRouter = createTRPCRouter({
       // For providers page offers the next step for it instead of signing up again)
       identities: identitiesOf(ctx.actor).map((i) => ('organisationId' in i ? { ...i, name: byId.get(i.organisationId)?.name ?? '', slug: byId.get(i.organisationId)?.slug ?? '', status: ctx.actor.memberships.find((m) => m.organisationId === i.organisationId && !m.staff)?.organisationStatus ?? null } : i)),
       invites: invited.map((r) => ({ organisationId: r.organisation_id, provider: r.name, expired: Boolean(r.invited_at) && inviteExpired(r.invited_at!) })),
-      admin: ctx.actor.admin ? { preset: ctx.actor.admin.preset, permissions: adminPermissions(ctx.actor.admin), twoStep: ctx.user.aal === 'aal2' } : null,
+      // `isSuper` and `roles`: the admin's access in words on the profile menu's Admin row (data/spaces.js adminRoleName)
+      admin: ctx.actor.admin ? { preset: ctx.actor.admin.preset, roles: ctx.actor.admin.roles ?? [], isSuper: Boolean(ctx.actor.admin.isSuper), permissions: adminPermissions(ctx.actor.admin), twoStep: ctx.user.aal === 'aal2' } : null,
     }
   }),
 

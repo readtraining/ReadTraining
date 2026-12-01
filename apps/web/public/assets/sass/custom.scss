@@ -606,6 +606,16 @@
   --rt-seg-ink: #1E1B4B;                   /* the chosen option's text, and an option's on hover */
   --rt-seg-muted: #5B5876;                 /* the other options' text, and the hint under it (6.6:1 on white) */
   --rt-seg-shadow: 0 1px 3px rgba(30, 27, 75, 0.14); /* the chosen option, raised */
+
+  /* the spaces a login can be in (data/spaces.js, the profile menu): each tile's colour (white icon on it) and its card's tint */
+  --rt-space-admin: #1B1340;
+  --rt-space-admin-tint: #EEEDF5;
+  --rt-space-provider: #0E7A6B;
+  --rt-space-provider-tint: #E4F4F0;
+  --rt-space-business: #9A4A0B;
+  --rt-space-business-tint: #FCEFE3;
+  --rt-space-student: #4F39E0;
+  --rt-space-student-tint: #EFECFF;
 }
 /* end DESIGN TOKENS */
 
@@ -8298,3 +8308,56 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-adm-list__side { flex: 0 0 auto; flex-wrap: nowrap; }
 /* Dashboard grid: every card header is the height of its header link, so the titles in a row line up */
 .rt-adm--platform .rt-adm-dash .rt-acc__cardhead { min-height: 32px; }
+
+/* ---------- The profile menu (components/account/ProfileMenu.jsx): the avatar's menu in the admin, the provider workspace and
+   the public site (the student account). Who is signed in, the space you are in as a tinted card, Switch to (a tile, the name and
+   the role on each row), the spaces to add, then Account settings and Sign out. Built on RowMenu's list (.rt-rowmenu__list). */
+.rt-rowmenu__list.rt-pm { width: 300px; max-width: calc(100vw - 24px); padding: 8px; border-radius: var(--rt-radius-card); }
+.rt-rowmenu__list.rt-pm > .rt-rowmenu__head { margin: 0 0 6px; padding: 8px 10px 10px; border-bottom: 0; }
+.rt-rowmenu__list.rt-pm > .rt-rowmenu__head strong { font-size: 15px; font-weight: 700; }
+.rt-rowmenu__list.rt-pm > .rt-rowmenu__head span { font-size: 13px; }
+.rt-pm .rt-rowmenu__group { margin: 8px 0 2px; padding: 6px 10px 4px; border-top: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--rt-c-muted); }
+.rt-rowmenu__divider { height: 1px; margin: 6px 4px; background: var(--rt-c-line); }
+/* a space's tile: its colour, a white icon (38px on the card, 30px in the list) */
+.rt-pm__tile { display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: 9px; background: var(--tile); color: var(--rt-c-surface); }
+.rt-pm__tile.-sm { width: 30px; height: 30px; border-radius: 8px; }
+.rt-pm__tile.-lg { width: 38px; height: 38px; border-radius: 10px; }
+.rt-pm__tile .rt-pm__tileicon { width: 16px; height: 16px; stroke-width: 2; }
+.rt-pm__tile.-lg .rt-pm__tileicon { width: 19px; height: 19px; }
+.rt-pm__tile.-add { border: 1.5px dashed var(--color-border-strong); background: none; color: var(--rt-c-muted); }
+.rt-pm__text { display: grid; min-width: 0; gap: 1px; line-height: 1.3; }
+.rt-pm__text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-pm__text strong { font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-pm__text > span { font-size: var(--rt-text-xs); font-weight: 400; color: var(--rt-c-muted); }
+/* the space you are in: a tinted card (a link to its home), its label in the space's colour */
+.rt-pm :is(a, button).rt-pm__here { display: block; min-height: 0; padding: 0; border-radius: 12px; background: none; }
+.rt-pm__herebox { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--tint); }
+.rt-pm :is(a, button).rt-pm__here:hover .rt-pm__herebox { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tile) 25%, transparent); }
+.rt-pm :is(a, button).rt-pm__here:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; background: none; }
+.rt-pm__kind { font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--tile); }
+.rt-pm__herebox .rt-pm__text strong { font-size: 15px; font-weight: 700; }
+/* a space to switch to, or one to add */
+.rt-pm :is(a, button).rt-pm__row { gap: 10px; min-height: 46px; padding: 6px 10px; }
+.rt-pm :is(a, button).rt-pm__row:hover, .rt-pm :is(a, button).rt-pm__row:focus-visible { background: var(--rt-c-soft); color: var(--rt-c-text) !important; }
+.rt-pm :is(a, button).rt-pm__row:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: -2px; }
+.rt-pm :is(a, button).rt-pm__row.-add strong { color: var(--rt-c-brand); }
+/* Account settings and Sign out */
+.rt-pm :is(a, button).rt-pm__plain { gap: 10px; min-height: 40px; padding: 0 10px; }
+.rt-pm__icon { width: 17px; height: 17px; flex: none; color: var(--rt-c-muted); }
+.rt-pm :is(a, button).rt-pm__plain.-signout { color: var(--rt-c-error) !important; }
+.rt-pm :is(a, button).rt-pm__plain.-signout .rt-pm__icon { color: var(--rt-c-error); }
+.rt-pm :is(a, button).rt-pm__plain.-signout:hover, .rt-pm :is(a, button).rt-pm__plain.-signout:focus-visible { background: var(--rt-c-soft); color: var(--rt-c-error) !important; }
+.rt-pm :is(a, button).rt-pm__plain:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: -2px; }
+/* the public header's avatar: the person's initials or photo in the dark band */
+.rt-hauth__btn .rt-acc__avatar { width: 32px; height: 32px; font-size: 13px; }
+/* the public site's mobile menu: the same rows as a plain list (no avatar there) */
+.rt-hauth-mobile.-in { display: block; width: 100%; }
+.rt-pm--inline { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.rt-pm--inline li { list-style: none; }
+.rt-pm--inline :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--rt-radius-sm); background: none; font-size: var(--rt-text-sm); font-weight: 500; text-align: left; text-decoration: none; color: var(--rt-c-text); cursor: pointer; }
+.rt-pm--inline :is(a, button):focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: -2px; }
+.rt-pm--inline .rt-pm__plain:not(.-signout) { color: var(--rt-c-text) !important; }
+.rt-pm--inline .rt-rowmenu__group { margin: 10px 0 2px; }
+/* the admin sidebar's foot: View site (the profile menu holds no pages) */
+.rt-adm__sidefoot { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rt-c-line); }
+.rt-adm__sidefoot .rt-adm__link { width: 100%; }

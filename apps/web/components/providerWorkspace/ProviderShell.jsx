@@ -6,14 +6,15 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
-import { AdminPage, Empty, RowMenu } from "@/components/admin/adminParts";
+import { AdminPage, Empty } from "@/components/admin/adminParts";
 import NavIcon from "@/components/admin/navIcons";
-import { DrawerHead, FoldChevron, MenuButton, SideMenuButton, SideResizer, sideWidthStyle, useFoldedGroups, useNameTip, useRailOpen, useRailTip, useSideMenu, useSideShortcut, useKeptScroll, useWorkDrawer } from "@/components/admin/workNav";
+import { DrawerHead, FoldChevron, MenuButton, SideMenuButton, SideResizer, sideWidthStyle, useFoldedGroups, useRailOpen, useRailTip, useSideMenu, useSideShortcut, useKeptScroll, useWorkDrawer } from "@/components/admin/workNav";
 import { pw } from "@/data/providerWorkspace";
 import { signOut } from "@/lib/auth/authClient";
 import { actAs } from "@/lib/providerWorkspace";
 import { useMe } from "@/lib/useMe";
-import { useSwitchAccount } from "@/lib/useSwitchAccount";
+import ProfileMenu from "@/components/account/ProfileMenu";
+import { orgRoleLine } from "@/data/spaces";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { SHOW_DEMO } from "@/lib/demo";
@@ -22,12 +23,11 @@ import ProviderAccountStatus from "./ProviderAccountStatus";
 import { NewCourseProvider, NewCourseSheet } from "./NewCourse";
 import { backTo } from "@/lib/backLink";
 
-const initials = (name) => name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-
 // The provider workspace's layout, with navigation in our design (DESIGN-SYSTEM.md, "Provider workspace follows the same
-// shell pattern"). The dark band, the same on every page: the logo and "Provider" tag, then Student (a plain text link to the learner
-// side), the bell with unread notifications and the avatar's account menu (account settings, refund requests, public profile, switch account, log out). The sidebar:
-// Dashboard, then Courses and Cohorts as groups that fold their pages, Learners, Orders, Performance and Help; the same
+// shell pattern"). The dark band, the same on every page: the logo and "Provider" tag, the bell with unread notifications and the
+// profile menu (ProfileMenu.jsx, the same in the admin and the student account: this provider as the space you are in, Switch to,
+// Account settings, Sign out). The sidebar: Dashboard, then Courses and Cohorts as groups that fold their pages, Learners, Orders,
+// Performance, Refund requests, Team, Settings, Public profile and Help; the same
 // sidebar parts as the admin (components/admin/workNav.jsx): its icons, folding groups and, below 992px, the menu drawer. From
 // 992px the button at its top (or Ctrl+B) folds it to a rail of icons, one per item (a group's goes to its first page, each with
 // its name as a tooltip), and its right edge resizes it (dragged in far enough, it folds). Then the page head (title and
@@ -52,7 +52,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
   useSideShortcut();
   const [tipProps, railTip] = useRailTip(rail);
   const openRail = useRailOpen(); // a click on the folded rail's empty space opens the menu
-  const [nameTipProps, nameTip] = useNameTip(); // the account card's name, when it is cut short
   const access = useProviderAccess();
   // each role sees only its pages (`can` on each menu item and page, data/providerWorkspace.js), and a page opened by its address
   // without the permission says so instead of showing it
@@ -111,18 +110,13 @@ export default function ProviderShell({ current, need = null, title, actions = n
     if (closed || changed) router.refresh();
   }, [closed, changed, router]);
   const org = workspace?.name || "";
-  // the person's role on this provider (the Team page's names), shown under its name and in the account menu
-  const roleName = workspace?.role === "owner" ? "Owner" : pw.roles.find((r) => r.key === workspace?.role)?.label ?? "Team member";
   const { person, data: meData } = useMe();
   const meName = meData ? `${meData.profile.firstName} ${meData.profile.lastName}`.trim() : person?.name || "";
   const meEmail = meData?.email || person?.email || "";
-  const switcher = useSwitchAccount({ kind: "provider", organisationId: workspace?.id });
-  const student = switcher.entries.find((e) => e.kind === "student");
   useEffect(() => {
     if (meName || workspace?.name) actAs({ name: meName, email: meEmail, orgName: workspace?.name });
   }, [meName, meEmail, workspace?.name]);
-  const switchItems = switcher.ready ? [{ group: switcher.title }, ...switcher.entries.filter((e) => !e.current).map((e) => ({ key: e.key, label: e.label, onClick: () => switcher.go(e) }))] : [];
-  const logOut = async () => {
+  const leave = async () => {
     if (!confirmLeave()) return; // unsaved edits on the page: ask first, as a link would
     await signOut();
     leaveWithoutAsking(() => {
@@ -147,10 +141,9 @@ export default function ProviderShell({ current, need = null, title, actions = n
               <i className="icon-notification text-18" aria-hidden="true"></i>
               {counts.unread > 0 && <span className="rt-pws__bellcount" aria-hidden="true">{counts.unread}</span>}
             </Link>
-            {meName && (
-              <RowMenu label={meName ? `${initials(meName)}, account menu for ${meName}` : "Account menu"} triggerClass="rt-pws__avatar" trigger={<span className="rt-acc__avatar" aria-hidden="true">{initials(meName)}</span>}
-                head={<><strong title={meName}>{meName}</strong><span title={meEmail}>{meEmail}</span><small title={org || undefined}>{org ? `${roleName} · ${org}` : "Provider account"}</small></>}
-                items={[...pw.accountMenu.filter((x) => access.sees(x.need)).map(({ need, ...x }) => x), ...switchItems, { label: "Log out", onClick: logOut }]} />
+            {(meName || meEmail) && (
+              <ProfileMenu name={meName} photo={meData?.profile.photoUrl || null} current={{ kind: "provider", organisationId: workspace?.id }} label={org || undefined}
+                role={workspace?.role ? orgRoleLine("provider", workspace.role) : undefined} onSignOut={leave} triggerClass="rt-pws__avatar" />
             )}
           </div>
         </div>
@@ -163,10 +156,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
           {/* the open menu has no fold button (Ctrl+B or its edge folds it); the folded rail keeps one at its top to open it again */}
           <div className="rt-adm__sidetools">
             <SideMenuButton controls="rt-pws-side" />
-          </div>
-          <div className="rt-pws__org">
-            <span className="rt-pws__orgmark" aria-hidden="true">{org ? initials(org) : ""}</span>
-            <span className="rt-pws__orgname"><strong {...nameTipProps}>{org || " "}</strong><span>{roleName}</span></span>
           </div>
           <ul className="rt-pws__nav">
             {nav.map((x) => {
@@ -216,21 +205,10 @@ export default function ProviderShell({ current, need = null, title, actions = n
               })}
             </ul>
           )}
-          <div className="rt-adm__drawerfoot">
-            {meName && (
-              <div className="rt-adm__me">
-                <span className="rt-acc__avatar" aria-hidden="true">{initials(meName)}</span>
-                <span className="rt-adm__mewho"><strong>{meName}</strong><span>{org ? `${roleName} · ${org}` : "Provider account"}</span></span>
-              </div>
-            )}
-            <Link href="/account" className="rt-adm__link" onClick={(e) => { if (student) { e.preventDefault(); switcher.go(student); } }}>Student account</Link>
-            <button type="button" className="rt-adm__link" onClick={logOut}>Log out</button>
-          </div>
           <FilterScrollPill scrollRef={sideRef} />
         </nav>
         <SideResizer rootRef={rootRef} sideRef={sideRef} controls="rt-pws-side" />
         {railTip}
-        {nameTip}
 
         <main id="rt-pws-main" className="rt-adm__main" tabIndex={-1}>
           <ProviderAccountStatus />

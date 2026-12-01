@@ -1,50 +1,28 @@
 "use client";
 import { AUTH_ROUTES } from "@/lib/routes";
 
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
-import { account } from "@/data/account";
 import { signOut, useAuthUser } from "@/lib/auth/authClient";
-import { useSwitchAccount } from "@/lib/useSwitchAccount";
-import NavIcon from "@/components/admin/navIcons";
+import { useMe } from "@/lib/useMe";
+import { useWorkspace } from "@/lib/workspaceContext";
+import ProfileMenu, { ProfileList } from "@/components/account/ProfileMenu";
 
-const initials = (p) => (p.firstName ? `${p.firstName[0]}${p.lastName?.[0] || ""}` : p.email[0]).toUpperCase();
-
-// The header's right-hand side. Signed out: "Log in" and "Sign up", as before. Signed in: the person's initials and first name,
-// opening a menu with their account's pages, Switch account (the identities on this login, from the API) and "Sign out" (closes
-// on a click outside, Escape, or choosing an item). `mobile`:
-// the mobile menu's row (plain links). While the session is being read nothing is shown, so the buttons never flash.
+// The header's right-hand side. Signed out: "Log in" and "Sign up", as before. Signed in: the profile menu (ProfileMenu.jsx, the
+// same as the admin's and the provider workspace's): the student account as the space you are in (a business account's, on its
+// pages), Switch to, Account settings and Sign out. `mobile`: the mobile menu's part, where there is no avatar: the same rows as a
+// list. While the session is being read nothing is shown, so the buttons never flash.
 export default function HeaderAuth({ mobile = false, pathname = "" }) {
   const person = useAuthUser();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [switchOpen, setSwitchOpen] = useState(false); // Switch account opens like a dropdown inside the menu, closed each time
-  const boxRef = useRef(null);
-  const btnRef = useRef(null);
-  const switcher = useSwitchAccount({ kind: "student" });
-  const provider = switcher.entries.find((e) => e.kind === "provider");
-
-  useEffect(() => {
-    if (!open) return setSwitchOpen(false);
-    const onDown = (e) => !boxRef.current?.contains(e.target) && setOpen(false);
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        btnRef.current?.focus();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
+  const path = usePathname() || pathname;
+  const workspace = useWorkspace();
+  const { data } = useMe();
+  // the space this page belongs to: a business account's pages, or the student account everywhere else
+  const current = path.startsWith("/business") && workspace?.id ? { kind: "business", organisationId: workspace.id } : { kind: "student" };
   const leave = async () => {
-    setOpen(false);
     if (!confirmLeave()) return; // unsaved edits on the page: ask first, as a link would
     await signOut();
     leaveWithoutAsking(() => {
@@ -52,15 +30,11 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
       router.refresh();
     });
   };
-
   if (person === undefined) return <div className={mobile ? "rt-hauth-mobile" : "rt-hauth"} aria-hidden="true"></div>;
-
   if (mobile) {
     return person ? (
-      <div className="rt-hauth-mobile">
-        <Link href="/account" className="text-dark-1 fw-500">My account</Link>
-        {provider && <Link href={provider.href} className="text-dark-1 fw-500 ml-30" onClick={(e) => { e.preventDefault(); switcher.go(provider); }}>Provider workspace</Link>}
-        <button type="button" className="text-dark-1 ml-30 rt-hauth__out" onClick={leave}>{account.signOut}</button>
+      <div className="rt-hauth-mobile -in">
+        <ProfileList current={current} onSignOut={leave} />
       </div>
     ) : (
       <div className="rt-hauth-mobile">
@@ -69,7 +43,6 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
       </div>
     );
   }
-
   if (!person) {
     return (
       <div className="rt-hauth">
@@ -78,48 +51,11 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
       </div>
     );
   }
-
+  const name = data ? `${data.profile.firstName || ""} ${data.profile.lastName || ""}`.trim() : person.name;
+  const photo = data ? data.profile.photoUrl : person.avatarUrl || null;
   return (
-    <div className="rt-hauth rt-hauth--in" ref={boxRef}>
-      {/* just the initials circle, like the provider workspace; the name and email are inside the menu. The button's name starts
-          with the initials it shows, so someone using speech can say what they see ("click QP") */}
-      <button type="button" ref={btnRef} className="rt-hauth__btn" aria-expanded={open} aria-controls="rt-hauth-menu" aria-label={`${initials(person)}, account menu for ${person.name}`} title={person.name} onClick={() => setOpen((v) => !v)}>
-        <span className="rt-hauth__avatar" aria-hidden="true">{initials(person)}</span>
-      </button>
-      {open && (
-        <div className="rt-hauth__menu" id="rt-hauth-menu">
-          <div className="rt-hauth__who" title={person.email}>
-            {(person.firstName || person.lastName) && <strong>{person.name}</strong>}
-            <span>{person.email}</span>
-          </div>
-          <ul>
-            {account.nav.map((x) => (
-              <li key={x.key}>
-                <Link href={x.href} onClick={() => setOpen(false)}><i className={`${x.icon} text-14`} aria-hidden="true"></i>{x.label}</Link>
-              </li>
-            ))}
-          </ul>
-          {switcher.ready && (
-            <div className="rt-hauth__switch">
-              <button type="button" className="rt-hauth__switchBtn" aria-expanded={switchOpen} aria-controls="rt-hauth-switch" onClick={() => setSwitchOpen((v) => !v)}>
-                <i className="icon-friend text-14" aria-hidden="true"></i>
-                {switcher.title}
-                <i className="icon-chevron-down text-11 rt-hauth__chev" aria-hidden="true"></i>
-              </button>
-              <ul id="rt-hauth-switch" hidden={!switchOpen}>
-                {switcher.entries.filter((e) => !e.current).map((e) => (
-                  <li key={e.key}>
-                    <Link href={e.href} onClick={(ev) => { ev.preventDefault(); setOpen(false); switcher.go(e); }}>
-                      {e.kind === "admin" ? <NavIcon name="dashboard" className="rt-menuicon" /> : <i className={`${e.kind === "student" ? "icon-person" : e.kind === "provider" || e.key === "add-provider" ? "icon-online-learning-4" : "icon-friend"} text-14`} aria-hidden="true"></i>}{e.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <button type="button" className="rt-hauth__signout" onClick={leave}>{account.signOut}</button>
-        </div>
-      )}
+    <div className="rt-hauth rt-hauth--in">
+      <ProfileMenu name={name || person.email} photo={photo} current={current} label={current.kind === "business" ? workspace?.name : undefined} onSignOut={leave} triggerClass="rt-hauth__btn" />
     </div>
   );
 }
