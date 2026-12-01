@@ -165,7 +165,9 @@ export default function ProviderShell({ current, need = null, title, actions = n
             <SideMenuButton controls="rt-pws-side" />
           </div>
           <div className="rt-pws__org">
-            <span className="rt-pws__orgmark" aria-hidden="true">{org ? initials(org) : ""}</span>
+            <span className={`rt-pws__orgmark${workspace?.logoUrl ? " has-logo" : ""}`} aria-hidden="true">
+              {workspace?.logoUrl ? <img src={workspace.logoUrl} alt="" width={36} height={36} /> : org ? initials(org) : ""}
+            </span>
             <span className="rt-pws__orgname"><strong {...nameTipProps}>{org || " "}</strong><span>{roleName}</span></span>
           </div>
           <ul className="rt-pws__nav">

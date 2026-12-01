@@ -155,6 +155,7 @@ function LogoForm({ profile, say }) {
   const uploadUrl = api.provider.profile.logoUploadUrl.useMutation();
   const setLogo = api.provider.profile.setLogo.useMutation();
   const removeLogo = api.provider.profile.removeLogo.useMutation();
+  const workspace = useWorkspace();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // What the box shows: the picture just chosen (from the file itself, at once) or none just removed (null), until the saved logo
@@ -199,7 +200,8 @@ function LogoForm({ profile, say }) {
       const { path, token } = await uploadUrl.mutateAsync({ organisationId, contentType: picture.type });
       const { error: upError } = await getSupabase().storage.from("course-media").uploadToSignedUrl(path, token, picture.blob, { contentType: picture.type });
       if (upError) throw new Error("The logo didn't upload. Please try again.");
-      await setLogo.mutateAsync({ organisationId, path });
+      const saved = await setLogo.mutateAsync({ organisationId, path });
+      workspace?.setLogo?.(saved?.logoUrl ?? null); // the sidebar's account card shows it at once
       utils.provider.profile.get.invalidate({ organisationId });
       say("Logo saved", { shown: true });
     } catch (err) {
@@ -215,7 +217,7 @@ function LogoForm({ profile, say }) {
     setAsking(false);
     setBusy(true);
     removeLogo.mutate({ organisationId }, {
-      onSuccess: () => { setLocal({ url: null, was: profile.logoUrl }); utils.provider.profile.get.invalidate({ organisationId }); say("Logo removed", { shown: true }); },
+      onSuccess: () => { setLocal({ url: null, was: profile.logoUrl }); workspace?.setLogo?.(null); utils.provider.profile.get.invalidate({ organisationId }); say("Logo removed", { shown: true }); },
       onError: (er) => setError(errorText(er)),
       onSettled: () => setBusy(false),
     });
