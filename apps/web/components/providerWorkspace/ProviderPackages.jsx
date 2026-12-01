@@ -7,9 +7,9 @@ import { useProviderAccess } from "@/lib/providerAccess";
 import { errorText } from "@/lib/useMe";
 import { formatPrice } from "@/lib/format";
 import PackageEditor from "./PackageEditor";
-import { Loading, Pill, RowMenu, Search, ToolSelect, getQuery, setQuery } from "./providerParts";
+import { Empty, Loading, Pill, RowMenu, Search, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { Confirm } from "./settingsForm";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import { pw } from "@/data/providerWorkspace";
 import { ColWidths, HeaderAction } from "@/components/admin/adminParts";
 
@@ -32,7 +32,7 @@ const usedText = (u) => [u.dates ? `${u.dates} upcoming ${u.dates === 1 ? "date"
 export default function ProviderPackages() {
   const { staff, status } = useProviderAccess();
   // an account our team hasn't approved yet can't make plans: the page says so, as the courses list does
-  if (!staff && (status === "pending" || status === "changes_requested")) return <EmptyState title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
+  if (!staff && (status === "pending" || status === "changes_requested")) return <Empty title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
   return <PricePlans />;
 }
 
@@ -74,7 +74,7 @@ function PricePlans() {
     setEditor((x) => ({ ...x, open: false }));
     if (getQuery("plan")) setQuery("plan", "");
   };
-  if (query.isError) return <ErrorState title="We couldn't load your price plans." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (query.isError) return <ErrorState title="We couldn't load your price plans" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!query.data) return <Loading rows={3} />;
 
   const plans = query.data;
@@ -92,7 +92,7 @@ function PricePlans() {
   if (!plans.length) {
     return (
       <>
-        <EmptyState title="No price plans yet" text="A plan is optional: without one, each date has a single price." action={edit ? { label: "Create price plan", onClick: create } : undefined} />
+        <Empty title="No price plans yet" text="A plan is optional: without one, each date has a single price." action={edit ? { label: "Create price plan", onClick: create } : undefined} />
         {editor_}
         <Toast toast={toast} onDone={clearToast} />
       </>
@@ -152,7 +152,7 @@ function PricePlans() {
         </div>
       ) : (
         // every plan shows unless searched or filtered, so an empty list always has a filter to clear
-        <EmptyState title="No plans match these filters." action={{ label: "Clear filters", onClick: clear }} />
+        <Empty icon="search" title="No plans match these filters" action={{ label: "Clear filters", onClick: clear }} />
       )}
 
       {editor_}

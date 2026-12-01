@@ -25,7 +25,7 @@ const initials = (name = "") => name.split(" ").filter(Boolean).map((w) => w[0])
 
 // The admin's layout: a work layout, not the public site's. The checkout header's dark band with the logo and an "Admin" tag, the
 // signed-in admin (from the server check: name, access level), "View site" and Sign out; a sidebar with the plan's groups (each page with its icon and a live count where
-// something waits); then the page head (title, intro, the page's actions) and the page. Each sidebar group folds (remembered in
+// something waits); then the page head (title and the page's actions) and the page. Each sidebar group folds (remembered in
 // this browser; a folded group still shows how many things wait in it, and the page you are on is marked on its heading), and the
 // button at the sidebar's top right (or Ctrl+B) folds it to a rail of icons, each with its name as a tooltip, and its right edge
 // resizes it (dragged in far enough, it folds), as the provider workspace's (components/admin/workNav.jsx). Below 992px the sidebar is a menu
@@ -34,7 +34,7 @@ const initials = (name = "") => name.split(" ").filter(Boolean).map((w) => w[0])
 // `demo`). A record's page passes `detail` (its reference, or what it is): the head becomes a back link (to the page it was opened from, or `parent`, or its list) and
 // the record's own card carries the page's h1. `real`: a page of real records inside a section that is partly demo (a course in
 // the catalogue) drops the section's demo label.
-export default function AdminShell({ current, title, lead, actions = null, detail = null, parent = null, real = false, children }) {
+export default function AdminShell({ current, title, actions = null, detail = null, parent = null, real = false, children }) {
   const rootRef = useRef(null);
   const sideRef = useRef(null);
   const router = useRouter();
@@ -185,7 +185,6 @@ export default function AdminShell({ current, title, lead, actions = null, detai
                   <h1 className="rt-adm__h1">{title}</h1>
                   {demoTag}
                 </div>
-                {lead && !barred && <p className="rt-adm__lead">{lead}</p>}
               </div>
               {/* the page's main action, top right (adminParts HeaderAction puts it here) */}
               <div className="rt-adm__actions" id="rt-adm-actions">{actions}</div>

@@ -55,7 +55,7 @@ export default function AdminBusinesses() {
             </tbody>
           </table>
         </div>
-      ) : <Empty title="No business accounts here." text="Companies that book training for their teams show here." />}
+      ) : <Empty title="No business accounts here" text="Companies that book training for their teams show here." />}
     </div>
   );
 }

@@ -1934,6 +1934,9 @@ main#rt-cd-main { overflow: clip; }
 /* ---------- Buttons and links ---------- */
 .rt-cd__link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--cd-brand) !important; font-size: 14px; line-height: 20px; font-weight: 600; text-decoration: none; cursor: pointer; }
 .rt-cd__link:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* in the workspaces a text link is the brand colour like every other link there (outside a course page or a pop-up, --cd-brand isn't set and
+   it fell back to the text's navy) */
+:is(.rt-pws, .rt-adm--platform) .rt-cd__link { color: var(--cd-brand, var(--rt-c-brand)) !important; }
 .rt-cd__more { margin-top: 8px; }
 
 /* ---------- Booking card ---------- */
@@ -3733,7 +3736,14 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk-page main, .rt-bk-page .rt-bk { overflow: clip; }
 .rt-bk__head { padding: 40px 0 28px; background: var(--color-light-4); border-bottom: 1px solid var(--color-light-5); }
 .rt-bk__headrow { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
-.rt-bk__back { display: inline-flex; align-items: center; gap: 8px; justify-self: start; margin-top: 4px; font-weight: 600; }
+/* Continue browsing: the design system's text link with an arrow (as fb-textlink on the marketing pages and the admin's), under the
+   list at the left: navigation back to the courses, so a link, not a button that would compete with Checkout */
+.rt-bk__back { display: inline-flex; align-items: center; justify-self: start; gap: 6px; min-height: 44px; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand) !important; text-decoration: none; }
+/* hover, as the workspace's back links: no underline (beside an arrow it reads as a broken line), the arrow nudges back instead */
+.rt-bk__back i { display: inline-block; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+@media (hover: hover) { .rt-bk__back:hover i { transform: translateX(-3px); } }
+@media (prefers-reduced-motion: reduce) { .rt-bk__back i { transition: none; } }
+.rt-bk__back:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
 .rt-bk__h1 { margin: 0; font-size: clamp(28px, 3vw, 36px); line-height: 1.2; letter-spacing: -0.02em; font-weight: 700; color: var(--color-dark-1); }
 .rt-bk__count { margin: 6px 0 0; font-size: 15px; color: var(--color-light-1); }
 /* booking steps */
@@ -3754,7 +3764,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 @media (min-width: 992px) { .rt-bk__layout { grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; } }
 .rt-bk__lines { display: grid; gap: 16px; }
-.rt-bk__line { padding: 20px; border: 1px solid var(--color-light-5); border-radius: 16px; background: #fff; }
+.rt-bk__line { padding: var(--rt-pad-card); border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); }
 .rt-bk__row { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 20px; align-items: start; }
 .rt-bk__thumb { display: block; overflow: hidden; border-radius: 10px; aspect-ratio: 16 / 10; background: var(--color-light-4); }
 .rt-bk__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -3774,7 +3784,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__selcount { font-size: 14px; color: var(--color-light-1); }
 .rt-bk__check { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 600; color: var(--color-dark-1); cursor: pointer; }
 .rt-bk__check input { flex: none; margin: 0; }
-.rt-bk__check input:focus-visible { outline: 2px solid var(--color-purple-1); outline-offset: 2px; }
+.rt-bk__check input:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-bk__titlerow { display: flex; align-items: flex-start; gap: 12px; }
 .rt-bk__titlerow .rt-bk__check { padding-top: 1px; }
 .rt-bk__line.is-off { background: var(--color-light-4); }
@@ -3799,7 +3809,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); font-size: 15px; color: var(--rt-c-muted); cursor: pointer; transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease; }
 .rt-bk__icon:hover, .rt-rowmenu.is-open .rt-bk__icon { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); color: var(--rt-c-brand); }
 .rt-bk__icon.-danger:hover { border-color: var(--rt-c-error); background: var(--rt-c-surface); color: var(--rt-c-error); }
-.rt-bk__icon:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
+.rt-bk__icon:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-bk__acts .rt-rowmenu__list { width: max-content; min-width: 200px; }
 .rt-bk__note { margin: 12px 0 0; font-size: 13px; color: var(--color-light-1); }
 @media (max-width: 767px) {
@@ -3822,7 +3832,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__opt { position: relative; cursor: pointer; border: 1px solid var(--color-light-5); border-radius: 12px; background: #fff; transition: border-color 0.15s ease, background 0.15s ease; }
 .rt-bk__opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .rt-bk__opt:hover { border-color: var(--color-purple-1); }
-.rt-bk__opt:has(:focus-visible) { outline: 2px solid var(--color-purple-1); outline-offset: 2px; }
+.rt-bk__opt:has(:focus-visible) { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-bk__opt.is-on { border-color: var(--color-purple-1); box-shadow: inset 0 0 0 1px var(--color-purple-1); background: var(--color-purple-3); }
 .rt-bk__fs.rt-bk__req { margin-top: 16px; padding: 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-bk__fs.rt-bk__req.is-open { border-color: var(--color-purple-1); }
@@ -3837,7 +3847,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__opt small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--color-light-1); }
 .rt-bk__reqwarn { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--color-purple-1); }
 /* order summary */
-.rt-bk__summary { position: sticky; top: calc(var(--header-offset, 0px) + 16px); padding: 24px; border: 1px solid var(--color-light-5); border-radius: 16px; background: #fff; box-shadow: var(--rt-shadow-card-hover, 0 4px 16px rgba(20, 3, 66, 0.08)); }
+.rt-bk__summary { position: sticky; top: calc(var(--header-offset, 0px) + 16px); padding: 24px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); } /* a card like the lines beside it: no resting shadow (DESIGN-SYSTEM.md section 3) */
 .rt-bk__summary h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; color: var(--color-dark-1); }
 .rt-bk__sums { margin: 0; }
 .rt-bk__sums > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 15px; }
@@ -3955,7 +3965,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: var(--color-purple-3); font-size: 14px; color: var(--color-dark-1); }
 .rt-bk__undo button { padding: 4px 0; border: 0; background: none; font-weight: 700; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
 .rt-bk__more { background: var(--color-light-4); }
-.rt-bk__moreh { margin: 18px 0 0; font-size: 30px; line-height: 36px; font-weight: 700; color: var(--color-dark-1); }
+.rt-bk__moreh { margin: 18px 0 0; font-size: var(--rt-page-h2-size); line-height: 1.25; font-weight: 700; color: var(--color-dark-1); }
 /* ---------- CUSTOMER ACCOUNT (/account): the basket's page head, then the account menu beside the content; cards as the basket
    lines and checkout (white, light border, 16px radius), the site's fields, pills, filter chips and key facts ---------- */
 .rt-acc__eyebrow { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: var(--rt-eyebrow-ls); text-transform: uppercase; color: var(--color-purple-1); }
@@ -4871,15 +4881,15 @@ button.rt-adm__link { width: 100%; border: 0; background: none; text-align: left
 .rt-adm__count { min-width: 22px; height: 20px; margin-left: auto; padding: 0 7px; border-radius: var(--rt-radius-pill); background: var(--color-light-4); font-size: var(--rt-text-xs); font-weight: 600; line-height: 20px; text-align: center; color: var(--rt-c-text); font-variant-numeric: tabular-nums; }
 .rt-adm__link.is-active .rt-adm__count { background: var(--rt-c-surface); color: var(--rt-c-brand); }
 .rt-adm__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; }
-.rt-adm__h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; color: var(--color-dark-1); }
+/* the page title is the app H1 (DESIGN-SYSTEM.md section 2), as the provider workspace's and the accounts' */
+.rt-adm__h1 { margin: 0; font-size: var(--rt-app-h1); line-height: 1.2; font-weight: 700; color: var(--color-dark-1); }
 /* a provider's staff pages (Dates, Price plans, Profile and venues): its name as the title, a link back to its page */
 .rt-adm-staffhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
 .rt-adm-staffhead .rt-adm__actions:empty { display: none; }
 .rt-adm-staffhead a { color: inherit; text-decoration: none; }
 .rt-adm-staffhead a:hover { text-decoration: underline; }
 .rt-adm-staffhead a:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
-.rt-adm__lead { max-width: 70ch; margin: 6px 0 0; font-size: var(--rt-text); line-height: 1.5; color: var(--color-light-1); }
-@media (max-width: 575px) { .rt-adm__toprow { padding: 0 16px; } .rt-adm__logo img { width: 120px; } .rt-adm__mewho { display: none; } .rt-adm__h1 { font-size: 24px; } }
+@media (max-width: 575px) { .rt-adm__toprow { padding: 0 16px; } .rt-adm__logo img { width: 120px; } .rt-adm__mewho { display: none; } }
 /* page head: the title with its "Demo data" tag; a record's breadcrumb */
 .rt-adm__titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rt-demo-tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--color-orange-6); border-radius: var(--rt-radius-pill); background: var(--color-orange-7); font-size: var(--rt-text-xs); font-weight: 600; white-space: nowrap; color: var(--rt-c-text); cursor: help; }
@@ -4934,9 +4944,6 @@ button.rt-adm__link { width: 100%; border: 0; background: none; text-align: left
 .rt-adm-search i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--color-light-1); pointer-events: none; }
 .rt-adm-search input { width: 100%; height: 44px; padding: 0 14px 0 38px; border: 1px solid var(--color-light-5); border-radius: 8px; background: #fff; font-size: var(--rt-text-sm); color: var(--color-dark-1); }
 .rt-adm-search input:focus { border-color: var(--color-purple-1); outline: none; box-shadow: 0 0 0 3px var(--color-purple-3); }
-.rt-adm-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--color-light-5); border-radius: 12px; background: #fff; }
-.rt-adm-seg button { padding: 6px 12px; border: 0; border-radius: 8px; background: none; font-size: var(--rt-text-xs); font-weight: 600; color: var(--color-light-1); cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
-.rt-adm-seg button.is-on { background: var(--color-purple-3); color: var(--color-purple-1); }
 /* Approvals: Sort by (the sort icon and its two orders, the current one ticked), and the selection bar above the cards, its box in line with
    theirs (the card's padding and border) and its button in line with their ⋯ menus */
 .rt-adm-sortbtn { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-text); cursor: pointer; transition: border-color 160ms ease; }
@@ -5068,13 +5075,15 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-timeline span { display: block; font-size: var(--rt-text-sm); color: var(--color-dark-1); }
 .rt-adm-timeline small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--color-light-1); }
 @media (max-width: 575px) { .rt-adm-money .rt-bk__step + .rt-bk__step::before { width: 14px; margin: 0 6px; } }
-@media (prefers-reduced-motion: reduce) { .rt-adm__link, .rt-adm-seg button, .rt-adm-item { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .rt-adm__link, .rt-adm-item { transition: none; } }
 /* part 2: catalogue, sessions, learners, settings */
 /* the toolbar's right-hand group stays together on one line and sits on the right, also when it wraps below the tabs */
 .rt-adm-toolbar__end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-left: auto; }
 @media (min-width: 576px) { .rt-adm-toolbar__end { flex-wrap: nowrap; } }
 .rt-adm-select { flex: none; width: 240px; margin: 0; }
 .rt-adm-select.-inline { width: 180px; }
+/* a dropdown whose choices are long (Approvals' "Change to a published course") grows to fit the chosen one */
+.rt-adm-select.-fit { width: auto; min-width: 240px; }
 .rt-adm-select .rt-field-dd, .rt-adm-select .rt-field-dd.-compact, .rt-adm-select .rt-field-dd.-compact .rt-cat-dd__trigger { width: 100%; }
 .rt-adm-toolbar .rt-field-dd .rt-cat-dd__trigger { background: var(--rt-c-surface); }
 @media (max-width: 575px) { .rt-adm-toolbar__end { width: 100%; margin-left: 0; } .rt-adm-select, .rt-adm-select.-inline { flex: 1 1 100%; width: auto; } .rt-adm-toolbar__end .rt-adm-search { flex: 1 1 100%; } }
@@ -5248,7 +5257,7 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-pws-check__nextlabel { color: var(--rt-c-brand); }
 .rt-pws-check__nexttext { font-weight: 400; color: var(--rt-c-muted); }
 .rt-pws-check__nextactions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.rt-pws-check__toggle { min-height: 36px; padding: 0; border: 0; background: none; font-size: var(--rt-text-xs); font-weight: 700; color: var(--rt-c-brand); cursor: pointer; }
+.rt-pws-check__toggle { min-height: 36px; padding: 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); cursor: pointer; } /* as the other cards' links (All courses, Calendar) */
 .rt-pws-check__toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rt-pws-check__toggle:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
 .rt-pws-check__next + .rt-pws-check__list { margin-top: 12px; border-top: 1px solid var(--rt-c-line); }
@@ -5826,7 +5835,7 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 }
 .rt-seg__opt:hover { color: var(--rt-seg-ink); }
 .rt-seg__opt[aria-pressed="true"] { background: var(--rt-c-surface); color: var(--rt-seg-ink); box-shadow: var(--rt-seg-shadow); }
-.rt-seg__opt:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
+.rt-seg__opt:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-seg__opt:disabled { cursor: not-allowed; }
 .rt-seg__opt:disabled:not([aria-pressed="true"]) { opacity: 0.55; }
 .rt-seg__icon { width: 16px; height: 16px; flex: none; }
@@ -6112,11 +6121,17 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-course-list__tools button:hover:not(:disabled) { background: var(--rt-c-soft); color: var(--rt-c-text); }
 .rt-pws-course-list__tools button:disabled { opacity: 0.35; cursor: default; }
 /* media */
-.rt-pws-course-mediabar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rt-pws-course-media { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
 .rt-pws-course-mediaitem { display: flex; align-items: center; gap: 16px; padding: 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); list-style: none; }
 .rt-pws-course-mediaitem img { flex: none; width: 160px; height: 100px; border-radius: var(--rt-radius-sm); object-fit: cover; background: var(--rt-c-soft); }
 .rt-pws-course-mediabody { display: grid; flex: 1; gap: 8px; justify-items: start; min-width: 0; }
+.rt-pws-course-mediaph { width: 160px; height: 100px; border-radius: var(--rt-radius-sm); } /* the "no image" tile at an image's size */
+.rt-pws-course-mediaempty { margin: 0; }
+/* the empty tile opens the file picker; a picture dragged over the row turns it solid and a little deeper ("drop it here") */
+button.rt-pws-course-mediaph { padding: 0; cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { button.rt-pws-course-mediaph:not(:disabled):hover { border-color: var(--rt-c-brand); } }
+button.rt-pws-course-mediaph.is-over { border-style: solid; border-color: var(--rt-c-brand); background: color-mix(in srgb, var(--rt-c-brand) 14%, var(--rt-c-surface)); }
+button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-course-mediabody .rt-field { width: 100%; }
 /* course editor: a change waiting for approval, optional steps, syllabus units and the exam table */
 .rt-pws-ce__pending { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); }
@@ -6146,14 +6161,16 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-ce__progress p { margin: 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 .rt-pws-ce__steptext { display: grid; }
 /* the bar under each section: the existing card (.rt-acc__card), kept in view at the bottom of the screen; Previous on the left,
-   Save and Continue on the right. Layout only: its surface, border and padding are the card's */
-.rt-pws-ce__bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.rt-pws-cepage .rt-toast { bottom: 112px; }
+   Save and Continue on the right. Its surface and border are the card's; it is shorter than a card (16px above and below its
+   buttons), and while it floats over the step (is-floating) the raised shadow, turned up, shows the form running on under it */
+.rt-pws-ce__bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; transition: box-shadow 150ms ease; }
+.rt-pws-ce__bar.is-floating { box-shadow: 0 -4px 12px color-mix(in srgb, var(--rt-c-text) 10%, transparent); }
+.rt-pws-cepage .rt-toast { bottom: 96px; }
 .rt-pws-ce__baractions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
 .rt-pws-ce__back { display: inline-flex; align-items: center; gap: 8px; }
 /* phones: one row, Previous as its arrow (its name still read out), the buttons sharing the rest */
 @media (max-width: 575px) {
-  .rt-pws-ce__bar { flex-wrap: nowrap; }
+  .rt-pws-ce__bar { flex-wrap: nowrap; padding: 12px 16px; }
   .rt-pws-ce__back { flex: none; justify-content: center; min-width: 44px; padding-left: 12px; padding-right: 12px; }
   .rt-pws-ce__backname { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .rt-pws-ce__baractions { flex: 1 1 auto; flex-wrap: nowrap; gap: 8px; }
@@ -6206,9 +6223,6 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-gx__live { display: flex; align-items: center; min-height: 44px; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 .rt-pws-gx__total td { background: var(--rt-c-soft); }
 .rt-pws-pkg__ftable.rt-pws-gx__table .rt-pws-gx__total td:first-child { padding: 18px 16px; font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
-/* a titled group (a step) has its arrows and bin in its top right corner */
-.rt-pws-gx .rt-pws-course-repeat { position: relative; }
-.rt-pws-gx__repeathead { position: absolute; top: 4px; right: 4px; }
 .rt-pws-gx__pair { display: grid; gap: 16px; }
 @media (min-width: 768px) { .rt-pws-gx__pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-pws-gx__pair > .rt-field { margin: 0; }
@@ -6223,9 +6237,15 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-review__todo { color: var(--rt-c-error); }
 /* course list: a note under the status pill */
 .rt-cx-note { display: block; margin-top: 4px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
-@media (max-width: 575px) { .rt-pws-course-mediaitem { flex-direction: column; align-items: stretch; } .rt-pws-course-mediaitem img { width: 100%; height: auto; aspect-ratio: 16 / 10; } }
+@media (max-width: 575px) { .rt-pws-course-mediaitem { flex-direction: column; align-items: stretch; } .rt-pws-course-mediaitem :is(img, .rt-pws-course-mediaph) { width: 100%; height: auto; aspect-ratio: 16 / 10; } }
 /* sheets: repeatable rows */
-.rt-pws-course-repeat { display: grid; gap: 14px; margin: 0; padding: 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
+.rt-pws-course-repeat { position: relative; display: grid; gap: 14px; margin: 0; padding: 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
+/* a titled group (a unit, a guide's step) has its tools (arrows, bin) on its top line, level with its title on the left: centred on
+   the line (the legend is 24px tall, the tools 44px; measured from under the legend), with the surface behind them as the title has,
+   so they never touch the first field */
+.rt-pws-course-repeathead { position: absolute; top: -34px; right: 8px; padding: 0 4px; background: var(--rt-c-surface); }
+/* "Add another unit": a small button under the last group, not stretched across the form */
+.rt-q__form > .rt-pws-course-addrow { justify-self: start; }
 .rt-pws-course-repeat.-plain { padding: 0; border: 0; }
 .rt-pws-course-repeat legend { float: none; width: auto; margin: 0; padding: 0 4px; font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
 .rt-pws-course-repeat > .rt-pws-course-linkbtn { justify-self: start; }
@@ -6650,7 +6670,8 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 @media (min-width: 1200px) { .rt-pws-ord__layout { grid-template-columns: minmax(0, 1fr) 340px; } .rt-pws-ord__summary { position: sticky; top: 88px; } .rt-pws-ord__layout > .rt-pws-ord__summary { grid-column: 2; grid-row: 1 / span 2; } .rt-pws-ord__layout > .rt-pws-ord__actions { grid-column: 1; } }
 .rt-pws-ord__step { display: flex; align-items: center; gap: 12px; }
 .rt-pws-ord__step span { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--rt-c-brand-soft); font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-brand); }
-.rt-pws-ord__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; margin-top: 16px; }
+/* fields side by side line up on their boxes, whatever help line or error sits above one of them */
+.rt-pws-ord__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 16px 20px; margin-top: 16px; }
 .rt-pws-ord__wide { grid-column: 1 / -1; }
 @media (max-width: 767px) { .rt-pws-ord__grid { grid-template-columns: minmax(0, 1fr); } }
 .rt-pws-ord__find { display: grid; justify-items: start; gap: 12px; margin-top: 16px; }
@@ -6661,7 +6682,8 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-ord__matches strong { font-size: var(--rt-text-sm); color: var(--rt-c-text); }
 .rt-pws-ord__matches span { font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
 @media (hover: hover) and (pointer: fine) { .rt-pws-ord__matches button:hover { border-color: var(--rt-c-brand); } }
-.rt-pws-ord__change { min-height: 44px; padding: 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rt-pws-ord__change { min-height: 44px; padding: 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); text-decoration: none; text-underline-offset: 3px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .rt-pws-ord__change:hover { text-decoration: underline; } } /* as the workspace's other text actions */
 .rt-pws-ord__lines, .rt-pws-ord__plist { display: grid; gap: 16px; margin: 16px 0; padding: 0; list-style: none; }
 .rt-pws-ord__lines > li, .rt-pws-ord__plist > li { list-style: none; }
 .rt-pws-ord__line { padding: 20px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-soft); }
@@ -6673,8 +6695,8 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-ord__plist { gap: 12px; margin: 8px 0 12px; }
 .rt-pws-ord__person { padding: 14px 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
 .rt-pws-ord__same { margin: 4px 0 0; font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-text); }
-.rt-pws-ord__seg { margin: 10px 0 4px; }
-.rt-pws-ord__seg button { min-height: 36px; }
+/* a learner's "Booked with you before / New learner" choice: space from the line above and the field under it */
+.rt-pws-ord__person .rt-seg-field { margin: 10px 0 12px; }
 .rt-pws-ord__picked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin: 10px 0 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 .rt-pws-ord__picked strong { margin-right: 6px; color: var(--rt-c-text); }
 .rt-pws-ord__payhint { margin: 6px 0 12px; }
@@ -7011,7 +7033,15 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__h3 { margin: 0 0 12px; font-size: var(--rt-app-h3); font-weight: 700; color: var(--rt-c-text); }
 /* every Settings tab's card is the full content width (decision D2, 14 Nov 2026); the fields inside keep their readable width */
 .rt-pws-set__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
-.rt-pws-set__grid.-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rt-pws-set__grid.-two { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; } /* side by side, lined up on their boxes */
+/* a group of like fields (the social links): closer together, each one's name beside its box from 576px (above it on phones); an
+   error sits over its box, the name level with the box */
+.rt-pws-set__grid.-rows { gap: 12px; }
+@media (min-width: 576px) {
+  .rt-pws-set__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 16px; row-gap: 0; }
+  .rt-pws-set__row > label { grid-column: 1; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; min-height: var(--rt-pws-field-h, 52px); margin: 0; font-size: var(--rt-text-sm); }
+  .rt-pws-set__row > :not(label) { grid-column: 2; }
+}
 @media (max-width: 575px) { .rt-pws-set__grid.-two { grid-template-columns: minmax(0, 1fr); } }
 .rt-pws-set__group { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; }
 .rt-pws-set__group legend { float: none; width: auto; margin-bottom: 8px; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
@@ -7051,18 +7081,21 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* the ways a course is taught as icon cards (WayCards): as many equal columns as there are ways; one under another on phones */
 .rt-pws-ways { display: grid; gap: 10px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 @media (max-width: 575px) { .rt-pws-ways { grid-auto-flow: row; } }
-.rt-pws-way { position: relative; display: grid; align-content: start; gap: 2px; margin: 0; padding: 14px; border: 1px solid color-mix(in srgb, var(--rt-c-text) 16%, var(--rt-c-line)); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+/* the label is the click area and never moves; its face carries the look and shrinks when pressed (a press on the border or a corner
+   then still ends inside the label, so the card is chosen) */
+.rt-pws-way { position: relative; display: grid; margin: 0; cursor: pointer; }
+.rt-pws-way__face { display: grid; align-content: start; gap: 2px; padding: 14px; border: 1px solid color-mix(in srgb, var(--rt-c-text) 16%, var(--rt-c-line)); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
 .rt-pws-way input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .rt-pws-way b { font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
 .rt-pws-way small { font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
 .rt-pws-way__icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-bottom: 10px; border-radius: 10px; background: var(--rt-c-brand-soft); color: var(--rt-c-brand); transition: background-color 150ms ease, color 150ms ease; }
-.rt-pws-way.is-on { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); box-shadow: inset 0 0 0 1px var(--rt-c-brand); }
+.rt-pws-way.is-on .rt-pws-way__face { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); box-shadow: inset 0 0 0 1px var(--rt-c-brand); }
 .rt-pws-way.is-on .rt-pws-way__icon { background: var(--rt-c-brand); color: var(--rt-c-surface); }
 .rt-pws-way.is-off { opacity: 0.55; cursor: not-allowed; } /* retired, not taking bookings, or a role that can only look */
-.rt-pws-way:active { transform: scale(0.98); }
-.rt-pws-way:has(input:focus-visible) { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { .rt-pws-way:not(.is-on):hover { border-color: color-mix(in srgb, var(--rt-c-brand) 45%, var(--rt-c-line)); } }
-@media (prefers-reduced-motion: reduce) { .rt-pws-way { transition: border-color 150ms ease, background-color 150ms ease; } .rt-pws-way:active { transform: none; } }
+.rt-pws-way:not(.is-off):active .rt-pws-way__face { transform: scale(0.98); }
+.rt-pws-way:has(input:focus-visible) .rt-pws-way__face { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .rt-pws-way:not(.is-on):not(.is-off):hover .rt-pws-way__face { border-color: color-mix(in srgb, var(--rt-c-brand) 45%, var(--rt-c-line)); } }
+@media (prefers-reduced-motion: reduce) { .rt-pws-way__face { transition: border-color 150ms ease, background-color 150ms ease; } .rt-pws-way:active .rt-pws-way__face { transform: none; } }
 /* a link inside a hint line stays a plain inline link (the course page's 44px tap height would stretch the line) */
 .rt-pws-nc__check .rt-cd__link, .rt-pws-nc__note .rt-cd__link { display: inline; min-height: 0; }
 /* Skill Saver: a plain tick box with its label and hint, as quiet as the questions above it */
@@ -7291,7 +7324,6 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* a plain <small> under a value (an email under a name, who and when under a note) is meta: the meta size, not the browser's 87.5% */
 .rt-pws dd > small:not([class]), .rt-pws li > p + small:not([class]) { display: block; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 /* a page's description doesn't end on one word alone */
-.rt-pws .rt-adm__lead { text-wrap: pretty; }
 /* a row that opens its record is one big link with a hover: the admin's rule (.rt-adm--platform .rt-adm-table), for the
    workspace's tables (their main link is a.rt-adm-strong) and the Courses table (its title link); the row's own buttons, links and
    menus stay on top */
@@ -7362,6 +7394,8 @@ body.rt-pws-open .rt-dd .button.-outline-purple-1:disabled { background-color: t
 .rt-pws-cov__text { display: grid; flex: 1 1 280px; gap: 8px; min-width: 0; }
 .rt-pws-cov__text .rt-acc__note { margin: 0; }
 .rt-pws-cov__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* the Cohorts tab's When filter as wide as its choice, as on the Cohorts list ("Upcoming and in progress" in full) */
+.rt-pws-cov__bar .rt-adm-select.-inline { width: auto; min-width: 150px; }
 @media (max-width: 575px) {
   .rt-pws-cov__head { flex-direction: column; align-items: stretch; }
   .rt-pws-cov__img { width: 100%; }
@@ -7985,8 +8019,8 @@ html { scrollbar-gutter: stable; }
 /* ============================================================================================
 
    ADMIN SIZES (platform admin only, .rt-adm--platform): one control height everywhere, so a toolbar row lines up.
-   Buttons 40px (32px small, for table rows and cards), every toolbar control 40px (search, dropdowns, date fields, filter pills,
-   the segmented control), form fields 44px. Colours, fonts and borders are unchanged; the public site, the learner and business
+   Buttons 40px (32px small, for table rows and cards), every toolbar control 40px (search, dropdowns, date fields and filter pills),
+   form fields 44px. Colours, fonts and borders are unchanged; the public site, the learner and business
    accounts and the provider workspace keep their own sizes.
    =================================================================================================== */
 .rt-adm--platform .button.-md { height: 40px; padding: 0 16px; font-size: 14px; }
@@ -7998,8 +8032,6 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-adm-toolbar .rt-field-dd.-compact .rt-cat-dd__trigger,
 .rt-adm--platform .rt-adm-toolbar .rt-datefield__btn { height: 40px; }
 .rt-adm--platform .rt-acc__tabs .rt-tr__filter { height: 40px; }
-.rt-adm--platform .rt-adm-seg { align-items: center; height: 40px; padding: 3px; gap: 2px; flex-wrap: nowrap; }
-.rt-adm--platform .rt-adm-seg button { height: 32px; padding: 0 12px; }
 /* form fields */
 .rt-adm--platform .rt-field select, .rt-adm--platform .rt-field input:not([type="checkbox"]):not([type="radio"]),
 .rt-adm--platform .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, .rt-adm--platform .rt-datefield:not(.-compact) .rt-datefield__btn { height: 44px; }
@@ -8017,9 +8049,8 @@ html { scrollbar-gutter: stable; }
 /* ===================================================================================================
    ADMIN STAGE 2 (platform admin only): tables, row actions, badges, stat cards, card headers and the page header's action.
    =================================================================================================== */
-/* page header: the main action at the top right, in line with the title; a wider description so short ones stay on one line */
+/* page header: the main action at the top right, in line with the title */
 .rt-adm--platform .rt-adm__head { align-items: flex-start; }
-.rt-adm--platform .rt-adm__lead { max-width: 860px; }
 .rt-adm__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .rt-adm__actions:empty { display: none; }
 .rt-adm--platform .rt-adm__actions .button { height: 40px; padding: 0 16px; font-size: 14px; white-space: nowrap; }
@@ -8109,9 +8140,6 @@ html { scrollbar-gutter: stable; }
    right beside the title instead of dropping under the description */
 @media (min-width: 992px) {
   .rt-adm--platform .rt-adm__head { flex-wrap: nowrap; }
-  /* the height of a title and its description line, kept by every page that has one; a page with only its title (Approvals)
-     leaves no empty space under it */
-  .rt-adm--platform .rt-adm__head:has(.rt-adm__lead) { min-height: 88px; }
   .rt-adm--platform .rt-adm__head > div:first-child { flex: 1 1 auto; min-width: 0; }
   .rt-adm--platform .rt-adm__actions { flex: none; }
 }

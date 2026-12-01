@@ -128,7 +128,7 @@ export default function ProviderDashboard() {
       </section>
 
       {failed ? (
-        <ErrorState title="We couldn't load your dashboard." onRetry={() => { schedule.cohorts.refetch(); schedule.courses.refetch(); }} />
+        <ErrorState title="We couldn't load your dashboard" onRetry={() => { schedule.cohorts.refetch(); schedule.courses.refetch(); }} />
       ) : (
         <>
           <section className="rt-acc__card" aria-labelledby="rt-dash-todo">

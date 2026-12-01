@@ -67,7 +67,7 @@ export default function AdminRequests() {
           <Pager paging={pages} total={list.length} label="requests" />
         </div>
       ) : (
-        <Empty title="No requests here." text="Quotes, test bookings and contact messages visitors send show here." />
+        <Empty title="No requests here" text="Quotes, test bookings and contact messages visitors send show here." />
       )}
     </div>
   );

@@ -5,10 +5,10 @@ import Sheet from "@/components/testPrep/runner/Sheet";
 import Link from "next/link";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
-import { Loading, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
+import { Empty, Loading, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { NavIcon } from "@/components/header/navIcons";
 import { addDays, colourOf, isPicked, longDay, monthLabel, todayIso, useSchedule, weekday, whyNotOnSale } from "./ProviderCohorts";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import { pw } from "@/data/providerWorkspace";
 
 // The calendar: every session of every cohort by month, week or day (view and date kept in the address, ?view= and ?date=); the
@@ -117,7 +117,7 @@ const OpenEntry = createContext(() => {});
 export default function ProviderCalendar() {
   const { staff, status } = useProviderAccess();
   // an account our team hasn't approved yet can't add dates: the page says why, as Courses and Price plans do
-  if (!staff && (status === "pending" || status === "changes_requested")) return <EmptyState title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
+  if (!staff && (status === "pending" || status === "changes_requested")) return <Empty title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
   return <CalendarPage />;
 }
 
@@ -162,9 +162,9 @@ function CalendarPage() {
   };
   const openDay = (d) => { setEntry(null); go(d); pickView("day"); };
 
-  if (cohorts.isError) return <ErrorState title="We couldn't load your dates." text="Check your connection, then try again." onRetry={() => cohorts.refetch()} />;
+  if (cohorts.isError) return <ErrorState title="We couldn't load your dates" text="Check your connection, then try again." onRetry={() => cohorts.refetch()} />;
   if (!cohorts.data || !ready) return <Loading rows={1} />;
-  if (!cohorts.data.length) return <EmptyState title="Nothing on the calendar yet" text="Sessions appear here once you add a cohort with dates." action={can("provider.cohorts.edit") && can("provider.pricing.edit") ? { label: "Create cohort", href: "/provider/cohorts?new=1" } : null} />;
+  if (!cohorts.data.length) return <Empty title="Nothing on the calendar yet" text="Sessions appear here once you add a cohort with dates." action={can("provider.cohorts.edit") && can("provider.pricing.edit") ? { label: "Create cohort", href: "/provider/cohorts?new=1" } : null} />;
 
   // each filter offers only what is on the calendar (so no choice ever shows an empty calendar by itself), A to Z
   const byName = (a, b) => a.label.localeCompare(b.label);
@@ -255,7 +255,7 @@ function WeekView({ days, today, bars, byDay, onDay }) {
         </div>
       </div>
       <div className="rt-pws-cal__phone">
-        <DayList days={days} today={today} byDay={byDay} emptyText="No sessions this week." />
+        <DayList days={days} today={today} byDay={byDay} emptyText="No sessions this week" />
       </div>
     </>
   );
@@ -430,7 +430,7 @@ function EntryCard({ entry, onClose, children }) {
 function DayList({ days, today, byDay, showEmpty = false, emptyText = "", single = false }) {
   const open = useContext(OpenEntry);
   const withSessions = days.filter((d) => byDay[d]);
-  if (!withSessions.length && !showEmpty) return <EmptyState title={emptyText} />;
+  if (!withSessions.length && !showEmpty) return <Empty title={emptyText} />;
   const shown = showEmpty ? days : withSessions;
   return (
     <div className="rt-pws-cal__list">
@@ -452,7 +452,7 @@ function DayList({ days, today, byDay, showEmpty = false, emptyText = "", single
                 ))}
               </ul>
             ) : (
-              <EmptyState inCard title="No sessions on this day." />
+              <Empty inCard title="No sessions on this day" />
             )}
           </section>
         );

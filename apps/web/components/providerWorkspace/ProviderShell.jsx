@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
-import { RowMenu } from "@/components/admin/adminParts";
+import { AdminPage, Empty, RowMenu } from "@/components/admin/adminParts";
 import NavIcon from "@/components/admin/navIcons";
 import { DrawerHead, FoldChevron, MenuButton, SideMenuButton, SideResizer, sideWidthStyle, useFoldedGroups, useNameTip, useRailOpen, useRailTip, useSideMenu, useSideShortcut, useKeptScroll, useWorkDrawer } from "@/components/admin/workNav";
 import { pw } from "@/data/providerWorkspace";
@@ -18,7 +18,6 @@ import { useWorkspace } from "@/lib/workspaceContext";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { SHOW_DEMO } from "@/lib/demo";
 import { api } from "@/lib/trpc/react";
-import { EmptyState } from "@/components/states/States";
 import ProviderAccountStatus from "./ProviderAccountStatus";
 import { NewCourseProvider, NewCourseSheet } from "./NewCourse";
 import { backTo } from "@/lib/backLink";
@@ -31,7 +30,7 @@ const initials = (name) => name.split(" ").filter(Boolean).map((w) => w[0]).join
 // Dashboard, then Courses and Cohorts as groups that fold their pages, Learners, Orders, Performance and Help; the same
 // sidebar parts as the admin (components/admin/workNav.jsx): its icons, folding groups and, below 992px, the menu drawer. From
 // 992px the button at its top (or Ctrl+B) folds it to a rail of icons, one per item (a group's goes to its first page, each with
-// its name as a tooltip), and its right edge resizes it (dragged in far enough, it folds). Then the page head (title, intro,
+// its name as a tooltip), and its right edge resizes it (dragged in far enough, it folds). Then the page head (title and
 // actions) and the page.
 // `current` marks the section; the page inside it is matched on the address; `need`, a page's own permission when it isn't its
 // section's (Price plans, in Courses, needs the prices one). `demo` marks a page whose records are still made up
@@ -40,7 +39,7 @@ const initials = (name) => name.split(" ").filter(Boolean).map((w) => w[0]).join
 // the pages outside the menu and what opens them (the menu's pages carry their own `can`)
 const PAGE_NEEDS = { requests: "provider.refunds.decide", profile: "provider.settings.view" };
 
-export default function ProviderShell({ current, need = null, title, lead, actions = null, back = null, demo = false, children }) {
+export default function ProviderShell({ current, need = null, title, actions = null, back = null, demo = false, children }) {
   const rootRef = useRef(null);
   const sideRef = useRef(null);
   const router = useRouter();
@@ -58,6 +57,9 @@ export default function ProviderShell({ current, need = null, title, lead, actio
   // each role sees only its pages (`can` on each menu item and page, data/providerWorkspace.js), and a page opened by its address
   // without the permission says so instead of showing it
   const nav = pw.nav.filter((x) => access.sees(x.can)).map((x) => (x.items ? { ...x, items: x.items.filter((it) => access.sees(it.can)) } : x));
+  // the page's menu icon, which its "nothing here" panels show (Empty), as in the admin
+  const pageItem = pw.nav.find((x) => x.key === current);
+  const pageIcon = pageItem ? pageItem.navIcon || pageItem.key : null;
   const barred = !access.sees(need ?? PAGE_NEEDS[current] ?? pw.nav.find((x) => x.key === current)?.can);
   const demoText = !SHOW_DEMO || !demo ? null : demo === true ? pw.demo.all : demo === "partly" ? pw.demo.partly : { label: pw.demo.all.label, note: demo };
   const demoTag = demoText && <span className="rt-demo-tag" title={demoText.note}>{demoText.label}<span className="rt-sr">: {demoText.note}</span></span>;
@@ -239,11 +241,10 @@ export default function ProviderShell({ current, need = null, title, lead, actio
                 <h1 className="rt-adm__h1">{title}</h1>
                 {demoTag}
               </div>
-              {lead && !barred && <p className="rt-adm__lead">{lead}</p>}
             </div>
             <div className="rt-adm__actions" id="rt-adm-actions">{barred ? null : actions}</div>
           </div>
-          {barred ? <EmptyState title="You don't have access to this page" action={{ label: "Go to the dashboard", href: "/provider" }} /> : children}
+          <AdminPage.Provider value={pageIcon}>{barred ? <Empty title="You don't have access to this page" action={{ label: "Go to the dashboard", href: "/provider" }} /> : children}</AdminPage.Provider>
         </main>
       </div>
     </div>

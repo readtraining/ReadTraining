@@ -6,7 +6,7 @@ import { pw } from "@/data/providerWorkspace";
 import { createOrder, customerName, learnerName, useProvider } from "@/lib/providerWorkspace";
 import { formatPrice } from "@/lib/format";
 import { focusFirstError } from "@/lib/focusFirstError";
-import { Choice, Loading, Toggle, getQuery, shortDay } from "./providerParts";
+import { Choice, Loading, SegmentedControl, Toggle, getQuery, shortDay } from "./providerParts";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { methodName } from "@/lib/taxonomy";
 import { Req } from "./settingsForm";
@@ -47,6 +47,9 @@ function Field({ id, label, hint, error, wide = false, required = false, ...inpu
     </div>
   );
 }
+// how a course is taught ("Classroom"), shown after its name in the course choice, so two courses with one name are told apart
+const wayOf = (course) => (pw.formats.some((f) => f.key === course.format) ? methodName(course.format) : "");
+
 function Select({ id, label, error, hint, value, onChange, options, placeholder, required = false }) {
   return (
     <div className="rt-field">
@@ -353,7 +356,6 @@ export default function ProviderNewOrder() {
               const pack = packFor(c);
               const ks = c ? cohortsFor(c.id) : [];
               const max = maxFor(l);
-              const fmt = c ? pw.formats.find((f) => f.key === c.format) : null;
               return (
                 <li key={l.key} className="rt-pws-ord__line">
                   <div className="rt-pws-ord__linehead">
@@ -364,7 +366,7 @@ export default function ProviderNewOrder() {
                     </div>
                   </div>
                   <div className="rt-pws-ord__grid">
-                    <Select required id={`${p}-course`} label="Course" error={err(`${p}-course`)} value={l.courseId} onChange={(value) => setLine(l.key, { courseId: value, cohortId: "", plan: "", priceTouched: false })} hint={fmt ? methodName(fmt.key) : undefined} placeholder="Choose a course" options={courses.map((x) => ({ value: x.id, label: x.title }))} />
+                    <Select required id={`${p}-course`} label="Course" error={err(`${p}-course`)} value={l.courseId} onChange={(value) => setLine(l.key, { courseId: value, cohortId: "", plan: "", priceTouched: false })} placeholder="Choose a course" options={courses.map((x) => ({ value: x.id, label: wayOf(x) ? `${x.title} · ${wayOf(x)}` : x.title }))} />
                     {c && !isOnline(c) && (
                       <Select required id={`${p}-cohort`} label="Dates" error={err(`${p}-cohort`)} value={l.cohortId} onChange={(value) => setLine(l.key, { cohortId: value })} placeholder={ks.length ? "Choose the dates" : "No dates with places left"} options={ks.map((k) => ({ value: k.id, label: `${shortDay(k.first)}${k.last !== k.first ? ` to ${shortDay(k.last)}` : ""} · ${k.venue ? k.venue.city : "Online"} · ${k.left} left` }))} />
                     )}
@@ -399,10 +401,8 @@ export default function ProviderNewOrder() {
                             {x.mode === "same" && err(`${q}-same`) && <p className="rt-q__err"><span className="rt-sr">Error: </span>{err(`${q}-same`)}</p>}
                             {x.mode !== "same" && (
                               <>
-                                <div className="rt-adm-seg rt-pws-ord__seg" role="group" aria-label={`Learner ${j + 1}`}>
-                                  <button type="button" className={x.mode === "existing" ? "is-on" : ""} aria-pressed={x.mode === "existing"} onClick={() => setPerson(l.key, x.key, { mode: "existing" })}>Booked with you before</button>
-                                  <button type="button" className={x.mode === "new" ? "is-on" : ""} aria-pressed={x.mode === "new"} onClick={() => setPerson(l.key, x.key, { mode: "new", id: "" })}>New learner</button>
-                                </div>
+                                <SegmentedControl id={`${q}-who`} legend={`Learner ${j + 1}`} quietLegend value={x.mode} onChange={(v) => setPerson(l.key, x.key, v === "new" ? { mode: "new", id: "" } : { mode: "existing" })}
+                                  options={[{ value: "existing", label: "Booked with you before" }, { value: "new", label: "New learner" }]} />
                                 {x.mode === "existing" && (found ? (
                                   <p className="rt-pws-ord__picked"><span><strong>{learnerName(found)}</strong> {found.email}</span><button type="button" className="rt-pws-ord__change" onClick={() => setPerson(l.key, x.key, { id: "", find: "" })}>Change<span className="rt-sr"> learner {j + 1}</span></button></p>
                                 ) : (

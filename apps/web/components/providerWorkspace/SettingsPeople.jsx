@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { canTutor } from "@readtraining/permissions";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import { pw } from "@/data/providerWorkspace";
@@ -9,11 +10,11 @@ import { addQuestion, answerQuestion, deleteQuestion } from "@/lib/providerWorks
 import { useProviderAccess } from "@/lib/providerAccess";
 import { api } from "@/lib/trpc/react";
 import { errorsFrom, errorText } from "@/lib/useMe";
-import { Loading, Pill, RowMenu, Tabs, ToolSelect, formatDay } from "./providerParts";
-import { ColWidths } from "@/components/admin/adminParts";
+import { Empty, Loading, Pill, RowMenu, Tabs, ToolSelect, formatDay } from "./providerParts";
+import { ColWidths, HeaderAction } from "@/components/admin/adminParts";
 import { Confirm, Field, aria, isEmail, useParam } from "./settingsForm";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { EmptyState, ErrorState } from "@/components/states/States";
+import { ErrorState } from "@/components/states/States";
 import TextArea from "@/components/forms/TextArea";
 
 // Settings › QA (learners' questions about a course, answered here and shown on the course page, plus questions the provider
@@ -102,9 +103,9 @@ export function QaTab({ data, say }) {
       </div>
       <p className="rt-sr" aria-live="polite">{`${list.length} ${list.length === 1 ? "question" : "questions"}`}</p>
       {data.qa.length === 0 ? (
-        <EmptyState title="No questions yet" text="When learners ask about a course, their questions arrive here. You can also answer common ones up front." action={{ label: "Add question", onClick: openAdd }} />
+        <Empty title="No questions yet" text="When learners ask about a course, their questions arrive here. You can also answer common ones up front." action={{ label: "Add question", onClick: openAdd }} />
       ) : list.length === 0 ? (
-        <EmptyState title={show === "open" ? "Every question is answered." : "No questions match."} />
+        <Empty title={show === "open" ? "Every question is answered" : "No questions match"} />
       ) : (
         <ul className="rt-adm-items">
           {list.map((x) => (
@@ -167,10 +168,11 @@ export function TeamTab({ say }) {
   const [show, setShow] = useParam("show", "all");
   const [inviting, setInviting] = useState(false);
   const [removing, setRemoving] = useState(null);
+  const [rechoosing, setRechoosing] = useState(null); // { member, role }: a new role picked, waiting for "Change role"
   const refresh = () => utils.provider.team.list.invalidate({ organisationId });
   const fail = (e) => say(errorText(e), { error: true });
 
-  if (list.isError) return <ErrorState title="We couldn't load your team." text="Check your connection, then try again." onRetry={() => list.refetch()} />;
+  if (list.isError) return <ErrorState title="We couldn't load your team" text="Check your connection, then try again." onRetry={() => list.refetch()} />;
   if (!list.data) return <Loading rows={3} />;
   const { me, members } = list.data;
   const shown = members.filter((m) => show === "all" || (show === "invited" ? m.status === "invited" : m.status === "active"));
@@ -187,12 +189,12 @@ export function TeamTab({ say }) {
 
   return (
     <div className="rt-acc__stack">
+      {manage && <HeaderAction><button type="button" className="button -md -purple-1 text-white" onClick={() => setInviting(true)}>Invite</button></HeaderAction>}
       <div className="rt-adm-toolbar">
         <Tabs tabs={tabs} value={show} onChange={setShow} label="Show team members" />
-        {manage && <button type="button" className="button -md -purple-1 text-white" onClick={() => setInviting(true)}>Invite</button>}
       </div>
       {shown.length === 0 ? (
-        <EmptyState title={show === "invited" ? "No invites waiting." : "No one here yet."} />
+        <Empty title={show === "invited" ? "No invites waiting" : "No one here yet"} />
       ) : (
         <div className="rt-acc__card rt-biz__tablecard">
           <table className="rt-biz__table rt-adm-table">
@@ -210,7 +212,7 @@ export function TeamTab({ say }) {
                         owner ? <Pill tone="info">Account owner</Pill> : ROLE[m.role]?.label
                       ) : (
                         <div className="rt-field rt-adm-select -inline">
-                          <FieldSelect id={`rt-team-role-${m.userId}`} label={`Role for ${who(m)}`} value={m.role} onChange={(role) => role !== m.role && changeRole(m, role)} options={pw.roles.map((r) => ({ value: r.key, label: r.label }))} compact float />
+                          <FieldSelect id={`rt-team-role-${m.userId}`} label={`Role for ${who(m)}`} value={m.role} onChange={(role) => role !== m.role && setRechoosing({ member: m, role })} options={pw.roles.map((r) => ({ value: r.key, label: r.label }))} compact float />
                         </div>
                       )}
                     </td>
@@ -235,10 +237,16 @@ export function TeamTab({ say }) {
 
       <InviteSheet open={inviting} onClose={() => setInviting(false)} onDone={(text) => { setInviting(false); refresh(); say(text); }} />
 
+      {/* a role changes what someone can do at once, and one that can't tutor takes them off their dates: asked first */}
+      <Confirm open={Boolean(rechoosing)} onClose={() => setRechoosing(null)} busy={setRole.isPending}
+        title={rechoosing ? `Make ${who(rechoosing.member)} ${ROLE[rechoosing.role]?.label}?` : ""}
+        confirmLabel="Change role"
+        text={rechoosing ? `As ${ROLE[rechoosing.role]?.label}, they can work on ${ROLE[rechoosing.role]?.can.replace(/^./, (c) => c.toLowerCase())}.${!canTutor(rechoosing.role) && rechoosing.member.tutoring ? ` They tutor ${rechoosing.member.tutoring} upcoming ${rechoosing.member.tutoring === 1 ? "date, which will have" : "dates, which will have"} no tutor.` : ""}` : ""}
+        onConfirm={() => { const { member, role } = rechoosing; setRechoosing(null); changeRole(member, role); }} />
       <Confirm danger open={Boolean(removing)} onClose={() => setRemoving(null)} busy={remove.isPending}
         title={removing ? (removing.status === "invited" ? `Cancel the invite to ${who(removing)}?` : `Remove ${who(removing)}?`) : ""}
         confirmLabel={removing?.status === "invited" ? "Cancel invite" : "Remove from team"}
-        text={removing ? (removing.status === "invited" ? "Their invite link stops working." : `They lose access straight away.${removing.tutoring ? ` They tutor ${removing.tutoring} upcoming ${removing.tutoring === 1 ? "date, which will have" : "dates, which will have"} no tutor.` : ""}`) : ""}
+        text={removing ? (removing.status === "invited" ? "Their invite is cancelled, so its link no longer lets them join. You can invite them again later." : `They lose access straight away.${removing.tutoring ? ` They tutor ${removing.tutoring} upcoming ${removing.tutoring === 1 ? "date, which will have" : "dates, which will have"} no tutor.` : ""}`) : ""}
         onConfirm={() => remove.mutate({ organisationId, userId: removing.userId }, { onSuccess: () => { const m = removing; setRemoving(null); refresh(); say(m.status === "invited" ? `Invite to ${m.email} cancelled` : `${who(m)} removed`); }, onError: (e) => { setRemoving(null); fail(e); } })} />
     </div>
   );

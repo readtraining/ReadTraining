@@ -4,9 +4,8 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import CataloguePagination from "@/components/courses/CataloguePagination";
 import { useProvider } from "@/lib/providerWorkspace";
-import { Loading, Search, getQuery, setQuery } from "./providerParts";
+import { Empty, Loading, Search, getQuery, setQuery } from "./providerParts";
 import { formatOrderDay } from "./moneyParts";
-import { EmptyState } from "@/components/states/States";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { ColWidths, SortTh, useSort } from "@/components/admin/adminParts";
 import { useFromLink } from "@/lib/backLink";
@@ -28,7 +27,7 @@ export default function ProviderLearners() {
   useEffect(() => setPage(1), [q]);
   if (!data) return <Loading rows={2} />;
   if (!data.learners.length) {
-    return <EmptyState title="No learners yet" text="Once people book your courses, you can see their bookings here." action={can("provider.orders.create") ? { href: link("/provider/orders/new"), label: "Create order" } : null} />;
+    return <Empty title="No learners yet" text="Once people book your courses, you can see their bookings here." action={can("provider.orders.create") ? { href: link("/provider/orders/new"), label: "Create order" } : null} />;
   }
 
   // every word typed must be found in the learner's name, email or phone (a phone number matches with or without its spaces)
@@ -104,7 +103,7 @@ export default function ProviderLearners() {
           {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={at} totalPages={pages} hrefFor={(p) => `?page=${p}`} onNavigate={setPage} /></div>}
         </div>
       ) : (
-        <EmptyState title="No learners match these details." action={{ label: "Clear filters", onClick: clear }} />
+        <Empty icon="search" title="No learners match these details" action={{ label: "Clear filters", onClick: clear }} />
       )}
     </div>
   );

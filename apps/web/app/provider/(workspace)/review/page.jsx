@@ -11,7 +11,7 @@ export const metadata = pageMetadata({ title: `${p.title} | ${pw.title}`, descri
 
 export default function Page() {
   return (
-    <ProviderShell current="review" title={p.title} lead={p.lead} back={{ label: "Dashboard", href: "/provider" }}>
+    <ProviderShell current="review" title={p.title} back={{ label: "Dashboard", href: "/provider" }}>
       <ProviderReview />
     </ProviderShell>
   );

@@ -29,7 +29,7 @@ export default function ProviderReview() {
   const { organisationId } = useProviderAccess();
   const query = api.provider.profile.review.useQuery({ organisationId }, { enabled: Boolean(organisationId) });
   const [toast, setToast] = useState(null);
-  if (query.isError) return <ErrorState title="We couldn't load your account review." text="Check your connection, then try again." onRetry={() => query.refetch()} />;
+  if (query.isError) return <ErrorState title="We couldn't load your account review" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   const r = query.data;
   if (!r) return <Loading detail />;
   const s = copy.statuses[r.status] || copy.statuses.pending;

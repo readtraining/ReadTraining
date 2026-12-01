@@ -130,7 +130,7 @@ export default function AdminProvider({ slug }) {
               <div><dt>{f.name}</dt><dd>{p.name}</dd></div>
               <div><dt>{f.address}</dt><dd>/providers/{p.slug}</dd></div>
               <div><dt>{f.phone}</dt><dd>{p.mobile || <span className="rt-adm-muted">–</span>}</dd></div>
-              <div><dt>{f.vat}</dt><dd>{p.vat.registered ? d.vatRegistered.replace("{n}", p.vat.number.replace(/^GB(\d{3})(\d{4})(\d{2})$/, "GB $1 $2 $3")) : d.vatNot}</dd></div>
+              <div><dt>{f.vat}</dt><dd>{p.vat.registered ? d.vatRegistered.replace("{n}", p.vat.number.replace(/^GB(\d{3})(\d{4})(\d{2})(\d{3})?$/, (m, a, b, c, branch) => `GB ${a} ${b} ${c}${branch ? ` ${branch}` : ""}`)) : d.vatNot}</dd></div>
               {["order", "refund", "dispute"].map((k) => (
                 <div key={k}><dt>{f[k]}</dt><dd>{p.noticeEmails[k] || (owner ? <>{owner.email} <span className="rt-adm-muted">{d.noticeOwner}</span></> : <span className="rt-adm-muted">–</span>)}</dd></div>
               ))}
