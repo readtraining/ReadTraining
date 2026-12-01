@@ -1321,7 +1321,7 @@ function InfoSection({ draft, setDraft, access, errors }) {
         </div>
         <div className="rt-field">
           <label htmlFor="rt-pws-ce-req">Entry requirements</label>
-          <span className="rt-field__hint" id="rt-pws-ce-req-h">What learners need before they book, like an age, ID or an earlier qualification. Lines starting with "- " show as a list. Leave it empty if there are none.</span>
+          <span className="rt-field__hint" id="rt-pws-ce-req-h">What learners need before they book, like an age, ID or an earlier qualification.</span>
           <FieldErr id="rt-pws-ce-req" text={errors.entryRequirements} />
           <TextArea id="rt-pws-ce-req" rows={3} maxLength={2000} value={draft.entryRequirements} onChange={(e) => set("entryRequirements")(e.target.value)} disabled={page} aria-invalid={errors.entryRequirements ? true : undefined} aria-describedby={`rt-pws-ce-req-h${errors.entryRequirements ? " rt-pws-ce-req-e" : ""}`} autoComplete="off" />
         </div>
@@ -1396,7 +1396,7 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
           <h3 className="rt-adm-h3" id="rt-pws-ce-exam-h">Exam and assessment</h3>
           {!locked && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => set("exams")([...draft.exams, { unit: "", passMark: "", duration: "", assessment: "" }])} disabled={draft.exams.length >= MOST.exams}>Add exam</button>}
         </div>
-        <p className="rt-acc__note">One row per paper or practical. Leave it empty if there is no exam.{draft.exams.length >= MOST.exams ? ` That's the most a course can have (${MOST.exams} rows).` : ""}</p>
+        <p className="rt-acc__note">One row per paper or practical.{draft.exams.length >= MOST.exams ? ` That's the most a course can have (${MOST.exams} rows).` : ""}</p>
         {(draft.exams.length > 0 || draft.examsIntro) && (
           <div className="rt-field">
             <label htmlFor="rt-pws-ce-exintro">Assessment introduction</label>

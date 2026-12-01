@@ -7266,8 +7266,9 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 @media (min-width: 992px) { :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__side { cursor: pointer; } }
 /* the page title is the app H1 (DESIGN-SYSTEM.md section 2) */
 .rt-pws .rt-adm__h1 { font-size: var(--rt-app-h1); }
-/* a hint written as a <span> lost to `.rt-field > span` (dark and bold): it gets the hint's own style back */
-:is(.rt-pws, body.rt-pws-open .rt-dd) .rt-field > .rt-field__hint { font-size: var(--rt-text-xs); font-weight: 400; color: var(--rt-c-muted); }
+/* a hint written as a <span> lost to `.rt-field > span` (dark and bold): it gets the hint's own style back, in the provider
+   workspace and the admin alike (the course editor's hints, on a shared page too) */
+:is(.rt-pws, .rt-adm, body.rt-pws-open .rt-dd) .rt-field > .rt-field__hint { font-size: var(--rt-text-xs); font-weight: 400; color: var(--rt-c-muted); }
 /* a plain <small> under a value (an email under a name, who and when under a note) is meta: the meta size, not the browser's 87.5% */
 .rt-pws dd > small:not([class]), .rt-pws li > p + small:not([class]) { display: block; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 /* a page's description doesn't end on one word alone */
