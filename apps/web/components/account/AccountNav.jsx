@@ -7,6 +7,8 @@ import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import { account as copy } from "@/data/account";
 import { businessAccount } from "@/data/businessAccount";
 import { signOut } from "@/lib/auth/authClient";
+import { useMe } from "@/lib/useMe";
+import { useWorkspace } from "@/lib/workspaceContext";
 import { useHeaderOffset } from "@/lib/useHeaderOffset";
 
 const SignOutIcon = () => (
@@ -15,14 +17,26 @@ const SignOutIcon = () => (
   </svg>
 );
 
-// The account menu. From 992px: a card beside the content that stays on screen as the page scrolls: the area's pages and Sign out.
-// Who is signed in, the space they are in and Switch account are the header's avatar menu (HeaderAuth.jsx), so they aren't repeated
-// here. Below that: the same pages as the filter chips in one row that scrolls sideways (Baymard: a few clear pages, understood on
-// every visit).
+// The account menu. From 992px: a card beside the content that stays on screen as the page scrolls: who is signed in (the business,
+// in the Business account) as a plain label (their photo or initials, their name and the kind of account), the area's pages and
+// Sign out. Switching to another account is the header's avatar menu only (HeaderAuth.jsx), so the label opens nothing. Below
+// 992px: the same pages as the filter chips in one row that scrolls sideways (Baymard: a few clear pages, understood on every visit).
 export default function AccountNav({ area = "account", current }) {
   const router = useRouter();
   useHeaderOffset();
+  // the signed-in person: the saved profile (API), or the sign-in record's name while that loads
+  const { person, data } = useMe();
+  const me = data ? { firstName: data.profile.firstName, lastName: data.profile.lastName, email: data.email } : person;
+  // the saved photo, or Google's from the sign-in while the profile loads (so the initials don't flash first)
+  const photo = area === "business" ? null : data ? data.profile.photoUrl : person?.avatarUrl || null;
   const menu = area === "business" ? businessAccount : copy;
+  // the business this page belongs to (from the server check in the Business layout)
+  const workspace = useWorkspace();
+  const name = area === "business" ? workspace?.name || "" : me ? `${me.firstName || ""} ${me.lastName || ""}`.trim() || me.email : "";
+  // a person's first two names on the card (the full name shows on hover); a business keeps its whole name
+  const shortName = area === "business" || name.includes("@") ? name : name.split(" ").filter(Boolean).slice(0, 2).join(" ");
+  const sub = area === "business" ? businessAccount.title : copy.switchAccount.student.label;
+  const initials = name ? name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() : "";
   const leave = async () => {
     if (!confirmLeave()) return; // unsaved edits on the page: ask first, as a link would
     await signOut();
@@ -35,6 +49,13 @@ export default function AccountNav({ area = "account", current }) {
   return (
     <nav className="rt-acc__nav" aria-label={menu.title}>
       <div className="rt-acc__navcard">
+        <div className="rt-acc__me">
+          {photo ? <img className="rt-acc__avatar rt-acc__photoimg" src={photo} alt="" width="44" height="44" /> : <span className="rt-acc__avatar" aria-hidden="true">{initials}</span>}
+          <span className="rt-acc__mewho">
+            <strong title={name || undefined}>{shortName || " "}</strong>
+            <span>{sub || " "}</span>
+          </span>
+        </div>
         <ul className="rt-acc__links">
           {menu.nav.map((x) => (
             <li key={x.key}>

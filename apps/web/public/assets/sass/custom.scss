@@ -607,24 +607,25 @@
   --rt-seg-muted: #5B5876;                 /* the other options' text, and the hint under it (6.6:1 on white) */
   --rt-seg-shadow: 0 1px 3px rgba(30, 27, 75, 0.14); /* the chosen option, raised */
 
-  /* the spaces a login can be in (components/account/SpaceStatus.jsx), purple shades only: each one's tile, its icon on the tile,
-     the tint of its status row and the ink of its role line there (4.5:1 or more on the tint) */
-  --rt-space-admin: #1B1340;
-  --rt-space-admin-icon: #FFFFFF;
-  --rt-space-admin-tint: #EEEDF5;
+  /* the spaces a login can be in (components/account/SpaceStatus.jsx), purple shades only and soft, as the menu's other icons: each
+     one's tile (a light tint), its icon on the tile in the space's own colour (3:1 or more on the tile), the tint of its status row
+     and the ink of its role line there (4.5:1 or more on the tint). The icon's shape and colour tell the spaces apart. */
+  --rt-space-admin: #ECEAF3;
+  --rt-space-admin-icon: #1B1340;
+  --rt-space-admin-tint: #F3F2F8;
   --rt-space-admin-ink: #1B1340;
-  --rt-space-provider: #3F2BC4;
-  --rt-space-provider-icon: #FFFFFF;
-  --rt-space-provider-tint: #ECEAF9;
+  --rt-space-provider: #E9E6FB;
+  --rt-space-provider-icon: #3F2BC4;
+  --rt-space-provider-tint: #F2F0FD;
   --rt-space-provider-ink: #3F2BC4;
-  --rt-space-business: #7C6BEA;
-  --rt-space-business-icon: #FFFFFF;
-  --rt-space-business-tint: #F2F0FD;
+  --rt-space-business: #EEEBFD;
+  --rt-space-business-icon: #5443C9;
+  --rt-space-business-tint: #F5F3FE;
   --rt-space-business-ink: #5443C9;
-  --rt-space-student: #E4DFFF;
-  --rt-space-student-icon: #3F2BC4;
-  --rt-space-student-tint: #F3F1FF;
-  --rt-space-student-ink: #3F2BC4;
+  --rt-space-student: #EFEBFF;
+  --rt-space-student-icon: #5B3DF5;
+  --rt-space-student-tint: #F5F3FF;
+  --rt-space-student-ink: #5B3DF5;
 }
 /* end DESIGN TOKENS */
 
@@ -8329,7 +8330,7 @@ html { scrollbar-gutter: stable; }
 .rt-space-icon.-add { border: 1.5px dashed var(--color-border-strong); background: none; color: var(--rt-c-muted); }
 .rt-rowmenu__list :is(a, button) > .rt-space-icon { margin-right: 10px; }
 /* inside a menu's head the menus' own text rules (muted, block spans) mustn't reach the status's icon */
-.rt-space-status > .rt-space-icon { display: inline-flex !important; overflow: visible !important; color: var(--space-icon) !important; }
+.rt-space-status > .rt-space-icon { display: inline-flex !important; overflow: visible !important; background: var(--rt-c-surface); color: var(--space-icon) !important; }
 /* the status: one compact row on the space's tint (the current account), said once: the icon, the name (the whole width, so a
    long provider name still reads) and, under it, your role there in the space's colour */
 .rt-space-icon.-md { width: 28px; height: 28px; border-radius: 8px; }
