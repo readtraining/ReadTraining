@@ -237,10 +237,10 @@ function LogoForm({ profile, say }) {
   return (
     // "Logo" is the group's title, not a label for the hidden file picker (a label there opened the picker when its word was
     // clicked); the Upload / Replace button opens it, and so do a click on the preview and a picture dropped on the section
-    <div className={`rt-acc__card rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-describedby="rt-set-logo-d" aria-busy={busy || undefined} {...dropProps}>
-      <div className="rt-pws-logo__head">
-        <h3 className="rt-pws-logo__title" id="rt-set-logo-t">Logo</h3>
-        <p className="rt-pws-logo__desc" id="rt-set-logo-d">Shown on your public profile and beside your courses.</p>
+    <div className={`rt-acc__card rt-q__form rt-pws-set__form rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-describedby="rt-set-logo-d" aria-busy={busy || undefined} {...dropProps}>
+      <div className="rt-field">
+        <span id="rt-set-logo-t">Logo</span>
+        <p className="rt-field__hint" id="rt-set-logo-d">Shown on your public profile and beside your courses.</p>
       </div>
       {error && <p className="rt-q__err" id="rt-set-logo-e" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
       <div className="rt-pws-logo__row">
