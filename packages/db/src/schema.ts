@@ -1051,6 +1051,30 @@ export const ledgerEntries = pgTable(
   ],
 ).enableRLS()
 
+// A learner's wallet: one row per movement of credit, never changed or removed (a trigger blocks it, as for the ledger), and the
+// balance is the sum of their rows. Plus is credit (an admin adding it, a spend given back), minus is a spend at checkout. A spend
+// belongs to one checkout (`payment_id`: a basket of several orders is one payment) and, when it is for one order, that order. No
+// foreign keys, like the ledger: closing an account never has to change a row.
+export const walletEntries = pgTable(
+  'wallet_entries',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
+    userId: uuid('user_id').notNull(),
+    amountPence: integer('amount_pence').notNull(),
+    orderId: uuid('order_id'),
+    paymentId: uuid('payment_id'),
+    note: text('note'),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    index('wallet_user_idx').on(t.userId, t.at.desc()),
+    index('wallet_payment_idx').on(t.paymentId),
+    check('wallet_amount_not_zero', sql`${t.amountPence} <> 0`),
+    apiOnly('wallet_entries'),
+  ],
+).enableRLS()
+
 // ---- account closure requests ------------------------------------------------------------------------------------------------
 // A person asking us to close their account and delete their personal data (UK GDPR: answered within one month). Staff do the
 // closing; this keeps the request and what became of it. No foreign key to the login, on purpose: the record outlives the

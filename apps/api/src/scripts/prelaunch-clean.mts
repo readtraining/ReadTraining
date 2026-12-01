@@ -1,6 +1,6 @@
 // Before launch only: makes the live database clean for the client. It deletes the test accounts you name (through Supabase's
 // admin API), the organisations only those accounts belong to, and every activity log row written while testing. Nothing else.
-// Without --yes it only lists what it would do. It refuses as soon as the database has any order: from then on the activity
+// Without --yes it only lists what it would do. It refuses as soon as the database has any order, payment or wallet entry: from then on the activity
 // log is the platform's audit trail and must be kept, and accounts are real customers.
 //
 //   pnpm live prelaunch:clean --account test@example.com                list only
@@ -23,9 +23,10 @@ if (!accounts.length) {
 }
 console.log(`Database: ${new URL(env.NEXT_PUBLIC_SUPABASE_URL).host}${env.NEXT_PUBLIC_SUPABASE_URL === env.LIVE_SUPABASE_URL ? ' (LIVE)' : ''}`)
 
-const [{ orders }] = (await db.execute(sql`select count(*)::int as orders from public.orders`)) as unknown as { orders: number }[]
-if (orders > 0) {
-  console.error(`Refusing: there are ${orders} orders, so the site is in use. The activity log and accounts must be kept.`)
+// an order, a checkout or a wallet credit is real money: from the first one the site is in use
+const [{ orders, payments, wallet }] = (await db.execute(sql`select (select count(*) from public.orders)::int as orders, (select count(*) from public.payments)::int as payments, (select count(*) from public.wallet_entries)::int as wallet`)) as unknown as { orders: number; payments: number; wallet: number }[]
+if (orders > 0 || payments > 0 || wallet > 0) {
+  console.error(`Refusing: there are ${orders} orders, ${payments} payments and ${wallet} wallet entries, so the site is in use. The activity log and accounts must be kept.`)
   process.exit(1)
 }
 const users = (await db.execute(sql`select id, email from auth.users`)) as unknown as { id: string; email: string }[]
