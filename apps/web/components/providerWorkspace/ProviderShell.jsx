@@ -17,7 +17,6 @@ import { useSwitchAccount } from "@/lib/useSwitchAccount";
 import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useProviderAccess } from "@/lib/providerAccess";
-import { SHOW_DEMO } from "@/lib/demo";
 import { api } from "@/lib/trpc/react";
 import ProviderAccountStatus from "./ProviderAccountStatus";
 import { NewCourseProvider, NewCourseSheet } from "./NewCourse";
@@ -62,8 +61,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
   const pageItem = pw.nav.find((x) => x.key === current);
   const pageIcon = pageItem ? pageItem.navIcon || pageItem.key : null;
   const barred = !access.sees(need ?? PAGE_NEEDS[current] ?? pw.nav.find((x) => x.key === current)?.can);
-  const demoText = !SHOW_DEMO || !demo ? null : demo === true ? pw.demo.all : demo === "partly" ? pw.demo.partly : { label: pw.demo.all.label, note: demo };
-  const demoTag = demoText && <span className="rt-demo-tag" title={demoText.note}>{demoText.label}<span className="rt-sr">: {demoText.note}</span></span>;
   useEffect(() => setSearch(window.location.search), [path]);
   // New course: a pop-up over this page (NewCourse.jsx), from any New course button, or from a link with ?newcourse=1 (the set-up
   // checklist, the old /provider/courses/new address), which is taken off the address at once (replaceState, which Next's router
@@ -240,7 +237,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
             <div>
               <div className="rt-adm__titlerow">
                 <h1 className="rt-adm__h1">{title}</h1>
-                {demoTag}
               </div>
             </div>
             <div className="rt-adm__actions" id="rt-adm-actions">{barred ? null : actions}</div>

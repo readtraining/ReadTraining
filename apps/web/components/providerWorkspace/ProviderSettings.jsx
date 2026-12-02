@@ -7,7 +7,7 @@ import Toast from "@/components/courses/Toast";
 import { pw } from "@/data/providerWorkspace";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { saveOrg, useProvider } from "@/lib/providerWorkspace";
-import { Choice, DemoTag, Empty, Loading } from "./providerParts";
+import { Choice, Empty, Loading } from "./providerParts";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { ErrorState } from "@/components/states/States";
@@ -40,8 +40,7 @@ const TAB_TEXT = {
   qa: "Questions learners ask about your courses, and ones you answer up front.",
   integrations: "Connect the tools you use to run courses.",
 };
-// a tab that works only in part (DemoTag beside the tab's heading); the tabs that don't save yet show "coming soon" (NOT_SAVED)
-const DEMO_TABS = { affiliate: "This link works, but bookings made through it aren't counted yet: that comes with booking." };
+// the tabs that don't save yet show "coming soon" (NOT_SAVED)
 const PANELS = { info: InfoTab, terms: TermsTab, faqs: FaqsTab, vat: VatTab, affiliate: AffiliateTab, emails: EmailsTab, qa: QaTab, integrations: IntegrationsTab };
 const hrefFor = (key) => `/provider/settings?tab=${key}`;
 // the tabs that would only save in this browser: behind the "coming soon" switch (lib/forms.js) until they save through the API
@@ -106,7 +105,6 @@ function Settings() {
         <div className="rt-pws-set__head">
           <div className="rt-adm__titlerow">
             <h2 className="rt-acc__h2" id="rt-set-h">{label}</h2>
-            {DEMO_TABS[tab] && <DemoTag note={DEMO_TABS[tab]} />}
           </div>
           <p className="rt-acc__note">{TAB_TEXT[tab]}</p>
         </div>

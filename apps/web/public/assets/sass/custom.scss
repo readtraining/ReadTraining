@@ -4948,8 +4948,6 @@ button.rt-adm__link { width: 100%; border: 0; background: none; text-align: left
 @media (max-width: 575px) { .rt-adm__toprow { padding: 0 16px; } .rt-adm__logo img { width: 120px; } .rt-adm__mewho { display: none; } }
 /* page head: the title with its "Demo data" tag; a record's breadcrumb */
 .rt-adm__titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-/* a quiet grey label (no colour, no dot), so it says the page is demo without competing with the title */
-.rt-demo-tag { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-sm); background: var(--rt-c-soft); font-size: var(--rt-text-xs); font-weight: 500; line-height: 18px; white-space: nowrap; color: var(--rt-c-muted); cursor: help; }
 .rt-adm__crumbrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
 .rt-adm__crumbstart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
 /* a record's page: the back link (the provider workspace's, lib/backLink.js) where the breadcrumb was */
@@ -8331,8 +8329,6 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-acc__cardhead .rt-datefield__btn { height: 40px; }
 /* C12: an empty state's line stays short and balanced (no lone last word) */
 .rt-adm--platform .rt-state__text { max-width: 420px; text-wrap: balance; }
-/* C15: the Demo data tag is a 22px tag like the others */
-.rt-adm--platform .rt-demo-tag { padding: 1px 8px; line-height: 18px; }
 /* N6: a notice is always the full width of its column */
 .rt-adm--platform .rt-acc__notice { align-self: stretch; }
 /* G7: the page content stops growing on wide screens, and sits centred beside the menu, with the same room left and right (as the
