@@ -22,6 +22,59 @@ export async function placesBooked(db: Writer, cohortId: string): Promise<number
   return r?.n ?? 0
 }
 
+/** Places booked on several dates at once (cohort id → places booked). Read it in its own query, after any row lock: a count
+ *  in the same statement as `for update` reads the database as it was before the lock was waited for. */
+export async function placesBookedOn(db: Writer, cohortIds: string[]): Promise<Map<string, number>> {
+  const ids = [...new Set(cohortIds)]
+  if (!ids.length) return new Map()
+  const rows = await db.execute<{ id: string; n: number }>(sql`
+    select k.id, ${placesBookedSql(sql`k.id`)} n from public.cohorts k where k.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)
+  return new Map(rows.map((r) => [r.id, r.n]))
+}
+
+// ---- whether a date can be sold: one set of rules for every way of booking -------------------------------------------------------
+// Staff bookings (admin.orders.bookingDates / book, modules/admin/money.mts) and learners' checkout (checkout.quote, and
+// checkout.start under the date's lock) read a date the same way and ask dateProblem; each words the answer for its reader.
+// Places are checked by the caller, against everything it books on the date at once.
+
+/** What dateProblem reads of a date. `k` is the cohorts alias, `c` its course, `o` the course's provider (joins: DATE_FROM). */
+export const DATE_STATE = sql`k.id, k.course_id, k.method, k.starts_on::text starts_on, k.ends_on::text ends_on, k.capacity, k.bookable,
+  k.cancelled_at is not null cancelled, k.method = any(c.closed_methods) closed,
+  (c.kind = 'provider' and c.status = 'live' and o.status = 'active') course_open,
+  (select name from public.delivery_methods where slug = k.method) method_name`
+export const DATE_FROM = sql`public.cohorts k join public.courses c on c.id = k.course_id join public.organisations o on o.id = c.organisation_id`
+export type DateState = {
+  id: string
+  course_id: number
+  method: string
+  starts_on: string
+  ends_on: string
+  capacity: number
+  bookable: boolean
+  cancelled: boolean
+  closed: boolean
+  course_open: boolean
+  method_name: string | null
+}
+
+/** Why a date can't be sold, or null (places apart):
+ *  - `cancelled`, `finished` (its last day has gone, UK time);
+ *  - `started`: its first day has come. Learners book only dates still to start, as the course page lists them; staff may book a
+ *    place on a date under way (`startedOk`);
+ *  - `course_closed`: its course isn't live, or its provider isn't active;
+ *  - `bookings_off`: the provider turned bookings off for it; `option_closed`: its learning option has stopped taking bookings on
+ *    the course (courses.closed_methods). */
+export type DateProblem = 'cancelled' | 'finished' | 'started' | 'course_closed' | 'bookings_off' | 'option_closed'
+export function dateProblem(d: DateState, today: string, { startedOk = false } = {}): DateProblem | null {
+  if (d.cancelled) return 'cancelled'
+  if (d.ends_on < today) return 'finished'
+  if (!startedOk && d.starts_on <= today) return 'started'
+  if (!d.course_open) return 'course_closed'
+  if (!d.bookable) return 'bookings_off'
+  if (d.closed) return 'option_closed'
+  return null
+}
+
 /** An order that never went through (`o` is the orders alias): its payment failed, or its checkout was left pending until the
  *  payment's place hold ran out. It books nothing, so it never keeps a date from being deleted or moved. */
 const deadOrder = sql`(o.status = 'failed' or (o.status = 'pending' and coalesce((select p.hold_expires_at from public.payments p where p.id = o.payment_id), '-infinity') <= now()))`
