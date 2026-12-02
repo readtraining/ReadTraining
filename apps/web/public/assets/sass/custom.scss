@@ -7069,6 +7069,8 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__fmt { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .rt-pws-set__fmtbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-text); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
 .rt-pws-set__fmtbtn:disabled { opacity: 0.6; cursor: not-allowed; }
+/* the biography, cancellation policy and booking terms boxes start at four lines and grow with their text (FormatBox) */
+.rt-pws-set__form .rt-field textarea.rt-pws-set__grow { min-height: 104px; max-height: 480px; resize: vertical; }
 @media (hover: hover) and (pointer: fine) { .rt-pws-set__fmtbtn:not(:disabled):hover { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); } }
 .rt-pws-prof__body { margin: 0 0 16px; white-space: pre-line; font-size: var(--rt-text-sm); line-height: 1.7; color: var(--rt-c-text); }
 .rt-pws-prof__body:last-child { margin-bottom: 0; }
@@ -7293,12 +7295,12 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
    it: the card's spacing (.rt-pws-set__form), "Logo" as a field's label and its line as a field's hint; then the logo in a 64px box
    (white with a little room, or the initials on the brand tint) beside its buttons and hint, centred on it. The box opens the
    picker too and says so on hover; a picture dragged onto the card outlines it; one uploading dims the box under a spinner. */
-.rt-pws-logo { transition: border-color 150ms ease, background-color 150ms ease; }
-.rt-pws-logo.is-over { border-style: dashed; border-color: var(--rt-c-brand); background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
+.rt-pws-logo { border-radius: var(--rt-radius-control); }
+.rt-pws-logo.is-over { outline: 2px dashed var(--rt-c-brand); outline-offset: 6px; background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
 .rt-pws-logo .rt-q__err { margin: 0; }
 .rt-pws-logo__row { display: flex; align-items: center; gap: 16px; }
-.rt-pws-logo__preview { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 64px; height: 64px; overflow: hidden; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); }
-.rt-pws-logo__preview.has-logo { padding: 6px; background: var(--rt-c-surface); }
+.rt-pws-logo__preview { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 56px; height: 56px; overflow: hidden; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); }
+.rt-pws-logo__preview.has-logo { padding: 5px; background: var(--rt-c-surface); }
 .rt-pws-logo__preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .rt-pws-logo__initials { font-size: var(--rt-text); font-weight: 700; color: var(--rt-c-brand); }
 .rt-pws-logo__preview.is-clickable { cursor: pointer; }
@@ -7308,7 +7310,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-logo__spinner { width: 20px; height: 20px; border: 2px solid var(--rt-c-brand-soft); border-top-color: var(--rt-c-brand); border-radius: 50%; animation: rt-pws-logo-spin 0.8s linear infinite; }
 @keyframes rt-pws-logo-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rt-pws-logo__spinner { animation-duration: 2.4s; } .rt-pws-logo, .rt-pws-logo__overlay { transition: none; } }
-.rt-pws-logo__side { display: grid; gap: 6px; min-width: 0; }
+.rt-pws-logo__side { display: grid; gap: 4px; min-width: 0; }
 .rt-pws-logo__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rt-pws-logo__remove { min-height: 32px; padding: 0 4px; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-error); cursor: pointer; }
 .rt-pws-logo__remove:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }

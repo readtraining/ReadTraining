@@ -44,21 +44,17 @@ const SOCIAL = [
   { key: "youtube", label: "YouTube", hosts: ["youtube.com"], example: "https://www.youtube.com/@yourchannel" },
 ];
 
-// Provider information: the logo (saved as soon as it is chosen) above the name, headline, biography, town and social links
+// Provider information: one card, the logo first (saved as soon as it is chosen), then the name, headline, biography, town and
+// social links (saved with Save)
 export function InfoTab({ say }) {
   return (
     <WithProfile>
-      {(p) => (
-        <div className="rt-acc__stack">
-          <LogoForm profile={p} say={say} />
-          <InfoForm profile={p} say={say} />
-        </div>
-      )}
+      {(p) => <InfoForm profile={p} say={say} logo={<LogoForm profile={p} say={say} />} />}
     </WithProfile>
   );
 }
 
-function InfoForm({ profile, say }) {
+function InfoForm({ profile, say, logo = null }) {
   const { organisationId, can, staff } = useProviderAccess();
   const router = useRouter();
   const workspace = useWorkspace();
@@ -109,6 +105,7 @@ function InfoForm({ profile, say }) {
 
   return (
     <form className="rt-acc__card rt-q__form rt-pws-set__form" onSubmit={submit} noValidate ref={formRef}>
+      {logo}
       {/* name and headline side by side (one under the other on phones), lined up on their boxes; the name's note only for
           someone who can't rename it, saying who can */}
       <div className="rt-pws-set__grid -two">
@@ -120,7 +117,7 @@ function InfoForm({ profile, say }) {
         </Field>
       </div>
       <Field required id="rt-set-bio" label="Biography" hint="Who you are, where you train and what makes your courses good. Bold words and bullet points show formatted on your public profile." error={errors.bio} count={<Counter value={f.bio} max={5000} />}>
-        <FormatBox {...aria("rt-set-bio", errors.bio, true)} label="the biography" rows={6} maxLength={5000} autoComplete="off" value={f.bio} onChange={(bio) => { setF((x) => ({ ...x, bio })); setErrors((x) => ({ ...x, bio: "" })); }} disabled={locked} />
+        <FormatBox {...aria("rt-set-bio", errors.bio, true)} label="the biography" rows={4} maxLength={5000} autoComplete="off" value={f.bio} onChange={(bio) => { setF((x) => ({ ...x, bio })); setErrors((x) => ({ ...x, bio: "" })); }} disabled={locked} />
       </Field>
       <Field id="rt-set-city" label="Town or city" hint="Where you are based, shown on your public profile." error={errors.city}>
         <input {...aria("rt-set-city", errors.city, true)} type="text" maxLength={60} autoComplete="address-level2" value={f.city} onChange={set("city")} disabled={locked} className="rt-pws-set__short" />
@@ -235,18 +232,16 @@ function LogoForm({ profile, say }) {
   const choose = () => fileRef.current?.click();
 
   return (
-    // "Logo" is the group's title, not a label for the hidden file picker (a label there opened the picker when its word was
-    // clicked); the Upload / Replace button opens it, and so do a click on the preview and a picture dropped on the section
-    <div className={`rt-acc__card rt-q__form rt-pws-set__form rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-describedby="rt-set-logo-d" aria-busy={busy || undefined} {...dropProps}>
-      <div className="rt-field">
-        <span id="rt-set-logo-t">Logo</span>
-        <p className="rt-field__hint" id="rt-set-logo-d">Shown on your public profile and beside your courses.</p>
-      </div>
+    // the Provider information card's first field. "Logo" is the group's title, not a label for the hidden file picker (a label
+    // there opened the picker when its word was clicked); the Upload / Replace button opens it, and so do a click on the box and a
+    // picture dropped on the field
+    <div className={`rt-field rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-busy={busy || undefined} {...dropProps}>
+      <span id="rt-set-logo-t">Logo</span>
       {error && <p className="rt-q__err" id="rt-set-logo-e" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
       <div className="rt-pws-logo__row">
         {/* the preview is a second way in for a mouse (the button is the keyboard's): a click opens the picker */}
         <div className={`rt-pws-logo__preview${logoUrl ? " has-logo" : ""}${!locked && !busy ? " is-clickable" : ""}`} onClick={!locked && !busy ? choose : undefined} aria-hidden="true">
-          {logoUrl ? <img src={logoUrl} alt="" width={96} height={96} /> : <span className="rt-pws-logo__initials">{initials}</span>}
+          {logoUrl ? <img src={logoUrl} alt="" width={56} height={56} /> : <span className="rt-pws-logo__initials">{initials}</span>}
           {uploading && <span className="rt-pws-logo__busy"><span className="rt-pws-logo__spinner"></span></span>}
           {!locked && !busy && <span className="rt-pws-logo__overlay">{logoUrl ? "Replace" : "Upload"}</span>}
         </div>
@@ -266,7 +261,7 @@ function LogoForm({ profile, say }) {
                   </button>
                 )}
               </div>
-              <p className="rt-pws-logo__hint" id="rt-set-logo-h">{hintFor("logo")} You can also drop an image here.</p>
+              <p className="rt-pws-logo__hint" id="rt-set-logo-h">{hintFor("logo")}</p>
             </>
           )}
         </div>
@@ -325,10 +320,10 @@ function TermsForms({ profile, say }) {
   return (
     <form className="rt-acc__card rt-q__form rt-pws-set__form" onSubmit={submit} noValidate ref={formRef}>
       <Field required id="rt-set-policy" label="Cancellation and refund policy" hint="When learners can cancel or change dates, and what they get back. Learners see it on your course pages and profile: keep it short, and use Bold for headings and Bullet list for lists." error={errors.policy} count={<Counter value={policy} max={10000} />}>
-        <FormatBox {...aria("rt-set-policy", errors.policy, true)} label="the cancellation and refund policy" rows={9} maxLength={10000} autoComplete="off" value={policy} onChange={(v) => { setPolicy(v); if (errors.policy) setErrors({}); }} disabled={locked} />
+        <FormatBox {...aria("rt-set-policy", errors.policy, true)} label="the cancellation and refund policy" rows={4} maxLength={10000} autoComplete="off" value={policy} onChange={(v) => { setPolicy(v); if (errors.policy) setErrors({}); }} disabled={locked} />
       </Field>
       <Field id="rt-set-terms" label="Booking terms" hint="Your own terms for learners, if you have them. They sit alongside ReadTraining's booking terms." error={errors.terms} count={<Counter value={terms} max={20000} />}>
-        <FormatBox {...aria("rt-set-terms", errors.terms, true)} label="the booking terms" rows={9} maxLength={20000} autoComplete="off" value={terms} onChange={(v) => { setTerms(v); if (errors.terms) setErrors({}); }} disabled={locked} />
+        <FormatBox {...aria("rt-set-terms", errors.terms, true)} label="the booking terms" rows={4} maxLength={20000} autoComplete="off" value={terms} onChange={(v) => { setTerms(v); if (errors.terms) setErrors({}); }} disabled={locked} />
       </Field>
       {!locked && (
         <div className="rt-pws-set__foot">
