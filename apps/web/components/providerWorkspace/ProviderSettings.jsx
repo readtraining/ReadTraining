@@ -33,7 +33,7 @@ const UK_VAT = /^GB(\d{9}|\d{12}|GD[0-4]\d{2}|HA[5-9]\d{2})$/;
 const TAB_TEXT = {
   info: "What learners see about you on your public profile and on every course page.",
   terms: "Your cancellation and refund policy, and booking terms. Learners see them on your course pages.",
-  faqs: "Questions learners ask about booking and training with you, with your answers.",
+  faqs: "Questions learners ask about booking and training with you. Shown on your public profile and on courses that have their own page.",
   vat: "If you are VAT registered, your number shows on learners' receipts.",
   affiliate: "Share this link. Bookings made through it count as yours.",
   emails: "Where we send refund requests, card disputes and new orders.",
