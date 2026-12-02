@@ -8426,6 +8426,13 @@ html { scrollbar-gutter: stable; }
 .rt-adm-open .rt-tq-sheet .button.-md { height: 40px; padding: 0 16px; font-size: 14px; }
 .rt-adm-open .rt-tq-sheet .rt-field select, .rt-adm-open .rt-tq-sheet .rt-field input:not([type="checkbox"]):not([type="radio"]),
 .rt-adm-open .rt-tq-sheet .rt-field-dd .rt-cat-dd__trigger, .rt-adm-open .rt-tq-sheet .rt-datefield__btn { height: 44px; }
+/* the provider workspace's fields in the same size as the admin's: 44px on its pages (the course editor, venues, Team, Settings…)
+   and in its pop-ups (New course, a date, a venue, an invite…), in proportion with their 12px labels; the public site's and the
+   learner account's stay 52px. Checkboxes, radios, file pickers and a toolbar's compact filters keep their own size. */
+.rt-pws .rt-field select, .rt-pws .rt-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.rt-pws .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, .rt-pws .rt-datefield:not(.-compact) .rt-datefield__btn,
+body.rt-pws-open .rt-tq-sheet .rt-field select, body.rt-pws-open .rt-tq-sheet .rt-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, body.rt-pws-open .rt-tq-sheet .rt-datefield:not(.-compact) .rt-datefield__btn { height: 44px; }
 /* C4: a page's sections are an underline tab bar (the status filters stay pills); the provider workspace's too (a course's overview) */
 :is(.rt-adm--platform, .rt-pws) .rt-adm-sections { gap: 4px; border-bottom: 1px solid var(--rt-c-line); }
 :is(.rt-adm--platform, .rt-pws) .rt-adm-sections .rt-tr__filter { height: 40px; margin-bottom: -1px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--rt-c-muted); box-shadow: none; }
