@@ -250,14 +250,21 @@ const isViewAction = (action: string) => action.endsWith('.view') || action.ends
 const STAFF_VIEWS = new Set<string>(['provider.workspace.open', 'provider.courses.view', 'provider.cohorts.view', 'provider.venues.view', 'provider.pricing.view', 'provider.settings.view'])
 const STAFF_ACTIONS = new Set<string>(['provider.courses.edit', 'provider.courses.editPage', 'provider.cohorts.edit', 'provider.pricing.features'])
 
-// Until our team approves a provider (its application pending, or changes asked), it can only look around and complete its
-// application: its profile and name, its terms, sending the account for review, or closing it. Courses, dates, venues, price
-// plans and everything else wait for the approval (the team decided no drafts before it, 12 November 2026).
-// the account's own set-up, done while our team reviews it: profile, name, terms, FAQs, VAT and where notices go (none of it is
-// public or sold until the account is approved)
-const BEFORE_APPROVAL = new Set<string>(['provider.profile.edit', 'provider.profile.rename', 'provider.terms.edit', 'provider.faqs.edit', 'provider.vat.edit', 'provider.emails.edit', 'provider.review.send', 'provider.account.close'])
+// Until our team approves a provider (its application pending, or changes asked), it completes its application and builds
+// private drafts while it waits (decided 1 December 2026, reversing the 12 November "no drafts before approval"): the account's
+// own set-up (profile, name, terms, FAQs, VAT, where notices go, sending the account for review, closing it) and its courses
+// (made, edited, pictures, deleted), venues, price plans and dates. None of it is public or sold before the approval: sending a
+// course for approval and turning a date's bookings on stay refused until then (`awaitingApproval`, checked in
+// provider.courses.submit and the cohorts' create, update and setBookable), so nothing can go live. Its team, learners, orders,
+// money, reviews and leads wait for the approval.
+const BEFORE_APPROVAL = new Set<string>([
+  'provider.profile.edit', 'provider.profile.rename', 'provider.terms.edit', 'provider.faqs.edit', 'provider.vat.edit', 'provider.emails.edit', 'provider.review.send', 'provider.account.close',
+  'provider.courses.edit', 'provider.courses.editPage', 'provider.courses.delete', 'provider.pricing.edit', 'provider.pricing.features', 'provider.cohorts.edit', 'provider.venues.edit',
+])
+/** A provider our team hasn't approved yet: its application is pending, or our team asked for changes. */
+export const awaitingApproval = (organisationStatus: OrganisationStatus | string | null | undefined) => organisationStatus === 'pending' || organisationStatus === 'changes_requested'
 export const waitsForApproval = (action: string, organisationStatus: OrganisationStatus) =>
-  action.startsWith('provider.') && (organisationStatus === 'pending' || organisationStatus === 'changes_requested') && !isViewAction(action) && !BEFORE_APPROVAL.has(action)
+  action.startsWith('provider.') && awaitingApproval(organisationStatus) && !isViewAction(action) && !BEFORE_APPROVAL.has(action)
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The check. Denies anything it does not know.
@@ -291,7 +298,8 @@ export function can(actor: Actor | null, action: Action, target: Target = {}): b
   // ReadTraining staff: what the editors read, and the changes above, also on a suspended provider (fixing it is often why it
   // is suspended)
   if (membership.staff) {
-    if (waitsForApproval(action, membership.organisationStatus)) return false
+    // a provider not approved yet: its drafts are its own (staff edit only an approved or suspended provider's work)
+    if (awaitingApproval(membership.organisationStatus) && !isViewAction(action)) return false
     if (isViewAction(action)) return STAFF_VIEWS.has(action)
     return STAFF_ACTIONS.has(action) && membership.staff.content !== false
   }

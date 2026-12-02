@@ -7,9 +7,10 @@ import { useRouter } from "next/navigation";
 import { pw } from "@/data/providerWorkspace";
 import { api } from "@/lib/trpc/react";
 import { useProviderAccess } from "@/lib/providerAccess";
+import { awaitingApproval } from "@readtraining/permissions";
 import { errorText } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
-import { COURSE_TONE, Empty, Pill, RowMenu, Search, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
+import { COURSE_TONE, DraftsPrivateNote, Empty, Pill, RowMenu, Search, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { ColWidths, SortTh, useSort } from "@/components/admin/adminParts";
 import { categoryName, categoryOptions, methodName, subcategoryName } from "@/lib/taxonomy";
 import { isDatedMethod, waysLabel, waysOf } from "@/lib/courseModes";
@@ -52,7 +53,6 @@ export default function ProviderCourses() {
   const utils = api.useUtils();
   const newCourse = useNewCourse();
   const link = useFromLink();
-  const waiting = status === "pending" || status === "changes_requested"; // not approved yet
   const query = useProviderCourses();
   const courses = query.data;
   const [f, setF] = useState({ q: "", format: "", visibility: "", category: "", model: "", status: "" });
@@ -87,15 +87,13 @@ export default function ProviderCourses() {
   if (query.isError) return <ErrorState title="We couldn't load your courses" text="Check your connection, then try again." onRetry={() => query.refetch()} />;
   if (!courses) return <CoursesSkeleton />;
   if (!courses.length) {
-    // not approved yet: say when courses can be added, and where the application is (the message after deleting the last course
-    // still shows)
+    // (the message after deleting the last course still shows; not approved yet: the drafts stay private, the note says)
     return (
-      <>
-        {waiting
-          ? <Empty title="No courses yet" text={pw.notApproved.text} action={pw.notApproved.action} />
-          : <Empty title="No courses yet" text="Create your first course: describe it, add its dates and send it to us for approval." action={can("provider.courses.edit") && !staff ? { label: "New course", onClick: newCourse } : null} />}
+      <div className="rt-acc__stack">
+        <DraftsPrivateNote />
+        <Empty title="No courses yet" text="Create your first course: describe it, add its dates and send it to us for approval." action={can("provider.courses.edit") && !staff ? { label: "New course", onClick: newCourse } : null} />
         <Toast toast={toast} onDone={() => setToast(null)} />
-      </>
+      </div>
     );
   }
 
@@ -157,7 +155,7 @@ export default function ProviderCourses() {
   // under the status, only when the provider has something to do or to know: a draft that is ready to send, our team's note on
   // one sent back, and edits to a live course waiting for review (the Dashboard's to-do list has each draft's steps left)
   const nextStep = (c) => {
-    if (c.status === "draft") return c.stepsLeft ? "" : status === "active" ? "Ready to send for review" : "";
+    if (c.status === "draft") return c.stepsLeft ? "" : status === "active" ? "Ready to send for review" : awaitingApproval(status) ? "Ready once approved" : "";
     if (c.status === "changes") return c.statusNote ? `“${c.statusNote.split("\n")[0]}”` : "";
     return c.status === "live" && c.pendingChange ? "Edits in review" : "";
   };
@@ -177,6 +175,7 @@ export default function ProviderCourses() {
 
   return (
     <div className="rt-acc__stack">
+      <DraftsPrivateNote />
       <section className="rt-cx" aria-label="Your courses">
         <div className="rt-cx__top">
           <Tabs tabs={statusTabs.map((t) => ({ key: t.key, label: t.label, count: t.count }))} value={f.status} onChange={set("status")} label="Course status" />

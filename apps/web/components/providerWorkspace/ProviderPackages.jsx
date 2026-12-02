@@ -7,10 +7,9 @@ import { useProviderAccess } from "@/lib/providerAccess";
 import { errorText } from "@/lib/useMe";
 import { formatPrice } from "@/lib/format";
 import PackageEditor from "./PackageEditor";
-import { Empty, Loading, Pill, RowMenu, Search, ToolSelect, getQuery, setQuery } from "./providerParts";
+import { DraftsPrivateNote, Empty, Loading, Pill, RowMenu, Search, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { Confirm } from "./settingsForm";
 import { ErrorState } from "@/components/states/States";
-import { pw } from "@/data/providerWorkspace";
 import { ColWidths, HeaderAction } from "@/components/admin/adminParts";
 
 // every plan by default; "Active" and "Archived" narrow it to one status (the words of the Status column)
@@ -30,10 +29,13 @@ const usedText = (u) => [u.dates ? `${u.dates} upcoming ${u.dates === 1 ? "date"
 // ever used it, deleted. ReadTraining staff open a plan for its features, taglines and "Most popular" only. Search and the archive filter
 // are kept in the address.
 export default function ProviderPackages() {
-  const { staff, status } = useProviderAccess();
-  // an account our team hasn't approved yet can't make plans: the page says so, as the courses list does
-  if (!staff && (status === "pending" || status === "changes_requested")) return <Empty title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
-  return <PricePlans />;
+  // a provider our team hasn't approved yet builds these too, as private drafts: the page says so
+  return (
+    <div className="rt-acc__stack">
+      <DraftsPrivateNote />
+      <PricePlans />
+    </div>
+  );
 }
 
 function PricePlans() {

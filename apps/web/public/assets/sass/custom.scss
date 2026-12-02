@@ -4197,6 +4197,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__linkbtn:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
 .rt-acc__notice { margin: 0; padding: 12px 14px; border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); font-size: var(--rt-text-sm); color: var(--rt-c-text); }
 .rt-acc__notice.-ok { background: var(--rt-c-success-soft); }
+/* a provider not approved yet: its drafts stay private (DraftsPrivateNote), a few lines at body spacing */
+.rt-acc__notice.rt-pws-drafts { line-height: var(--rt-body-lh); }
+.rt-pws-drafts .rt-cd__link { display: inline; min-height: 0; }
 .rt-acc__notice.-warn { border-left: 3px solid var(--color-orange-6); background: var(--color-orange-7); }
 /* Password: "sign in with Google again" before a first password can be set */
 .rt-acc__reauth { display: grid; justify-items: start; gap: 10px; }
