@@ -6547,6 +6547,9 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-coh__details dd small { font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
 .rt-pws-coh__inline { flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 12px !important; }
 .rt-pws-coh__heroactions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+/* the cohort page's actions: a line above them, Edit (outlined) and Move (solid) in the admin's 40px control size */
+.rt-acc__card > .rt-pws-coh__heroactions { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rt-c-line); }
+.rt-pws-coh__heroactions .button.-md { height: 40px; padding: 0 20px; font-size: var(--rt-text-sm); }
 .rt-pws-coh__peoplehead .rt-pws-coh__heroactions { margin-top: 0; }
 /* workspace pages never grow wider than the screen because of a wide child */
 .rt-adm .rt-acc__stack { grid-template-columns: minmax(0, 1fr); }
@@ -6630,6 +6633,7 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-coh__form { padding-bottom: 8px; }
 .rt-pws-coh__for { margin: 0; }
 .rt-pws-coh__h3 { margin: 0 0 4px; font-size: var(--rt-app-h3); font-weight: 700; color: var(--rt-c-text); }
+.rt-pws-coh__details + .rt-pws-coh__h3 { margin-top: 28px; margin-bottom: 8px; }
 /* the dates: the calendar, and beside it the dates picked in a framed list as tall as the calendar (on a computer it scrolls inside
    itself with the site's scroll pill, FilterScrollPill, and a scroll past its end goes on to the pop-up); on a phone they stack */
 .rt-pws-coh__dates { display: grid; gap: 12px var(--rt-gap); }

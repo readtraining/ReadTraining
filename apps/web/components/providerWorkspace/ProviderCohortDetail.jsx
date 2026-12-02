@@ -141,8 +141,8 @@ export default function ProviderCohortDetail({ cohortId }) {
         {cancelled && <p className="rt-acc__notice -warn" role="status">This cohort is cancelled{k.cancelReason ? `: ${k.cancelReason}` : "."}</p>}
         {edit && (
           <div className="rt-pws-coh__heroactions">
-            {!cancelled && k.endsOn >= today && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setEditing(true)}>Edit cohort details</button>}
-            {!cancelled && k.endsOn >= today && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setMoving(true)}>Move to another course</button>}
+            {!cancelled && k.endsOn >= today && <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setEditing(true)}>Edit cohort details</button>}
+            {!cancelled && k.endsOn >= today && <button type="button" className="button -md -purple-1 text-white" onClick={() => setMoving(true)}>Move to another course</button>}
             {/* the destructive actions together, apart from Edit */}
             <div className="rt-pws-danger-group">
               {!cancelled && k.endsOn >= today && <button type="button" className="rt-pws-coh__remove rt-adm-danger" onClick={() => setCancelling(true)}>Cancel cohort</button>}
