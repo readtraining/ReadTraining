@@ -98,7 +98,7 @@ export default function AdminCustomerReviews() {
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
-      <p className="rt-acc__notice">{copy.legal}</p>
+      <p className="rt-acc__notice" role="status">{copy.legal}</p>
       <div className="rt-adm-toolbar">
         <Tabs tabs={tabs.map((key) => ({ key, label: copy.tabs[key], count: counts ? (key === "all" ? counts.published + counts.hidden + counts.pending : counts[key]) : undefined }))} value={tab} onChange={(t) => { setTab(t); pages.restart(); }} label="Show reviews" />
         <div className="rt-adm-toolbar__end">

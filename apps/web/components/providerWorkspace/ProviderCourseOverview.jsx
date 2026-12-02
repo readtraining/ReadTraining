@@ -11,7 +11,7 @@ import { useFromLink } from "@/lib/backLink";
 import { formatPrice } from "@/lib/format";
 import { isDatedMethod, waysLabel, waysOf } from "@/lib/courseModes";
 import { ErrorState } from "@/components/states/States";
-import { COURSE_TONE, Empty, Loading, Pill, RowMenu, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
+import { COURSE_TONE, DraftsPrivateNote, Empty, Loading, Pill, RowMenu, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { ColWidths } from "@/components/admin/adminParts";
 import { CohortCell, CohortForm, CohortStatus, Seats, WHEN, askWhen, cohortState, dayRange, inWhen, todayIso, useCohortActions, useSchedule } from "./ProviderCohorts";
 
@@ -62,6 +62,7 @@ export default function ProviderCourseOverview({ courseId }) {
 
   return (
     <div className="rt-acc__stack">
+      <DraftsPrivateNote />
       <Head course={course} />
       {tabs.length ? (
         <>

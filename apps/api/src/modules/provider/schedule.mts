@@ -2,12 +2,12 @@ import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
 import { and, asc, cohorts, courses, eq, gte, inArray, isNull, lte, ne, organisationMembers, pricePlans, profiles, sql, venues } from '@readtraining/db'
-import { can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
+import { awaitingApproval, can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { hasOrders, placesBooked, placesBookedSql } from '../../lib/bookings.mjs'
 import { formatPostcode, lookupDown, placeVenue, POSTCODE, townName } from '../../lib/postcode.mjs'
-import { createTRPCRouter, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
+import { createTRPCRouter, notBeforeApproval, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
 import { cheapest, usablePlan } from './plans.mjs'
 import type { Tier } from './plans.mjs'
@@ -488,6 +488,16 @@ async function cohortValues(db: Parameters<typeof ownCourse>[0], organisationId:
   }
 }
 
+// A provider our team hasn't approved yet builds its dates as private drafts: they are saved with bookings off, and turning them
+// on is refused (with the reason) until the account is approved (packages/permissions BEFORE_APPROVAL).
+const NO_BOOKINGS_YET = 'Your provider account is waiting for our team’s approval, so dates can’t take bookings yet. Drafts stay private until your account is approved: turn bookings on once it is.'
+async function bookingsWait<T extends { organisationId: string; bookable?: boolean }>(ctx: Parameters<typeof notBeforeApproval>[0], input: T, path: string): Promise<T> {
+  const m = ctx.actor.memberships.find((x) => x.organisationId === input.organisationId && x.status === 'active')
+  if (!m || !awaitingApproval(m.organisationStatus)) return input
+  if (input.bookable) await notBeforeApproval(ctx, 'provider.cohorts.edit', input.organisationId, path, NO_BOOKINGS_YET)
+  return { ...input, bookable: false }
+}
+
 async function ownCohort(db: Parameters<typeof ownCourse>[0], organisationId: string, cohortId: string) {
   const [row] = await db
     .select({ cohort: cohorts, course: { id: courses.id, title: courses.title } })
@@ -579,7 +589,8 @@ export const providerCohortsRouter = createTRPCRouter({
   // Turn new bookings on or off without changing anything else.
   setBookable: orgProcedure('provider.cohorts.edit')
     .input(z.object({ cohortId: z.string().uuid(), bookable: z.boolean() }))
-    .mutation(async ({ ctx, input }) => {
+    .mutation(async ({ ctx, input, path }) => {
+      if (input.bookable) await notBeforeApproval(ctx, 'provider.cohorts.edit', input.organisationId, path, NO_BOOKINGS_YET)
       const { cohort, course } = await ownCohort(ctx.db, input.organisationId, input.cohortId)
       return ctx.db.transaction(async (tx) => {
         const { course: c, date: now } = await lockDate(tx, course.id, cohort.id)
@@ -622,7 +633,8 @@ export const providerCohortsRouter = createTRPCRouter({
   // offers only one of them).
   create: orgProcedure('provider.cohorts.edit')
     .input(cohortFields.extend({ courseId: z.number().int().positive(), method: z.enum(['classroom', 'live-online']).optional() }))
-    .mutation(async ({ ctx, input, path }) => {
+    .mutation(async ({ ctx, input: sent, path }) => {
+      const input = await bookingsWait(ctx, sent, path)
       // new dates set their prices: only for someone who may change prices (never ReadTraining staff)
       if (!can(ctx.actor, 'provider.pricing.edit', { organisationId: input.organisationId })) await refuse(ctx, 'provider.pricing.edit', input.organisationId, path).catch(() => { throw new TRPCError({ code: 'FORBIDDEN', message: PRICES_NEEDED }) })
       const course = await ownCourse(ctx.db, input.organisationId, input.courseId)
@@ -662,7 +674,8 @@ export const providerCohortsRouter = createTRPCRouter({
 
   update: orgProcedure('provider.cohorts.edit')
     .input(cohortFields.extend({ cohortId: z.string().uuid(), seen: z.string().datetime().optional() }))
-    .mutation(async ({ ctx, input, path }) => {
+    .mutation(async ({ ctx, input: sent, path }) => {
+      const input = await bookingsWait(ctx, sent, path)
       const { cohort, course } = await ownCohort(ctx.db, input.organisationId, input.cohortId)
       if (cohort.cancelledAt) throw new TRPCError({ code: 'CONFLICT', message: 'These dates are cancelled.' })
       // dates keep the way they are taught (an option turned off since keeps its finished and cancelled dates as they were)

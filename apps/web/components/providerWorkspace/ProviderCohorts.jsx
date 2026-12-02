@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
+import { awaitingApproval } from "@readtraining/permissions";
 import { api } from "@/lib/trpc/react";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useWorkspaceLinks } from "@/lib/workspaceContext";
@@ -13,7 +14,7 @@ import { formatPrice } from "@/lib/format";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
 import Toast from "@/components/courses/Toast";
-import { COHORT_TONE, Empty, Loading, Pill, RowMenu, Search, SegmentedControl, Tabs, ToolSelect, WayCards, getQuery, setQuery, shortDay } from "./providerParts";
+import { COHORT_TONE, DraftsPrivateNote, Empty, Loading, Pill, RowMenu, Search, SegmentedControl, Tabs, ToolSelect, WayCards, getQuery, setQuery, shortDay } from "./providerParts";
 import { ColWidths, HeaderAction } from "@/components/admin/adminParts";
 import CataloguePagination from "@/components/courses/CataloguePagination";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
@@ -186,7 +187,9 @@ export function isMeetingLink(v) {
 // change already on screen, and `change` (the list's) shows a row's change before the dates load again.
 export function useCohortActions({ refresh, toast, say, change = () => {} }) {
   const links = useWorkspaceLinks();
-  const { organisationId, can, staff } = useProviderAccess();
+  const { organisationId, can, staff, status } = useProviderAccess();
+  // a provider our team hasn't approved yet keeps its dates' bookings off until it is approved: Turn bookings on says why
+  const waiting = !staff && awaitingApproval(status);
   const bookable = api.provider.cohorts.setBookable.useMutation();
   // the date being edited stays set while its form closes, so the closing form doesn't turn into an empty "Create cohort"
   const [editing, setEditing] = useState({ open: false, k: null });
@@ -195,6 +198,7 @@ export function useCohortActions({ refresh, toast, say, change = () => {} }) {
   const [moveOne, setMoveOne] = useState(null);
   const edit = can("provider.cohorts.edit");
   const toggleBookings = (k) => {
+    if (waiting && !k.bookable) return toast(pw.notApproved.bookings, { error: true });
     change(k.id, { bookable: !k.bookable });
     bookable.mutate({ organisationId, cohortId: k.id, bookable: !k.bookable }, {
       onSuccess: async () => { say(k.bookable ? "Bookings turned off" : "Bookings turned on"); await refresh(); change(k.id, null); },
@@ -228,10 +232,13 @@ export function useCohortActions({ refresh, toast, say, change = () => {} }) {
 }
 
 export default function ProviderCohorts() {
-  const { staff, status } = useProviderAccess();
-  // an account our team hasn't approved yet can't add dates: the page says why, as Courses and Price plans do
-  if (!staff && (status === "pending" || status === "changes_requested")) return <Empty title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
-  return <CohortsPage />;
+  // a provider our team hasn't approved yet builds these too, as private drafts: the page says so
+  return (
+    <div className="rt-acc__stack">
+      <DraftsPrivateNote />
+      <CohortsPage />
+    </div>
+  );
 }
 
 function CohortsPage() {
@@ -520,7 +527,7 @@ export function CancelSheet({ cohort, onClose, onDone }) {
           <p className="rt-acc__note">{cohort.courseTitle}, {dayRange(cohort.startsOn, cohort.endsOn)}. Learners can&apos;t book it after this, and it can&apos;t be undone.</p>
           {/* learners already booked: nothing tells or refunds them yet (that comes with the booking emails and payments, Milestone 4) */}
           {cohort.taken > 0 && (
-            <p className="rt-acc__notice -warn">{cohort.taken} {cohort.taken === 1 ? "place is" : "places are"} booked on this cohort. Cancelling doesn&apos;t tell those learners or refund them yet: let them know, and contact us about their refunds.</p>
+            <p className="rt-acc__notice -warn" role="status">{cohort.taken} {cohort.taken === 1 ? "place is" : "places are"} booked on this cohort. Cancelling doesn&apos;t tell those learners or refund them yet: let them know, and contact us about their refunds.</p>
           )}
           <div className="rt-field">
             <label htmlFor="rt-coh-cancel-why">Reason<Req /></label>
@@ -648,7 +655,9 @@ export const datedOf = (c, { open = false } = {}) => waysOf(c, { open }).filter(
 // stays, so a course picked from it can still be changed.
 export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = null, mode = "", cohort = null, onSaved, onAnother }) {
   const links = useWorkspaceLinks();
-  const { organisationId, can } = useProviderAccess();
+  const { organisationId, can, staff, status } = useProviderAccess();
+  // a provider our team hasn't approved yet saves its dates with bookings off (turned on once it is approved; the API does the same)
+  const waiting = !staff && awaitingApproval(status);
   // a date's prices and the venues are the provider's own (ReadTraining staff see them as they are)
   const prices = can("provider.pricing.edit");
   const addVenues = can("provider.venues.edit");
@@ -822,7 +831,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
       details: f.details.trim() || null,
       tutorUserId: f.tutorUserId || null,
       colour: f.colour || null,
-      bookable: cohort ? cohort.bookable : true,
+      bookable: cohort ? cohort.bookable : !waiting,
       // "Save anyway": the provider has seen that another course is at the venue then
       ...(method === "classroom" && venueNote ? { sharedVenue: true } : {}),
     };
@@ -842,13 +851,13 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
         setVenueAdded("");
         // the form stays open, so the confirmation shows in it (the page's message is behind the form)
         setSavedNote(`Cohort saved${first ? ` (starting ${new Date(`${first}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })})` : ""}. Pick the dates for the next one.`);
-        onAnother?.(id, { method, startsOn: values.sessions[0]?.date });
+        onAnother?.(id, { method, startsOn: values.sessions[0]?.date, bookable: values.bookable });
         requestAnimationFrame(() => formRef.current?.firstElementChild?.scrollIntoView({ block: "start" }));
         return;
       }
       setStart(JSON.stringify(f)); // saved, so closing or leaving doesn't ask
       // what was saved, so a page counting dates (the course editor) can count it at once, before it loads again
-      onSaved?.(id, { method, startsOn: values.sessions[0]?.date });
+      onSaved?.(id, { method, startsOn: values.sessions[0]?.date, bookable: values.bookable });
     } catch (error) {
       const { fields, general } = errorsFrom(error);
       if (fields.sharedVenue) {
@@ -893,6 +902,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
       {ready && (
         <form className="rt-q__form rt-pws-coh__form" onSubmit={save} noValidate ref={formRef}>
           {savedNote && <p className="rt-acc__notice -ok" role="status">{savedNote}</p>}
+          {waiting && !cohort && <p className="rt-acc__notice" role="status"><b>{pw.notApproved.note}</b> {pw.notApproved.bookings}</p>}
           {askMode && (
             <fieldset className="rt-field rt-pws-ce__ways" aria-describedby={errors.method ? "rt-cf-mode-e" : undefined}>
               <legend>Learning option</legend>
@@ -926,7 +936,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
           {booked > 0 ? (
             <section className="rt-pws-coh__booked" aria-labelledby="rt-cf-slots-h">
               <h3 className="rt-pws-coh__h3" id="rt-cf-slots-h">Dates</h3>
-              <p className="rt-acc__notice">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, cancel this cohort and create a new one.</p>
+              <p className="rt-acc__notice" role="status">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, cancel this cohort and create a new one.</p>
               <ol className="rt-pws-coh__bookedlist">
                 {ordered.map(({ s }) => <li key={s.date}><b>{daySpan(s)}</b> {s.from} to {s.to}</li>)}
               </ol>

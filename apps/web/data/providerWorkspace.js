@@ -26,10 +26,10 @@ export const pw = {
   // the provider account's status: one line at the top of every workspace page (the status bar), with at most one action. The
   // work itself (the team's message, the changes, sending it back) is on the Account review page (/provider/review).
   accountStatus: {
-    pending: { tone: "info", title: "Your account is being reviewed", text: "We'll email you when our team has decided. Meanwhile, complete your public profile and cancellation and refund policy; you can add courses once you're approved.", action: { label: "View review", href: "/provider/review" } },
+    pending: { tone: "info", title: "Your account is being reviewed", text: "We'll email you when our team has decided. Meanwhile, complete your public profile and cancellation and refund policy, and start your courses, dates, venues and price plans: they stay private until you're approved.", action: { label: "View review", href: "/provider/review" } },
     changes_requested: { tone: "warning", title: "A few changes are needed before we approve you", text: "Our team has asked for some changes to your account.", action: { label: "Review changes", href: "/provider/review" } },
     suspended: { tone: "critical", title: "Your account is suspended", text: "Your courses can't be booked and you can't make changes.", action: { label: "See why", href: "/provider/review" } },
-    approved: { tone: "success", title: "Your account is approved", text: "Learners find you on ReadTraining once you have a live course. Send your courses for approval when they're ready.", action: { label: "Your courses", href: "/provider/courses" } },
+    approved: { tone: "success", title: "Your account is approved", text: "Learners find you on ReadTraining once you have a live course. Turn bookings on for your dates and send your courses for approval when they're ready.", action: { label: "Your courses", href: "/provider/courses" } },
     reinstated: { tone: "success", title: "Your account is active again", text: "Everything works as before." },
     hide: "Hide this message",
   },
@@ -81,8 +81,16 @@ export const pw = {
   },
 
   // the dashboard's "getting started" list until every step is done (checklist, our design)
-  // a provider our team hasn't approved yet: it completes its application first (the API refuses the rest until then)
-  notApproved: { title: "Your account is waiting for approval", text: "Until our team approves it, you can complete your profile and send your account for review. You can add courses, dates, venues and price plans once it is approved.", action: { label: "Your account review", href: "/provider/review" } },
+  // a provider our team hasn't approved yet: it builds private drafts while it waits (DraftsPrivateNote, providerParts.jsx: one
+  // note on every page where drafts are made); sending a course for approval and a date's bookings wait for the approval (the API
+  // refuses them with the same reasons)
+  notApproved: {
+    note: "Drafts stay private until your account is approved.",
+    text: "Build your courses, dates, venues and price plans now: learners see none of it yet. Once our team approves your account, you send courses for approval and turn bookings on.",
+    action: { label: "Your account review", href: "/provider/review" },
+    send: "Your account is waiting for our team's approval, so courses can't be sent for approval yet. Drafts stay private until your account is approved: send this course once it is.",
+    bookings: "Bookings can be turned on once your account is approved.",
+  },
 
   checklist: {
     title: "Get set up to sell on ReadTraining",
@@ -91,8 +99,8 @@ export const pw = {
       approved: { title: "Get approved by our team", text: { pending: "We're checking your details and will email you.", changes_requested: "Our team has asked for a few changes.", active: "Your account is approved." }, action: { label: "Review changes", href: "/provider/review" } },
       profile: { title: "Complete your public profile", text: "A headline, a short biography and your logo.", action: { label: "Edit profile", href: "/provider/settings?tab=info" } },
       policy: { title: "Add your cancellation and refund policy", text: "Learners read it before they book.", action: { label: "Add policy", href: "/provider/settings?tab=terms" } },
-      course: { title: "Create your first course", text: { pending: "You can add your courses once our team approves your account.", changes_requested: "You can add your courses once our team approves your account.", active: "Describe it, add its dates and send it to us for approval." }, action: { label: "New course", href: "/provider/courses?newcourse=1" } },
-      date: { title: "Publish your first date", text: { pending: "Once your account is approved: when and where each course runs.", changes_requested: "Once your account is approved: when and where each course runs.", active: "Add a date taking bookings to a course: once our team approves the course, learners can book it. A self-paced course needs no dates." }, action: { label: "Create cohort", href: "/provider/cohorts?new=1" } },
+      course: { title: "Create your first course", text: { pending: "Start it as a draft now: it stays private, and you send it to us for approval once your account is approved.", changes_requested: "Start it as a draft now: it stays private, and you send it to us for approval once your account is approved.", active: "Describe it, add its dates and send it to us for approval." }, action: { label: "New course", href: "/provider/courses?newcourse=1" } },
+      date: { title: "Publish your first date", text: { pending: "Add when and where each course runs now; its bookings go on once your account is approved.", changes_requested: "Add when and where each course runs now; its bookings go on once your account is approved.", active: "Add a date taking bookings to a course: once our team approves the course, learners can book it. A self-paced course needs no dates." }, action: { label: "Create cohort", href: "/provider/cohorts?new=1" } },
       payouts: { title: "Set up payouts", text: "Connect your payout account to get paid." },
     },
   },

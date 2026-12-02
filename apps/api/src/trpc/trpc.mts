@@ -2,7 +2,7 @@ import { TRPCError, initTRPC } from '@trpc/server'
 import superjson from 'superjson'
 import { ZodError, z } from 'zod'
 
-import { can, waitsForApproval } from '@readtraining/permissions'
+import { awaitingApproval, can, waitsForApproval } from '@readtraining/permissions'
 import type { Action, AdminAction, BusinessAction, ProviderAction } from '@readtraining/permissions'
 
 import { logDenied, staffScope } from '../lib/activity.mjs'
@@ -124,7 +124,19 @@ export async function notForStaff(ctx: { db: TRPCContext['db']; ip: string | nul
  * membership in that organisation. Rules that need more (own cohorts, team changes, amounts) call `can()` again in the
  * procedure with the full target.
  */
-const NOT_APPROVED_YET = 'Your provider account is waiting for our team’s approval. Until then you can complete your profile and send it for review; you can add courses, dates, venues and price plans once it is approved.'
+const NOT_APPROVED_YET = 'Your provider account is waiting for our team’s approval. Until then you can complete your profile and build your courses, dates, venues and price plans as private drafts; this opens once it is approved.'
+
+/**
+ * What a provider our team hasn't approved yet can't do although its role may (it builds private drafts while it waits): send a
+ * course for approval, or turn a date's bookings on. Refused with the reason, and logged as refused.
+ */
+export async function notBeforeApproval(ctx: { db: TRPCContext['db']; ip: string | null; user: { id: string }; actor: { memberships: { organisationId: string; status: string; organisationStatus: string }[] } }, action: Action, organisationId: string, path: string, message: string) {
+  const m = ctx.actor.memberships.find((x) => x.organisationId === organisationId && x.status === 'active')
+  if (!m || !awaitingApproval(m.organisationStatus)) return
+  await refuse(ctx, action, organisationId, path).catch(() => {
+    throw new TRPCError({ code: 'FORBIDDEN', message })
+  })
+}
 
 export const orgProcedure = (action: ProviderAction | BusinessAction) =>
   protectedProcedure.input(z.object({ organisationId: z.string().uuid() })).use(async ({ ctx, input, path, type, next }) => {

@@ -174,7 +174,7 @@ export function LegalForm({ contentKey, doc, value, canEdit }) {
           <span>{c.draft}</span>
         </label>
         <p className="rt-acc__note" id="rt-adm-lg-draft-hint">{c.draftHint}</p>
-        {hasBrackets && <p className="rt-acc__notice rt-adm-mt">{c.bracketNote}</p>}
+        {hasBrackets && <p className="rt-acc__notice rt-adm-mt" role="status">{c.bracketNote}</p>}
       </section>
 
       {sections.map((s, i) => (
