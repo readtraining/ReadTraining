@@ -57,9 +57,10 @@ const offSale = (k) => OFF_SALE[k.courseStatus] || null;
 // (the course isn't on sale, its learning option has stopped taking bookings, or its own bookings are off) is plain text under it,
 // so a row never carries several coloured badges (one badge per cell, the reasons as text)
 // a cancelled or finished date has no reason under it: nobody books those, so "Course in review" there would only confuse
-export const whyNotOnSale = (k) => (k.cancelledAt || k.endsOn < todayIso() ? "" : [offSale(k), k.optionClosed ? "Bookings stopped" : !k.bookable ? "Bookings off" : null].filter(Boolean).join(" · "));
-export function CohortStatus({ k, status }) {
-  const why = whyNotOnSale(k);
+// `bookings: false` leaves out bookings off or stopped (a cohort's page shows them in its own Bookings switch)
+export const whyNotOnSale = (k, { bookings = true } = {}) => (k.cancelledAt || k.endsOn < todayIso() ? "" : [offSale(k), !bookings ? null : k.optionClosed ? "Bookings stopped" : !k.bookable ? "Bookings off" : null].filter(Boolean).join(" · "));
+export function CohortStatus({ k, status, bookings = true }) {
+  const why = whyNotOnSale(k, { bookings });
   return (
     <span className="rt-pws-coh__status">
       <Pill tone={COHORT_TONE[status]}>{COHORT_STATUSES[status]}</Pill>
@@ -83,7 +84,7 @@ export const tutorOptions = (tutors, k) => [
 ];
 const PER_PAGE = 10;
 const monthShortFmt = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
-const monthShort = (iso) => monthShortFmt.format(new Date(`${iso}T00:00:00Z`));
+export const monthShort = (iso) => monthShortFmt.format(new Date(`${iso}T00:00:00Z`));
 
 // ---- dates (ISO days, worked out in UTC so they never shift with the clock) ---------------------------------------------------
 
@@ -490,11 +491,12 @@ export function CohortCell({ k, forCourse = false }) {
 }
 
 // booked out of max, as the admin's seat bar
-export function Seats({ booked, max }) {
+// `long`: "3 of 50 booked" (a cohort's page) rather than "3/50" (lists)
+export function Seats({ booked, max, long = false }) {
   const pct = max ? Math.min(100, Math.round((booked / max) * 100)) : 0;
   return (
     <div className="rt-adm-seats" role="img" aria-label={`${booked} of ${max} places booked`}>
-      <span className="rt-adm-seats__n">{booked}/{max}</span>
+      <span className="rt-adm-seats__n">{long ? `${booked} of ${max} booked` : `${booked}/${max}`}</span>
       <span className="rt-adm-seats__bar"><span className={pct >= 90 ? "-full" : undefined} style={{ width: `${pct}%` }}></span></span>
     </div>
   );
