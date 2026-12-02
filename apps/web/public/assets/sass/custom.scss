@@ -6543,6 +6543,8 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-coh__details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 0; }
 /* the right-hand column keeps its distance by padding, not a gap, so each row's line runs straight across the card */
 .rt-pws-coh__details > div:nth-child(even) { padding-left: 32px; }
+/* a fact left alone in the last row (three of them: no cohort structure) takes the whole row, so its line runs across the card */
+.rt-pws-coh__details > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 /* each label level with the first line of its value (a two-line value hangs below it), the same space above and below every
    row, and lines only between rows: none under the card's heading */
 .rt-pws-coh__details > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 14px 0; border-top: 1px solid var(--rt-c-line); }

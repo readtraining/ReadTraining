@@ -103,7 +103,8 @@ export default function ProviderCohortDetail({ cohortId }) {
   const count = k.sessions.length;
   // where each session stands while the cohort runs: Completed and In progress in the cohorts' own words and colours, and Next
   // (the next one to start) as a small brand word, so it never looks like Completed; a cancelled or finished cohort has none
-  const marking = status === "progress" || status === "upcoming";
+  // (and a cohort of one session has none: its status already says it)
+  const marking = count > 1 && (status === "progress" || status === "upcoming");
   const nextAt = k.sessions.findIndex((s) => s.date > today);
   const stateOf = (s, i) => (!marking ? "" : (s.end || s.date) < today ? "done" : s.date <= today ? "now" : i === nextAt ? "next" : "");
   const STATE = { done: [COHORT_TONE.completed, COHORT_STATUSES.completed], now: [COHORT_TONE.progress, COHORT_STATUSES.progress] };
