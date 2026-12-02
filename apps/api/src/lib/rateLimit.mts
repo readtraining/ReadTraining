@@ -21,6 +21,8 @@ export const LIMITS = {
   closure: { requests: 5, window: '1 h', message: 'Too many requests in a short time. Please wait and try again later.' },
   setPassword: { requests: 5, window: '1 h', message: 'Too many tries in a short time. Please wait and try again later.' },
   plans: { requests: 30, window: '1 h', message: 'Too many new price plans in a short time. Please wait and try again later.' },
+  // coupon codes that don't exist, per connection (checkout.quote): stops someone trying codes until one works
+  couponTries: { requests: 20, window: '10 m', message: 'Too many tries. Please wait a few minutes and try again.' },
 } as const satisfies Record<string, { requests: number; window: Window; message: string }>
 export type LimitName = keyof typeof LIMITS
 
@@ -61,6 +63,23 @@ const inMemory = (name: LimitName, key: string, cost: number) => {
   }
   w.count += cost
   return w.count <= LIMITS[name].requests
+}
+
+/** True while `key` is still under `name`'s limit, without counting a use (for a limit counted only on failures, such as wrong
+ *  coupon codes: once it is reached, every attempt is refused, a right one too, so guessing gains nothing). */
+export async function underLimit(name: LimitName, key: string | null | undefined): Promise<boolean> {
+  const k = key || 'unknown'
+  const inMemoryLeft = () => {
+    const w = memory.get(`${name}:${k}`)
+    return !w || w.ends <= Date.now() || w.count < LIMITS[name].requests
+  }
+  if (!redis) return inMemoryLeft()
+  try {
+    return (await upstash(name).getRemaining(k)).remaining > 0
+  } catch (e) {
+    console.error(`rate limit ${name}: counter unavailable, counting in memory (${e instanceof Error ? e.message.split('\n')[0] : 'error'})`)
+    return inMemoryLeft()
+  }
 }
 
 /** True when `key` (an IP address or a user id) may go ahead under `name`, counting `cost` uses (the calls in one batched API
