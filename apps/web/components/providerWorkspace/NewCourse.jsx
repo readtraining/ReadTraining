@@ -13,7 +13,7 @@ import { useFromLink } from "@/lib/backLink";
 import { errorText } from "@/lib/useMe";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { CardChoice, KeepWidth, Loading, WayCards } from "./providerParts";
+import { CardChoice, DraftsPrivateNote, KeepWidth, Loading, WayCards } from "./providerParts";
 import { useTaxonomy } from "@/lib/taxonomyContext";
 import { categoryName, categoryOptions, getTaxonomy, methodName, pagesForSubject, subcategoryName, subcategoryOptions, topicOptions } from "@/lib/taxonomy";
 import { LEARNING_OPTIONS } from "@/lib/courseModes";
@@ -190,8 +190,7 @@ function NewCourseForm({ onCancel, onDirty }) {
   const busy = create.isPending || create.isSuccess;
   const Err = ({ k }) => (errors[k] ? <p className="rt-q__err" id={`rt-pws-nc-${k}-e`}><span className="rt-sr">Error: </span>{errors[k]}</p> : null);
 
-  // not approved yet: courses come after our team's approval (the API refuses them too); otherwise it's the person's role
-  if (status === "pending" || status === "changes_requested") return <EmptyState title={pw.notApproved.title} text={pw.notApproved.text} action={pw.notApproved.action} />;
+  // not approved yet: the course is made as a private draft (the note at the top says so); otherwise it's the person's role
   if (status === "suspended") return <EmptyState title={pw.accountStatus.suspended.title} text={pw.accountStatus.suspended.text} action={pw.accountStatus.suspended.action} />;
   if (!can("provider.courses.edit")) return <ErrorState title="You can't create courses" text="Ask the owner or an admin of your provider account to give you the Course editor role." />;
   // the categories come from the catalogue list; without it a course can't be filed
@@ -199,6 +198,7 @@ function NewCourseForm({ onCancel, onDirty }) {
 
   return (
     <form className="rt-q__form rt-pws-nc" onSubmit={save} noValidate ref={ref}>
+      <DraftsPrivateNote short />
       {/* the course: its name and the subject it is filed under */}
       <div className="rt-pws-nc__group">
         <div className="rt-field">

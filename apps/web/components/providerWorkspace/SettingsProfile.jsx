@@ -14,7 +14,7 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import { Empty, Pill, RowMenu, Search } from "./providerParts";
 import { Confirm, Counter, Field, FormatBox, aria, isUrlOn } from "./settingsForm";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
-import { acceptFor, hintFor, prepareImage, whenLoaded } from "@/lib/images";
+import { acceptFor, prepareImage, whenLoaded } from "@/lib/images";
 import { ErrorState } from "@/components/states/States";
 import { Loading } from "./providerParts";
 import { HeaderAction } from "@/components/admin/adminParts";
@@ -44,7 +44,8 @@ const SOCIAL = [
   { key: "youtube", label: "YouTube", hosts: ["youtube.com"], example: "https://www.youtube.com/@yourchannel" },
 ];
 
-// Provider information: the logo (saved as soon as it is chosen) above the name, headline, biography, town and social links
+// Provider information: the logo as one compact row (saved as soon as it is chosen), then the card with the name, headline,
+// biography, town and social links (saved with Save)
 export function InfoTab({ say }) {
   return (
     <WithProfile>
@@ -120,7 +121,7 @@ function InfoForm({ profile, say }) {
         </Field>
       </div>
       <Field required id="rt-set-bio" label="Biography" hint="Who you are, where you train and what makes your courses good. Bold words and bullet points show formatted on your public profile." error={errors.bio} count={<Counter value={f.bio} max={5000} />}>
-        <FormatBox {...aria("rt-set-bio", errors.bio, true)} label="the biography" rows={6} maxLength={5000} autoComplete="off" value={f.bio} onChange={(bio) => { setF((x) => ({ ...x, bio })); setErrors((x) => ({ ...x, bio: "" })); }} disabled={locked} />
+        <FormatBox {...aria("rt-set-bio", errors.bio, true)} label="the biography" rows={4} maxLength={5000} autoComplete="off" value={f.bio} onChange={(bio) => { setF((x) => ({ ...x, bio })); setErrors((x) => ({ ...x, bio: "" })); }} disabled={locked} />
       </Field>
       <Field id="rt-set-city" label="Town or city" hint="Where you are based, shown on your public profile." error={errors.city}>
         <input {...aria("rt-set-city", errors.city, true)} type="text" maxLength={60} autoComplete="address-level2" value={f.city} onChange={set("city")} disabled={locked} className="rt-pws-set__short" />
@@ -178,10 +179,12 @@ function LogoForm({ profile, say }) {
   const fileRef = useRef(null);
   const locked = !can("provider.profile.edit");
 
-  const pick = async (e) => {
+  const pick = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) upload(file);
+  };
+  const upload = async (file) => {
     setError("");
     let picture;
     try {
@@ -219,30 +222,51 @@ function LogoForm({ profile, say }) {
     });
   };
 
+  // a picture dragged onto the section uploads like one chosen with the button (not while one is uploading, or for a role that
+  // can't change it); `over` shows the drop target
+  const [over, setOver] = useState(false);
+  const canDrop = !locked && !busy;
+  const dropProps = canDrop ? {
+    onDragOver: (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setOver(true); } },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => { e.preventDefault(); setOver(false); const file = e.dataTransfer.files?.[0]; if (file) upload(file); },
+  } : {};
+  const uploading = busy && !removeLogo.isPending;
+  const initials = profile.name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const choose = () => fileRef.current?.click();
+
   return (
-    // "Logo" is the group's title, not a label for the hidden file picker (a label there opened the picker when its word was clicked);
-    // the Upload / Change logo button opens it
-    <div className="rt-acc__card rt-q__form rt-pws-set__form" role="group" aria-labelledby="rt-set-logo-t" aria-busy={busy || undefined}>
-      <div className="rt-field">
-        <span id="rt-set-logo-t">Logo</span>
+    // one compact row: the logo (or the initials), "Logo" with what to upload, then Remove and Upload logo on the right. "Logo" is
+    // the group's title, not a label for the hidden file picker (a label there opened the picker when its word was clicked); the
+    // Upload / Replace button opens it, and so do a click on the box and a picture dropped on the row
+    <div className={`rt-acc__card rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-describedby="rt-set-logo-h" aria-busy={busy || undefined} {...dropProps}>
+      <div className="rt-pws-logo__row">
+        {/* the box is a second way in for a mouse (the button is the keyboard's): a click opens the picker */}
+        <div className={`rt-pws-logo__preview${logoUrl ? " has-logo" : ""}${!locked && !busy ? " is-clickable" : ""}`} onClick={!locked && !busy ? choose : undefined} aria-hidden="true">
+          {logoUrl ? <img src={logoUrl} alt="" width={48} height={48} /> : <span className="rt-pws-logo__initials">{initials}</span>}
+          {uploading && <span className="rt-pws-logo__busy"><span className="rt-pws-logo__spinner"></span></span>}
+        </div>
+        {logoUrl && <span className="rt-sr">Your current logo is shown.</span>}
+        <div className="rt-pws-logo__text">
+          <p className="rt-pws-logo__title" id="rt-set-logo-t">Logo</p>
+          <p className="rt-pws-logo__hint" id="rt-set-logo-h">Square image, at least 200 × 200 px. PNG, JPG or WebP, up to 15 MB.</p>
+        </div>
+        <input ref={fileRef} id="rt-set-logo" type="file" accept={acceptFor("logo")} className="rt-sr" tabIndex={-1} aria-hidden="true" onChange={pick} />
+        {!locked && (
+          <div className="rt-pws-logo__actions">
+            {/* not while a new logo is uploading */}
+            {logoUrl && !uploading && (
+              <button type="button" className="rt-pws-logo__remove" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined}>
+                {removeLogo.isPending ? "Removing…" : "Remove"}
+              </button>
+            )}
+            <button type="button" className="button -sm -purple-1 text-white rt-pws-logo__upload" onClick={choose} disabled={busy}>
+              {uploading ? "Uploading…" : logoUrl ? "Replace logo" : "Upload logo"}
+            </button>
+          </div>
+        )}
       </div>
       {error && <p className="rt-q__err" id="rt-set-logo-e" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
-      <div className="rt-pws-set__logo">
-        <span className="rt-pws-set__logobox">
-          {logoUrl ? <img src={logoUrl} alt="Your logo" width={96} height={96} /> : <span aria-hidden="true">{profile.name.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>}
-        </span>
-        <div className="rt-pws-set__logoside">
-          <input ref={fileRef} id="rt-set-logo" type="file" accept={acceptFor("logo")} className="rt-sr" tabIndex={-1} aria-hidden="true" onChange={pick} />
-          {!locked && (
-            <div className="rt-pws-set__actions">
-              <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => fileRef.current?.click()} disabled={busy}>{busy && !removeLogo.isPending ? "Uploading…" : logoUrl ? "Change logo" : "Upload logo"}</button>
-              {/* not while a new logo is uploading */}
-              {logoUrl && !(busy && !removeLogo.isPending) && <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined} aria-label={removeLogo.isPending ? "Removing logo" : "Remove logo"} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>}
-            </div>
-          )}
-          {!locked && <p className="rt-field__hint">{hintFor("logo")}</p>}
-        </div>
-      </div>
       <Confirm danger open={asking} onClose={() => setAsking(false)} title="Remove your logo?" text="It comes off your public profile and course pages, and your initials show instead. You can upload a logo again at any time." confirmLabel="Remove logo" onConfirm={remove} />
     </div>
   );
@@ -297,10 +321,10 @@ function TermsForms({ profile, say }) {
   return (
     <form className="rt-acc__card rt-q__form rt-pws-set__form" onSubmit={submit} noValidate ref={formRef}>
       <Field required id="rt-set-policy" label="Cancellation and refund policy" hint="When learners can cancel or change dates, and what they get back. Learners see it on your course pages and profile: keep it short, and use Bold for headings and Bullet list for lists." error={errors.policy} count={<Counter value={policy} max={10000} />}>
-        <FormatBox {...aria("rt-set-policy", errors.policy, true)} label="the cancellation and refund policy" rows={9} maxLength={10000} autoComplete="off" value={policy} onChange={(v) => { setPolicy(v); if (errors.policy) setErrors({}); }} disabled={locked} />
+        <FormatBox {...aria("rt-set-policy", errors.policy, true)} label="the cancellation and refund policy" rows={4} maxLength={10000} autoComplete="off" value={policy} onChange={(v) => { setPolicy(v); if (errors.policy) setErrors({}); }} disabled={locked} />
       </Field>
       <Field id="rt-set-terms" label="Booking terms" hint="Your own terms for learners, if you have them. They sit alongside ReadTraining's booking terms." error={errors.terms} count={<Counter value={terms} max={20000} />}>
-        <FormatBox {...aria("rt-set-terms", errors.terms, true)} label="the booking terms" rows={9} maxLength={20000} autoComplete="off" value={terms} onChange={(v) => { setTerms(v); if (errors.terms) setErrors({}); }} disabled={locked} />
+        <FormatBox {...aria("rt-set-terms", errors.terms, true)} label="the booking terms" rows={4} maxLength={20000} autoComplete="off" value={terms} onChange={(v) => { setTerms(v); if (errors.terms) setErrors({}); }} disabled={locked} />
       </Field>
       {!locked && (
         <div className="rt-pws-set__foot">

@@ -91,11 +91,20 @@ export function useParam(key, fallback = "") {
 // A text box with Bold and Bullet list buttons (the biography, the cancellation policy, the booking terms): they add the marks
 // lib/richText.js reads (**bold**, lines starting "- "), shown formatted on the public pages (components/forms/FormattedText.jsx),
 // around what is selected, then put the selection back. `onChange(text)` gets the whole new text; the rest are <textarea> props
-// (id, rows, maxLength, aria…). `label`: what the toolbar formats, for screen readers ("the biography").
+// (id, rows, maxLength, aria…). `label`: what the toolbar formats, for screen readers ("the biography"). The box starts small (four
+// lines) and grows with what is typed, up to GROW_MOST, then scrolls.
 const NL = "\n";
+const GROW_MOST = 480; // px: the tallest the box grows before it scrolls
 export function FormatBox({ value, onChange, label, maxLength, disabled, ...props }) {
   const box = useRef(null);
   const selectAfter = useRef(null);
+  // the box's height follows its text (its CSS minimum keeps it at four lines when short)
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight + 2, GROW_MOST)}px`;
+  }, [value]);
   const format = (kind) => {
     const el = box.current;
     if (!el) return;
@@ -146,7 +155,7 @@ export function FormatBox({ value, onChange, label, maxLength, disabled, ...prop
         <button type="button" className="rt-pws-set__fmtbtn" onMouseDown={(e) => e.preventDefault()} onClick={() => format("bold")} disabled={disabled}><b aria-hidden="true">B</b> Bold</button>
         <button type="button" className="rt-pws-set__fmtbtn" onMouseDown={(e) => e.preventDefault()} onClick={() => format("list")} disabled={disabled}><i className="icon-list text-12" aria-hidden="true"></i> Bullet list</button>
       </div>
-      <TextArea {...props} ref={box} maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} />
+      <TextArea {...props} ref={box} className="rt-pws-set__grow" maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} />
     </>
   );
 }

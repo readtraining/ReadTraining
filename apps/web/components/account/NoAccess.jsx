@@ -29,7 +29,7 @@ export default async function NoAccess({ type, unavailable = false }) {
           <div className="container rt-na">
             <section className="rt-acc__card rt-acc__state" aria-labelledby="rt-na-h">
               <h2 className="rt-acc__h2" id="rt-na-h">{rejected ? c.heading.replace("{name}", rejected.name) : c.heading}</h2>
-              {rejected?.reason && <p className="rt-acc__notice"><strong>{c.reason}</strong> {rejected.reason}</p>}
+              {rejected?.reason && <p className="rt-acc__notice" role="status"><strong>{c.reason}</strong> {rejected.reason}</p>}
               <p className="rt-acc__note">{c.text}</p>
               <div className="rt-na__actions">
                 {c.cta && <Link href={c.cta.href} className="button -md -purple-1 text-white">{c.cta.label}</Link>}

@@ -174,7 +174,7 @@ export default function AdminLearner({ id }) {
             )}
             {can("suspend") && (
               <div>
-                {mine ? <p className="rt-acc__notice">{d.selfNote}</p> : l.admin ? <p className="rt-acc__notice">{d.adminNote}</p> : l.status === "blocked" ? (
+                {mine ? <p className="rt-acc__notice" role="status">{d.selfNote}</p> : l.admin ? <p className="rt-acc__notice" role="status">{d.adminNote}</p> : l.status === "blocked" ? (
                   <>
                     <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("unblock")}>{d.unblock}</button>
                   </>

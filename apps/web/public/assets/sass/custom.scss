@@ -572,6 +572,25 @@
   --rt-c-success-soft: #F0FDF4;            /* the one light green behind success text (badges, chips) */
   --rt-c-error: var(--color-red-3);        /* inline form errors */
 
+  /* alerts (ONE ALERT: .rt-acc__notice and .rt-pws-status): a card tinted in the tone's colour with a border of the same tint, a
+     rounded-square tile in the tone's colour with a white glyph of its own (i, tick, !, ×), and dark text. Each tile gives its
+     white glyph at least 3:1 and stands out at least 3:1 from its own tint; the text is over 17:1 on every tint. */
+  --rt-alert-info: var(--rt-c-brand);        /* 5.7:1 with white */
+  --rt-alert-info-bg: var(--rt-c-brand-soft);
+  --rt-alert-info-line: #DDD6FE;
+  --rt-alert-success: var(--rt-c-success);   /* 5.0:1 */
+  --rt-alert-success-bg: var(--rt-c-success-soft);
+  --rt-alert-success-line: #BBF7D0;
+  --rt-alert-warning: #D9730D;               /* amber-orange: 3.3:1 with white, 3.1:1 on its tint */
+  --rt-alert-warning-bg: #FFF7ED;
+  --rt-alert-warning-line: #FED7AA;
+  --rt-alert-critical: #DC2626;              /* 4.8:1 */
+  --rt-alert-critical-bg: #FEF2F2;
+  --rt-alert-critical-line: #FECACA;
+  --rt-alert-on: var(--rt-c-surface);        /* the glyph */
+  --rt-alert-tile: 22px;                   /* an inline note's tile (the status card's: 36px) */
+  --rt-alert-tile-lg: 36px;
+
   /* type: marketing pages use the home scale (--rt-h1-size 52px, --rt-h2-size 44px, above); app pages (account, business,
      admin, provider, dashboards) use this smaller step of the same scale */
   --rt-app-h1: clamp(28px, 3vw, 36px);     /* page title (as .rt-bk__h1) */
@@ -606,6 +625,26 @@
   --rt-seg-ink: #1E1B4B;                   /* the chosen option's text, and an option's on hover */
   --rt-seg-muted: #5B5876;                 /* the other options' text, and the hint under it (6.6:1 on white) */
   --rt-seg-shadow: 0 1px 3px rgba(30, 27, 75, 0.14); /* the chosen option, raised */
+
+  /* the spaces a login can be in (components/account/SpaceStatus.jsx), purple shades only and soft, as the menu's other icons: each
+     one's tile (a light tint), its icon on the tile in the space's own colour (3:1 or more on the tile), the tint of its status row
+     and the ink of its role line there (4.5:1 or more on the tint). The icon's shape and colour tell the spaces apart. */
+  --rt-space-admin: #ECEAF3;
+  --rt-space-admin-icon: #1B1340;
+  --rt-space-admin-tint: #F3F2F8;
+  --rt-space-admin-ink: #1B1340;
+  --rt-space-provider: #E9E6FB;
+  --rt-space-provider-icon: #3F2BC4;
+  --rt-space-provider-tint: #F2F0FD;
+  --rt-space-provider-ink: #3F2BC4;
+  --rt-space-business: #EEEBFD;
+  --rt-space-business-icon: #5443C9;
+  --rt-space-business-tint: #F5F3FE;
+  --rt-space-business-ink: #5443C9;
+  --rt-space-student: #EFEBFF;
+  --rt-space-student-icon: #5B3DF5;
+  --rt-space-student-tint: #F5F3FF;
+  --rt-space-student-ink: #5B3DF5;
 }
 /* end DESIGN TOKENS */
 
@@ -4175,9 +4214,26 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__photoactions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
 .rt-acc__linkbtn { padding: 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .rt-acc__linkbtn:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
-.rt-acc__notice { margin: 0; padding: 12px 14px; border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); font-size: var(--rt-text-sm); color: var(--rt-c-text); }
-.rt-acc__notice.-ok { background: var(--rt-c-success-soft); }
-.rt-acc__notice.-warn { border-left: 3px solid var(--color-orange-6); background: var(--color-orange-7); }
+/* ONE ALERT: every note and status card in the account pages, the provider workspace and the admin, tinted in its tone so it
+   stands apart from the page. The same anatomy in two
+   sizes: an inline note (.rt-acc__notice: a 22px tile, 14px text) and a status card (.rt-pws-status: a 36px tile, a bold title,
+   a line of text, an optional button on the right). Four tones, each with its own glyph so the meaning never rests on colour:
+   info (plain; i), success (-ok / -success; tick), warning (-warn / -warning; !), critical (-critical; ×). The text stays dark
+   whatever the tone. Passive notes carry role="status"; role="alert" is for an error shown after an action. The inline note's
+   tile is drawn here (::before, its glyph ::after), so every existing note gets it without new markup. */
+.rt-acc__notice, .rt-pws-status { --rt-alert-tone: var(--rt-alert-info); --rt-alert-bg: var(--rt-alert-info-bg); --rt-alert-border: var(--rt-alert-info-line); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M12 11v7M12 6.5v.01'/%3E%3C/svg%3E"); }
+:is(.rt-acc__notice.-ok, .rt-acc__notice.-success, .rt-pws-status.-success) { --rt-alert-tone: var(--rt-alert-success); --rt-alert-bg: var(--rt-alert-success-bg); --rt-alert-border: var(--rt-alert-success-line); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 12.5 4 4 9-9.5'/%3E%3C/svg%3E"); }
+:is(.rt-acc__notice.-warn, .rt-acc__notice.-warning, .rt-pws-status.-warning) { --rt-alert-tone: var(--rt-alert-warning); --rt-alert-bg: var(--rt-alert-warning-bg); --rt-alert-border: var(--rt-alert-warning-line); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M12 6v7M12 17.5v.01'/%3E%3C/svg%3E"); }
+:is(.rt-acc__notice.-critical, .rt-pws-status.-critical) { --rt-alert-tone: var(--rt-alert-critical); --rt-alert-bg: var(--rt-alert-critical-bg); --rt-alert-border: var(--rt-alert-critical-line); --rt-alert-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M7.5 7.5l9 9M16.5 7.5l-9 9'/%3E%3C/svg%3E"); }
+.rt-acc__notice { position: relative; margin: 0; padding: 12px 16px 12px calc(var(--rt-alert-tile) + 26px); border: 1px solid var(--rt-alert-border); border-radius: var(--rt-radius-control); background: var(--rt-alert-bg); font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-text); }
+.rt-acc__notice::before, .rt-acc__notice::after { content: ""; position: absolute; left: 14px; top: var(--rt-alert-top, 12px); width: var(--rt-alert-tile); height: var(--rt-alert-tile); }
+.rt-acc__notice::before { border-radius: 6px; background: var(--rt-alert-tone); }
+.rt-acc__notice::after { background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; }
+/* a form field straight after a note in a card keeps the room fields keep between them (a grid card's gap does that already) */
+.rt-acc__card:not(.rt-acc__form) > .rt-acc__notice + .rt-field { margin-top: 20px; }
+/* a link or text button inside a note's sentence reads as part of the line (its 44px box would open the line up) */
+.rt-acc__notice .rt-cd__link { min-height: 0; vertical-align: baseline; }
+@media (forced-colors: active) { .rt-acc__notice::before { border: 1px solid CanvasText; } .rt-acc__notice::after { background: CanvasText; } }
 /* Password: "sign in with Google again" before a first password can be set */
 .rt-acc__reauth { display: grid; justify-items: start; gap: 10px; }
 .rt-acc__reauth > p { margin: 0; }
@@ -5181,14 +5237,16 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
    page), as GOV.UK's notification banner and Polaris / Atlassian banners: an icon in the tone's colour, the title and one
    sentence ending in at most one action as a bold link and, for news shown once, a close button. The tones are the status
    system's (info blue, warning amber, critical red, success green). On a phone the close button sits in the corner. */
-.rt-pws-status { position: relative; display: flex; align-items: center; gap: 14px; margin: 0 0 20px; padding: 14px 16px; border-radius: var(--rt-radius-control); background: var(--rt-adm-info-bg); }
-.rt-pws-status.-warning { background: var(--color-orange-7); }
-.rt-pws-status.-critical { background: var(--color-red-2); }
-.rt-pws-status.-success { background: var(--rt-adm-success-bg); }
-.rt-pws-status__icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--rt-c-surface); color: var(--rt-adm-info); }
-.rt-pws-status.-warning .rt-pws-status__icon { color: var(--rt-adm-warning); }
-.rt-pws-status.-critical .rt-pws-status__icon { color: var(--rt-adm-danger); }
-.rt-pws-status.-success .rt-pws-status__icon { color: var(--rt-adm-success); }
+.rt-pws-status { position: relative; display: flex; align-items: center; gap: 14px; margin: 0 0 20px; padding: 14px 16px; border: 1px solid var(--rt-alert-border); border-radius: var(--rt-radius-control); background: var(--rt-alert-bg); }
+/* its tile: the tone's glyph (ONE ALERT), drawn on the empty span */
+.rt-pws-status__icon { flex: none; width: var(--rt-alert-tile-lg); height: var(--rt-alert-tile-lg); border-radius: var(--rt-radius-sm); background: var(--rt-alert-tone); }
+.rt-pws-status__icon::after { content: ""; display: block; width: 100%; height: 100%; background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 20px 20px no-repeat; mask: var(--rt-alert-glyph) center / 20px 20px no-repeat; }
+/* the payout banner (ProviderDashboard) keeps its own look, outside ONE ALERT: a light blue band with no border, and the payouts
+   icon on a round white tile */
+.rt-pws-status.-payout { border: 0; background: var(--rt-adm-info-bg); }
+.rt-pws-status.-payout .rt-pws-status__icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--rt-c-surface); color: var(--rt-adm-info); }
+.rt-pws-status.-payout .rt-pws-status__icon::after { content: none; }
+@media (forced-colors: active) { .rt-pws-status__icon { border: 1px solid CanvasText; } .rt-pws-status__icon::after { background: CanvasText; } }
 .rt-pws-status__body { flex: 1 1 auto; min-width: 0; }
 /* an admin editing a provider's work from the admin (StaffEdit): one slim line, whose work, Finish */
 .rt-pws-staff { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; margin: 0 0 16px; padding: 4px 4px 4px 14px; border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); font-size: var(--rt-text-sm); color: var(--rt-c-text); }
@@ -5208,9 +5266,11 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 @media (max-width: 575px) {
   .rt-pws-status { flex-wrap: wrap; align-items: flex-start; }
   .rt-pws-status:has(.rt-pws-status__close) { padding-right: 52px; }
-  .rt-pws-status__body { flex-basis: calc(100% - 46px); }
+  .rt-pws-status__body { flex-basis: calc(100% - var(--rt-alert-tile-lg) - 14px); }
   .rt-pws-status__close { position: absolute; top: 4px; right: 4px; margin: 0; }
-  .rt-pws-status > .button { margin-left: 46px; } /* the payout banner's button, under its words */
+  .rt-pws-status > .button { margin-left: calc(var(--rt-alert-tile-lg) + 14px); } /* the payout banner's button, under its words */
+  .rt-pws-status.-payout .rt-pws-status__body { flex-basis: calc(100% - 46px); }
+  .rt-pws-status.-payout > .button { margin-left: 46px; }
 }
 
 /* Account review (/provider/review, ProviderReview): the status and progress, our team's message, where each change is made,
@@ -6194,10 +6254,11 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
    (on: on the page) with where it shows under it, the editor's Edit and Remove icon buttons, and what it holds under the switch */
 .rt-pws-extras { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .rt-pws-extra { display: grid; gap: 4px; padding: 12px 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
-.rt-pws-extra__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.rt-pws-extra__head > .rt-pws-toggle { flex: 1 1 auto; min-width: 0; }
+.rt-pws-extra__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.rt-pws-extra__name { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); overflow-wrap: anywhere; }
+.rt-pws-extra__head > .button { flex: none; }
 .rt-pws-extra__actions { display: flex; flex: none; align-items: center; }
-.rt-pws-extra__body { padding-left: 52px; } /* under the switch's label: the track (40px) and its gap (12px) */
+.rt-pws-extra__form { margin: 4px 0; } /* a short section (main heading, trust strip) filled in inside its card */
 .rt-pws-extra__sum { margin: 0; font-size: var(--rt-text-sm); line-height: 1.45; color: var(--rt-c-text); overflow-wrap: anywhere; }
 .rt-pws-extra__links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 0; font-size: var(--rt-text-sm); }
 .rt-pws-extra__links .rt-pws-course-linkbtn { min-height: 24px; font-size: inherit; }
@@ -6205,9 +6266,6 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
    and inputs, its 44px icon buttons (arrows, Edit, the bin), the unit pop-up's titled groups (.rt-pws-course-repeat), and the price
    plan editor's table (.rt-pws-pkg__ftable) */
 .rt-pws-gx__label { margin: 0; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
-.rt-pws-gx__adds { display: flex; flex-wrap: wrap; gap: 8px; }
-.rt-pws-gx__table { min-width: 640px; }
-.rt-pws-pkg__ftable.rt-pws-gx__table :is(th, td) { padding: 8px; vertical-align: top; text-align: left; }
 .rt-pws-pkg__ftable .rt-q__err { margin: 0 0 4px; font-size: var(--rt-text-xs); }
 /* a text box in a table cell or row: the form's own input (.rt-field input), at the workspace's 44px */
 .rt-pws-gx__input { width: 100%; min-width: 0; height: 44px; margin: 0; padding: 0 14px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-soft); font-size: var(--rt-text-sm); color: var(--rt-c-text); }
@@ -6219,15 +6277,127 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-gx__toolcol { width: 1%; white-space: nowrap; }
 .rt-pws-gx__daycol { width: 28%; }
 .rt-pws-gx__pricecol { width: 36%; }
-.rt-pws-gx__tools { display: inline-flex; flex: none; }
-.rt-pws-gx__live { display: flex; align-items: center; min-height: 44px; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
-.rt-pws-gx__total td { background: var(--rt-c-soft); }
-.rt-pws-pkg__ftable.rt-pws-gx__table .rt-pws-gx__total td:first-child { padding: 18px 16px; font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
+.rt-pws-gx__live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; font-size: var(--rt-text-sm); color: var(--rt-c-text); font-variant-numeric: tabular-nums; }
 .rt-pws-gx__pair { display: grid; gap: 16px; }
 @media (min-width: 768px) { .rt-pws-gx__pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-pws-gx__pair > .rt-field { margin: 0; }
 /* a short box (two lines) is two lines tall, not the form's tall default */
 .rt-pws-gx .rt-field textarea[rows="2"] { min-height: 76px; max-height: 240px; field-sizing: content; }
+/* the optional section pop-ups' frame (CourseGuideEditor.jsx SectionSheet, GuideParts.jsx): a line under the title, a label row
+   with Optional (or *) and the count on the right (as New course's), the footer's "* Required" on the left */
+.rt-pws-gx__sheet.-compare .rt-dd__panel { width: 1080px; }
+.rt-pws-gx__labelrow { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rt-pws-gx__labelrow > label { margin: 0; font-size: 12px; font-weight: 600; color: var(--rt-c-text); }
+.rt-pws-gx__labelrow > .rt-pws-gx__label { font-size: 12px; }
+.rt-pws-gx__opt { margin-left: 6px; font-weight: 400; color: var(--rt-c-muted); }
+.rt-pws-gx__count { flex: none; font-size: var(--rt-text-xs); color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-pws-gx__foot .rt-pws-gx__legend { margin: 0 auto 0 0; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
+.rt-pws-gx__block { display: grid; gap: 6px; }
+.rt-pws-gx__block > .rt-field__hint { margin: 0; }
+/* a table or a list edited in place: one bordered grid, rows moved by their handles, "Add a row" its last row */
+.rt-pws-gx__grid { overflow-x: auto; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); }
+.rt-pws-gx__gtable { width: 100%; min-width: 560px; border-collapse: collapse; }
+.rt-pws-gx__gtable :is(th, td) { padding: 8px; border-bottom: 1px solid var(--rt-c-line); vertical-align: middle; text-align: left; }
+.rt-pws-gx__gtable thead th { background: var(--rt-c-soft); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-text); }
+.rt-pws-gx__gtable tbody tr:last-child td { border-bottom: 0; }
+.rt-pws-gx__gtable th .rt-pws-gx__input { background: var(--rt-c-surface); }
+.rt-pws-gx__gtable .rt-q__err { margin: 0 0 4px; font-size: var(--rt-text-xs); }
+.rt-pws-gx__gtable tr.is-dragging > td { background: var(--rt-c-brand-soft); }
+.rt-pws-gx__handlecol { width: 1%; padding-right: 0 !important; }
+.rt-pws-gx__gtable.-compare .rt-pws-gx__labelcol { width: 26%; min-width: 160px; }
+.rt-pws-gx__choicecol { min-width: 136px; }
+.rt-pws-gx__gtable .rt-pws-gx__input { padding: 0 10px; }
+.rt-pws-gx__handle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 44px; padding: 0; border: 0; border-radius: var(--rt-radius-sm); background: none; color: var(--rt-c-muted); cursor: grab; touch-action: none; }
+.rt-pws-gx__handle:hover { background: var(--rt-c-soft); color: var(--rt-c-text); }
+.is-dragging .rt-pws-gx__handle { cursor: grabbing; color: var(--rt-c-brand); }
+.rt-pws-gx__binsm { width: 32px; height: 32px; }
+.rt-pws-gx__addcol { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px dashed var(--rt-c-brand); border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); color: var(--rt-c-brand); cursor: pointer; }
+.rt-pws-gx__addcol:hover { background: var(--rt-c-brand-soft); }
+.rt-pws-gx__addline { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 16px; border: 1px dashed var(--rt-c-line); border-radius: var(--rt-radius-control); background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
+.rt-pws-gx__addline:hover:not(:disabled) { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); }
+.rt-pws-gx__addline:disabled { color: var(--rt-c-muted); cursor: not-allowed; }
+/* a comparison cell: Yes (green tick), No (grey cross), Choose (not set), or a box for a few words with a button back to Yes/No */
+.rt-pws-gx__chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--rt-radius-pill); font-size: var(--rt-text-sm); font-weight: 600; line-height: 1; cursor: pointer; }
+.rt-pws-gx__chip.-yes { border-color: color-mix(in srgb, var(--rt-c-success) 30%, transparent); background: var(--rt-c-success-soft); color: var(--rt-c-success); }
+.rt-pws-gx__chip.-no { border-color: var(--rt-c-line); background: var(--rt-c-soft); color: var(--rt-c-muted); }
+.rt-pws-gx__chip.-none { border: 1px dashed var(--color-border-strong); background: var(--rt-c-surface); font-weight: 500; color: var(--rt-c-muted); }
+.rt-pws-gx__chip:hover { border-color: var(--rt-c-brand); }
+.rt-q__err + .rt-pws-gx__chip { border-color: var(--rt-c-error); }
+.rt-pws-gx__words { position: relative; display: block; }
+.rt-pws-gx__gtable .rt-pws-gx__words > .rt-pws-gx__input { padding-right: 38px; }
+.rt-pws-gx__swap { position: absolute; top: 50%; right: 6px; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--rt-c-muted); cursor: pointer; transform: translateY(-50%); transition: background-color 0.15s ease, color 0.15s ease; }
+.rt-pws-gx__swap:hover, .rt-pws-gx__swap:focus-visible { background: var(--rt-c-brand-soft); color: var(--rt-c-brand); }
+/* the comparison pop-up's tabs: a segmented control in a bar under the head (Sheet's `bar`), its counts on the right; Edit is the
+   form at the pop-up's full width, Preview the table as it will read, in a white card on a grey stage */
+.rt-dd__bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 18px; border-bottom: 1px solid var(--cd-border); background: var(--cd-surface); }
+.rt-seg__opt[role="tab"][aria-selected="true"] { background: var(--rt-c-surface); color: var(--rt-seg-ink); box-shadow: var(--rt-seg-shadow); }
+.rt-pws-gx__tabs .rt-seg__opt { min-height: 36px; padding: 0 20px; }
+.rt-pws-gx__tabcount { margin: 0; font-size: var(--rt-text-xs); color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-pws-gx__panel { display: grid; gap: 20px; min-width: 0; }
+.rt-pws-gx__panel[hidden] { display: none; }
+.rt-pws-gx__labelrow > .rt-pws-gx__label { flex: none; }
+.rt-pws-gx__labelrow > .rt-pws-gx__labelhint { margin: 0; text-align: right; }
+@media (max-width: 575px) {
+  .rt-pws-gx__labelrow:has(> .rt-pws-gx__labelhint) { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .rt-pws-gx__labelrow > .rt-pws-gx__labelhint { text-align: left; }
+}
+.rt-pws-gx__stage { min-width: 0; margin: -18px -18px 0; padding: 32px 18px; background: var(--rt-c-soft); }
+.rt-pws-gx__stage:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: -2px; }
+.rt-pws-gx__pcard { box-sizing: border-box; max-width: 860px; margin: 0 auto; padding: 32px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); }
+@media (max-width: 575px) { .rt-pws-gx__pcard { padding: 20px; } }
+.rt-pws-gx__ptitle { margin: 0 0 8px; font-size: 26px; line-height: 34px; font-weight: 700; color: var(--rt-c-text); overflow-wrap: anywhere; }
+.rt-pws-gx__pintro { margin: 0 0 20px; font-size: 15px; line-height: 22px; color: var(--rt-c-muted); overflow-wrap: anywhere; }
+.rt-pws-gx__pscroll { overflow-x: auto; }
+.rt-pws-gx__ptable { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--rt-c-line); border-radius: 12px; overflow: hidden; font-size: 15px; line-height: 22px; color: var(--rt-c-text); }
+.rt-pws-gx__ptable :is(th, td) { padding: 14px 16px; text-align: center; vertical-align: middle; overflow-wrap: break-word; }
+.rt-pws-gx__ptable :is(th, td):first-child { min-width: 140px; text-align: left; }
+.rt-pws-gx__ptable thead th { background: var(--rt-c-brand-soft); font-weight: 700; }
+.rt-pws-gx__ptable tbody th { font-weight: 500; }
+.rt-pws-gx__ptable tbody > tr > * { border-top: 1px solid var(--rt-c-line); }
+.rt-pws-gx__ptable tbody > tr:nth-child(even) > * { background: var(--rt-c-soft); }
+.rt-pws-gx__yn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; vertical-align: middle; font-size: 11px; }
+.rt-pws-gx__yn.-yes { background: var(--rt-c-success); color: var(--rt-c-surface); }
+.rt-pws-gx__yn.-no { background: color-mix(in srgb, var(--rt-c-muted) 16%, var(--rt-c-surface)); color: var(--rt-c-muted); }
+.rt-pws-gx__pnote { margin: 16px 0 0; font-size: 14px; line-height: 21px; color: var(--rt-c-muted); overflow-wrap: anywhere; }
+/* the wide pop-ups' head on a phone: the title and its line take the room, the close button stays beside them */
+.rt-pws-gx__sheet .rt-dd__head > .rt-dd__heading { flex: 1 1 0; min-width: 0; }
+@media (max-width: 767px) { .rt-pws-gx__sheet.rt-pws-pkg__sheet .rt-dd__head { flex-wrap: nowrap; align-items: flex-start; } }
+/* the cost table, invoice style: a live price's badge, the course row's padlock, prices lined up on the right, the total row */
+.rt-pws-gx__gtable.-costs { min-width: 460px; }
+.rt-pws-gx__badge { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: var(--rt-radius-pill); background: var(--rt-c-success-soft); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-success); white-space: nowrap; }
+.rt-pws-gx__locked { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--rt-c-muted); }
+.rt-pws-gx__input.-amount { text-align: right; font-variant-numeric: tabular-nums; }
+.rt-pws-gx__gtable tfoot .rt-pws-gx__total > * { padding: 16px; border-top: 2px solid var(--rt-c-text); background: var(--rt-c-brand-soft); font-size: var(--rt-text); font-weight: 700; color: var(--rt-c-text); font-variant-numeric: tabular-nums; }
+.rt-pws-gx__gtable tfoot .rt-pws-gx__total > td { text-align: right; }
+.rt-pws-gx__gtable tbody tr.rt-pws-gx__addrow td { border-bottom: 0; }
+.rt-pws-gx__quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.rt-pws-gx__pill { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px dashed var(--rt-c-brand); border-radius: var(--rt-radius-pill); background: var(--rt-c-surface); font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
+.rt-pws-gx__pill:hover { background: var(--rt-c-brand-soft); }
+/* the licence steps: one card each, moved by its handle */
+.rt-pws-gx__steps { display: grid; gap: 12px; }
+.rt-pws-gx__stephead { display: flex; align-items: center; gap: 4px; margin: -8px -8px -4px; }
+.rt-pws-gx__stepname { flex: 1 1 auto; font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
+.rt-pws-gx__step.is-dragging { background: var(--rt-c-surface); box-shadow: var(--rt-shadow-raised); }
+/* What's included: the items under the box, in one bordered list, each with its handle, a green tick and remove */
+.rt-pws-gx__items { margin: 6px 0 0; padding: 0; list-style: none; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); }
+.rt-pws-gx__items > li { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 4px 4px 8px; border-bottom: 1px solid var(--rt-c-line); background: var(--rt-c-surface); }
+.rt-pws-gx__items > li:first-child { border-radius: var(--rt-radius-card) var(--rt-radius-card) 0 0; }
+.rt-pws-gx__items > li:last-child { border-bottom: 0; border-radius: 0 0 var(--rt-radius-card) var(--rt-radius-card); }
+.rt-pws-gx__items > li:only-child { border-radius: var(--rt-radius-card); }
+.rt-pws-gx__items > li.is-dragging { box-shadow: var(--rt-shadow-raised); }
+.rt-pws-gx__itemtick { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--rt-c-success-soft); color: var(--rt-c-success); }
+.rt-pws-gx__itemtext { flex: 1 1 auto; min-width: 0; font-size: var(--rt-text-sm); color: var(--rt-c-text); overflow-wrap: anywhere; }
+/* Careers' areas of work: the chips inside the box, the input after them */
+.rt-pws-gx__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-soft); cursor: text; }
+.rt-pws-gx__tags:focus-within { border-color: var(--rt-c-text); background: var(--rt-c-surface); }
+.rt-pws-gx__tags.is-invalid { border-color: var(--rt-c-error); }
+.rt-pws-gx__chips { display: contents; margin: 0; padding: 0; list-style: none; }
+.rt-pws-gx__tag { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: 30px; padding: 0 2px 0 12px; border-radius: var(--rt-radius-pill); background: var(--rt-c-brand-soft); font-size: var(--rt-text-sm); color: var(--rt-c-text); cursor: default; }
+.rt-pws-gx__tag > span { overflow-wrap: anywhere; }
+.rt-pws-gx__tag > button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--rt-c-muted); cursor: pointer; }
+.rt-pws-gx__tag > button:hover { background: var(--rt-c-surface); color: var(--rt-c-text); }
+.rt-field .rt-pws-gx__tags > input { flex: 1 1 140px; min-width: 120px; height: 30px; padding: 0 4px; border: 0; background: transparent; }
+.rt-field .rt-pws-gx__tags > input:focus { background: transparent; }
 /* the editor's syllabus and assessment introductions: two lines tall, growing as it's typed (in the admin's staff editor too) */
 .rt-field textarea.rt-pws-ce__line.rt-pws-ce__line { min-height: 76px; max-height: 240px; field-sizing: content; }
 /* the Review step: each step with its tick, what it still needs, and Change */
@@ -6541,6 +6711,8 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-coh__novenue p { flex: 1 1 200px; margin: 0; }
 .rt-pws-coh__novenue > button { flex: none; }
 .rt-pws-coh__novenue > :not(p, button) { flex: 1 1 100%; }
+/* its words sit centred beside the Add a venue button: the alert's tile lines up with them (on a phone the button goes under) */
+@media (min-width: 576px) { .rt-pws-coh__novenue { --rt-alert-top: 19px; } }
 .rt-pws-coh__added { margin: 0; color: var(--rt-c-success); font-weight: 600; }
 .rt-pws-venueform { padding: 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
 .rt-pws-venueform__actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -6897,6 +7069,8 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__fmt { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .rt-pws-set__fmtbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-text); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
 .rt-pws-set__fmtbtn:disabled { opacity: 0.6; cursor: not-allowed; }
+/* the biography, cancellation policy and booking terms boxes start at four lines and grow with their text (FormatBox) */
+.rt-pws-set__form .rt-field textarea.rt-pws-set__grow { min-height: 104px; max-height: 480px; resize: vertical; }
 @media (hover: hover) and (pointer: fine) { .rt-pws-set__fmtbtn:not(:disabled):hover { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); } }
 .rt-pws-prof__body { margin: 0 0 16px; white-space: pre-line; font-size: var(--rt-text-sm); line-height: 1.7; color: var(--rt-c-text); }
 .rt-pws-prof__body:last-child { margin-bottom: 0; }
@@ -7039,7 +7213,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__grid.-rows { gap: 12px; }
 @media (min-width: 576px) {
   .rt-pws-set__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 16px; row-gap: 0; }
-  .rt-pws-set__row > label { grid-column: 1; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; min-height: var(--rt-pws-field-h, 52px); margin: 0; font-size: var(--rt-text-sm); }
+  .rt-pws-set__row > label { grid-column: 1; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; min-height: var(--rt-pws-field-h, 52px); margin: 0; font-size: 12px; font-weight: 600; }
   .rt-pws-set__row > :not(label) { grid-column: 2; }
 }
 @media (max-width: 575px) { .rt-pws-set__grid.-two { grid-template-columns: minmax(0, 1fr); } }
@@ -7052,6 +7226,10 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* a settings field's one-line hint sits close to its label and box (the inherited line height made each hint a tall row) */
 .rt-pws-set__form .rt-field > .rt-field__hint { margin-top: -2px; line-height: 1.5; }
 .rt-pws-set__count { align-self: flex-end; font-variant-numeric: tabular-nums; }
+/* provider Settings' boxes in the workspace's size (44px, as its pop-ups and the admin), not the public site's 52px, so they sit in
+   proportion with their 12px labels; the social links' names stay level with them (--rt-pws-field-h) */
+.rt-pws-set__form { --rt-pws-field-h: 44px; }
+.rt-pws-set__form .rt-field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select), .rt-pws-set__form .rt-field-dd .rt-cat-dd__trigger { height: var(--rt-pws-field-h); font-size: var(--rt-text-sm); }
 .rt-pws-set__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* New course pop-up (NewCourse.jsx): two groups divided by a line, what the course is (title; category and sub-category side by
    side from 576px; topic) and how learners get it (how it is taught, where they find it, Skill Saver); the title's character
@@ -7117,10 +7295,37 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__textbtn:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
 .rt-pws-set__start { justify-self: start; }
 /* logo */
-.rt-pws-set__logo { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
-.rt-pws-set__logobox { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 72px; height: 72px; overflow: hidden; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-brand-soft); font-size: var(--rt-app-h3); font-weight: 700; color: var(--rt-c-brand); }
-.rt-pws-set__logobox img { width: 100%; height: 100%; object-fit: contain; background: var(--rt-c-surface); }
-.rt-pws-set__logoside { display: grid; gap: 4px; }
+/* Settings › Provider information › Logo (SettingsProfile.jsx LogoForm): one compact row in its own card, as most settings pages do
+   it: the logo in a 48px box (white with a little room, or the initials on the brand tint), "Logo" and what to upload, then Remove
+   (when there is one) and Upload logo on the right, all centred on one line. The box opens the picker too; a picture dragged onto
+   the card outlines it; one uploading dims the box under a spinner. On a phone the buttons go under the words. */
+.rt-pws-logo { display: grid; gap: 10px; padding: 16px 20px; }
+.rt-pws-logo.is-over { outline: 2px dashed var(--rt-c-brand); outline-offset: -2px; background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
+.rt-pws-logo .rt-q__err { margin: 0; }
+.rt-pws-logo__row { display: flex; align-items: center; gap: 16px; }
+.rt-pws-logo__preview { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 48px; height: 48px; overflow: hidden; border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); }
+.rt-pws-logo__preview.has-logo { padding: 4px; border: 1px solid var(--rt-c-line); background: var(--rt-c-surface); }
+.rt-pws-logo__preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.rt-pws-logo__initials { font-size: var(--rt-text); font-weight: 700; color: var(--rt-c-brand); }
+.rt-pws-logo__preview.is-clickable { cursor: pointer; }
+.rt-pws-logo__busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.7); }
+.rt-pws-logo__spinner { width: 18px; height: 18px; border: 2px solid var(--rt-c-brand-soft); border-top-color: var(--rt-c-brand); border-radius: 50%; animation: rt-pws-logo-spin 0.8s linear infinite; }
+@keyframes rt-pws-logo-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rt-pws-logo__spinner { animation-duration: 2.4s; } }
+.rt-pws-logo__text { flex: 1 1 auto; min-width: 0; }
+.rt-pws-logo__title { margin: 0; font-size: var(--rt-text-sm); font-weight: 700; line-height: 1.4; color: var(--rt-c-text); }
+.rt-pws-logo__hint { margin: 2px 0 0; font-size: var(--rt-text-xs); line-height: 1.5; color: var(--rt-c-muted); }
+.rt-pws-logo__actions { display: flex; flex: none; align-items: center; gap: 16px; }
+.rt-pws-logo__upload { height: 40px; padding: 0 18px; }
+.rt-pws-logo__remove { min-height: 40px; padding: 0 4px; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-error); cursor: pointer; }
+.rt-pws-logo__remove:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.rt-pws-logo__remove:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
+.rt-pws-logo__remove:disabled { opacity: 0.6; cursor: not-allowed; }
+@media (max-width: 575px) {
+  .rt-pws-logo__row { flex-wrap: wrap; }
+  .rt-pws-logo__text { flex-basis: 0; } /* beside the logo; only the buttons go under */
+  .rt-pws-logo__actions { width: 100%; justify-content: flex-end; }
+}
 /* library rows */
 .rt-pws-set__title { margin: 0 0 4px; font-size: var(--rt-text); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
 .rt-pws-set__clamp { display: -webkit-box; margin: 0 0 6px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--rt-text-sm); line-height: 1.5; color: var(--rt-c-text); }
@@ -7321,8 +7526,9 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 @media (min-width: 992px) { :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__side { cursor: pointer; } }
 /* the page title is the app H1 (DESIGN-SYSTEM.md section 2) */
 .rt-pws .rt-adm__h1 { font-size: var(--rt-app-h1); }
-/* a hint written as a <span> lost to `.rt-field > span` (dark and bold): it gets the hint's own style back */
-:is(.rt-pws, body.rt-pws-open .rt-dd) .rt-field > .rt-field__hint { font-size: var(--rt-text-xs); font-weight: 400; color: var(--rt-c-muted); }
+/* a hint written as a <span> lost to `.rt-field > span` (dark and bold): it gets the hint's own style back, in the provider
+   workspace and the admin alike (the course editor's hints, on a shared page too) */
+:is(.rt-pws, .rt-adm, body.rt-pws-open .rt-dd) .rt-field > .rt-field__hint { font-size: var(--rt-text-xs); font-weight: 400; color: var(--rt-c-muted); }
 /* a plain <small> under a value (an email under a name, who and when under a note) is meta: the meta size, not the browser's 87.5% */
 .rt-pws dd > small:not([class]), .rt-pws li > p + small:not([class]) { display: block; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 /* a page's description doesn't end on one word alone */
@@ -8064,12 +8270,6 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, .rt-adm--platform .rt-datefield:not(.-compact) .rt-datefield__btn { height: 44px; }
 .rt-adm--platform .rt-adm-inline .button { height: 44px; } /* a Save next to a field matches the field */
 /* one notice in the admin: the same padding and radius, a left accent in its own colour and its icon (information, warning, done) */
-.rt-adm--platform .rt-acc__notice { position: relative; padding: 12px 16px 12px 44px; border-left: 3px solid var(--rt-c-brand); }
-.rt-adm--platform .rt-acc__notice::before { content: ""; position: absolute; left: 16px; top: 13px; width: 18px; height: 18px; background: var(--rt-c-brand); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 7.5v.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 7.5v.01'/%3E%3C/svg%3E") center / contain no-repeat; }
-.rt-adm--platform .rt-acc__notice.-warn { border-left-color: var(--color-orange-6); }
-.rt-adm--platform .rt-acc__notice.-warn::before { background: var(--color-orange-6); -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20z'/%3E%3Cpath d='M12 10v4M12 17v.01'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20z'/%3E%3Cpath d='M12 10v4M12 17v.01'/%3E%3C/svg%3E"); }
-.rt-adm--platform .rt-acc__notice.-ok { border-left-color: var(--rt-c-success); }
-.rt-adm--platform .rt-acc__notice.-ok::before { background: var(--rt-c-success); -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12 3 3 5-6'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12 3 3 5-6'/%3E%3C/svg%3E"); }
 /* a heading between two cards (Payouts: Payout runs) */
 .rt-adm--platform .rt-adm-sectionh { margin: 12px 0 0; }
 
@@ -8251,6 +8451,13 @@ html { scrollbar-gutter: stable; }
 .rt-adm-open .rt-tq-sheet .button.-md { height: 40px; padding: 0 16px; font-size: 14px; }
 .rt-adm-open .rt-tq-sheet .rt-field select, .rt-adm-open .rt-tq-sheet .rt-field input:not([type="checkbox"]):not([type="radio"]),
 .rt-adm-open .rt-tq-sheet .rt-field-dd .rt-cat-dd__trigger, .rt-adm-open .rt-tq-sheet .rt-datefield__btn { height: 44px; }
+/* the provider workspace's fields in the same size as the admin's: 44px on its pages (the course editor, venues, Team, Settings…)
+   and in its pop-ups (New course, a date, a venue, an invite…), in proportion with their 12px labels; the public site's and the
+   learner account's stay 52px. Checkboxes, radios, file pickers and a toolbar's compact filters keep their own size. */
+.rt-pws .rt-field select, .rt-pws .rt-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.rt-pws .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, .rt-pws .rt-datefield:not(.-compact) .rt-datefield__btn,
+body.rt-pws-open .rt-tq-sheet .rt-field select, body.rt-pws-open .rt-tq-sheet .rt-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, body.rt-pws-open .rt-tq-sheet .rt-datefield:not(.-compact) .rt-datefield__btn { height: 44px; }
 /* C4: a page's sections are an underline tab bar (the status filters stay pills); the provider workspace's too (a course's overview) */
 :is(.rt-adm--platform, .rt-pws) .rt-adm-sections { gap: 4px; border-bottom: 1px solid var(--rt-c-line); }
 :is(.rt-adm--platform, .rt-pws) .rt-adm-sections .rt-tr__filter { height: 40px; margin-bottom: -1px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--rt-c-muted); box-shadow: none; }
@@ -8323,3 +8530,79 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-adm-list__side { flex: 0 0 auto; flex-wrap: nowrap; }
 /* Dashboard grid: every card header is the height of its header link, so the titles in a row line up */
 .rt-adm--platform .rt-adm-dash .rt-acc__cardhead { min-height: 32px; }
+
+/* ---------- The space you are in (components/account/SpaceStatus.jsx): the status at the top of every avatar menu (the admin's,
+   the provider workspace's and the public header's) and the icon on each Switch account row. One colour and icon per space. */
+.rt-space-icon, .rt-space-status { --space: var(--rt-space-student); --space-icon: var(--rt-space-student-icon); --space-tint: var(--rt-space-student-tint); --space-ink: var(--rt-space-student-ink); }
+:is(.rt-space-icon, .rt-space-status).-admin { --space: var(--rt-space-admin); --space-icon: var(--rt-space-admin-icon); --space-tint: var(--rt-space-admin-tint); --space-ink: var(--rt-space-admin-ink); }
+:is(.rt-space-icon, .rt-space-status).-provider { --space: var(--rt-space-provider); --space-icon: var(--rt-space-provider-icon); --space-tint: var(--rt-space-provider-tint); --space-ink: var(--rt-space-provider-ink); }
+:is(.rt-space-icon, .rt-space-status).-business { --space: var(--rt-space-business); --space-icon: var(--rt-space-business-icon); --space-tint: var(--rt-space-business-tint); --space-ink: var(--rt-space-business-ink); }
+.rt-space-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: var(--space); color: var(--space-icon); }
+.rt-space-icon .rt-space-icon__svg { width: 14px; height: 14px; stroke-width: 2; }
+.rt-space-icon.-add { border: 1.5px dashed var(--color-border-strong); background: none; color: var(--rt-c-muted); }
+.rt-rowmenu__list :is(a, button) > .rt-space-icon { margin-right: 10px; }
+/* inside a menu's head the menus' own text rules (muted, block spans) mustn't reach the status's icon */
+.rt-space-status > .rt-space-icon { display: inline-flex !important; overflow: visible !important; background: var(--rt-c-surface); color: var(--space-icon) !important; }
+/* the status: one compact row on the space's tint (the current account), said once: the icon, the name (the whole width, so a
+   long provider name still reads) and, under it, your role there in the space's colour */
+.rt-space-icon.-md { width: 28px; height: 28px; border-radius: 8px; }
+.rt-space-icon.-md .rt-space-icon__svg { width: 16px; height: 16px; }
+.rt-space-status { display: flex !important; align-items: center; gap: 10px; min-width: 0; margin-top: 10px; padding: 7px 10px 7px 7px; border-radius: 10px; background: var(--space-tint); white-space: nowrap !important; }
+.rt-space-status .rt-space-status__text { display: grid !important; flex: 1 1 auto; min-width: 0; gap: 1px; line-height: 1.25; }
+.rt-space-status .rt-space-status__name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-space-status .rt-space-status__role { display: block !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px !important; font-weight: 600; color: var(--space-ink) !important; }
+/* in the avatar menus' heads the status sits under the name and email, and the head keeps its line below */
+.rt-rowmenu__head:has(.rt-space-status) { padding-bottom: 10px; }
+.rt-hauth__who:has(.rt-space-status) { padding-bottom: 10px; }
+/* ---------- Settings › FAQs (SettingsFaqs.jsx): a card to add a question (its fields, Add FAQ, common questions as chips) and a
+   card listing them as an accordion (a handle to move, the question opening its answer, edit and remove; a row edited in place).
+   In the form's own sizes, as the other Settings cards. */
+.rt-faqs { display: grid; gap: 16px; }
+.rt-faqs__card { display: grid; gap: 16px; }
+.rt-faqs__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rt-faqs__title { margin: 0; font-size: var(--rt-text); font-weight: 700; line-height: 1.4; color: var(--rt-c-text); }
+.rt-faqs__count { flex: none; font-size: var(--rt-text-xs); color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-faqs__card > .rt-q__err, .rt-faqs__card > .rt-acc__note { margin: 0; }
+.rt-faqs__form { display: grid; gap: 16px; }
+.rt-faqs__labelrow { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rt-faqs__labelrow > label { margin: 0; font-size: 12px; font-weight: 600; color: var(--rt-c-text); }
+.rt-faqs__counter { font-size: var(--rt-text-xs); color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-faqs__form .rt-field textarea { min-height: 96px; }
+.rt-faqs__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.rt-faqs__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.rt-faqs__chipslabel { margin-right: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
+.rt-faqs__chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-pill); background: var(--rt-c-surface); font-size: 13px; font-weight: 500; color: var(--rt-c-text); cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease; }
+.rt-faqs__chip:hover { border-color: var(--rt-c-brand); color: var(--rt-c-brand); background: var(--rt-c-brand-soft); }
+.rt-faqs__chip:focus-visible, .rt-faqs__q:focus-visible, .rt-faqs__handle:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
+.rt-faqs__add { flex: none; margin-left: auto; }
+.rt-faqs__add:disabled { opacity: 0.5; cursor: not-allowed; }
+/* the list: rows divided by a line, each a handle, the question with its chevron, then edit and remove */
+.rt-faqs__list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
+.rt-faqs__row { list-style: none; background: var(--rt-c-surface); }
+.rt-faqs__row + .rt-faqs__row { border-top: 1px solid var(--rt-c-line); }
+.rt-faqs__row:first-child { border-radius: var(--rt-radius-control) var(--rt-radius-control) 0 0; }
+.rt-faqs__row:last-child { border-radius: 0 0 var(--rt-radius-control) var(--rt-radius-control); }
+.rt-faqs__row:only-child { border-radius: var(--rt-radius-control); }
+.rt-faqs__row.is-dragging { box-shadow: var(--rt-shadow-raised); }
+.rt-faqs__row.is-editing { background: var(--rt-c-soft); }
+.rt-faqs__line { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px 8px 4px 4px; }
+.rt-faqs__handle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 40px; padding: 0; border: 0; border-radius: var(--rt-radius-sm); background: none; color: var(--rt-c-muted); cursor: grab; touch-action: none; }
+.rt-faqs__handle:hover:not(:disabled) { background: var(--rt-c-soft); color: var(--rt-c-text); }
+.rt-faqs__handle:disabled { opacity: 0.4; cursor: not-allowed; }
+.rt-faqs__row.is-dragging .rt-faqs__handle { cursor: grabbing; color: var(--rt-c-brand); }
+.rt-faqs__q { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--rt-radius-sm); background: none; text-align: left; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); cursor: pointer; }
+.rt-faqs__q > span { min-width: 0; overflow-wrap: anywhere; }
+.rt-faqs__q:hover { color: var(--rt-c-brand); }
+.rt-faqs__chev { flex: none; color: var(--rt-c-muted); transition: transform 0.15s ease; }
+.rt-faqs__q[aria-expanded="true"] .rt-faqs__chev { transform: rotate(180deg); }
+.rt-faqs__tools { display: inline-flex; flex: none; }
+.rt-faqs__answer { margin: -4px 0 0; padding: 0 16px 14px 44px; font-size: var(--rt-text-sm); line-height: 1.6; color: var(--rt-c-muted); white-space: pre-line; overflow-wrap: anywhere; }
+.rt-faqs__edit { padding: 16px; }
+.rt-faqs__editfoot { display: flex; justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .rt-faqs__chev, .rt-faqs__chip { transition: none; } }
+@media (max-width: 575px) { .rt-faqs__answer { padding-left: 16px; } .rt-faqs__add { width: 100%; } }
+/* the course editor's lists move by a drag handle (SortableList.jsx: the syllabus units, the learning outcomes, the course's FAQs):
+   the handle in the row's tools where the up and down arrows were, and the row being moved lifted over the others */
+.rt-pws-drag { cursor: grab; touch-action: none; }
+.is-dragging .rt-pws-drag { cursor: grabbing; color: var(--rt-c-brand); }
+:is(.rt-adm-list, .rt-pws-course-list) > li.is-dragging { border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); box-shadow: var(--rt-shadow-raised); }

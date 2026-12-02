@@ -23,7 +23,8 @@ import { CourseGear, SeoPanel, SharedGear } from "./CourseSettings";
 import { GUIDE_SECTIONS, GuideExtras, addedSections, useGuideForm } from "./CourseGuideEditor";
 import LineList from "./LineList";
 import { CohortForm, todayIso } from "./ProviderCohorts";
-import { COURSE_TONE, CardChoice, Choice, KeepWidth, Loading, Pill, WayCards, getQuery, setQuery, shortDay } from "./providerParts";
+import { COURSE_TONE, CardChoice, Choice, DraftsPrivateNote, KeepWidth, Loading, Pill, WayCards, getQuery, setQuery, shortDay } from "./providerParts";
+import { awaitingApproval } from "@readtraining/permissions";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { categoryOptions, levelOptions, methodName, subcategoryOptions, topicOptions } from "@/lib/taxonomy";
 import { LEARNING_OPTIONS, isClosedWay, isDatedMethod, waysLabel, waysOf } from "@/lib/courseModes";
@@ -31,6 +32,7 @@ import { EmptyState, ErrorState } from "@/components/states/States";
 import NavIcon from "@/components/admin/navIcons";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
 import TextArea from "@/components/forms/TextArea";
+import { SortableList, arrayMove, useRowKeys, useSortRow } from "./SortableList";
 
 // The course editor's sections, in the order a provider fills them in, each ticked in the side list when it is complete. Learning
 // options come before the price, as the price step depends on them: the self-paced option has one price, a course on dates is
@@ -406,9 +408,10 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
     return () => document.body.classList.remove("rt-pws-open");
   }, [ep.admin]);
   const access = ep.access;
-  // a provider our team hasn't approved yet can open its courses but not change them (the shared permission table)
+  // a provider our team hasn't approved yet builds its courses as private drafts: it saves them, but sends them once it is
+  // approved (Send for approval says why; the API refuses it too)
   const { status: providerStatus, can: providerCan } = useProviderAccess();
-  const notApproved = !ep.admin && (providerStatus === "pending" || providerStatus === "changes_requested");
+  const notApproved = !ep.admin && !ep.staff && awaitingApproval(providerStatus);
   // a page still being written has no provider courses yet (they go only on live pages), so its providers' tab comes once published
   // a course being built (a draft, or one our team sent back) by someone who sends it ends on Review
   const reviewing = Boolean(course) && (course.status === "draft" || course.status === "changes") && access.full && !ep.staff;
@@ -517,7 +520,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
     if (x.key === "mode" && x.ok) return `${waysLabel({ ...base, closedMethods: course.closedMethods })} · ${pw.models[base.model]?.label || ""}`;
     if (x.key === "providers") return providersStatus(course.children || []);
     if (x.extras) return x.ok ? `${addedSections(course.guide, x.key).length} added` : "Optional";
-    if (x.key === "review") return ready ? (ep.admin ? "Ready to publish" : "Ready to send") : `${needed.length} to add`;
+    if (x.key === "review") return ready ? (ep.admin ? "Ready to publish" : notApproved ? "Ready once your account is approved" : "Ready to send") : `${needed.length} to add`;
     if (x.ok) return "Complete";
     if (x.optional) return "Optional";
     const n = x.key === "info" ? Math.max(0, 4 - base.outcomes.length) : Object.keys(stepGaps(base, course, x.key)).length;
@@ -650,6 +653,11 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
   // required is missing (or the provider isn't approved yet): the box under the button says what to do, and gets the focus.
   const submit = async () => {
     setSubmitError("");
+    if (notApproved) {
+      setSubmitError(pw.notApproved.send);
+      setSaid(pw.notApproved.send);
+      return requestAnimationFrame(() => needRef.current?.focus());
+    }
     if (needed.length) return setShowNeed(true);
     if (!(await saveAll())) return;
     try {
@@ -817,13 +825,13 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {!ep.staff && <>
             {/* a course our team paused has its own note below (their reason, Contact us), never "put it back live yourself" */}
             {status !== "draft" && status !== "pending" && !(!ep.admin && (status === "paused" || status === "changes") && course.statusNote) && <p className="rt-acc__note">{(ep.admin ? SHARED_NOTES : STATUS_NOTES)[status]}</p>}
-            {status === "changes" && course.statusNote && <p className="rt-acc__notice -warn"><b>What to change:</b> {course.statusNote}</p>}
+            {status === "changes" && course.statusNote && <p className="rt-acc__notice -warn" role="status"><b>What to change:</b> {course.statusNote}</p>}
             {course.parent && <p className="rt-acc__note">Listed on the shared course page <b>{course.parent.title}</b>.</p>}
-            {!ep.admin && course.lastChange?.status === "rejected" && course.lastChange.note && !course.pendingChanges && <p className="rt-acc__notice -warn"><b>Your last change was not approved:</b> {course.lastChange.note}</p>}
-            {!ep.admin && course.status === "paused" && course.statusNote && <p className="rt-acc__notice -warn"><b>Paused by our team:</b> {course.statusNote} Contact us to put it back live.</p>}
+            {!ep.admin && course.lastChange?.status === "rejected" && course.lastChange.note && !course.pendingChanges && <p className="rt-acc__notice -warn" role="status"><b>Your last change was not approved:</b> {course.lastChange.note}</p>}
+            {!ep.admin && course.status === "paused" && course.statusNote && <p className="rt-acc__notice -warn" role="status"><b>Paused by our team:</b> {course.statusNote} Contact us to put it back live.</p>}
           </>}
-          {isLive && retiredPlaces.length > 0 && <p className="rt-acc__notice -warn"><b>No longer offered on ReadTraining:</b> {retiredPlaces.join(", ")}. {ep.admin ? "Choose another and save." : "Choose another and save: once our team has approved the change, the course can be live again."}</p>}
-          {isLive && retiredOnSale(course).length > 0 && <p className="rt-acc__notice -warn"><b>No longer offered on ReadTraining:</b> {retiredOnSale(course).map(methodName).join(", ")}. Turn {retiredOnSale(course).length === 1 ? "it" : "them"} off in Learning options and save.</p>}
+          {isLive && retiredPlaces.length > 0 && <p className="rt-acc__notice -warn" role="status"><b>No longer offered on ReadTraining:</b> {retiredPlaces.join(", ")}. {ep.admin ? "Choose another and save." : "Choose another and save: once our team has approved the change, the course can be live again."}</p>}
+          {isLive && retiredOnSale(course).length > 0 && <p className="rt-acc__notice -warn" role="status"><b>No longer offered on ReadTraining:</b> {retiredOnSale(course).map(methodName).join(", ")}. Turn {retiredOnSale(course).length === 1 ? "it" : "them"} off in Learning options and save.</p>}
           {!ep.admin && !ep.staff && isLive && noDates && <p className="rt-acc__note">{NO_DATES_NOTE}</p>}
         </div>
         <div className="rt-pws-ce__headactions">
@@ -847,7 +855,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {access.page && !ep.staff && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setWithdrawing(true)} aria-haspopup="dialog" disabled={ep.discarding}>{ep.discarding ? "Withdrawing…" : "Withdraw changes"}</button>}
         </section>
       )}
-      {!ep.admin && notApproved && <p className="rt-acc__notice">{pw.notApproved.text}</p>}
+      <DraftsPrivateNote />
 
       <div className="rt-pws-ce">
         <nav className="rt-acc__card rt-pws-ce__nav rt-pill-scroll" aria-labelledby="rt-pws-ce-nav-h" tabIndex={-1} ref={navRef}>
@@ -875,8 +883,8 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {tab === "info" && <InfoSection {...sectionProps} />}
           {tab === "syllabus" && <SyllabusSection {...sectionProps} />}
           {/* a shared page's optional sections: under the landing page's and information's own fields, or the whole step */}
-          {ep.admin && ["landing", "info", "after"].includes(tab) && <GuideExtras form={guide} step={tab} own={EXTRA_STEPS[tab]} onView={openPreview} pageTitle={course.title} />}
-          {tab === "review" && <ReviewSection ticks={ticks.filter((x) => !x.final)} stepStatus={stepStatus} needed={needed} admin={ep.admin} guide={guide.saved} onChange={(key) => changeTab(key, { scroll: true })} />}
+          {ep.admin && ["landing", "info", "after"].includes(tab) && <GuideExtras form={guide} step={tab} own={EXTRA_STEPS[tab]} onView={openPreview} pageTitle={course.title} courseId={course.id} />}
+          {tab === "review" && <ReviewSection ticks={ticks.filter((x) => !x.final)} stepStatus={stepStatus} needed={needed} admin={ep.admin} waiting={notApproved} guide={guide.saved} onChange={(key) => changeTab(key, { scroll: true })} />}
           {tab === "faqs" && <FaqSection {...sectionProps} />}
           {!ep.admin && tab === "mode" && <ModeSection {...sectionProps} onBookings={setOptionOpen} bookingsBusy={ep.settingOption} />}
           {/* "saving" lasts until the reloaded course has the learning options just saved (base), so the dates never say "save first" in between */}
@@ -897,7 +905,7 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
               <div className="rt-pws-ce__baractions">
                 {access.page && <button type="button" className={`button -md ${(building && next) || send ? "-outline-purple-1 text-purple-1" : "-purple-1 text-white"}`} onClick={async () => { setPressed("save"); await saveAll(); setPressed(""); }} disabled={busy || saving || imagesBusy || !unsaved} aria-busy={(pressed === "save" && saving) || undefined}><KeepWidth label="Save" busy={pressed === "save" && saving} working="Saving…" /></button>}
                 {building && next && <button type="button" className="button -md -purple-1 text-white" onClick={async () => { setPressed("continue"); await goTo(next, { check: true }); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-busy={(pressed === "continue" && saving) || undefined}><KeepWidth label={access.page && unsaved ? "Save and continue" : "Continue"} busy={pressed === "continue" && saving} working="Saving…" /><span className="rt-sr">: {next.label}</span></button>}
-                {send && <button type="button" className={`button -md ${ready ? "-purple-1 text-white" : "-outline-purple-1 text-purple-1"}`} onClick={async () => { setPressed("send"); await submit(); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-haspopup={ready ? undefined : "dialog"} aria-describedby={submitError ? "rt-pws-ce-need" : undefined} aria-busy={(pressed === "send" && (busy || saving)) || undefined}><KeepWidth label={ep.admin ? "Publish" : "Send for approval"} busy={pressed === "send" && (busy || saving)} working={ep.admin ? "Publishing…" : "Sending…"} /></button>}
+                {send && <button type="button" className={`button -md ${ready && !notApproved ? "-purple-1 text-white" : "-outline-purple-1 text-purple-1"}`} onClick={async () => { setPressed("send"); await submit(); setPressed(""); }} disabled={busy || saving || imagesBusy} aria-haspopup={ready || notApproved ? undefined : "dialog"} aria-describedby={submitError ? "rt-pws-ce-need" : undefined} aria-busy={(pressed === "send" && (busy || saving)) || undefined}><KeepWidth label={ep.admin ? "Publish" : "Send for approval"} busy={pressed === "send" && (busy || saving)} working={ep.admin ? "Publishing…" : "Sending…"} /></button>}
               </div>
             </div>
           )}
@@ -946,14 +954,14 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
 // The last step of a course being built: every step at a glance (the side list's ticks and statuses, with what each still needs),
 // a shared page's optional sections added or not. Add (a step with nothing in it yet, required or optional) or Change takes them to that step; the bar under it holds the one
 // main button, Send for approval (Publish, for a shared page), which lists what is missing when something is.
-function ReviewSection({ ticks, stepStatus, needed, admin, guide, onChange }) {
+function ReviewSection({ ticks, stepStatus, needed, admin, waiting = false, guide, onChange }) {
   const ready = !needed.length;
   return (
     <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-review-h">
       <h2 className="rt-acc__h2" id="rt-pws-ce-review-h">{admin ? "Review and publish" : "Review and send"}</h2>
       {ready
-        ? <p className="rt-acc__notice -ok">{admin ? "Ready to publish." : "Ready to send."}</p>
-        : <p className="rt-acc__notice -warn">{needed.length === 1 ? "1 thing to add" : `${needed.length} things to add`} before you {admin ? "publish" : "send"}.</p>}
+        ? (waiting ? <p className="rt-acc__notice" role="status">Ready to send once your account is approved.</p> : <p className="rt-acc__notice -ok" role="status">{admin ? "Ready to publish." : "Ready to send."}</p>)
+        : <p className="rt-acc__notice -warn" role="status">{needed.length === 1 ? "1 thing to add" : `${needed.length} things to add`} before you {admin ? "publish" : "send"}.</p>}
       <h3 className="rt-adm-h3">Steps</h3>
       <ul className="rt-adm-list rt-pws-review">
         {ticks.map((x) => {
@@ -1376,19 +1384,8 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
   const [removing, setRemoving] = useState(null); // { list: "units" | "exams", index, name }
   const askRemove = (list, index, name, empty) => (empty ? set(list)(draft[list].filter((_, j) => j !== index)) : setRemoving({ list, index, name }));
   const locked = !access.full;
-  // the keyboard follows the moved unit: its same arrow, or the other one at the top or bottom of the list
-  const move = (i, by, e) => {
-    const list = e?.currentTarget.closest("ol");
-    const next = [...draft.units];
-    const [x] = next.splice(i, 1);
-    next.splice(i + by, 0, x);
-    set("units")(next);
-    requestAnimationFrame(() => {
-      const [up, down] = list?.children[i + by]?.querySelectorAll("button") || [];
-      const same = by < 0 ? up : down;
-      (same && !same.disabled ? same : by < 0 ? down : up)?.focus();
-    });
-  };
+  // the units move by their drag handles (SortableList); each keeps its key while it moves
+  const unitKey = useRowKeys();
   const setExam = (i, patch) => set("exams")(draft.exams.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
   return (
@@ -1409,21 +1406,15 @@ function SyllabusSection({ draft, setDraft, access, errors = {} }) {
         )}
         <FieldErr id="rt-pws-ce-units" text={errors.units} />
         {draft.units.length ? (
-          <ol className="rt-adm-list">
-            {draft.units.map((u, i) => (
-              <li key={`${u.title}-${i}`}>
-                <div><b>{i + 1}. {u.title}</b>{u.body && <small className="rt-pws-ce__unitbody">{u.body}</small>}</div>
-                {!locked && (
-                  <div className="rt-adm-list__side">
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={(e) => move(i, -1, e)} disabled={i === 0} aria-label={`Move up: ${u.title}`}><i className="icon-chevron-up text-12" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={(e) => move(i, 1, e)} disabled={i === draft.units.length - 1} aria-label={`Move down: ${u.title}`}><i className="icon-chevron-down text-12" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={() => { setEditing(i); setSheet(true); }} aria-label={`Edit: ${u.title}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => askRemove("units", i, u.title || `unit ${i + 1}`, !u.title && !u.body)} aria-haspopup="dialog" aria-label={`Remove: ${u.title}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
+          <SortableList ids={draft.units.map(unitKey)} onMove={(from, to) => set("units")(arrayMove(draft.units, from, to))}
+            nameOf={(k) => draft.units.find((u) => unitKey(u) === k)?.title || "the unit"}>
+            <ol className="rt-adm-list">
+              {draft.units.map((u, i) => (
+                <UnitRow key={unitKey(u)} id={unitKey(u)} u={u} i={i} locked={locked} onEdit={() => { setEditing(i); setSheet(true); }}
+                  onRemove={() => askRemove("units", i, u.title || `unit ${i + 1}`, !u.title && !u.body)} />
+              ))}
+            </ol>
+          </SortableList>
         ) : <EmptyState inCard icon={<NavIcon name="courses" />} title="No units yet" />}
       </section>
 
@@ -1563,6 +1554,7 @@ function FaqSection({ draft, setDraft, access, errors }) {
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = a new one, a number = that FAQ
   const [removing, setRemoving] = useState(null); // the FAQ waiting for "Remove this question?": { index, name }
   const locked = !access.full;
+  const faqKey = useRowKeys(); // each FAQ keeps its key while it moves by its drag handle
   return (
     <form className="rt-acc__stack" noValidate onSubmit={(e) => e.preventDefault()}>
       <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-faqs-h">
@@ -1573,19 +1565,14 @@ function FaqSection({ draft, setDraft, access, errors }) {
         {draft.faqs.length >= MOST.faqs && <p className="rt-acc__note">{`That's the most a course can have (${MOST.faqs}).`}</p>}
         <FieldErr id="rt-pws-ce-faqs" text={errors.faqs} />
         {draft.faqs.length ? (
-          <ul className="rt-adm-list">
-            {draft.faqs.map((f, i) => (
-              <li key={`${f.question}-${i}`}>
-                <div><b>{f.question}</b><small>{f.answer}</small></div>
-                {!locked && (
-                  <div className="rt-adm-list__side">
-                    <button type="button" className="rt-pws-ce__iconbtn" onClick={() => setEditing(i)} aria-label={`Edit: ${f.question}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
-                    <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={() => setRemoving({ index: i, name: f.question })} aria-haspopup="dialog" aria-label={`Remove: ${f.question}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
+          <SortableList ids={draft.faqs.map(faqKey)} onMove={(from, to) => set("faqs")(arrayMove(draft.faqs, from, to))}
+            nameOf={(k) => draft.faqs.find((f) => faqKey(f) === k)?.question || "the question"}>
+            <ul className="rt-adm-list">
+              {draft.faqs.map((f, i) => (
+                <FaqRow key={faqKey(f)} id={faqKey(f)} f={f} locked={locked} onEdit={() => setEditing(i)} onRemove={() => setRemoving({ index: i, name: f.question })} />
+              ))}
+            </ul>
+          </SortableList>
         ) : <EmptyState inCard icon={<NavIcon name="help" />} title="No FAQs on this course yet" />}
       </section>
       <FaqSheet open={editing !== undefined} onClose={() => setEditing(undefined)} faq={typeof editing === "number" ? draft.faqs[editing] : null} room={MOST.faqs - draft.faqs.length} onSave={(rows) => {
@@ -1594,6 +1581,40 @@ function FaqSection({ draft, setDraft, access, errors }) {
       }} />
       <Confirm danger open={Boolean(removing)} onClose={() => setRemoving(null)} title="Remove this question?" text={removing ? `“${removing.name}” comes off the course's FAQs when you save the course.` : ""} confirmLabel="Remove question" onConfirm={() => { const r = removing; setRemoving(null); set("faqs")(draft.faqs.filter((_, j) => j !== r.index)); }} />
     </form>
+  );
+}
+
+// a syllabus unit in the list: its number, title and words, then its drag handle, Edit and Remove
+function UnitRow({ id, u, i, locked, onEdit, onRemove }) {
+  const row = useSortRow(id);
+  return (
+    <li ref={row.ref} style={row.style} className={row.isDragging ? "is-dragging" : undefined}>
+      <div><b>{i + 1}. {u.title}</b>{u.body && <small className="rt-pws-ce__unitbody">{u.body}</small>}</div>
+      {!locked && (
+        <div className="rt-adm-list__side">
+          {row.handle(u.title || `unit ${i + 1}`)}
+          <button type="button" className="rt-pws-ce__iconbtn" onClick={onEdit} aria-label={`Edit: ${u.title}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
+          <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={onRemove} aria-haspopup="dialog" aria-label={`Remove: ${u.title}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+// a course FAQ in the list: its question and answer, then its drag handle, Edit and Remove
+function FaqRow({ id, f, locked, onEdit, onRemove }) {
+  const row = useSortRow(id);
+  return (
+    <li ref={row.ref} style={row.style} className={row.isDragging ? "is-dragging" : undefined}>
+      <div><b>{f.question}</b><small>{f.answer}</small></div>
+      {!locked && (
+        <div className="rt-adm-list__side">
+          {row.handle(f.question)}
+          <button type="button" className="rt-pws-ce__iconbtn" onClick={onEdit} aria-label={`Edit: ${f.question}`} title="Edit"><i className="icon-edit text-14" aria-hidden="true"></i></button>
+          <button type="button" className="rt-pws-ce__iconbtn -danger" onClick={onRemove} aria-haspopup="dialog" aria-label={`Remove: ${f.question}`} title="Remove"><i className="icon-bin text-14" aria-hidden="true"></i></button>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -1667,7 +1688,9 @@ function PricingSection({ draft, setDraft, errors, access, course, onSaved, savi
   const link = useFromLink();
   const set = useSet(setDraft);
   const locked = !access.pricing;
-  const { organisationId, can } = useProviderAccess();
+  const { organisationId, can, status, staff } = useProviderAccess();
+  // not approved yet: its dates are saved with bookings off, and count for this step while it waits (the API's datesMissing)
+  const waiting = !staff && awaitingApproval(status);
   const [adding, setAdding] = useState(false);
   const ep = useEndpoints();
   const selfPaced = draft.methods.includes("self-paced");
@@ -1698,13 +1721,14 @@ function PricingSection({ draft, setDraft, errors, access, course, onSaved, savi
   // course has loaded again (that follows, and has the last word); one starting today or earlier isn't shown to learners
   const counted = (saved) => {
     if (!saved?.startsOn || saved.startsOn <= todayIso()) return;
+    if (saved.bookable === false) return waiting && ep.patch({ datesMissing: (course.datesMissing || []).filter((m) => m !== saved.method), upcomingCohorts: (course.upcomingCohorts || 0) + 1, cohortCount: (course.cohortCount || 0) + 1 });
     ep.patch({ datesMissing: (course.datesMissing || []).filter((m) => m !== saved.method), bookableCohorts: (course.bookableCohorts || 0) + 1, cohortCount: (course.cohortCount || 0) + 1 });
   };
   const n = course.bookableCohorts;
   // its ways on dates still taking bookings (a date can be added to one of them only)
   const openDated = waysOf(course, { open: true }).filter(isDatedMethod);
   const dateLine = !openDated.length ? "Not taking bookings on dates: take bookings again in Learning options to add one"
-    : !lacking.length ? `${n} upcoming ${n === 1 ? "date" : "dates"}`
+    : !lacking.length ? (waiting ? `${course.upcomingCohorts} upcoming ${course.upcomingCohorts === 1 ? "date" : "dates"} · ${pw.notApproved.bookings}` : `${n} upcoming ${n === 1 ? "date" : "dates"}`)
     : lacking.length < dated.length ? `No ${lacking.map(methodName).join(" or ")} date learners can book yet`
     : course.cohortCount ? "No dates learners can book: they only see a date before its first day" : "No upcoming dates yet";
   // its two parts: the self-paced price (or plan) and the dates
@@ -1867,7 +1891,7 @@ function ModeSection({ course, draft, setDraft, access, errors, onBookings, book
         <CardChoice name="rt-pws-ce-model" legend={pw.modelQuestion.legend} value={draft.model} onChange={(v) => access.full && set("model")(v)}
           options={Object.entries(pw.models).map(([value, m]) => ({ value, label: m.label, text: m.text, tag: m.soon, disabled: (Boolean(m.soon) && value !== course.model) || (!access.full && value !== draft.model) }))} error={errors.model} />
         {draft.methods.includes("self-paced") && <p className="rt-acc__note">{lo.selfPacedNote}</p>}
-        {needsPrice && <p className="rt-acc__notice -warn">{lo.liveSelfPaced}</p>}
+        {needsPrice && <p className="rt-acc__notice -warn" role="status">{lo.liveSelfPaced}</p>}
       </form>
       {saved.length > 1 && (
         <section className="rt-acc__card rt-pws-ce__book" aria-labelledby="rt-pws-ce-book-h">
