@@ -13,7 +13,7 @@ export const admin = {
   // `demo`: the page shows made-up records (true) or some made-up parts ("partly") until bookings and payments are real
   demo: {
     all: { label: "Demo data", note: "The records on this page are made up for now. They become real when bookings and payments are connected." },
-    partly: { label: "Partly demo", note: "Some numbers on this page are made up for now. They become real when bookings and payments are connected." },
+    partly: { label: "Some demo data", note: "Some numbers on this page are made up for now. They become real when bookings and payments are connected." },
   },
   // what a demo page says on the live site instead of its made-up records (lib/demo.js): [title, text]
   demoOff: {
