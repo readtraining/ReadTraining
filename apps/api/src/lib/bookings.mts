@@ -75,9 +75,10 @@ export function dateProblem(d: DateState, today: string, { startedOk = false } =
   return null
 }
 
-/** An order that never went through (`o` is the orders alias): its payment failed, or its checkout was left pending until the
+/** An order that never went through (`o`, or the alias given to deadOrderOf, is the orders table): its payment failed, or its checkout was left pending until the
  *  payment's place hold ran out. It books nothing, so it never keeps a date or a course from being deleted or moved. */
-export const deadOrder = sql`(o.status = 'failed' or (o.status = 'pending' and coalesce((select p.hold_expires_at from public.payments p where p.id = o.payment_id), '-infinity') <= now()))`
+export const deadOrderOf = (orders: 'o' | 'r') => sql.raw(`(${orders}.status = 'failed' or (${orders}.status = 'pending' and coalesce((select p.hold_expires_at from public.payments p where p.id = ${orders}.payment_id), '-infinity') <= now()))`)
+export const deadOrder = deadOrderOf('o')
 
 /** Whether any order was made on a date, refunded or not (an abandoned or failed checkout doesn't count): such a date is the
  *  record of what was bought, so it is never deleted (the database refuses it too: orders.cohort_id restricts) or moved to

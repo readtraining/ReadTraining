@@ -66,37 +66,34 @@ const inMemory = (name: LimitName, key: string, cost: number) => {
   return w.count <= LIMITS[name].requests
 }
 
-// Things already tried, for a limit that counts each different thing once (coupon codes): without Upstash, in this copy's memory
-const tried = new Map<string, number>() // id → when the mark ends
-const triedId = (name: LimitName, key: string | null | undefined, item: string) => `rt:${deployment}:${name}:tried:${key || 'unknown'}:${item}`
-const triedInMemory = (id: string, ms: number) => {
-  const now = Date.now()
-  const ends = tried.get(id)
-  if (ends && ends > now) return false
-  if (tried.size > 50_000) for (const [k, v] of tried) if (v <= now) tried.delete(k)
-  tried.set(id, now + ms)
-  return true
-}
+// Things already answered, for a limit that counts each different thing once (coupon codes). A thing is marked only after its
+// request was counted and allowed (markAnswered), and a mark is never taken back: so a thing is answered only when its own
+// request was counted, or one before it was. Two copies sent at the same moment are each counted; a refused one leaves no mark.
+// Without Upstash, in this copy's memory.
+const answered = new Map<string, number>() // id → when the mark ends
+const answeredId = (name: LimitName, key: string | null | undefined, item: string) => `rt:${deployment}:${name}:answered:${key || 'unknown'}:${item}`
 
-/** True the first time `key` (an IP address) tries `item` (a coupon code) within `name`'s window, false for a repeat. The mark is
- *  set in the same step as the check (Redis SET NX), so two requests at the same moment can't both be first. */
-export async function firstTry(name: LimitName, key: string | null | undefined, item: string): Promise<boolean> {
-  const id = triedId(name, key, item)
-  const ms = windowMs(LIMITS[name].window)
-  if (!redis) return triedInMemory(id, ms)
+/** True when `key` (an IP address) was already allowed `item` (a coupon code) within `name`'s window: a repeat, not counted again. */
+export async function wasAnswered(name: LimitName, key: string | null | undefined, item: string): Promise<boolean> {
+  const id = answeredId(name, key, item)
+  const inMemory = () => (answered.get(id) ?? 0) > Date.now()
+  if (!redis) return inMemory()
   try {
-    return (await redis.set(id, 1, { nx: true, px: ms })) === 'OK'
+    return (await redis.get(id)) !== null
   } catch (e) {
     console.error(`rate limit ${name}: counter unavailable, counting in memory (${e instanceof Error ? e.message.split('\n')[0] : 'error'})`)
-    return triedInMemory(id, ms)
+    return inMemory()
   }
 }
 
-/** Takes back firstTry's mark, for a try that was refused (so it counts again when tried after the window). */
-export async function forgetTry(name: LimitName, key: string | null | undefined, item: string): Promise<void> {
-  const id = triedId(name, key, item)
-  tried.delete(id)
-  if (redis) await redis.del(id).catch(() => undefined)
+/** Marks `item` as allowed for `key` until `name`'s window ends. Call it only after `allowed` said yes for this request. */
+export async function markAnswered(name: LimitName, key: string | null | undefined, item: string): Promise<void> {
+  const id = answeredId(name, key, item)
+  const ms = windowMs(LIMITS[name].window)
+  const now = Date.now()
+  if (answered.size > 50_000) for (const [k, v] of answered) if (v <= now) answered.delete(k)
+  answered.set(id, now + ms) // kept in memory too, so a broken Upstash token never loses a mark
+  if (redis) await redis.set(id, 1, { px: ms }).catch((e) => console.error(`rate limit ${name}: counter unavailable, counting in memory (${e instanceof Error ? e.message.split('\n')[0] : 'error'})`))
 }
 
 /** True when `key` (an IP address or a user id) may go ahead under `name`, counting `cost` uses (the calls in one batched API

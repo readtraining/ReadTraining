@@ -299,6 +299,6 @@ function summaryOf(v, categories) {
     : s.always;
   const n = v.usageLimit.trim();
   const limit = !n ? s.noLimit : !/^\d+$/.test(n) || Number(n) < 1 ? null : Number(n) === 1 ? s.oneUse : s.limit.replace("{n}", Number(n).toLocaleString("en-GB"));
-  const off = (percentOk ? s.percent.replace("{value}", raw) : s.amount.replace("{value}", formatPrice(Math.round(Number(raw) * 100)))).replace("{which}", which);
+  const off = (percentOk ? s.percent.replace("{value}", raw) : s.amount.replace("{value}", formatPrice(Number(raw)))).replace("{which}", which);
   return [`${code}: ${off}`, when, limit].filter(Boolean).join(" · ");
 }
