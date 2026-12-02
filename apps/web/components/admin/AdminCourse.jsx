@@ -185,7 +185,7 @@ export default function AdminCourse({ id }) {
             {c.provider ? <>{d.provider}: <PageLink href={`/admin/providers/${c.provider.slug}`} className="rt-adm-strong">{c.provider.name}</PageLink>{!providerReady && ` (${ap.providerState[c.provider.status] || "account not active"})`}</> : "Written by our team"}
             {c.parent && <> · {d.sharedPage}: <Link href={link(`/admin/catalogue/${c.parent.id}`)}>{c.parent.title}</Link></>}
           </p>
-          {c.parent && !c.parent.sameSubject && <p className="rt-acc__notice -warn">{d.otherSubject(c.parent.title)}</p>}
+          {c.parent && !c.parent.sameSubject && <p className="rt-acc__notice -warn" role="status">{d.otherSubject(c.parent.title)}</p>}
           {c.statusNote && (c.status === "changes" || c.status === "paused") && <p className="rt-adm-item__reason"><strong>{c.status === "changes" ? "Note to the provider:" : "Why it is paused:"}</strong> {c.statusNote}</p>}
           {canDecide && c.status === "pending" && !providerReady && <p className="rt-adm-item__block">{ap.providerNotActive(c.provider?.status)}</p>}
           {canDecide && c.status === "paused" && !c.statusNote && <p className="rt-acc__note">{ap.providerPaused}</p>}
@@ -232,7 +232,7 @@ export default function AdminCourse({ id }) {
           {(() => {
             const type = c.change.fields.find((f) => f.key === "compliance");
             return !shared && c.parent && c.parent.compliance !== null && type && type.proposed !== null && type.proposed !== c.parent.compliance ? (
-              <p className="rt-acc__notice -warn rt-adm-mt">The shared page {c.parent.title} is marked {pw.compliance.name(c.parent.compliance)}, but this change makes the course {pw.compliance.name(type.proposed)}. Check the provider&apos;s answer before approving.</p>
+              <p className="rt-acc__notice -warn rt-adm-mt" role="status">The shared page {c.parent.title} is marked {pw.compliance.name(c.parent.compliance)}, but this change makes the course {pw.compliance.name(type.proposed)}. Check the provider&apos;s answer before approving.</p>
             ) : null;
           })()}
         </section>
@@ -264,7 +264,7 @@ export default function AdminCourse({ id }) {
             <div><dt>Course type</dt><dd>{c.compliance === null ? <span className="rt-adm-muted">{pw.compliance.name(null)}</span> : pw.compliance.name(c.compliance)}
               {/* the provider's answer against the shared page's (our team's, the one the public sees): check before approving */}
               {!shared && c.parent && c.parent.compliance !== null && c.compliance !== null && c.parent.compliance !== c.compliance && (
-                <p className="rt-acc__notice -warn rt-adm-mt">The shared page {c.parent.title} is marked {pw.compliance.name(c.parent.compliance)}. Check the provider&apos;s answer before approving.</p>
+                <p className="rt-acc__notice -warn rt-adm-mt" role="status">The shared page {c.parent.title} is marked {pw.compliance.name(c.parent.compliance)}. Check the provider&apos;s answer before approving.</p>
               )}
             </dd></div>
             {!shared && <div><dt>Learning options</dt><dd>{waysOf(c).length ? <>{methodName(c.method)}{waysOf(c).length > 1 && <span className="rt-adm-muted"> (primary) · also {waysOf(c).slice(1).map((m) => wayName(c, m)).join(", ")}</span>}</> : "–"}</dd></div>}

@@ -181,7 +181,7 @@ export function DraftsPrivateNote({ short = false, className = "" }) {
   if (staff || !awaitingApproval(status)) return null;
   const n = pw.notApproved;
   return (
-    <p className={`rt-acc__notice rt-pws-drafts${className ? ` ${className}` : ""}`}>
+    <p className={`rt-acc__notice${className ? ` ${className}` : ""}`} role="status">
       <b>{n.note}</b>{!short && <> {n.text} <Link href={n.action.href} className="rt-cd__link">{n.action.label}</Link></>}
     </p>
   );

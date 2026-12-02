@@ -80,7 +80,7 @@ export default function AdminCertificates() {
       </div>
       <Said text={said} />
 
-      <p className="rt-acc__notice">{copy.checkerNote}</p>
+      <p className="rt-acc__notice" role="status">{copy.checkerNote}</p>
       {certs.length ? (
         <div className="rt-acc__card rt-biz__tablecard">
           <table className="rt-biz__table rt-adm-table">

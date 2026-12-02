@@ -58,7 +58,7 @@ export function AdminPayouts() {
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
-      <p className="rt-acc__notice">{A.recordOnly}</p>
+      <p className="rt-acc__notice" role="status">{A.recordOnly}</p>
 
       <section className="rt-acc__card rt-biz__tablecard" aria-labelledby="rt-po-owed-h">
         <div className="rt-acc__cardhead">

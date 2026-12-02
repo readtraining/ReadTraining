@@ -221,7 +221,7 @@ export default function ProviderDashboard() {
 function PayoutBanner() {
   const c = pw.payouts;
   return (
-    <section className="rt-pws-status" aria-labelledby="rt-pws-payout-h">
+    <section className="rt-pws-status -payout" aria-labelledby="rt-pws-payout-h">
       <span className="rt-pws-status__icon"><NavIcon name="payouts" className="" /></span>
       <div className="rt-pws-status__body"><h2 className="rt-pws-status__title" id="rt-pws-payout-h">{c.banner}</h2></div>
       {c.connect

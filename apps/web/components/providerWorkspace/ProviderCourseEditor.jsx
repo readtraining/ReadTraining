@@ -825,13 +825,13 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
           {!ep.staff && <>
             {/* a course our team paused has its own note below (their reason, Contact us), never "put it back live yourself" */}
             {status !== "draft" && status !== "pending" && !(!ep.admin && (status === "paused" || status === "changes") && course.statusNote) && <p className="rt-acc__note">{(ep.admin ? SHARED_NOTES : STATUS_NOTES)[status]}</p>}
-            {status === "changes" && course.statusNote && <p className="rt-acc__notice -warn"><b>What to change:</b> {course.statusNote}</p>}
+            {status === "changes" && course.statusNote && <p className="rt-acc__notice -warn" role="status"><b>What to change:</b> {course.statusNote}</p>}
             {course.parent && <p className="rt-acc__note">Listed on the shared course page <b>{course.parent.title}</b>.</p>}
-            {!ep.admin && course.lastChange?.status === "rejected" && course.lastChange.note && !course.pendingChanges && <p className="rt-acc__notice -warn"><b>Your last change was not approved:</b> {course.lastChange.note}</p>}
-            {!ep.admin && course.status === "paused" && course.statusNote && <p className="rt-acc__notice -warn"><b>Paused by our team:</b> {course.statusNote} Contact us to put it back live.</p>}
+            {!ep.admin && course.lastChange?.status === "rejected" && course.lastChange.note && !course.pendingChanges && <p className="rt-acc__notice -warn" role="status"><b>Your last change was not approved:</b> {course.lastChange.note}</p>}
+            {!ep.admin && course.status === "paused" && course.statusNote && <p className="rt-acc__notice -warn" role="status"><b>Paused by our team:</b> {course.statusNote} Contact us to put it back live.</p>}
           </>}
-          {isLive && retiredPlaces.length > 0 && <p className="rt-acc__notice -warn"><b>No longer offered on ReadTraining:</b> {retiredPlaces.join(", ")}. {ep.admin ? "Choose another and save." : "Choose another and save: once our team has approved the change, the course can be live again."}</p>}
-          {isLive && retiredOnSale(course).length > 0 && <p className="rt-acc__notice -warn"><b>No longer offered on ReadTraining:</b> {retiredOnSale(course).map(methodName).join(", ")}. Turn {retiredOnSale(course).length === 1 ? "it" : "them"} off in Learning options and save.</p>}
+          {isLive && retiredPlaces.length > 0 && <p className="rt-acc__notice -warn" role="status"><b>No longer offered on ReadTraining:</b> {retiredPlaces.join(", ")}. {ep.admin ? "Choose another and save." : "Choose another and save: once our team has approved the change, the course can be live again."}</p>}
+          {isLive && retiredOnSale(course).length > 0 && <p className="rt-acc__notice -warn" role="status"><b>No longer offered on ReadTraining:</b> {retiredOnSale(course).map(methodName).join(", ")}. Turn {retiredOnSale(course).length === 1 ? "it" : "them"} off in Learning options and save.</p>}
           {!ep.admin && !ep.staff && isLive && noDates && <p className="rt-acc__note">{NO_DATES_NOTE}</p>}
         </div>
         <div className="rt-pws-ce__headactions">
@@ -960,8 +960,8 @@ function ReviewSection({ ticks, stepStatus, needed, admin, waiting = false, guid
     <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-review-h">
       <h2 className="rt-acc__h2" id="rt-pws-ce-review-h">{admin ? "Review and publish" : "Review and send"}</h2>
       {ready
-        ? (waiting ? <p className="rt-acc__notice">Ready to send once your account is approved.</p> : <p className="rt-acc__notice -ok">{admin ? "Ready to publish." : "Ready to send."}</p>)
-        : <p className="rt-acc__notice -warn">{needed.length === 1 ? "1 thing to add" : `${needed.length} things to add`} before you {admin ? "publish" : "send"}.</p>}
+        ? (waiting ? <p className="rt-acc__notice" role="status">Ready to send once your account is approved.</p> : <p className="rt-acc__notice -ok" role="status">{admin ? "Ready to publish." : "Ready to send."}</p>)
+        : <p className="rt-acc__notice -warn" role="status">{needed.length === 1 ? "1 thing to add" : `${needed.length} things to add`} before you {admin ? "publish" : "send"}.</p>}
       <h3 className="rt-adm-h3">Steps</h3>
       <ul className="rt-adm-list rt-pws-review">
         {ticks.map((x) => {
@@ -1891,7 +1891,7 @@ function ModeSection({ course, draft, setDraft, access, errors, onBookings, book
         <CardChoice name="rt-pws-ce-model" legend={pw.modelQuestion.legend} value={draft.model} onChange={(v) => access.full && set("model")(v)}
           options={Object.entries(pw.models).map(([value, m]) => ({ value, label: m.label, text: m.text, tag: m.soon, disabled: (Boolean(m.soon) && value !== course.model) || (!access.full && value !== draft.model) }))} error={errors.model} />
         {draft.methods.includes("self-paced") && <p className="rt-acc__note">{lo.selfPacedNote}</p>}
-        {needsPrice && <p className="rt-acc__notice -warn">{lo.liveSelfPaced}</p>}
+        {needsPrice && <p className="rt-acc__notice -warn" role="status">{lo.liveSelfPaced}</p>}
       </form>
       {saved.length > 1 && (
         <section className="rt-acc__card rt-pws-ce__book" aria-labelledby="rt-pws-ce-book-h">
