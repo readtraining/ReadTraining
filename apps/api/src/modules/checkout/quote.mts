@@ -4,6 +4,7 @@ import { sql } from '@readtraining/db'
 
 import { DATE_FROM, DATE_STATE, dateProblem, placesBookedOn, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { vatIn } from '../../lib/money.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { includedCourses, includedIds, type IncludedCourse, type Tier } from '../provider/plans.mjs'
 
@@ -14,9 +15,10 @@ type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
 // code typed. Every price and discount comes from the database, so a price changed in the browser (the basket in localStorage)
 // changes nothing.
 // Two parts: loadQuote reads what the lines need from the database; priceQuote does the sums from that alone (no database), so
-// Skill Saver (M4-50) and VAT (M4-15) each add one step to it and it can be checked with fixed numbers.
+// Skill Saver (M4-50) adds one step to it and it is checked with fixed numbers (quote.test.mts).
 // A line that can't be bought says why and is left out of the totals; the quote is `ready` only when every line can be bought.
 // A coupon that can't be used says why and takes nothing off; it never stops the basket being bought.
+// VAT is never added: each line says how much of its price is VAT (lib/money.mts vatIn), for a VAT-registered provider only.
 
 // the most places one order can hold (orders_amounts in the database); a date's own places are its limit (the brief: the + stops
 // at the places left), and a self-paced course has no places to run out
@@ -44,9 +46,10 @@ export const couponCode = (typed: string | null | undefined) => typed?.trim().to
 const CODE_FORMAT = /^[A-Z0-9][A-Z0-9-]{2,29}$/
 
 // ---- what the sums read ----------------------------------------------------------------------------------------------------------
-// the provider course behind a line, for a coupon that names courses or categories: its number and its shared page's, and the
-// category each is filed under (a coupon may name either, an admin picking from the catalogue)
-type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null }
+// the provider course behind a line: for a coupon that names courses or categories, its number and its shared page's, and the
+// category each is filed under (a coupon may name either, an admin picking from the catalogue); for VAT, whether its provider
+// is VAT registered
+type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean }
 export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number }
 export type QuoteSelfPaced = Course & { id: number; open: boolean; offered: boolean; closed: boolean; methodName: string | null; pricePence: number | null; tiers: Tier[] | null }
 export type QuoteCoupon = {
@@ -70,11 +73,11 @@ export type QuoteData = {
 }
 
 // a line's course: its title, provider and the facts a coupon checks
-const COURSE = sql`c.title, o.name provider, o.slug provider_slug, c.parent_id page_id,
+const COURSE = sql`c.title, o.name provider, o.slug provider_slug, o.vat_registered, c.parent_id page_id,
   (select g.slug from public.categories g where g.id = c.category_id) category,
   (select g.slug from public.courses p join public.categories g on g.id = p.category_id where p.id = c.parent_id) page_category`
-type CourseRow = { title: string; provider: string; provider_slug: string; page_id: number | null; category: string | null; page_category: string | null }
-const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category })
+type CourseRow = { title: string; provider: string; provider_slug: string; vat_registered: boolean; page_id: number | null; category: string | null; page_category: string | null }
+const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered })
 
 /** Everything the lines and the coupon code need, read from the database. */
 export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: string | null = null): Promise<QuoteData> {
@@ -134,13 +137,15 @@ export type QuoteLine = {
   unitPence: number | null // what one place costs (null when the line can't say: not found, or a package to choose)
   wasPence: number | null // the price before its saving (the date's was-price, or the package's price plus its "Save £")
   totalPence: number | null // unit × places, for a line that can be bought (before any coupon)
+  vatPence: number // how much of totalPence is VAT: the provider's, when it is VAT registered (0 otherwise, and for a line that can't be bought)
   discountPence: number // what the coupon takes off this line (0 without one)
   placesLeft: number | null // on its date (null for self-paced, which has no places to run out)
   problem: string | null // why it can't be bought, in the learner's words
 }
 // the coupon as the basket shows it: the code, what it takes off in all, or why it takes nothing off
 export type QuoteCouponResult = { code: string; discountPence: number; problem: string | null }
-export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; totalPence: number; coupon: QuoteCouponResult | null; ready: boolean }
+// vatPence: the VAT inside the lines that can be bought, for the basket's "Includes VAT" line (shown only when above 0)
+export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; totalPence: number; vatPence: number; coupon: QuoteCouponResult | null; ready: boolean }
 
 // the learner's words for a date that can't be sold (lib/bookings.mts dateProblem)
 const DATE_WORDS: Record<DateProblem, (method: string) => string> = {
@@ -214,7 +219,7 @@ export function shareOut(amount: number, totals: number[]): number[] {
 export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
-    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, discountPence: 0, placesLeft: null, problem: null }
+    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, discountPence: 0, placesLeft: null, problem: null }
     // a course that isn't on sale (a draft, one in review or paused, or its provider not active) gives its reason and nothing else:
     // never its title, provider or dates, which anyone could otherwise read by trying course numbers one by one
     if (l.cohortId) {
@@ -253,7 +258,12 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       : `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date${asked > l.quantity ? `, and your basket has ${asked} on it` : ''}.`
   }
 
-  for (const l of lines) if (!l.problem && l.unitPence !== null) l.totalPence = l.unitPence * l.quantity
+  // the VAT inside each line: on its full price, as the provider is paid that even when Read Training pays a discount
+  lines.forEach((l, i) => {
+    if (l.problem || l.unitPence === null) return
+    l.totalPence = l.unitPence * l.quantity
+    l.vatPence = courses[i]?.vatRegistered ? vatIn(l.totalPence) : 0
+  })
   const subtotalPence = lines.reduce((sum, l) => sum + (l.totalPence ?? 0), 0)
 
   // the coupon: checked, then taken off the lines it covers that can be bought (a percentage off each line; a fixed amount once
@@ -271,5 +281,6 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     coupon = { code, discountPence: lines.reduce((sum, l) => sum + l.discountPence, 0), problem }
   }
   const discountPence = coupon?.discountPence ?? 0
-  return { lines, subtotalPence, discountPence, totalPence: subtotalPence - discountPence, coupon, ready: lines.length > 0 && lines.every((l) => !l.problem) }
+  const vatPence = lines.reduce((sum, l) => sum + l.vatPence, 0)
+  return { lines, subtotalPence, discountPence, totalPence: subtotalPence - discountPence, vatPence, coupon, ready: lines.length > 0 && lines.every((l) => !l.problem) }
 }

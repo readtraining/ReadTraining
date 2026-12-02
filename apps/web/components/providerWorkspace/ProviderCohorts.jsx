@@ -1044,7 +1044,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
               {f.pricing === "flat" && (
                 <>
                   <div className="rt-field">
-                    <label htmlFor="rt-cf-price">Price per learner, including VAT (£)<Req /></label>
+                    <label htmlFor="rt-cf-price">Price per learner, including any VAT you charge (£)<Req /></label>
                     {err("price")}
                     <input id="rt-cf-price" type="text" inputMode="decimal" disabled={!prices} value={f.price} onChange={(e) => set({ price: e.target.value.replace(/£|,/g, "").trim() })} autoComplete="off" {...aria("price")} />
                   </div>

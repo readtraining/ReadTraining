@@ -1682,7 +1682,7 @@ function FaqSheet({ open, onClose, faq, room, onSave }) {
 // Skill Saver, and the prices: the self-paced option has one price or a price plan; classroom and live online are priced on each
 // date, so this step holds the course's dates (Create cohort opens the same form as the Cohorts page). The self-paced price saves
 // with the learning options (a live course turning self-paced on needs one); the dates follow the options as saved.
-// Prices include VAT and change straight away, even on a live course.
+// A price is what learners pay, including any VAT the provider charges; it changes straight away, even on a live course.
 function PricingSection({ draft, setDraft, errors, access, course, onSaved, saving = false }) {
   const links = useWorkspaceLinks();
   const link = useFromLink();
@@ -1749,7 +1749,7 @@ function PricingSection({ draft, setDraft, errors, access, course, onSaved, savi
               </div>
             ) : (
               <div className="rt-field rt-pws-course-price">
-                <label htmlFor="rt-pws-ce-pricein">Price per learner, including VAT (£)<Req /></label>
+                <label htmlFor="rt-pws-ce-pricein">Price per learner, including any VAT you charge (£)<Req /></label>
                 <FieldErr id="rt-pws-ce-pricein" text={errors.price} />
                 <input id="rt-pws-ce-pricein" type="text" inputMode="decimal" value={draft.price} disabled={locked} onChange={(e) => set("price")(e.target.value.replace(/£|,/g, "").trim())} aria-invalid={errors.price ? true : undefined} aria-describedby={errors.price ? "rt-pws-ce-pricein-e" : undefined} autoComplete="off" />
               </div>

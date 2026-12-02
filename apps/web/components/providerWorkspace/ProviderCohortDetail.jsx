@@ -170,7 +170,7 @@ export default function ProviderCohortDetail({ cohortId }) {
           <div><dt>Course</dt><dd><Link href={link(`/provider/courses/${k.courseId}`)} className="rt-pws-cohd__link">{k.courseTitle}</Link></dd></div>
           {k.details && <div><dt>Cohort structure</dt><dd>{k.details}</dd></div>}
           <div><dt>{k.method === "classroom" ? "Venue" : "Joining link"}</dt><dd>{k.method === "classroom" ? (k.venue ? <span className="rt-pws-cohd__line"><span>{k.venue.name}</span>{address && <small>{address}</small>}</span> : <span className="rt-adm-muted">Not added yet</span>) : k.joinUrl ? <a href={k.joinUrl} target="_blank" rel="noopener noreferrer" className="rt-pws-ce__url">{k.joinUrl}</a> : <span className="rt-adm-muted">Not added yet</span>}</dd></div>
-          <div><dt>Price</dt><dd className="rt-pws-cohd__line"><span>{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}</span>{k.wasPricePence ? <s>{formatPrice(k.wasPricePence / 100)}</s> : null}<small>Including VAT</small></dd></div>
+          <div><dt>Price</dt><dd className="rt-pws-cohd__line"><span>{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}</span>{k.wasPricePence ? <s>{formatPrice(k.wasPricePence / 100)}</s> : null}<small>Including any VAT you charge</small></dd></div>
         </dl>
       </section>
 

@@ -351,7 +351,7 @@ export default function PackageEditor({ open, onClose, plan = null, onSaved }) {
           <div className="rt-pws-pkg__preview">
             <p className="rt-acc__note">The packages as learners see them on the course page.</p>
             <PackageCards list={toCards(draft, titles)} />
-            <p className="rt-pk__note">Prices are per delegate and include VAT.</p>
+            <p className="rt-pk__note">Prices are per delegate, all inclusive.</p>
           </div>
         ) : (
           <>
@@ -395,7 +395,7 @@ export default function PackageEditor({ open, onClose, plan = null, onSaved }) {
                         <input {...aria(`rt-plan-t${i}-save`, errors[`t${i}-save`])} type="text" inputMode="decimal" autoComplete="off" value={t.save} onChange={(e) => { setTier(i, { save: e.target.value }); clear(`t${i}-save`); }} disabled={fixed} />
                       </Field>
                     </div>
-                    <p className="rt-pws-pkg__save" aria-live="polite">{isMoney(t.price) ? `${formatPrice(Number(t.price))} per delegate` : "Per delegate"}, including VAT{saving > 0 ? ` · was ${formatPrice(Number(t.price) + saving)}` : ""}</p>
+                    <p className="rt-pws-pkg__save" aria-live="polite">{isMoney(t.price) ? `${formatPrice(Number(t.price))} per delegate` : "Per delegate"}, including any VAT you charge{saving > 0 ? ` · was ${formatPrice(Number(t.price) + saving)}` : ""}</p>
                     <Field id={`rt-plan-t${i}-tag`} label="Tagline">
                       <input id={`rt-plan-t${i}-tag`} type="text" maxLength={80} autoComplete="off" placeholder="For example: Pass first time" value={t.tagline} onChange={(e) => setTier(i, { tagline: e.target.value })} />
                     </Field>

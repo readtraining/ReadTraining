@@ -15,7 +15,7 @@ import { formatPostcode, POSTCODE } from '../../lib/postcode.mjs'
 // least one live provider course on it, or a live provider course with its own page (not under a shared page). An offering is a
 // provider's live course that learners can book: a shared page's offerings are the providers' courses on it; a provider
 // course's only offering is itself. A course shows only while its provider is active; private courses (is_public false) and
-// unlisted ones are left out of search but their page still opens from its address. Prices include VAT, in pence here.
+// unlisted ones are left out of search but their page still opens from its address. Prices include any VAT the provider charges, in pence here.
 
 type Row = Record<string, unknown>
 type Session = { date: string; end: string; from: string; to: string }

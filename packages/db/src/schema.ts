@@ -432,7 +432,7 @@ export const courses = pgTable(
     // false = only people with the link can book (the editor's "private"); listed = shown on ReadTraining's search and pages
     isPublic: boolean('is_public').notNull().default(true),
     listed: boolean('listed').notNull().default(true),
-    pricePence: integer('price_pence'), // the self-paced option's price, including VAT; classroom and live-online prices are on each cohort
+    pricePence: integer('price_pence'), // the self-paced option's price, including any VAT the provider charges; classroom and live-online prices are on each cohort
     // the self-paced option sold in packages: its price plan, whose cheapest package is price_pence; null = one
     // flat price. Classroom and live-online dates choose their own plan (cohorts.plan_id).
     planId: uuid('plan_id').references((): AnyPgColumn => pricePlans.id, { onDelete: 'restrict' }),
@@ -654,7 +654,7 @@ export const pricePlans = pgTable(
 
 // One bookable run of a provider course (classroom or live online; self-paced has none). `sessions` = the days, in order:
 // [{ date: 'YYYY-MM-DD', end: 'YYYY-MM-DD', from: 'HH:MM', to: 'HH:MM' }]; starts_on/ends_on are the first and last day, for
-// search. Classroom needs a venue; live online has a join link (it can be added after the cohort is made). Price includes VAT.
+// search. Classroom needs a venue; live online has a join link (it can be added after the cohort is made). Price includes any VAT the provider charges.
 export const cohorts = pgTable(
   'cohorts',
   {
