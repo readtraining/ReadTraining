@@ -7640,19 +7640,16 @@ body.rt-pws-open .rt-dd .button.-outline-purple-1:disabled { background-color: t
 @media (hover: hover) and (pointer: fine) { .rt-pws-cohd__link:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .rt-pws-coh__details dd s { color: var(--rt-c-muted); }
 /* a value and its extra on one line (the venue's name, then its address; the price, its old price, VAT), wrapping only when narrow */
-.rt-pws-coh__details .rt-pws-cohd__line { display: flex; flex-flow: row wrap; align-items: baseline; gap: 2px 8px; }
+.rt-pws-coh__details .rt-pws-cohd__line { display: flex; flex-flow: row wrap; align-items: baseline; gap: 2px 6px; }
 .rt-pws-coh__details .rt-pws-cohd__line small { font-size: var(--rt-text-sm); }
-.rt-pws-coh__details .rt-pws-cohd__line small::before { content: "·"; margin-right: 8px; } /* london · 6 London Street…, £299.00 £349.00 · Including VAT */
 .rt-pws-cohd__count { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--rt-c-soft); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); vertical-align: 2px; }
 .rt-pws-cohd__sessions { margin: 0; padding: 0; list-style: none; }
 .rt-pws-cohd__sessions li { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 0; }
 .rt-pws-cohd__sessions li:first-child { padding-top: 4px; }
 /* the line between sessions starts where the text does, after the date tile (48px and its 16px gap) */
 .rt-pws-cohd__sessions li + li::before { content: ""; position: absolute; top: 0; right: 0; left: 64px; border-top: 1px solid var(--rt-c-line); }
-.rt-pws-cohd__next { font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--rt-c-brand); }
 .rt-pws-cohd__sessions li:last-child { padding-bottom: 0; }
 .rt-pws-cohd__sessions li > div { display: grid; gap: 2px; min-width: 0; }
-.rt-pws-cohd__sessions p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
 .rt-pws-cohd__sessions li > div b { font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
 .rt-pws-cohd__sessions li > div small { font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
 .rt-pws-cohd__time { font-size: var(--rt-text-sm); font-variant-numeric: tabular-nums; color: var(--rt-c-text); white-space: nowrap; }
