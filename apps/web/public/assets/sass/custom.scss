@@ -7069,6 +7069,8 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__fmt { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .rt-pws-set__fmtbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-text); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; }
 .rt-pws-set__fmtbtn:disabled { opacity: 0.6; cursor: not-allowed; }
+/* the biography, cancellation policy and booking terms boxes start at four lines and grow with their text (FormatBox) */
+.rt-pws-set__form .rt-field textarea.rt-pws-set__grow { min-height: 104px; max-height: 480px; resize: vertical; }
 @media (hover: hover) and (pointer: fine) { .rt-pws-set__fmtbtn:not(:disabled):hover { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); } }
 .rt-pws-prof__body { margin: 0 0 16px; white-space: pre-line; font-size: var(--rt-text-sm); line-height: 1.7; color: var(--rt-c-text); }
 .rt-pws-prof__body:last-child { margin-bottom: 0; }
@@ -7211,7 +7213,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__grid.-rows { gap: 12px; }
 @media (min-width: 576px) {
   .rt-pws-set__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 16px; row-gap: 0; }
-  .rt-pws-set__row > label { grid-column: 1; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; min-height: var(--rt-pws-field-h, 52px); margin: 0; font-size: var(--rt-text-sm); }
+  .rt-pws-set__row > label { grid-column: 1; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; min-height: var(--rt-pws-field-h, 52px); margin: 0; font-size: 12px; font-weight: 600; }
   .rt-pws-set__row > :not(label) { grid-column: 2; }
 }
 @media (max-width: 575px) { .rt-pws-set__grid.-two { grid-template-columns: minmax(0, 1fr); } }
@@ -7224,6 +7226,10 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* a settings field's one-line hint sits close to its label and box (the inherited line height made each hint a tall row) */
 .rt-pws-set__form .rt-field > .rt-field__hint { margin-top: -2px; line-height: 1.5; }
 .rt-pws-set__count { align-self: flex-end; font-variant-numeric: tabular-nums; }
+/* provider Settings' boxes in the workspace's size (44px, as its pop-ups and the admin), not the public site's 52px, so they sit in
+   proportion with their 12px labels; the social links' names stay level with them (--rt-pws-field-h) */
+.rt-pws-set__form { --rt-pws-field-h: 44px; }
+.rt-pws-set__form .rt-field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select), .rt-pws-set__form .rt-field-dd .rt-cat-dd__trigger { height: var(--rt-pws-field-h); font-size: var(--rt-text-sm); }
 .rt-pws-set__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* New course pop-up (NewCourse.jsx): two groups divided by a line, what the course is (title; category and sub-category side by
    side from 576px; topic) and how learners get it (how it is taught, where they find it, Skill Saver); the title's character
@@ -7289,33 +7295,37 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__textbtn:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
 .rt-pws-set__start { justify-self: start; }
 /* logo */
-/* Settings › Provider information › Logo (SettingsProfile.jsx LogoForm), in the form's own parts so it matches the cards under
-   it: the card's spacing (.rt-pws-set__form), "Logo" as a field's label and its line as a field's hint; then the logo in a 64px box
-   (white with a little room, or the initials on the brand tint) beside its buttons and hint, centred on it. The box opens the
-   picker too and says so on hover; a picture dragged onto the card outlines it; one uploading dims the box under a spinner. */
-.rt-pws-logo { transition: border-color 150ms ease, background-color 150ms ease; }
-.rt-pws-logo.is-over { border-style: dashed; border-color: var(--rt-c-brand); background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
+/* Settings › Provider information › Logo (SettingsProfile.jsx LogoForm): one compact row in its own card, as most settings pages do
+   it: the logo in a 48px box (white with a little room, or the initials on the brand tint), "Logo" and what to upload, then Remove
+   (when there is one) and Upload logo on the right, all centred on one line. The box opens the picker too; a picture dragged onto
+   the card outlines it; one uploading dims the box under a spinner. On a phone the buttons go under the words. */
+.rt-pws-logo { display: grid; gap: 10px; padding: 16px 20px; }
+.rt-pws-logo.is-over { outline: 2px dashed var(--rt-c-brand); outline-offset: -2px; background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
 .rt-pws-logo .rt-q__err { margin: 0; }
 .rt-pws-logo__row { display: flex; align-items: center; gap: 16px; }
-.rt-pws-logo__preview { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 64px; height: 64px; overflow: hidden; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); }
-.rt-pws-logo__preview.has-logo { padding: 6px; background: var(--rt-c-surface); }
+.rt-pws-logo__preview { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 48px; height: 48px; overflow: hidden; border-radius: var(--rt-radius-control); background: var(--rt-c-brand-soft); }
+.rt-pws-logo__preview.has-logo { padding: 4px; border: 1px solid var(--rt-c-line); background: var(--rt-c-surface); }
 .rt-pws-logo__preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .rt-pws-logo__initials { font-size: var(--rt-text); font-weight: 700; color: var(--rt-c-brand); }
 .rt-pws-logo__preview.is-clickable { cursor: pointer; }
-.rt-pws-logo__overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 3, 66, 0.55); font-size: 11px; font-weight: 600; color: var(--rt-c-surface); opacity: 0; transition: opacity 150ms ease; }
-.rt-pws-logo__preview.is-clickable:hover .rt-pws-logo__overlay, .rt-pws-logo.is-over .rt-pws-logo__overlay { opacity: 1; }
 .rt-pws-logo__busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.7); }
-.rt-pws-logo__spinner { width: 20px; height: 20px; border: 2px solid var(--rt-c-brand-soft); border-top-color: var(--rt-c-brand); border-radius: 50%; animation: rt-pws-logo-spin 0.8s linear infinite; }
+.rt-pws-logo__spinner { width: 18px; height: 18px; border: 2px solid var(--rt-c-brand-soft); border-top-color: var(--rt-c-brand); border-radius: 50%; animation: rt-pws-logo-spin 0.8s linear infinite; }
 @keyframes rt-pws-logo-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .rt-pws-logo__spinner { animation-duration: 2.4s; } .rt-pws-logo, .rt-pws-logo__overlay { transition: none; } }
-.rt-pws-logo__side { display: grid; gap: 6px; min-width: 0; }
-.rt-pws-logo__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.rt-pws-logo__remove { min-height: 32px; padding: 0 4px; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-error); cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .rt-pws-logo__spinner { animation-duration: 2.4s; } }
+.rt-pws-logo__text { flex: 1 1 auto; min-width: 0; }
+.rt-pws-logo__title { margin: 0; font-size: var(--rt-text-sm); font-weight: 700; line-height: 1.4; color: var(--rt-c-text); }
+.rt-pws-logo__hint { margin: 2px 0 0; font-size: var(--rt-text-xs); line-height: 1.5; color: var(--rt-c-muted); }
+.rt-pws-logo__actions { display: flex; flex: none; align-items: center; gap: 16px; }
+.rt-pws-logo__upload { height: 40px; padding: 0 18px; }
+.rt-pws-logo__remove { min-height: 40px; padding: 0 4px; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-error); cursor: pointer; }
 .rt-pws-logo__remove:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .rt-pws-logo__remove:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
 .rt-pws-logo__remove:disabled { opacity: 0.6; cursor: not-allowed; }
-.rt-pws-logo__hint { margin: 0; font-size: var(--rt-text-xs); line-height: 1.5; color: var(--rt-c-muted); }
-@media (max-width: 575px) { .rt-pws-logo__row { align-items: flex-start; } }
+@media (max-width: 575px) {
+  .rt-pws-logo__row { flex-wrap: wrap; }
+  .rt-pws-logo__text { flex-basis: 0; } /* beside the logo; only the buttons go under */
+  .rt-pws-logo__actions { width: 100%; justify-content: flex-end; }
+}
 /* library rows */
 .rt-pws-set__title { margin: 0 0 4px; font-size: var(--rt-text); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
 .rt-pws-set__clamp { display: -webkit-box; margin: 0 0 6px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--rt-text-sm); line-height: 1.5; color: var(--rt-c-text); }
@@ -8416,6 +8426,13 @@ html { scrollbar-gutter: stable; }
 .rt-adm-open .rt-tq-sheet .button.-md { height: 40px; padding: 0 16px; font-size: 14px; }
 .rt-adm-open .rt-tq-sheet .rt-field select, .rt-adm-open .rt-tq-sheet .rt-field input:not([type="checkbox"]):not([type="radio"]),
 .rt-adm-open .rt-tq-sheet .rt-field-dd .rt-cat-dd__trigger, .rt-adm-open .rt-tq-sheet .rt-datefield__btn { height: 44px; }
+/* the provider workspace's fields in the same size as the admin's: 44px on its pages (the course editor, venues, Team, Settings…)
+   and in its pop-ups (New course, a date, a venue, an invite…), in proportion with their 12px labels; the public site's and the
+   learner account's stay 52px. Checkboxes, radios, file pickers and a toolbar's compact filters keep their own size. */
+.rt-pws .rt-field select, .rt-pws .rt-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.rt-pws .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, .rt-pws .rt-datefield:not(.-compact) .rt-datefield__btn,
+body.rt-pws-open .rt-tq-sheet .rt-field select, body.rt-pws-open .rt-tq-sheet .rt-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, body.rt-pws-open .rt-tq-sheet .rt-datefield:not(.-compact) .rt-datefield__btn { height: 44px; }
 /* C4: a page's sections are an underline tab bar (the status filters stay pills); the provider workspace's too (a course's overview) */
 :is(.rt-adm--platform, .rt-pws) .rt-adm-sections { gap: 4px; border-bottom: 1px solid var(--rt-c-line); }
 :is(.rt-adm--platform, .rt-pws) .rt-adm-sections .rt-tr__filter { height: 40px; margin-bottom: -1px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--rt-c-muted); box-shadow: none; }
