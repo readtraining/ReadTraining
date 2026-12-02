@@ -12,8 +12,8 @@ import { formatPrice } from "@/lib/format";
 import { methodName } from "@/lib/taxonomy";
 import { ErrorState } from "@/components/states/States";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { Empty, Loading, Pill } from "./providerParts";
-import { CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, longDay, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
+import { COHORT_TONE, Empty, Loading, Pill, RowMenu, Toggle } from "./providerParts";
+import { COHORT_STATUSES, CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, monthShort, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
 import { awaitingApproval } from "@readtraining/permissions";
 import { pw } from "@/data/providerWorkspace";
 
@@ -69,7 +69,8 @@ export default function ProviderCohortDetail({ cohortId }) {
       utils.provider.courses.list.invalidate({ organisationId }),
       utils.provider.courses.get.invalidate(),
     ]);
-  const where = k.venue ? [k.venue.name, k.venue.street, k.venue.city, k.venue.postcode].filter(Boolean).join(", ") : "Online";
+  // the venue's name, its address under it ("6 London Street, London EC3R 7LP")
+  const address = k.venue ? [k.venue.street, [k.venue.city, k.venue.postcode].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
   const toggle = () => {
     const to = !k.bookable;
     setBookableNow(to);
@@ -90,72 +91,116 @@ export default function ProviderCohortDetail({ cohortId }) {
   };
   const tutors = tutorsQ.data || [];
   const today = todayIso();
+  const running = !cancelled && k.endsOn >= today; // not cancelled or finished: its dates, bookings and course can still change
+  // the head card's ⋯: the rarer actions, the destructive ones last and in red (the cohort list's ⋯ offers the same)
+  const more = edit ? [
+    ...(running ? [{ label: "Move to another course", onClick: () => setMoving(true) }, { label: "Cancel cohort", onClick: () => setCancelling(true), danger: true }] : []),
+    ...(deletable(k, today) ? [{ label: "Delete cohort", onClick: () => setDeleting(true), danger: true }] : []),
+  ] : [];
+  // the bookings switch: only while it can be changed; otherwise the state as a pill, with the reason when the provider waits for approval
+  const canSwitch = edit && running && !k.optionClosed && !(waiting && !k.bookable);
+  const times = k.sessions.every((s) => s.from === k.sessions[0]?.from && s.to === k.sessions[0]?.to) && k.sessions[0] ? timeRange(k.sessions[0]) : "";
+  const count = k.sessions.length;
+  // where each session stands while the cohort runs: Completed and In progress in the cohorts' own words and colours, and Next
+  // (the next one to start) as a small brand word, so it never looks like Completed; a cancelled or finished cohort has none
+  // (and a cohort of one session has none: its status already says it)
+  const marking = count > 1 && (status === "progress" || status === "upcoming");
+  const nextAt = k.sessions.findIndex((s) => s.date > today);
+  const stateOf = (s, i) => (!marking ? "" : (s.end || s.date) < today ? "done" : s.date <= today ? "now" : i === nextAt ? "next" : "");
+  const STATE = { done: [COHORT_TONE.completed, COHORT_STATUSES.completed], now: [COHORT_TONE.progress, COHORT_STATUSES.progress] };
 
   return (
     <div className="rt-acc__stack">
-      <section className="rt-acc__card" aria-labelledby="rt-coh-det-h">
-        <div className="rt-acc__cardhead rt-adm-cardhead">
-          <h2 className="rt-acc__h2" id="rt-coh-det-h">Cohort details</h2>
-          <CohortStatus k={k} status={status} />
+      {/* the head card, as a course's overview: its status and summary, Edit, and the ⋯ for the rest; then what a provider checks
+          and changes most (places, bookings, tutor) */}
+      <section className="rt-acc__card rt-pws-cohd__head" aria-label="Cohort summary">
+        <div className="rt-pws-cohd__top">
+          <div className="rt-pws-cohd__meta">
+            <CohortStatus k={k} status={status} bookings={false} />
+            <span>{[methodName(k.method), `${count} ${count === 1 ? "session" : "sessions"}`, times].filter(Boolean).join(" · ")}</span>
+          </div>
+          {(more.length > 0 || (edit && running)) && (
+            <div className="rt-pws-cohd__actions">
+              {edit && running && <button type="button" className="button -md -purple-1 text-white" onClick={() => setEditing(true)}>Edit cohort</button>}
+              {more.length > 0 && <RowMenu label="More actions" title="More actions" items={more} trigger={<span aria-hidden="true">•••</span>} triggerClass="rt-rowmenu__btn" />}
+            </div>
+          )}
         </div>
+        {cancelled && <p className="rt-acc__notice -warn" role="status">This cohort is cancelled{k.cancelReason ? `: ${k.cancelReason}` : "."}</p>}
         {/* its learning option isn't taking bookings on the course: these dates can't be booked until it takes them again */}
         {!cancelled && k.optionClosed && (
           <p className="rt-acc__notice -warn" role="status">{methodName(k.method)} isn’t taking new bookings on this course, so nobody can book these dates.{can("provider.courses.edit") && <> <Link href={link(`/provider/courses/${k.courseId}?tab=mode`)} className="rt-cd__link">Take bookings again in Learning options</Link></>}</p>
         )}
-        <dl className="rt-pws-coh__details">
-          <div><dt>Course</dt><dd><Link href={link(`/provider/courses/${k.courseId}`)} className="rt-adm-strong">{k.courseTitle}</Link><small>{methodName(k.method)}</small></dd></div>
-          <div><dt>Dates</dt><dd>{dayRange(k.startsOn, k.endsOn)}{k.sessions.length > 1 && <small>{k.sessions.length} sessions</small>}</dd></div>
-          <div><dt>{k.method === "classroom" ? "Venue" : "Joining link"}</dt><dd>{k.method === "classroom" ? where : k.joinUrl ? <a href={k.joinUrl} target="_blank" rel="noopener noreferrer" className="rt-pws-ce__url">{k.joinUrl}</a> : <span className="rt-adm-muted">Not added yet</span>}</dd></div>
-          <div><dt>Places</dt><dd><Seats booked={k.taken ?? 0} max={k.capacity} /></dd></div>
-          <div><dt>Price</dt><dd>{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}{k.wasPricePence ? <small>was {formatPrice(k.wasPricePence / 100)}</small> : null}<small>Including VAT</small></dd></div>
+        <dl className="rt-pws-cohd__stats">
+          <div>
+            <dt>Places</dt>
+            <dd><Seats booked={k.taken ?? 0} max={k.capacity} long /></dd>
+          </div>
           <div>
             <dt>Bookings</dt>
-            <dd className="rt-pws-coh__inline">
-              {!cancelled && k.optionClosed
-                ? <Pill tone="warn">Stopped</Pill>
-                : <Pill tone={k.bookable && !cancelled ? "ok" : "muted"}>{k.bookable && !cancelled ? "On" : "Off"}</Pill>}
-              {edit && !cancelled && !k.optionClosed && k.endsOn >= today && waiting && !k.bookable && <span className="rt-field__hint">{pw.notApproved.bookings}</span>}
-              {edit && !cancelled && !k.optionClosed && k.endsOn >= today && !(waiting && !k.bookable) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={toggle} disabled={bookable.isPending} aria-busy={bookable.isPending || undefined}>{bookable.isPending ? "Saving…" : k.bookable ? "Turn bookings off" : "Turn bookings on"}</button>}
+            <dd>
+              {canSwitch
+                ? <Toggle id="rt-coh-det-book" checked={Boolean(k.bookable)} onChange={toggle} disabled={bookable.isPending} label={<>{k.bookable ? "Open" : "Closed"}<span className="rt-sr"> for bookings</span></>} />
+                : !cancelled && k.optionClosed
+                  ? <Pill tone="warn">Stopped</Pill>
+                  : <Pill tone={k.bookable && !cancelled ? "ok" : "muted"}>{k.bookable && !cancelled ? "Open" : "Closed"}</Pill>}
+              {edit && running && !k.optionClosed && waiting && !k.bookable && <small>{pw.notApproved.bookings}</small>}
+              {/* learners book only dates still to start (dateProblem "started" in the API's lib/bookings.mts); our team can still add a place */}
+              {running && k.startsOn <= today && <small>Started: learners can no longer book online.</small>}
             </dd>
           </div>
           <div>
             <dt>Tutor</dt>
             <dd>
               {edit && !cancelled && tutors.length ? (
-                <div className="rt-field rt-adm-select -inline">
+                <div className="rt-field rt-adm-select">
                   <FieldSelect id="rt-coh-det-tutor" label="Tutor" value={k.tutorUserId || ""} onChange={setTutor} options={tutorOptions(tutors, k)} disabled={assignTutor.isPending} invalid={Boolean(tutorError)} describedBy={tutorError ? "rt-coh-det-tutor-e" : undefined} compact />
                 </div>
               ) : (k.tutorName || <span className="rt-adm-muted">Not assigned</span>)}
-              {/* the refusal runs the row's width under the field, not squeezed to the dropdown's */}
               {tutorError && <p className="rt-q__err rt-pws-coh__tutorerr" id="rt-coh-det-tutor-e" role="alert"><span className="rt-sr">Error: </span>{tutorError}</p>}
             </dd>
           </div>
-          {k.details && <div><dt>Cohort structure</dt><dd>{k.details}</dd></div>}
         </dl>
-        <h3 className="rt-pws-coh__h3">Sessions</h3>
-        <ol className="rt-adm-list">
-          {k.sessions.map((s, i) => (
-            <li key={`${s.date}-${i}`}><div><b>{s.end && s.end !== s.date ? `${longDay(s.date)} to ${longDay(s.end)}` : longDay(s.date)}</b><small>{timeRange(s)}</small></div></li>
-          ))}
+      </section>
+
+      <section className="rt-acc__card" aria-labelledby="rt-coh-det-h">
+        <h2 className="rt-acc__h2" id="rt-coh-det-h">Cohort details</h2>
+        <dl className="rt-pws-coh__details">
+          {/* every value on one line: the venue's name then its address in grey, the price then its old price crossed out and VAT */}
+          <div><dt>Course</dt><dd><Link href={link(`/provider/courses/${k.courseId}`)} className="rt-pws-cohd__link">{k.courseTitle}</Link></dd></div>
+          {k.details && <div><dt>Cohort structure</dt><dd>{k.details}</dd></div>}
+          <div><dt>{k.method === "classroom" ? "Venue" : "Joining link"}</dt><dd>{k.method === "classroom" ? (k.venue ? <span className="rt-pws-cohd__line"><span>{k.venue.name}</span>{address && <small>{address}</small>}</span> : <span className="rt-adm-muted">Not added yet</span>) : k.joinUrl ? <a href={k.joinUrl} target="_blank" rel="noopener noreferrer" className="rt-pws-ce__url">{k.joinUrl}</a> : <span className="rt-adm-muted">Not added yet</span>}</dd></div>
+          <div><dt>Price</dt><dd className="rt-pws-cohd__line"><span>{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}</span>{k.wasPricePence ? <s>{formatPrice(k.wasPricePence / 100)}</s> : null}<small>Including VAT</small></dd></div>
+        </dl>
+      </section>
+
+      <section className="rt-acc__card" aria-labelledby="rt-coh-ses-h">
+        <h2 className="rt-acc__h2" id="rt-coh-ses-h">Sessions <span className="rt-pws-cohd__count">{count}</span></h2>
+        {/* one row per session: the cohort list's date tile, its days with where it stands and how many days, its times on the right
+            (under the days on phones) */}
+        <ol className="rt-pws-cohd__sessions">
+          {k.sessions.map((s, i) => {
+            const last = s.end || s.date;
+            const days = Math.round((new Date(`${last}T00:00:00Z`) - new Date(`${s.date}T00:00:00Z`)) / 86400000) + 1;
+            const state = stateOf(s, i);
+            return (
+              <li key={`${s.date}-${i}`} className={state ? `-${state}` : undefined}>
+                <span className="rt-pws-coh__date" aria-hidden="true"><small>{monthShort(s.date)}</small><b>{Number(s.date.slice(8))}</b></span>
+                <div>
+                  <p><b>{dayRange(s.date, last)}</b>{state === "next" ? <span className="rt-pws-cohd__next">Next</span> : state && <Pill tone={STATE[state][0]}>{STATE[state][1]}</Pill>}</p>
+                  <small>{days === 1 ? "1 day" : `${days} days`}</small>
+                </div>
+                <span className="rt-pws-cohd__time">{timeRange(s)}</span>
+              </li>
+            );
+          })}
         </ol>
-        {cancelled && <p className="rt-acc__notice -warn" role="status">This cohort is cancelled{k.cancelReason ? `: ${k.cancelReason}` : "."}</p>}
-        {edit && (
-          <div className="rt-pws-coh__heroactions">
-            {!cancelled && k.endsOn >= today && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setEditing(true)}>Edit cohort details</button>}
-            {!cancelled && k.endsOn >= today && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setMoving(true)}>Move to another course</button>}
-            {/* the destructive actions together, apart from Edit */}
-            <div className="rt-pws-danger-group">
-              {!cancelled && k.endsOn >= today && <button type="button" className="rt-pws-coh__remove rt-adm-danger" onClick={() => setCancelling(true)}>Cancel cohort</button>}
-              {deletable(k, today) && <button type="button" className="rt-pws-coh__remove rt-adm-danger" onClick={() => setDeleting(true)}>Delete cohort</button>}
-            </div>
-          </div>
-        )}
       </section>
 
       <section className="rt-acc__card" aria-labelledby="rt-coh-ppl-h">
-        <h2 className="rt-acc__h2" id="rt-coh-ppl-h">Students</h2>
+        <h2 className="rt-acc__h2" id="rt-coh-ppl-h">Learners</h2>
         {/* places can already be booked (by our team, for a customer) before the learner list, register and results exist */}
-        <Empty inCard title={k.taken ? `${k.taken} ${k.taken === 1 ? "place" : "places"} booked.` : "No learners yet."} text={k.taken ? "Their names, the register, results and certificates show here once online booking opens." : "Learners booked on these dates show here once online booking opens."} />
+        <Empty inCard title={k.taken ? `${k.taken} ${k.taken === 1 ? "place" : "places"} booked` : "No learners yet"} text={k.taken ? "Their names, the register, results and certificates show here once online booking opens." : "Learners booked on these dates show here once online booking opens."} />
       </section>
 
       <CohortForm open={editing} onClose={() => setEditing(false)} cohort={k} onSaved={() => { setEditing(false); refresh(); setToast({ message: "Cohort saved" }); }} />
