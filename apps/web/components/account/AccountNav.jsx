@@ -9,9 +9,6 @@ import { businessAccount } from "@/data/businessAccount";
 import { signOut } from "@/lib/auth/authClient";
 import { useMe } from "@/lib/useMe";
 import { useWorkspace } from "@/lib/workspaceContext";
-import { RowMenu } from "@/components/admin/adminParts";
-import { useSwitchAccount } from "@/lib/useSwitchAccount";
-import NavIcon from "@/components/admin/navIcons";
 import { useHeaderOffset } from "@/lib/useHeaderOffset";
 
 const SignOutIcon = () => (
@@ -21,9 +18,9 @@ const SignOutIcon = () => (
 );
 
 // The account menu. From 992px: a card beside the content that stays on screen as the page scrolls: who is signed in (the business,
-// in the Business account) as a button that opens Switch account (the other identities on this login, and the ones to add), the
-// area's pages and Sign out. Below that: the same pages as the filter chips in one row
-// that scrolls sideways (Baymard: a few clear pages, understood on every visit).
+// in the Business account) as a plain label (their photo or initials, their name and the kind of account), the area's pages and
+// Sign out. Switching to another account is the header's avatar menu only (HeaderAuth.jsx), so the label opens nothing. Below
+// 992px: the same pages as the filter chips in one row that scrolls sideways (Baymard: a few clear pages, understood on every visit).
 export default function AccountNav({ area = "account", current }) {
   const router = useRouter();
   useHeaderOffset();
@@ -40,20 +37,6 @@ export default function AccountNav({ area = "account", current }) {
   const shortName = area === "business" || name.includes("@") ? name : name.split(" ").filter(Boolean).slice(0, 2).join(" ");
   const sub = area === "business" ? businessAccount.title : copy.switchAccount.student.label;
   const initials = name ? name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() : "";
-  const switcher = useSwitchAccount(area === "business" ? { kind: "business", organisationId: workspace?.id } : { kind: "student" });
-  const others = switcher.entries.filter((e) => !e.current);
-  // the same rows as the header's account menu: an icon for each kind of account, then its name
-  const icon = (e) => (e.kind === "student" ? "icon-person" : e.kind === "provider" || e.key === "add-provider" ? "icon-online-learning-4" : "icon-friend");
-  const switchItems = [{ group: switcher.title }, ...others.map((e) => ({ key: e.key, ...(e.kind === "admin" ? { svg: <NavIcon name="dashboard" className="rt-menuicon" /> } : { icon: icon(e) }), label: e.label, onClick: () => switcher.go(e) }))];
-  const who = (
-    <>
-      {photo ? <img className="rt-acc__avatar rt-acc__photoimg" src={photo} alt="" width="44" height="44" /> : <span className="rt-acc__avatar" aria-hidden="true">{initials}</span>}
-      <span className="rt-acc__mewho">
-        <strong title={name || undefined}>{shortName || " "}</strong>
-        <span>{sub || " "}</span>
-      </span>
-    </>
-  );
   const leave = async () => {
     if (!confirmLeave()) return; // unsaved edits on the page: ask first, as a link would
     await signOut();
@@ -66,16 +49,13 @@ export default function AccountNav({ area = "account", current }) {
   return (
     <nav className="rt-acc__nav" aria-label={menu.title}>
       <div className="rt-acc__navcard">
-        {switcher.ready && others.length ? (
-          <div className="rt-acc__switch">
-            <RowMenu label={switcher.title} triggerClass="rt-acc__me" trigger={<>{who}<i className="icon-chevron-down text-12 rt-acc__mechev" aria-hidden="true"></i></>} items={switchItems} />
-          </div>
-        ) : !switcher.ready ? (
-          // while the accounts load: the same card and arrow as the menu button, so nothing jumps when it arrives
-          <div className="rt-acc__switch"><div className="rt-rowmenu"><div className="rt-acc__me">{who}<i className="icon-chevron-down text-12 rt-acc__mechev" aria-hidden="true"></i></div></div></div>
-        ) : (
-          <div className="rt-acc__me">{who}</div>
-        )}
+        <div className="rt-acc__me">
+          {photo ? <img className="rt-acc__avatar rt-acc__photoimg" src={photo} alt="" width="44" height="44" /> : <span className="rt-acc__avatar" aria-hidden="true">{initials}</span>}
+          <span className="rt-acc__mewho">
+            <strong title={name || undefined}>{shortName || " "}</strong>
+            <span>{sub || " "}</span>
+          </span>
+        </div>
         <ul className="rt-acc__links">
           {menu.nav.map((x) => (
             <li key={x.key}>
