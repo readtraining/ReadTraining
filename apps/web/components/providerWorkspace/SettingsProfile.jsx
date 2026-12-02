@@ -14,7 +14,7 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import { Empty, Pill, RowMenu, Search } from "./providerParts";
 import { Confirm, Counter, Field, FormatBox, aria, isUrlOn } from "./settingsForm";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
-import { acceptFor, hintFor, prepareImage, whenLoaded } from "@/lib/images";
+import { acceptFor, prepareImage, whenLoaded } from "@/lib/images";
 import { ErrorState } from "@/components/states/States";
 import { Loading } from "./providerParts";
 import { HeaderAction } from "@/components/admin/adminParts";
@@ -44,17 +44,22 @@ const SOCIAL = [
   { key: "youtube", label: "YouTube", hosts: ["youtube.com"], example: "https://www.youtube.com/@yourchannel" },
 ];
 
-// Provider information: one card, the logo first (saved as soon as it is chosen), then the name, headline, biography, town and
-// social links (saved with Save)
+// Provider information: the logo as one compact row (saved as soon as it is chosen), then the card with the name, headline,
+// biography, town and social links (saved with Save)
 export function InfoTab({ say }) {
   return (
     <WithProfile>
-      {(p) => <InfoForm profile={p} say={say} logo={<LogoForm profile={p} say={say} />} />}
+      {(p) => (
+        <div className="rt-acc__stack">
+          <LogoForm profile={p} say={say} />
+          <InfoForm profile={p} say={say} />
+        </div>
+      )}
     </WithProfile>
   );
 }
 
-function InfoForm({ profile, say, logo = null }) {
+function InfoForm({ profile, say }) {
   const { organisationId, can, staff } = useProviderAccess();
   const router = useRouter();
   const workspace = useWorkspace();
@@ -105,7 +110,6 @@ function InfoForm({ profile, say, logo = null }) {
 
   return (
     <form className="rt-acc__card rt-q__form rt-pws-set__form" onSubmit={submit} noValidate ref={formRef}>
-      {logo}
       {/* name and headline side by side (one under the other on phones), lined up on their boxes; the name's note only for
           someone who can't rename it, saying who can */}
       <div className="rt-pws-set__grid -two">
@@ -232,40 +236,37 @@ function LogoForm({ profile, say }) {
   const choose = () => fileRef.current?.click();
 
   return (
-    // the Provider information card's first field. "Logo" is the group's title, not a label for the hidden file picker (a label
-    // there opened the picker when its word was clicked); the Upload / Replace button opens it, and so do a click on the box and a
-    // picture dropped on the field
-    <div className={`rt-field rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-busy={busy || undefined} {...dropProps}>
-      <span id="rt-set-logo-t">Logo</span>
-      {error && <p className="rt-q__err" id="rt-set-logo-e" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
+    // one compact row: the logo (or the initials), "Logo" with what to upload, then Remove and Upload logo on the right. "Logo" is
+    // the group's title, not a label for the hidden file picker (a label there opened the picker when its word was clicked); the
+    // Upload / Replace button opens it, and so do a click on the box and a picture dropped on the row
+    <div className={`rt-acc__card rt-pws-logo${over ? " is-over" : ""}`} role="group" aria-labelledby="rt-set-logo-t" aria-describedby="rt-set-logo-h" aria-busy={busy || undefined} {...dropProps}>
       <div className="rt-pws-logo__row">
-        {/* the preview is a second way in for a mouse (the button is the keyboard's): a click opens the picker */}
+        {/* the box is a second way in for a mouse (the button is the keyboard's): a click opens the picker */}
         <div className={`rt-pws-logo__preview${logoUrl ? " has-logo" : ""}${!locked && !busy ? " is-clickable" : ""}`} onClick={!locked && !busy ? choose : undefined} aria-hidden="true">
-          {logoUrl ? <img src={logoUrl} alt="" width={56} height={56} /> : <span className="rt-pws-logo__initials">{initials}</span>}
+          {logoUrl ? <img src={logoUrl} alt="" width={48} height={48} /> : <span className="rt-pws-logo__initials">{initials}</span>}
           {uploading && <span className="rt-pws-logo__busy"><span className="rt-pws-logo__spinner"></span></span>}
-          {!locked && !busy && <span className="rt-pws-logo__overlay">{logoUrl ? "Replace" : "Upload"}</span>}
         </div>
         {logoUrl && <span className="rt-sr">Your current logo is shown.</span>}
-        <div className="rt-pws-logo__side">
-          <input ref={fileRef} id="rt-set-logo" type="file" accept={acceptFor("logo")} className="rt-sr" tabIndex={-1} aria-hidden="true" onChange={pick} />
-          {!locked && (
-            <>
-              <div className="rt-pws-logo__actions">
-                <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={choose} disabled={busy} aria-describedby="rt-set-logo-h">
-                  {uploading ? "Uploading…" : logoUrl ? "Replace logo" : "Upload logo"}
-                </button>
-                {/* not while a new logo is uploading */}
-                {logoUrl && !uploading && (
-                  <button type="button" className="rt-pws-logo__remove" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined}>
-                    {removeLogo.isPending ? "Removing…" : "Remove"}
-                  </button>
-                )}
-              </div>
-              <p className="rt-pws-logo__hint" id="rt-set-logo-h">{hintFor("logo")}</p>
-            </>
-          )}
+        <div className="rt-pws-logo__text">
+          <p className="rt-pws-logo__title" id="rt-set-logo-t">Logo</p>
+          <p className="rt-pws-logo__hint" id="rt-set-logo-h">Square image, at least 200 × 200 px. PNG, JPG or WebP, up to 15 MB.</p>
         </div>
+        <input ref={fileRef} id="rt-set-logo" type="file" accept={acceptFor("logo")} className="rt-sr" tabIndex={-1} aria-hidden="true" onChange={pick} />
+        {!locked && (
+          <div className="rt-pws-logo__actions">
+            {/* not while a new logo is uploading */}
+            {logoUrl && !uploading && (
+              <button type="button" className="rt-pws-logo__remove" onClick={() => setAsking(true)} aria-haspopup="dialog" disabled={busy} aria-busy={removeLogo.isPending || undefined}>
+                {removeLogo.isPending ? "Removing…" : "Remove"}
+              </button>
+            )}
+            <button type="button" className="button -sm -purple-1 text-white rt-pws-logo__upload" onClick={choose} disabled={busy}>
+              {uploading ? "Uploading…" : logoUrl ? "Replace logo" : "Upload logo"}
+            </button>
+          </div>
+        )}
       </div>
+      {error && <p className="rt-q__err" id="rt-set-logo-e" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
       <Confirm danger open={asking} onClose={() => setAsking(false)} title="Remove your logo?" text="It comes off your public profile and course pages, and your initials show instead. You can upload a logo again at any time." confirmLabel="Remove logo" onConfirm={remove} />
     </div>
   );
