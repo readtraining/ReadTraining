@@ -7213,7 +7213,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__grid.-rows { gap: 12px; }
 @media (min-width: 576px) {
   .rt-pws-set__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 16px; row-gap: 0; }
-  .rt-pws-set__row > label { grid-column: 1; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; min-height: var(--rt-pws-field-h, 52px); margin: 0; font-size: var(--rt-text-sm); }
+  .rt-pws-set__row > label { grid-column: 1; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; min-height: var(--rt-pws-field-h, 52px); margin: 0; font-size: 12px; font-weight: 600; }
   .rt-pws-set__row > :not(label) { grid-column: 2; }
 }
 @media (max-width: 575px) { .rt-pws-set__grid.-two { grid-template-columns: minmax(0, 1fr); } }
@@ -7226,6 +7226,10 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* a settings field's one-line hint sits close to its label and box (the inherited line height made each hint a tall row) */
 .rt-pws-set__form .rt-field > .rt-field__hint { margin-top: -2px; line-height: 1.5; }
 .rt-pws-set__count { align-self: flex-end; font-variant-numeric: tabular-nums; }
+/* provider Settings' boxes in the workspace's size (44px, as its pop-ups and the admin), not the public site's 52px, so they sit in
+   proportion with their 12px labels; the social links' names stay level with them (--rt-pws-field-h) */
+.rt-pws-set__form { --rt-pws-field-h: 44px; }
+.rt-pws-set__form .rt-field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select), .rt-pws-set__form .rt-field-dd .rt-cat-dd__trigger { height: var(--rt-pws-field-h); font-size: var(--rt-text-sm); }
 .rt-pws-set__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* New course pop-up (NewCourse.jsx): two groups divided by a line, what the course is (title; category and sub-category side by
    side from 576px; topic) and how learners get it (how it is taught, where they find it, Skill Saver); the title's character
