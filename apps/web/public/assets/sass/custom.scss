@@ -7626,8 +7626,33 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 @media (max-width: 575px) { .rt-adm-email__frame { height: 520px; } }
 .rt-adm-coupon { display: inline-block; padding: 3px 8px; border: 1px dashed var(--rt-c-brand); border-radius: var(--rt-radius-sm); background: var(--rt-c-brand-soft); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--rt-text-xs); font-weight: 700; letter-spacing: 0.04em; color: var(--rt-c-brand); }
 .rt-adm-coupon-input { text-transform: uppercase; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.04em; }
-.rt-adm-couponform { display: grid; gap: 4px; }
-.rt-adm-couponform__two { display: grid; gap: 0 16px; }
+/* the coupon pop-up is a form with a two-column row and a list of courses to tick: the standard 600px pop-up, not the 480px one
+   for a question or a short form (phones: full screen, as every pop-up) */
+@media (min-width: 576px) { .rt-adm-couponsheet .rt-dd__panel { width: 600px; } }
+/* the Create / Edit coupon pop-up: three titled groups (as the New course pop-up), 16px between fields, a line and 24px between groups */
+.rt-adm-couponform { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.rt-adm-couponform__group { display: grid; gap: 16px; min-width: 0; }
+.rt-adm-couponform__group + .rt-adm-couponform__group { padding-top: 24px; border-top: 1px solid var(--rt-c-line); }
+.rt-adm-couponform .rt-field { margin: 0; }
+.rt-adm-couponform__h { margin: 0; font-size: var(--rt-text-sm); font-weight: 700; line-height: 1.4; color: var(--rt-c-text); }
+/* here a radio group's name reads as a field label, its radios line up with the labels' left edge, and Which courses lists its options one under another */
+.rt-adm-couponform .rt-pws-choice legend { font-size: 12px; font-weight: 600; color: var(--color-dark-1); }
+.rt-adm-couponform .rt-pws-choice__opt { padding-left: 0; }
+.rt-adm-couponform .rt-seg-field__legend { margin-bottom: 6px; font-size: 12px; color: var(--color-dark-1); }
+.rt-adm-couponform__scope .rt-pws-choice__row { flex-direction: column; gap: 0; }
+/* what the code will do, above the button */
+.rt-adm-couponform__summary { margin: 0; padding-top: 16px; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); line-height: 1.5; color: var(--rt-c-muted); overflow-wrap: anywhere; }
+/* an amount: the £ before the number, inside the box */
+.rt-adm-rate.-pound .rt-adm-num { padding-left: 28px !important; padding-right: 12px !important; text-align: left; }
+.rt-adm-rate.-pound > span { left: 12px; right: auto; }
+/* a field stretches what it holds to its width: the value box keeps its own, so the % or £ sits inside it */
+.rt-adm-couponform .rt-adm-rate { align-self: flex-start; }
+/* the discount: its type (segmented) and value side by side on one row, the value box beside the buttons */
+.rt-adm-couponform__discount { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.rt-adm-couponform__discount .rt-seg-field { margin: 0; }
+.rt-adm-couponform__discount .rt-adm-rate { align-self: center; }
+.rt-adm-couponform__discount .rt-adm-num { height: 48px; } /* the buttons' track: 40px buttons + 4px above and below */
+.rt-adm-couponform__two { display: grid; gap: 16px; }
 @media (min-width: 576px) { .rt-adm-couponform__two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-adm-couponform__checks { display: grid; gap: 10px; margin-top: 10px; }
 .rt-adm-couponform__checks .rt-bk__check { font-weight: 500; font-size: var(--rt-text-sm); }
