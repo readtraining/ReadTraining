@@ -12,8 +12,8 @@ import { formatPrice } from "@/lib/format";
 import { methodName } from "@/lib/taxonomy";
 import { ErrorState } from "@/components/states/States";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { COHORT_TONE, Empty, Loading, Pill, RowMenu, Toggle } from "./providerParts";
-import { COHORT_STATUSES, CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, monthShort, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
+import { Empty, Loading, Pill, RowMenu, Toggle } from "./providerParts";
+import { CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, monthShort, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
 import { awaitingApproval } from "@readtraining/permissions";
 import { pw } from "@/data/providerWorkspace";
 
@@ -101,13 +101,10 @@ export default function ProviderCohortDetail({ cohortId }) {
   const canSwitch = edit && running && !k.optionClosed && !(waiting && !k.bookable);
   const times = k.sessions.every((s) => s.from === k.sessions[0]?.from && s.to === k.sessions[0]?.to) && k.sessions[0] ? timeRange(k.sessions[0]) : "";
   const count = k.sessions.length;
-  // where each session stands while the cohort runs: Completed and In progress in the cohorts' own words and colours, and Next
-  // (the next one to start) as a small brand word, so it never looks like Completed; a cancelled or finished cohort has none
-  // (and a cohort of one session has none: its status already says it)
-  const marking = count > 1 && (status === "progress" || status === "upcoming");
-  const nextAt = k.sessions.findIndex((s) => s.date > today);
-  const stateOf = (s, i) => (!marking ? "" : (s.end || s.date) < today ? "done" : s.date <= today ? "now" : i === nextAt ? "next" : "");
-  const STATE = { done: [COHORT_TONE.completed, COHORT_STATUSES.completed], now: [COHORT_TONE.progress, COHORT_STATUSES.progress] };
+  // while the cohort runs, where each session stands shows without words, as a calendar does: a finished one greyed out, the
+  // one under way today with the brand's solid date tile (a cancelled or finished cohort has neither)
+  const marking = status === "progress";
+  const stateOf = (s) => (!marking ? "" : (s.end || s.date) < today ? "done" : s.date <= today ? "now" : "");
 
   return (
     <div className="rt-acc__stack">
@@ -143,7 +140,7 @@ export default function ProviderCohortDetail({ cohortId }) {
                 ? <Toggle id="rt-coh-det-book" checked={Boolean(k.bookable)} onChange={toggle} disabled={bookable.isPending} label={<>{k.bookable ? "Open" : "Closed"}<span className="rt-sr"> for bookings</span></>} />
                 : !cancelled && k.optionClosed
                   ? <Pill tone="warn">Stopped</Pill>
-                  : <Pill tone={k.bookable && !cancelled ? "ok" : "muted"}>{k.bookable && !cancelled ? "Open" : "Closed"}</Pill>}
+                  : <Pill tone={k.bookable && running ? "ok" : "muted"}>{k.bookable && running ? "Open" : "Closed"}</Pill>}
               {edit && running && !k.optionClosed && waiting && !k.bookable && <small>{pw.notApproved.bookings}</small>}
               {/* learners book only dates still to start (dateProblem "started" in the API's lib/bookings.mts); our team can still add a place */}
               {running && k.startsOn <= today && <small>Started: learners can no longer book online.</small>}
@@ -166,28 +163,29 @@ export default function ProviderCohortDetail({ cohortId }) {
       <section className="rt-acc__card" aria-labelledby="rt-coh-det-h">
         <h2 className="rt-acc__h2" id="rt-coh-det-h">Cohort details</h2>
         <dl className="rt-pws-coh__details">
-          {/* every value on one line: the venue's name then its address in grey, the price then its old price crossed out and VAT */}
+          {/* every value on one line: the venue's name, a comma and its address in grey (as an address is written); the price, its
+              old price crossed out, then the VAT note in grey */}
           <div><dt>Course</dt><dd><Link href={link(`/provider/courses/${k.courseId}`)} className="rt-pws-cohd__link">{k.courseTitle}</Link></dd></div>
           {k.details && <div><dt>Cohort structure</dt><dd>{k.details}</dd></div>}
-          <div><dt>{k.method === "classroom" ? "Venue" : "Joining link"}</dt><dd>{k.method === "classroom" ? (k.venue ? <span className="rt-pws-cohd__line"><span>{k.venue.name}</span>{address && <small>{address}</small>}</span> : <span className="rt-adm-muted">Not added yet</span>) : k.joinUrl ? <a href={k.joinUrl} target="_blank" rel="noopener noreferrer" className="rt-pws-ce__url">{k.joinUrl}</a> : <span className="rt-adm-muted">Not added yet</span>}</dd></div>
+          <div><dt>{k.method === "classroom" ? "Venue" : "Joining link"}</dt><dd>{k.method === "classroom" ? (k.venue ? <span className="rt-pws-cohd__line"><span>{k.venue.name}{address ? "," : ""}</span>{address && <small>{address}</small>}</span> : <span className="rt-adm-muted">Not added yet</span>) : k.joinUrl ? <a href={k.joinUrl} target="_blank" rel="noopener noreferrer" className="rt-pws-ce__url">{k.joinUrl}</a> : <span className="rt-adm-muted">Not added yet</span>}</dd></div>
           <div><dt>Price</dt><dd className="rt-pws-cohd__line"><span>{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}</span>{k.wasPricePence ? <s>{formatPrice(k.wasPricePence / 100)}</s> : null}<small>Including any VAT you charge</small></dd></div>
         </dl>
       </section>
 
       <section className="rt-acc__card" aria-labelledby="rt-coh-ses-h">
         <h2 className="rt-acc__h2" id="rt-coh-ses-h">Sessions <span className="rt-pws-cohd__count">{count}</span></h2>
-        {/* one row per session: the cohort list's date tile, its days with where it stands and how many days, its times on the right
-            (under the days on phones) */}
+        {/* one row per session: the cohort list's date tile, its days and how many days, its times on the right (under the days on
+            phones) */}
         <ol className="rt-pws-cohd__sessions">
           {k.sessions.map((s, i) => {
             const last = s.end || s.date;
             const days = Math.round((new Date(`${last}T00:00:00Z`) - new Date(`${s.date}T00:00:00Z`)) / 86400000) + 1;
-            const state = stateOf(s, i);
+            const state = stateOf(s);
             return (
               <li key={`${s.date}-${i}`} className={state ? `-${state}` : undefined}>
                 <span className="rt-pws-coh__date" aria-hidden="true"><small>{monthShort(s.date)}</small><b>{Number(s.date.slice(8))}</b></span>
                 <div>
-                  <p><b>{dayRange(s.date, last)}</b>{state === "next" ? <span className="rt-pws-cohd__next">Next</span> : state && <Pill tone={STATE[state][0]}>{STATE[state][1]}</Pill>}</p>
+                  <b>{dayRange(s.date, last)}</b>
                   <small>{days === 1 ? "1 day" : `${days} days`}</small>
                 </div>
                 <span className="rt-pws-cohd__time">{timeRange(s)}</span>
