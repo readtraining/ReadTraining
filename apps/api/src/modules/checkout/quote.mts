@@ -215,10 +215,13 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
     const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, discountPence: 0, placesLeft: null, problem: null }
+    // a course that isn't on sale (a draft, one in review or paused, or its provider not active) gives its reason and nothing else:
+    // never its title, provider or dates, which anyone could otherwise read by trying course numbers one by one
     if (l.cohortId) {
       const d = data.dates.get(l.cohortId)
-      courses.push(d ? { ...d, id: d.course_id } : null)
+      courses.push(d?.course_open ? { ...d, id: d.course_id } : null)
       if (!d) return { ...base, problem: 'This date is no longer available.' }
+      if (!d.course_open) return { ...base, problem: DATE_WORDS.course_closed('') }
       const known = { ...base, courseId: d.course_id, title: d.title, provider: d.provider, providerSlug: d.providerSlug, method: d.method, startsOn: d.starts_on, endsOn: d.ends_on, placesLeft: Math.max(0, d.capacity - d.booked) }
       const problem = dateProblem(d, data.today)
       if (problem) return { ...known, problem: DATE_WORDS[problem](d.method_name ?? d.method) }
@@ -226,10 +229,10 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       return 'problem' in price ? { ...known, problem: price.problem } : { ...known, ...price }
     }
     const c = data.selfPaced.get(l.courseId!)
-    courses.push(c ?? null)
+    courses.push(c?.open ? c : null)
     if (!c) return { ...base, problem: 'This course is no longer available.' }
+    if (!c.open) return { ...base, problem: DATE_WORDS.course_closed('') }
     const known = { ...base, title: c.title, provider: c.provider, providerSlug: c.providerSlug, method: 'self-paced' }
-    if (!c.open) return { ...known, problem: DATE_WORDS.course_closed('') }
     if (!c.offered) return { ...known, problem: 'This course isn’t offered self-paced any more.' }
     if (c.closed) return { ...known, problem: DATE_WORDS.option_closed(c.methodName ?? 'Self-paced') }
     const price = priceOf(c.tiers, { pricePence: c.pricePence, wasPricePence: null }, l.package, data.included)

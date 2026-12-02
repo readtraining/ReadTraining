@@ -20,10 +20,11 @@ export const STRIPE_API_VERSION = '2026-11-18.endive' as const
 export type StripeMode = 'test' | 'live' | 'off'
 
 /** Which Stripe the API is on, and why it is off. Worked out from the key's prefix, never its value. */
-// the live site, by the same rule as the rest of the API (lib/actor.mts, humanCheck.mts, rateLimit.mts)
-const deployment = process.env.VERCEL_ENV ?? (process.env.NODE_ENV === 'production' ? 'production' : 'development')
+// the live site is only ever Vercel Production: never worked out from NODE_ENV, so a copy run anywhere else with
+// NODE_ENV=production (a local production build, a server of its own) can't take real money with a live key
+const liveDeployment = process.env.VERCEL_ENV === 'production'
 
-export function stripeSetup(key = process.env.STRIPE_SECRET_KEY?.trim(), liveSite = deployment === 'production'): { mode: StripeMode; problem: string | null } {
+export function stripeSetup(key = process.env.STRIPE_SECRET_KEY?.trim(), liveSite = liveDeployment): { mode: StripeMode; problem: string | null } {
   if (!key) return { mode: 'off', problem: null }
   const kind = /^(sk|rk)_(test|live)_/.exec(key)
   if (!kind) return { mode: 'off', problem: 'STRIPE_SECRET_KEY must be a secret key (sk_…) or a restricted key (rk_…), not the publishable key.' }

@@ -76,8 +76,8 @@ export function dateProblem(d: DateState, today: string, { startedOk = false } =
 }
 
 /** An order that never went through (`o` is the orders alias): its payment failed, or its checkout was left pending until the
- *  payment's place hold ran out. It books nothing, so it never keeps a date from being deleted or moved. */
-const deadOrder = sql`(o.status = 'failed' or (o.status = 'pending' and coalesce((select p.hold_expires_at from public.payments p where p.id = o.payment_id), '-infinity') <= now()))`
+ *  payment's place hold ran out. It books nothing, so it never keeps a date or a course from being deleted or moved. */
+export const deadOrder = sql`(o.status = 'failed' or (o.status = 'pending' and coalesce((select p.hold_expires_at from public.payments p where p.id = o.payment_id), '-infinity') <= now()))`
 
 /** Whether any order was made on a date, refunded or not (an abandoned or failed checkout doesn't count): such a date is the
  *  record of what was bought, so it is never deleted (the database refuses it too: orders.cohort_id restricts) or moved to
@@ -92,4 +92,11 @@ export async function hasOrders(db: Writer, cohortId: string): Promise<boolean> 
  *  order to refund. Call it under the date's lock, after hasOrders. */
 export async function unlinkDeadOrders(db: Writer, cohortId: string): Promise<void> {
   await db.execute(sql`update public.orders o set cohort_id = null, updated_at = now() where o.cohort_id = ${cohortId}::uuid and ${deadOrder}`)
+}
+
+/** Before a course is deleted (its dates go with it): the dead orders on its dates let go of them, as unlinkDeadOrders does for
+ *  one date. They stay on record with the course's number and title. Call it under the course's lock, after deleteBlock. */
+export async function unlinkCourseDeadOrders(db: Writer, courseId: number): Promise<void> {
+  await db.execute(sql`update public.orders o set cohort_id = null, updated_at = now()
+    where o.cohort_id in (select k.id from public.cohorts k where k.course_id = ${courseId}) and ${deadOrder}`)
 }

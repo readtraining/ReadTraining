@@ -21,7 +21,8 @@ export const LIMITS = {
   closure: { requests: 5, window: '1 h', message: 'Too many requests in a short time. Please wait and try again later.' },
   setPassword: { requests: 5, window: '1 h', message: 'Too many tries in a short time. Please wait and try again later.' },
   plans: { requests: 30, window: '1 h', message: 'Too many new price plans in a short time. Please wait and try again later.' },
-  // coupon codes that don't exist, per connection (checkout.quote): stops someone trying codes until one works
+  // coupon codes tried, per connection (checkout.quote): every new code counts, right or wrong, so trying codes until one works
+  // gains nothing; a code already tried isn't counted again, so a basket asking for its price again never reaches the limit
   couponTries: { requests: 20, window: '10 m', message: 'Too many tries. Please wait a few minutes and try again.' },
 } as const satisfies Record<string, { requests: number; window: Window; message: string }>
 export type LimitName = keyof typeof LIMITS
@@ -65,21 +66,37 @@ const inMemory = (name: LimitName, key: string, cost: number) => {
   return w.count <= LIMITS[name].requests
 }
 
-/** True while `key` is still under `name`'s limit, without counting a use (for a limit counted only on failures, such as wrong
- *  coupon codes: once it is reached, every attempt is refused, a right one too, so guessing gains nothing). */
-export async function underLimit(name: LimitName, key: string | null | undefined): Promise<boolean> {
-  const k = key || 'unknown'
-  const inMemoryLeft = () => {
-    const w = memory.get(`${name}:${k}`)
-    return !w || w.ends <= Date.now() || w.count < LIMITS[name].requests
-  }
-  if (!redis) return inMemoryLeft()
+// Things already tried, for a limit that counts each different thing once (coupon codes): without Upstash, in this copy's memory
+const tried = new Map<string, number>() // id → when the mark ends
+const triedId = (name: LimitName, key: string | null | undefined, item: string) => `rt:${deployment}:${name}:tried:${key || 'unknown'}:${item}`
+const triedInMemory = (id: string, ms: number) => {
+  const now = Date.now()
+  const ends = tried.get(id)
+  if (ends && ends > now) return false
+  if (tried.size > 50_000) for (const [k, v] of tried) if (v <= now) tried.delete(k)
+  tried.set(id, now + ms)
+  return true
+}
+
+/** True the first time `key` (an IP address) tries `item` (a coupon code) within `name`'s window, false for a repeat. The mark is
+ *  set in the same step as the check (Redis SET NX), so two requests at the same moment can't both be first. */
+export async function firstTry(name: LimitName, key: string | null | undefined, item: string): Promise<boolean> {
+  const id = triedId(name, key, item)
+  const ms = windowMs(LIMITS[name].window)
+  if (!redis) return triedInMemory(id, ms)
   try {
-    return (await upstash(name).getRemaining(k)).remaining > 0
+    return (await redis.set(id, 1, { nx: true, px: ms })) === 'OK'
   } catch (e) {
     console.error(`rate limit ${name}: counter unavailable, counting in memory (${e instanceof Error ? e.message.split('\n')[0] : 'error'})`)
-    return inMemoryLeft()
+    return triedInMemory(id, ms)
   }
+}
+
+/** Takes back firstTry's mark, for a try that was refused (so it counts again when tried after the window). */
+export async function forgetTry(name: LimitName, key: string | null | undefined, item: string): Promise<void> {
+  const id = triedId(name, key, item)
+  tried.delete(id)
+  if (redis) await redis.del(id).catch(() => undefined)
 }
 
 /** True when `key` (an IP address or a user id) may go ahead under `name`, counting `cost` uses (the calls in one batched API
