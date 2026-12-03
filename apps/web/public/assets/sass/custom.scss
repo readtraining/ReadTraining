@@ -1877,6 +1877,9 @@ a.rt-card__title-link:hover, a.rt-card__title-link:focus-visible { color: var(--
 /* checked radio: brand circle with an inset surface-coloured ring; what is left inside the ring is the dot, always centred */
 .rt-fp__radio:checked { background: var(--fp-brand); border-color: var(--fp-brand); box-shadow: inset 0 0 0 3px var(--fp-surface); }
 .rt-fp__check:checked::after { content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid var(--color-white); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* part ticked (a group with some of its options on): a dash */
+.rt-fp__check:indeterminate { background: var(--fp-brand); border-color: var(--fp-brand); }
+.rt-fp__check:indeterminate::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 2px; border-radius: 1px; background: var(--color-white); transform: translate(-50%, -50%); }
 .rt-fp__check:focus-visible, .rt-fp__radio:focus-visible { outline: 2px solid var(--fp-brand); outline-offset: 2px; }
 
 /* Text button + price range */
@@ -5353,24 +5356,28 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-team__count { margin: 0; }
 /* the switches' heading is a field label, the same as "Access" above it */
 .rt-adm-team__fieldset legend { float: none; width: auto; margin: 0 0 8px; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
-/* Custom access: the switches in a card per area (its name, "n of m" and Select all / Clear), a row per switch with its hint */
-.rt-adm-team__legend { display: flex; align-items: baseline; gap: 8px; }
+/* Custom access: "Permissions *" with "X of 18 chosen" on the right, then a collapsible card per area (AdminTeam.jsx PermissionGroup) */
+.rt-adm-team__legend { display: flex; align-items: baseline; gap: 8px; width: 100%; }
 .rt-adm-team__chosen { margin-left: auto; font-size: var(--rt-text-xs); font-weight: 500; color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
-.rt-adm-team__groups { display: grid; gap: 12px; }
-.rt-adm-team__group { overflow: hidden; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
-.rt-adm-team__ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--rt-c-line); background: var(--rt-c-soft); }
-.rt-adm-team__gname { display: flex; align-items: baseline; gap: 8px; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
-.rt-adm-team__gname small { font-size: var(--rt-text-xs); font-weight: 500; color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
-.rt-adm-team__gall { min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--rt-radius-sm); background: none; font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
-.rt-adm-team__gall:hover { background: var(--rt-c-brand-soft); }
-.rt-adm-team__gall:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 1px; }
-.rt-adm-team__sw { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 10px 14px; cursor: pointer; }
-.rt-adm-team__sw + .rt-adm-team__sw { border-top: 1px solid var(--rt-c-line); }
-.rt-adm-team__sw:hover { background: var(--rt-c-soft); }
-.rt-adm-team__sw.is-on { background: color-mix(in srgb, var(--rt-c-brand-soft) 60%, var(--rt-c-surface)); }
-.rt-adm-team__sw .rt-fp__check { margin-top: 2px; }
-.rt-adm-team__sw b { display: block; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.35; color: var(--rt-c-text); }
-.rt-adm-team__sw small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
+.rt-adm-perms { display: grid; gap: 8px; }
+.rt-adm-perm { border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); transition: border-color 0.15s ease, background-color 0.15s ease; }
+.rt-adm-perm.is-open { border-color: color-mix(in srgb, var(--rt-c-brand) 35%, var(--rt-c-line)); background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
+.rt-adm-perm__head { display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; cursor: pointer; }
+.rt-adm-perm__toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 0 14px 0 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.rt-adm-perm__toggle:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: -2px; border-radius: var(--rt-radius-sm); }
+.rt-adm-perm__name { font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
+.rt-adm-perm__count { font-variant-numeric: tabular-nums; }
+.rt-adm-perm__count:not(.-accent) { background: var(--rt-c-soft); border-color: var(--rt-c-soft); color: var(--rt-c-muted); }
+.rt-adm-perm__chev { flex: none; margin-left: auto; color: var(--rt-c-muted); transition: transform 0.15s ease; }
+.rt-adm-perm.is-open .rt-adm-perm__chev { transform: rotate(180deg); }
+/* each permission under the area's name (14px padding + 18px box + 12px gap), a thin line between rows */
+.rt-adm-perm__list { padding: 0 14px 6px 44px; }
+.rt-adm-perm__row { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 0; border-top: 1px solid var(--rt-c-line); cursor: pointer; }
+.rt-adm-perm__row .rt-fp__check { width: 16px; height: 16px; margin-top: 1px; }
+.rt-adm-perm__row .rt-fp__check:checked::after { left: 4px; top: 0; width: 5px; height: 9px; }
+.rt-adm-perm__row b { display: block; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.35; color: var(--rt-c-text); }
+.rt-adm-perm__row small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
+@media (prefers-reduced-motion: reduce) { .rt-adm-perm, .rt-adm-perm__chev { transition: none; } }
 .rt-adm-fees__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; width: 100%; }
 @media (max-width: 767px) {
   .rt-adm-fees__grid { grid-template-columns: minmax(0, 1fr); }
