@@ -5366,7 +5366,7 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-perm.is-open { border-color: color-mix(in srgb, var(--rt-c-brand) 35%, var(--rt-c-line)); background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
 .rt-adm-perm__head { display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; cursor: pointer; }
 .rt-adm-perm__toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 0 14px 0 0; border: 0; background: none; text-align: left; cursor: pointer; }
-.rt-adm-perm__toggle:focus-visible { outline: none; }
+.rt-adm-perm .rt-adm-perm__toggle:focus-visible { outline: none; } /* over the pop-up's .rt-dd button:focus-visible */
 .rt-adm-perm:has(.rt-adm-perm__toggle:focus-visible) { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-adm-perm__name { font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
 .rt-adm-perm__count { font-variant-numeric: tabular-nums; }
