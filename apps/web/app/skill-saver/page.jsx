@@ -41,7 +41,8 @@ export default async function SkillSaverLearnerPage() {
   const s = skillSaverLearner(levels, settings.minPence);
   // the hero's example learner: Level 2, part way to Level 3
   const ex = s.hero.example;
-  const exampleStatus = { ...levels[ex.level - 1], next: { ...levels[ex.level], have: ex.have } };
+  // part way to Level 3, whatever the admin set: never more courses done than Level 3 needs, less one
+  const exampleStatus = { ...levels[ex.level - 1], next: { ...levels[ex.level], have: Math.max(0, Math.min(ex.have, levels[ex.level].courses - 1)) } };
   const faq = faqItems("skill-saver", s.faq.items);
   const claims = await getServerClaims();
   const person = claims ? { firstName: claims.user_metadata?.first_name || "" } : null;

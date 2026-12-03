@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
-import { basketIssues, bookingSteps, isSelected, lineKey, modeLabel } from "@/lib/basket";
+import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { getWallet, saveBooking, spendWallet } from "@/lib/account";
 import { ORDER_KEY, PAY_FAILED_KEY, validCardNumber, validExpiry, validPostcode } from "@/lib/checkout";
 import { sendForm } from "@/lib/forms";
@@ -105,7 +105,9 @@ function CheckoutForm() {
   // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
   const unfinished = basketIssues(lines).length > 0 || Boolean(priced.quote && !priced.quote.ready);
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
-  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: Math.max(1, Number(item.quantity) || 1) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, n: i + 1, title: item.title, first: i === 0 }))), [lines]);
+  // the places priced (the server's, else the basket's own limit for the line), never the raw saved number
+  const placesOf = (item) => linePrice(priced.lineOf(item))?.quantity ?? lineParts(item).quantity;
+  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, n: i + 1, title: item.title, first: i === 0 }))), [lines, priced.quote]);
 
   const set = (k, format) => (e) => {
     const value = format ? format(e.target.value) : e.target.value;
@@ -169,7 +171,7 @@ function CheckoutForm() {
         total: sums.total,
         company: order.company,
         lines: lines.map((item) => {
-          const { unit = 0, total = 0, quantity = item.quantity } = linePrice(priced.lineOf(item)) ?? {};
+          const { unit = 0, total = 0, quantity = placesOf(item) } = linePrice(priced.lineOf(item)) ?? {};
           return { courseId: item.id, title: item.title, package: item.bundle?.name ?? null, slug: item.slug, imageSrc: item.imageSrc, mode: item.mode, date: item.date, endDate: item.endDate, time: item.time, venue: item.venue, city: item.city, postcode: item.postcode, provider: item.provider, quantity, unit, total, delegates: namesFor(item) };
         }),
       });

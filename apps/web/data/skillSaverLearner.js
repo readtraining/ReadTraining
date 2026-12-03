@@ -13,12 +13,14 @@ export const SKILL_SAVER_PATH = "/skill-saver";
 
 export const skillSaverLearner = (levels, minPence = 0) => {
   const [L1, L2, L3] = levels;
-  const start = L1.discount > 0 ? `with up to ${L1.discount}% off Skill Saver courses` : `and completing ${L2.courses} courses in ${yearsText(L2.years)} unlocks ${L2.discount}% off`;
+  // the higher levels' discounts that give something, for the copy ("15% and 20% off"): a level at 0% is never quoted
+  const higher = [L2, L3].filter((l) => l.discount > 0).map((l) => `${l.discount}%`).join(" and ");
+  const start = L1.discount > 0 ? `with up to ${L1.discount}% off Skill Saver courses` : higher ? `and completing courses unlocks up to ${higher} off` : "and completing courses moves you up a level";
   return {
     title: "Skill Saver Programme | ReadTraining",
     description: L1.discount > 0
-      ? `Skill Saver is ReadTraining's free loyalty programme. Sign in for up to ${L1.discount}% off, then complete courses to reach ${L2.discount}% and ${L3.discount}% off. Levels are kept for life.`
-      : `Skill Saver is ReadTraining's free loyalty programme. Complete courses to reach ${L2.discount}% and ${L3.discount}% off. Levels are kept for life.`,
+      ? `Skill Saver is ReadTraining's free loyalty programme. Sign in for up to ${L1.discount}% off${higher ? `, then complete courses to reach ${higher} off` : ""}. Levels are kept for life.`
+      : `Skill Saver is ReadTraining's free loyalty programme. Complete courses to move up a level${higher ? ` and reach ${higher} off` : ""}. Levels are kept for life.`,
     hero: {
       eyebrow: "Skill Saver Programme",
       title: "Learn more. Pay less.",
@@ -27,7 +29,7 @@ export const skillSaverLearner = (levels, minPence = 0) => {
       secondary: { label: "See the levels", href: "#rt-sv-levels" },
       signedIn: [{ label: "Find a course", href: CATALOGUE_HREF }, YOUR_LEVEL], // the hero's buttons for someone signed in
       points: ["Free to join", "Levels kept for life", "No codes to enter"],
-      float: { title: "Discount applied", text: `Level 2 · ${L2.discount}% off` },
+      float: { title: "Discount applied", text: L2.discount > 0 ? `Level 2 · ${L2.discount}% off` : "Level 2" },
       example: { frame: "Example learner · Skill Saver", name: "Sam", level: 2, have: 4 },
     },
     steps: {
@@ -73,7 +75,7 @@ export const skillSaverLearner = (levels, minPence = 0) => {
       title: "Skill Saver questions.",
       items: [
         { q: "How do I claim my discount?", a: "You don't need to do anything. When you book a course with the Skill Saver badge, the discount for your level is taken off automatically." },
-        { q: "How many levels are there?", a: `Three. Level 1 when you sign in (${L1.discount > 0 ? `up to ${L1.discount}% off` : "no discount yet"}), Level 2 when you complete ${L2.courses} courses in ${yearsText(L2.years)} (${L2.discount}% off) and Level 3 when you complete ${L3.courses} courses in ${yearsText(L3.years)} (${L3.discount}% off).` },
+        { q: "How many levels are there?", a: `Three. Level 1 when you sign in (${L1.discount > 0 ? `up to ${L1.discount}% off` : "no discount yet"}), Level 2 when you complete ${L2.courses} courses in ${yearsText(L2.years)} (${L2.discount > 0 ? `${L2.discount}% off` : "no discount"}) and Level 3 when you complete ${L3.courses} courses in ${yearsText(L3.years)} (${L3.discount > 0 ? `${L3.discount}% off` : "no discount"}).` },
         { q: "Can I use a coupon as well?", a: "Not on the same course. If you have a coupon too, each course gets whichever takes more off, worked out for you." },
         { q: "Can I lose my level?", a: "No. Once you reach a level, you keep it for life." },
         { q: "What if I cancel a course?", a: `Cancelled courses don't count. A course counts towards your level once you have completed it${minPence > 0 ? `, if it costs £${minPence / 100} or more` : ""}.` },

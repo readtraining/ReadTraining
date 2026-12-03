@@ -7,7 +7,8 @@
 //  - its order is paid or only part refunded (not pending, failed, cancelled or fully refunded), and something was paid for it
 //    (a £0 booking doesn't count), at no less per place than the admin's minimum (minPence; 0 by default: every paid course);
 //  - it has finished: a date's last day has passed and the date wasn't cancelled; a self-paced course 14 days after it was
-//    bought (after the cooling-off period); a booking with no date of its own the day after the day it was for;
+//    bought (after the cooling-off period; an order with neither a date nor a day is a self-paced place, whatever the course offers
+//    today); a booking with no date of its own the day after the day it was for;
 //  - the learner attended it: they are a learner on the order (its email is their account's confirmed email, including courses
 //    taken before they had an account), never just the buyer; an old booking with no learner names, for one place, counts for
 //    its buyer;
@@ -18,6 +19,7 @@
 import { platformSettings, skillSaverLevels, sql } from '@readtraining/db'
 import { levelReached, skillSaverSettings, skillSaverStatus, type SkillSaverSettings, type SkillSaverStatus } from '@readtraining/permissions'
 
+import { logActivity } from './activity.mjs'
 import type { db as Db } from './db.mjs'
 
 type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
@@ -57,7 +59,7 @@ export async function completedCourses(db: Writer, users: string[] | 'all', toda
         case
           when o.cohort_id is not null then (select k.ends_on from public.cohorts k where k.id = o.cohort_id and k.cancelled_at is null and k.ends_on < ${today}::date)
           when o.starts_on is not null then (case when o.starts_on < ${today}::date then o.starts_on end)
-          when 'self-paced' = any(c.methods) then (case when (o.created_at at time zone 'Europe/London')::date + 14 <= ${today}::date then (o.created_at at time zone 'Europe/London')::date + 14 end)
+          else (case when (o.created_at at time zone 'Europe/London')::date + 14 <= ${today}::date then (o.created_at at time zone 'Europe/London')::date + 14 end)
         end done_on
       from attended a
       join public.orders o on o.id = a.order_id
@@ -84,7 +86,11 @@ export async function learnerSkillSaver(db: Writer, userId: string, settings: Sk
     db.execute<{ level: number }>(sql`select level from ${skillSaverLevels} where user_id = ${userId}::uuid`),
   ])
   const status = skillSaverStatus(done.get(userId) ?? [], settings, today, kept?.level ?? 1)
-  if (status.level > (kept?.level ?? 1)) await keepLevel(db, userId, status.level)
+  if (status.level > (kept?.level ?? 1)) {
+    // a level reached for the first time: kept for life, and written to the activity log with the courses that reached it
+    await keepLevel(db, userId, status.level)
+    await logActivity(db, { actorUserId: userId, actorIdentity: 'student', action: 'skill_saver.level_reached', targetType: 'user', targetId: userId, metadata: { level: status.level, from: kept?.level ?? 1, completed: status.completed } })
+  }
   return status
 }
 

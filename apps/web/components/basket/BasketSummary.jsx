@@ -28,7 +28,7 @@ const NONE = { delegates: 0, subtotal: 0, saving: 0, saver: null, coupon: null, 
 export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
   const s = sums ?? NONE;
   // Proceed waits for the server's total too (said once, above, while it is being worked out or couldn't be)
-  const blocked = state.loading || state.error;
+  const blocked = state.loading || state.error || state.updating;
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");

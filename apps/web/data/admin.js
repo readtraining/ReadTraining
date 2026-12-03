@@ -282,6 +282,7 @@ export const admin = {
       "account.closure_requested": "Asked to close their account",
       "account.closure_withdrawn": "Withdrew their request to close their account",
       "account.password_set": "Added a password to their account",
+      "skill_saver.level_reached": "Reached a Skill Saver level",
       "email.password_added_sent": "\"Password added\" email sent",
       "email.closure_received_sent": "\"Closure request received\" email sent",
       "email.admins_told": "Admins were told by email",
@@ -618,8 +619,9 @@ export const admin = {
     title: "Orders and bookings",
     lead: "Every order across every provider: who booked, what, the payment and how the money splits.",
     search: "Search by reference, customer or course",
-    tabs: { all: "All", paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
-    statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
+    // pending: a checkout still being paid; failed: its payment failed. Neither took money, so neither is in "All" or any total.
+    tabs: { all: "All", paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled", pending: "Awaiting payment", failed: "Payment failed" },
+    statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled", pending: "Awaiting payment", failed: "Payment failed" },
     columns: { ref: "Reference", buyer: "Customer", course: "Course", provider: "Provider", total: "Total", payment: "Payment", state: "Status", when: "Booked" },
     methods: { card: "Card", bnpl: "Klarna", klarna: "Klarna", invoice: "Invoice", wallet: "Wallet", payment_link: "Payment link", free: "Free" },
     book: "Book for a customer",
@@ -658,7 +660,13 @@ export const admin = {
     detail: {
       split: "Where the money goes",
       splitNote: "Worked out when the order was booked: a {fee}% payment fee, then {commission}% commission on what is left.",
-      gross: "Customer paid",
+      gross: "Price",
+      discount: "Discount (paid by ReadTraining)",
+      paid: "Customer paid",
+      vat: "Includes VAT",
+      coupon: "Promo code",
+      package: "Package",
+      unpaid: "This booking was never paid, so nothing was charged and there is nothing to split, refund, dispute or cancel.",
       fee: "Payment fee",
       commission: "ReadTraining commission",
       provider: "Provider’s share",
@@ -1204,7 +1212,8 @@ export const admin = {
   // Coupons (Part B, B3): real (API admin.coupons). Checkout applies them once payments are real.
   coupons: {
     title: "Coupons",
-    lead: "Discount codes for courses. Turn one off at any time; an unused one can be deleted.",
+    // plan D4: Read Training pays for every coupon discount out of its commission; the provider is paid on its full price
+    lead: "Discount codes for courses. ReadTraining pays the discount, so providers are still paid their full price. Turn one off at any time; an unused one can be deleted.",
     add: "Create coupon",
     search: "Search by code",
     tabs: { all: "All", live: "Live", scheduled: "Scheduled", ended: "Ended", off: "Turned off" },

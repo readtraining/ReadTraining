@@ -45,7 +45,7 @@ export function CheckoutMiniSummary({ lines, sums, lineOf }) {
 // is real but takes nothing off this booking. `state` { loading, error, retry }: Pay waits for the server's total.
 export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse = 0, payable, formId, paying }) {
   const due = payable ?? sums?.total ?? 0;
-  const coupon = sums?.coupon && (sums.coupon.amount > 0 || ["elsewhere", "saver"].includes(sums.coupon.kind)) ? sums.coupon : null;
+  const coupon = sums?.coupon && (sums.coupon.amount > 0 || ["elsewhere", "saver", "unavailable"].includes(sums.coupon.kind)) ? sums.coupon : null;
   const waiting = state.loading || state.error || !sums;
   return (
     <aside className="rt-bk__summary rt-ck__summary" aria-labelledby="rt-ck-sum-h" aria-busy={state.loading ? "true" : undefined}>

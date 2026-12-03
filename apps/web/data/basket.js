@@ -55,6 +55,10 @@ export const basket = {
   // the server's price quote (API checkout.quote) that every figure in the summary comes from
   quote: {
     working: "Working out your total…",
+    // a ticked line with a date the server doesn't recognise (an old saved line): choose its date again
+    notPriced: "Choose the date again: {title}",
+    // more than 50 courses ticked: the rest can be booked in another booking
+    tooMany: "Book up to 50 courses at a time. Untick some to book this one: {title}",
     failed: "We couldn’t work out your total.",
     retry: "Try again",
     vat: "Includes {v} VAT. ", // only when above £0: the VAT inside what is paid

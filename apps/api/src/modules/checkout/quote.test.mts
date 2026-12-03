@@ -224,3 +224,37 @@ describe('checkout.quote: what kind of coupon answer it is (the basket refuses o
     assert.equal(q.coupon?.problem, null)
   })
 })
+
+describe('checkout.quote: a fixed coupon against Skill Saver (one line at a time, so none of it is lost needlessly)', () => {
+  const L2 = { level: 2, percent: 15 }
+  const amount = (pence: number): QuoteCoupon => ({ ...tenOff, code: 'FIXED', kind: 'amount', value: pence })
+  const three = [{ cohortId: 'a', quantity: 1 }, { cohortId: 'b', quantity: 1 }, { cohortId: 'c', quantity: 1 }]
+  const dates = [date('a', { skillSaver: true }), date('b', { course_id: 2000, skillSaver: true }), date('c', { course_id: 3000, skillSaver: true })]
+  it('3 lines at £150, Skill Saver £22.50 each, £40 off: the whole £40 goes on one line (£85 off in all, not £67.50)', () => {
+    const q = priceQuote(three, data(dates, amount(4000), L2), 'FIXED')
+    assert.deepEqual(q.lines.map((l) => [l.saverPence, l.discountPence]), [[0, 4000], [2250, 0], [2250, 0]])
+    assert.equal(q.discountPence + (q.saver?.discountPence ?? 0), 8500)
+    assert.equal(q.coupon?.problem, null)
+  })
+  it('£60 off: two lines of £30 each beat £22.50, the third keeps Skill Saver', () => {
+    const q = priceQuote(three, data(dates, amount(6000), L2), 'FIXED')
+    assert.deepEqual(q.lines.map((l) => [l.saverPence, l.discountPence]), [[0, 3000], [0, 3000], [2250, 0]])
+  })
+  it('£20 off on one line: Skill Saver’s £22.50 is more, so the coupon takes nothing and says why', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })], amount(2000), L2), 'FIXED')
+    assert.equal(q.lines[0].saverPence, 2250)
+    assert.equal(q.coupon?.kind, 'saver')
+  })
+})
+
+describe('checkout.quote: a coupon for courses that can’t be booked right now', () => {
+  it('it covers only a full date: says so (and stays applied), nothing off', () => {
+    const q = priceQuote([{ cohortId: 'full', quantity: 1 }], data([date('full', { booked: 20 })], tenOff), 'TEN')
+    assert.equal(q.coupon?.kind, 'unavailable')
+    assert.equal(q.coupon?.problem, 'This code applies only to courses that can’t be booked right now.')
+  })
+  it('for other courses: “doesn’t apply to the courses in this booking”', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a')], { ...tenOff, scope: 'courses', courses: [9999] }), 'TEN')
+    assert.equal(q.coupon?.problem, 'This code doesn’t apply to the courses in this booking.')
+  })
+})

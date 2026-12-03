@@ -61,7 +61,7 @@ function SaveFooter() {
 }
 
 const QUOTE_TEXT = TEAM.quoteText;
-const SAVER_DATE = "In Skill Saver: members get their discount";
+const SAVER_DATE = "In Skill Saver: Skill Saver levels get their discount";
 const IN_HOUSE_LINE = TEAM.line;
 
 // The booking card: nothing is chosen for the learner. The SELECTED study method on top: its lowest price ("From",

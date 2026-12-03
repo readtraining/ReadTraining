@@ -34,7 +34,7 @@ export async function placesBookedOn(db: Writer, cohortIds: string[]): Promise<M
 
 // ---- whether a date can be sold: one set of rules for every way of booking -------------------------------------------------------
 // Staff bookings (admin.orders.bookingDates / book, modules/admin/money.mts) and learners' checkout (checkout.quote, and
-// checkout.start under the date's lock) read a date the same way and ask dateProblem; each words the answer for its reader.
+// the checkout under the date's lock, M4-26) read a date the same way and ask dateProblem; each words the answer for its reader.
 // Places are checked by the caller, against everything it books on the date at once.
 
 /** What dateProblem reads of a date. `k` is the cohorts alias, `c` its course, `o` the course's provider (joins: DATE_FROM). */

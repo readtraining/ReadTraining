@@ -53,11 +53,11 @@ export const skillSaver = (levels, minPence = 0) => {
       items: [
         { level: 1, discount: L1.discount > 0 ? pct(L1) : null, upTo: true, who: "Every learner with a ReadTraining account", note: "The starting level. Learners join it as soon as they sign in.", stats: [] },
         {
-          level: 2, discount: pct(L2), who: `Learners who have completed ${L2.courses} courses in ${yearsText(L2.years)}`,
+          level: 2, discount: L2.discount > 0 ? pct(L2) : null, who: `Learners who have completed ${L2.courses} courses in ${yearsText(L2.years)}`,
           stats: [{ label: "Less likely to cancel", value: 10 }, { label: "More likely to leave a review", value: 20 }],
         },
         {
-          level: 3, discount: pct(L3), who: `Learners who have completed ${L3.courses} courses in ${yearsText(L3.years)}`, note: "The most likely to book a Skill Saver course.",
+          level: 3, discount: L3.discount > 0 ? pct(L3) : null, who: `Learners who have completed ${L3.courses} courses in ${yearsText(L3.years)}`, note: "The most likely to book a Skill Saver course.",
           stats: [{ label: "Less likely to cancel", value: 25 }, { label: "More likely to leave a review", value: 40 }, { label: "More likely to share a good experience", value: 70 }],
         },
       ],
@@ -90,9 +90,9 @@ export const skillSaver = (levels, minPence = 0) => {
       items: [
         { q: "How do I join Skill Saver?", a: "Select Join Skill Saver, then sign up or log in to your provider account. Once you have joined, your eligible courses carry the Skill Saver badge." },
         { q: "Who pays for the learner's discount?", a: "We do. ReadTraining funds Skill Saver discounts by reducing its own commission, so the price you list counts in full." },
-        { q: "Can I choose the amount my course is discounted by?", a: `No. The discount is set by the learner's level: ${L1.discount > 0 ? `up to ${pct(L1)}` : "nothing"} at Level 1, ${pct(L2)} at Level 2 and ${pct(L3)} at Level 3. It is applied automatically at checkout.` },
+        { q: "Can I choose the amount my course is discounted by?", a: `No. The discount is set by the learner's level: ${L1.discount > 0 ? `up to ${pct(L1)}` : "nothing"} at Level 1, ${L2.discount > 0 ? pct(L2) : "nothing"} at Level 2 and ${L3.discount > 0 ? pct(L3) : "nothing"} at Level 3. It is applied automatically at checkout.` },
         { q: "How does a learner reach a higher level?", a: `By completing courses: ${L2.courses} courses in ${yearsText(L2.years)} for Level 2 and ${L3.courses} courses in ${yearsText(L3.years)} for Level 3. Cancelled courses do not count${minPence > 0 ? `, nor courses under £${minPence / 100}` : ""}, and learners keep a level once they reach it.` },
-        { q: "Can I opt out if I change my mind?", a: "Yes. Contact us and we will take the Skill Saver badge off your courses." },
+        { q: "Can I opt out if I change my mind?", a: "Yes. Untick “Include this course in the Skill Saver loyalty programme” in the course’s Price step, and the badge comes off straight away." },
       ],
     },
     cta: {

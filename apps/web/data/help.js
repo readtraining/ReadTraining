@@ -128,7 +128,7 @@ export const helpTopics = [
       {
         slug: "payment-protection",
         title: "How your payment will be protected",
-        summary: "When online booking opens, we will hold your payment until your result or certificate is supplied.",
+        summary: "When online booking opens, the training provider is paid only after your course has run.",
         blocks: [
           bookingOptions.benefits.find((b) => b.title === "Payment protection").text,
           `Until then, you book by calling us on ${tel}, and we explain how payment works for your booking before you pay anything.`,

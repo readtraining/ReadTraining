@@ -77,7 +77,7 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
               {was && <s><span className="rt-cd__sr">was </span>{formatPrice(was)}</s>}
               <strong>{from}{formatPrice(s.price)}</strong>
             </span>
-            {qty > 1 ? <span className="rt-dd__total">{from}{formatPrice(s.price * qty)} for {qty}</span> : <span className="rt-dd__per">per delegate</span>}
+            {qty > 1 ? <span className="rt-dd__total">{from}{formatPrice(s.price * qty)} for {qty}, before discounts</span> : <span className="rt-dd__per">per delegate</span>}
           </span>
           <span className="rt-dd__actions">
             <span className="rt-dd__qty-label" aria-hidden="true">Delegates</span>

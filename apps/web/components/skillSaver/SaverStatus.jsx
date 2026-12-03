@@ -40,11 +40,11 @@ export default function SaverStatus({ title, greeting, status: s, levels, childr
           <div className="rt-ss__statTop"><span>Progress to Level {s.next.level}</span><b>{s.next.have} of {s.next.courses} courses</b></div>
           <span className="fb-bar -lg" aria-hidden="true"><span style={{ width: `${(s.next.have / s.next.courses) * 100}%` }}></span></span>
           <p className="rt-sv__nextText">
-            Complete {left} more course{left === 1 ? "" : "s"} to reach Level {s.next.level} and get {s.next.discount}% off. Counts courses completed in the last {s.next.years === 1 ? "year" : `${s.next.years} years`}.
+            Complete {left} more course{left === 1 ? "" : "s"} to reach Level {s.next.level}{s.next.discount > 0 ? ` and get ${s.next.discount}% off` : ""}. Counts courses completed in the last {s.next.years === 1 ? "year" : `${s.next.years} years`}.
           </p>
         </div>
       ) : (
-        <p className="rt-ss__levelNote">You have reached the top level. Your {s.discount}% discount is yours for life.</p>
+        <p className="rt-ss__levelNote">You have reached the top level.{s.discount > 0 ? ` Your ${s.discount}% discount is yours for life.` : ""}</p>
       )}
       {children}
     </ProductFrame>

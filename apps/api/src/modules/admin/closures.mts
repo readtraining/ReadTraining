@@ -91,14 +91,23 @@ export const closuresRouter = createTRPCRouter({
         if (req.status === 'withdrawn') throw new TRPCError({ code: 'CONFLICT', message: 'They withdrew this request, so the account stays open.' })
         if (req.user_id === ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN', message: 'You can’t close your own account here.' })
 
-        const [who] = await tx.execute<{ first_name: string | null; avatar_url: string | null }>(sql`
-          select p.first_name, p.avatar_url from auth.users u left join public.profiles p on p.id = u.id where u.id = ${req.user_id}::uuid`)
+        const [who] = await tx.execute<{ first_name: string | null; avatar_url: string | null; email: string | null }>(sql`
+          select p.first_name, p.avatar_url, lower(u.email) email from auth.users u left join public.profiles p on p.id = u.id where u.id = ${req.user_id}::uuid`)
         // the same checks Account settings shows the person (lib/closureBlockers.mts)
         const blockers = who ? await closureBlockers(tx, req.user_id) : []
         if (blockers.some((b) => b.kind === 'admin')) throw new TRPCError({ code: 'FORBIDDEN', message: 'This person is on the admin team. Remove them from the admin team first.' })
         const owns = blockers.flatMap((b) => (b.kind === 'admin' ? [] : [`${b.name} (${b.kind} account)`]))
         if (owns.length) throw new TRPCError({ code: 'CONFLICT', message: `They own ${owns.join(', ')}. That account needs another owner, or to be closed, before theirs can be.` })
 
+        // their orders and the learner lists naming them stay as money and booking records (kept 6 years, plan R2), but the personal
+        // details on them that the record doesn't need go now: the buyer's phone, billing address and company role and size, and
+        // their phone where they are named as a learner. Names and emails stay with the booking.
+        if (who) {
+          await tx.execute(sql`
+            update public.orders set buyer_phone = null, billing_line1 = null, billing_city = null, billing_postcode = null, company_role = null, company_size = null
+            where buyer_user_id = ${req.user_id}::uuid`)
+          if (who.email) await tx.execute(sql`update public.order_delegates set phone = null where email = ${who.email}`)
+        }
         // the login goes (its profile, memberships and sessions with it); a login already gone just marks the request done
         if (who) await tx.execute(sql`delete from auth.users where id = ${req.user_id}::uuid`)
         // the reason is theirs and no longer needed; the email stays as the record of whom the request was for

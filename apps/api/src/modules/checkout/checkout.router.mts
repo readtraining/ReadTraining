@@ -3,7 +3,8 @@ import { createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
 
 // Checkout (Milestone 4). `quote`: what the basket's lines cost now, with the coupon code typed, worked out on the server
-// (quote.mts). Anyone may ask, signed in or not (a basket needs no account); it only reads, so nothing is logged, and the API's
+// (quote.mts). Anyone may ask, signed in or not (a basket needs no account); it reads prices (only a signed-in learner's Skill Saver
+// level is written, the first time they reach it, and logged: lib/skillSaver.mts), and the API's
 // per-IP limit covers it. Coupon codes are counted per connection (couponTries, 20 in 10 minutes): a code is looked up only when
 // this request was counted and allowed (the count is one atomic step), or the same code was allowed before; nothing else gets an
 // answer. So requests sent at the same moment, or the same code sent twice at once, can't get past the limit (each copy is

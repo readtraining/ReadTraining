@@ -12,6 +12,9 @@ const MAX_LINES = 50; // the quote reads up to 50 lines (API MAX_LINES); a baske
  * discount, VAT figure and total the basket and checkout show comes from here; the browser never works one out. Signed in, the
  * request carries the learner's session, so their Skill Saver level is applied; signing in or out asks again.
  *
+ * With `{ unticked: true }` (the basket) the lines left unticked are priced too, in a request of their own with no promo code, so
+ * every price the page shows is the server's; they are shown, never counted in the totals.
+ *
  * Returns:
  * - `quote`: the server's answer (null before the first one; on a change, the last one stays while the new one comes);
  * - `lineOf(item)`: the server's line for a basket line (its price, total, discounts, why it can't be bought), or null for a
@@ -21,7 +24,7 @@ const MAX_LINES = 50; // the quote reads up to 50 lines (API MAX_LINES); a baske
  * - `loading`: no answer yet; `updating`: the answer shown is for the basket as it was a moment ago;
  * - `error` with `retry`: the server couldn't be reached.
  */
-export function useQuote(items, typedCode = null) {
+export function useQuote(items, typedCode = null, { unticked = false } = {}) {
   const person = useAuthUser();
   const utils = api.useUtils();
   const asked = useMemo(
@@ -34,6 +37,20 @@ export function useQuote(items, typedCode = null) {
     [items],
   );
   const input = useMemo(() => ({ lines: asked.map((x) => x.line), coupon: couponInput(typedCode) }), [asked, typedCode]);
+  // the unticked lines, for their prices only (no promo code, so no coupon try is spent on them)
+  const shownOnly = useMemo(
+    () =>
+      unticked
+        ? items
+            .filter((item) => !isSelected(item))
+            .map((item) => ({ key: lineKey(item), line: quoteLineOf(item, lineParts(item).quantity) }))
+            .filter((x) => x.line)
+            .slice(0, MAX_LINES)
+        : [],
+    [items, unticked],
+  );
+  const shownInput = useMemo(() => ({ lines: shownOnly.map((x) => x.line), coupon: null }), [shownOnly]);
+  const shown = api.checkout.quote.useQuery(shownInput, { enabled: shownOnly.length > 0, placeholderData: (prev) => prev, staleTime: 30_000, refetchOnWindowFocus: true });
   const q = api.checkout.quote.useQuery(input, {
     enabled: asked.length > 0,
     placeholderData: (prev) => prev, // keep the last answer on screen while the basket's new one comes
@@ -50,13 +67,18 @@ export function useQuote(items, typedCode = null) {
   }, [who, utils]);
 
   const current = q.data && !q.isPlaceholderData ? q.data : null;
-  const byKey = useMemo(() => new Map(current ? asked.map((x, i) => [x.key, current.lines[i]]) : []), [current, asked]);
+  const currentShown = shown.data && !shown.isPlaceholderData ? shown.data : null;
+  const byKey = useMemo(
+    () => new Map([...(current ? asked.map((x, i) => [x.key, current.lines[i]]) : []), ...(currentShown ? shownOnly.map((x, i) => [x.key, currentShown.lines[i]]) : [])]),
+    [current, asked, currentShown, shownOnly],
+  );
   // each line's last answer, so a line keeps its (faded) price while a change is re-priced instead of blanking
   const last = useRef(new Map());
   useEffect(() => {
     for (const [k, l] of byKey) last.current.set(k, l);
   }, [byKey]);
-  const askedKeys = useMemo(() => new Set(asked.map((x) => x.key)), [asked]);
+  const askedKeys = useMemo(() => new Set([...asked, ...shownOnly].map((x) => x.key)), [asked, shownOnly]);
+  const tickedKeys = useMemo(() => new Set(asked.map((x) => x.key)), [asked]);
   return {
     quote: asked.length ? q.data ?? null : null,
     lineOf: (item) => {
@@ -66,7 +88,8 @@ export function useQuote(items, typedCode = null) {
       const before = last.current.get(key);
       return before ? { ...before, stale: true } : null;
     },
-    asks: (item) => askedKeys.has(lineKey(item)),
+    asks: (item) => tickedKeys.has(lineKey(item)), // this ticked line is in the request for the total
+    priced: (item) => askedKeys.has(lineKey(item)), // the server prices this line (ticked, or unticked for display)
     loading: asked.length > 0 && !q.data && !q.isError,
     updating: Boolean(q.isPlaceholderData), // the basket changed and its new answer is on its way (a quiet refresh isn't shown)
     error: q.isError && !q.data,

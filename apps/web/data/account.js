@@ -146,7 +146,7 @@ export const account = {
     how: {
       title: "How wallet credit works",
       items: [
-        "Refunds can go to your wallet instead of your card, so you can rebook straight away.",
+        "Refunds go back the way you paid: to your card, or to your wallet for a booking paid from it.",
         "Gift and goodwill credit from our team is added here.",
         "Wallet credit can pay for all or part of any booking.",
       ],
@@ -181,7 +181,7 @@ export const account = {
   cancel: {
     title: "Cancel booking",
     lead: "Tell us what you want to cancel. Nothing changes until the training provider confirms.",
-    instead: { title: "Would another date work?", text: "You can move to another date free of charge up to 7 days before the course.", cta: "Request a date change instead" },
+    instead: { title: "Would another date work?", text: "You can ask to move to another date instead. The training provider’s terms say what applies.", cta: "Request a date change instead" },
     which: "Which courses do you want to cancel?",
     reasons: {
       label: "Why are you cancelling?",

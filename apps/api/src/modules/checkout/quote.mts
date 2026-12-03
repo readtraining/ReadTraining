@@ -11,7 +11,7 @@ import { includedCourses, includedIds, type IncludedCourse, type Tier } from '..
 
 type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
 
-// The checkout's price quote (checkout.quote; checkout.start works it out again under the dates' locks before payment). The
+// The checkout's price quote (checkout.quote; the checkout, M4-26, will work it out again under the dates' locks before payment). The
 // browser sends only what it wants to buy: a date (or a self-paced course), the package chosen and the places, and the coupon
 // code typed. Every price and discount comes from the database, so a price changed in the browser (the basket in localStorage)
 // changes nothing.
@@ -164,8 +164,9 @@ export type QuoteLine = {
 // the coupon as the basket shows it: the code, what it takes off in all, or why it takes nothing off
 // `kind` says what the problem is, for the basket: a code that can't be used at all ('invalid', 'expired', or 'limit': too many tries)
 // is refused at the box; one that is real but takes nothing off this basket ('elsewhere': not for these courses; 'saver': Skill Saver
-// saves more) stays applied with its reason, and starts taking money off when the basket changes
-export type CouponProblem = 'invalid' | 'expired' | 'elsewhere' | 'saver' | 'limit'
+// saves more; 'unavailable': it covers only courses that can't be booked right now) stays applied with its reason, and starts taking
+// money off when the basket changes
+export type CouponProblem = 'invalid' | 'expired' | 'elsewhere' | 'saver' | 'unavailable' | 'limit'
 export type QuoteCouponResult = { code: string; discountPence: number; problem: string | null; kind: CouponProblem | null }
 // the learner's Skill Saver discount as the basket shows it: their level, its percentage and what it takes off in all
 export type QuoteSaver = { level: number; percent: number; discountPence: number }
@@ -199,8 +200,10 @@ const NO_PLACES = 'No places left'
 export const COUPON_WORDS = {
   invalid: 'This code isn’t valid.',
   expired: 'This code has expired.',
-  elsewhere: 'This code doesn’t apply to the courses in your basket.',
+  // "this booking": the courses ticked to book now (a course left unticked in the basket isn't in it)
+  elsewhere: 'This code doesn’t apply to the courses in this booking.',
   saverBetter: 'Your Skill Saver discount saves you more on these courses.',
+  unavailable: 'This code applies only to courses that can’t be booked right now.',
 }
 
 type Price = { unitPence: number; wasPence: number | null; packageName: string | null } | { problem: string }
@@ -313,22 +316,28 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     if (c && !kind) {
       let taken = covered.filter(buyable)
       const offs = (on: QuoteLine[]) => (c.kind === 'percent' ? on.map((l) => Math.round((l.totalPence! * c.value) / 100)) : shareOut(c.value, on.map((l) => l.totalPence!)))
-      // drop the lines where Skill Saver takes off as much or more, and share again across the rest, until every line left is better off with the coupon
+      // while Skill Saver takes off as much or more than the coupon on some line, that line keeps Skill Saver: drop ONE such line (the
+      // one Skill Saver wins by most; the later one on a tie) and share the coupon again across the rest, as a fixed amount grows on
+      // each line that is left. One at a time, so none of the coupon is lost needlessly: 3 lines at £150, 15% Skill Saver (£22.50
+      // each) and £40 off: shares of £13.33 all lose, but £40 on one line beats its £22.50.
       for (;;) {
         const off = offs(taken)
-        const better = taken.filter((l, i) => off[i] > l.saverPence)
-        if (better.length === taken.length) {
+        let drop = -1
+        taken.forEach((l, i) => {
+          if (off[i] <= l.saverPence && (drop < 0 || l.saverPence - off[i] >= taken[drop].saverPence - off[drop])) drop = i
+        })
+        if (drop < 0) {
           taken.forEach((l, i) => {
             l.discountPence = off[i]
             l.saverPence = 0
           })
           break
         }
-        taken = better
+        taken = taken.filter((_, i) => i !== drop)
       }
-      if (!taken.length && covered.some((l) => buyable(l) && l.saverPence > 0)) kind = 'saver'
+      if (!taken.length) kind = covered.some((l) => buyable(l) && l.saverPence > 0) ? 'saver' : !covered.some(buyable) ? 'unavailable' : null
     }
-    const words = { invalid: COUPON_WORDS.invalid, expired: COUPON_WORDS.expired, elsewhere: COUPON_WORDS.elsewhere, saver: COUPON_WORDS.saverBetter }
+    const words = { invalid: COUPON_WORDS.invalid, expired: COUPON_WORDS.expired, elsewhere: COUPON_WORDS.elsewhere, saver: COUPON_WORDS.saverBetter, unavailable: COUPON_WORDS.unavailable }
     coupon = { code, discountPence: lines.reduce((sum, l) => sum + l.discountPence, 0), problem: kind ? words[kind] : null, kind }
   }
   const discountPence = coupon?.discountPence ?? 0

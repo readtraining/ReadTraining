@@ -22,14 +22,16 @@ import { providerHref } from "@/lib/providers";
 // in this booking or leaves it in the basket for later.
 // The price is the server's (`quoted`: the line of API checkout.quote, lib/useQuote.js lineOf), for a ticked line: "…" until its
 // first answer, faded while a change is re-priced (`stale`); a line the server says can't be bought shows why, with the way to
-// fix it (another date, or a package) and no price. An unticked line isn't in the booking, so it isn't priced: it keeps the price
-// it was added at, greyed with the line. `asked`: this line is in the request (ticked, with a date the server knows).
-export default function BasketLine({ item, quoted = null, asked = false, onChange, onRemove, onDates, onPackage }) {
-  const own = lineParts(item);
-  const quantity = own.quantity;
-  const { unit, total, was } = (asked && linePrice(quoted)) || own;
-  const waiting = asked && !quoted; // ticked, no answer from the server yet
-  const problem = asked && quoted?.problem ? quoted.problem : null;
+// fix it (another date, or a package) and no price. Every price shown is the server's. An unticked line is priced for display (not counted); a line the
+// server can't price (no date yet) shows no price. `priced`: the server prices this line; `asked`: it is ticked and counted.
+export default function BasketLine({ item, quoted = null, asked = false, priced = false, onChange, onRemove, onDates, onPackage }) {
+  const quantity = lineParts(item).quantity;
+  const server = linePrice(quoted);
+  const { unit, total, was } = server ?? { unit: 0, total: 0, was: 0 };
+  const waiting = priced && !quoted; // no answer from the server yet
+  const problem = priced && quoted?.problem ? quoted.problem : null;
+  // the Skill Saver badge as the server says (off when the programme or the course's switch is off); the saved line's until then
+  const saver = quoted ? quoted.skillSaver : Boolean(item.skillSaver);
   const dated = hasDate(item);
   const courseHref = coursePath(item.slug || item.id);
   const id = `bk-${item.id}-${item.sessionId || "x"}`;
@@ -80,7 +82,7 @@ export default function BasketLine({ item, quoted = null, asked = false, onChang
               <div className="rt-bk__tags">
                 <span className="rt-pill">{modeLabel(item.mode)}</span>
                 {bundle && !pickPackage && <span className="rt-pill -accent"><span className="rt-sr">{copy.package.label}: </span>{bundle.name}</span>}
-                {item.skillSaver && <SaverBadge />}
+                {saver && <SaverBadge />}
               </div>
               {blocked && (
                 <div className="rt-bk__nodate" role="status">
@@ -113,7 +115,7 @@ export default function BasketLine({ item, quoted = null, asked = false, onChang
             <output aria-live="polite"><span className="rt-sr">Delegates: </span>{quantity}</output>
             <button type="button" aria-label="Add one delegate" disabled={quantity >= max} onClick={() => setQuantity(quantity + 1)}>+</button>
           </div>
-          {!blocked && (
+          {!blocked && priced && (
             <>
               <p className={`rt-bk__price${quoted?.stale ? " -stale" : ""}`} aria-busy={waiting || quoted?.stale ? "true" : undefined}>
                 <strong>{waiting ? "…" : formatPrice(total)}</strong>

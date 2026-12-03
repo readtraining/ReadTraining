@@ -57,7 +57,7 @@ export function PackageCards({ list, quantity = 1, current = null, onSelect = nu
               {was && <s><span className="rt-cd__sr">was </span>{formatPrice(was)}</s>}
             </p>
             <p className="rt-pk__per">
-              {quantity > 1 ? `${formatPrice(p.price * quantity)} for ${quantity} delegates` : "per delegate"}
+              {quantity > 1 ? `${formatPrice(p.price * quantity)} for ${quantity} delegates, before discounts` : "per delegate"}
               {was && <span className="rt-pk__save"> · Save {formatPrice(was - p.price)}</span>}
             </p>
             {p.tagline && <p className="rt-pk__tag">{p.tagline}</p>}
@@ -128,7 +128,7 @@ function FirstAidPanel({ titleId, sub, step, quantity, pkg, unit, onChoose, onBa
       {unit != null && (
         <div className="rt-dd__total" aria-live="polite">
           <span>{[pkg?.name, `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`].filter(Boolean).join(" · ")}</span>
-          <strong>{formatPrice(unit * quantity)}<small> so far, all inclusive</small></strong>
+          <strong>{formatPrice(unit * quantity)}<small> so far, before discounts</small></strong>
         </div>
       )}
     </>

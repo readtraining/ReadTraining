@@ -67,6 +67,7 @@ export function entrySummary(e) {
     m.changes.forEach((c) => add(fill(s.change, { from: `${s.saver[c.what] ?? c.what}: ${v(c.what, c.from)}`, to: v(c.what, c.to) })));
     if (m.levelsKept) add(fill(s.saver.kept, { v: m.levelsKept }));
   }
+  if (a === "skill_saver.level_reached" && m.level) add(fill(s.change, { from: `Level ${m.from ?? 1}`, to: `Level ${m.level}` }));
   if (m.pounds !== undefined) add(pounds(m.pounds));
   if (m.sent !== undefined && m.of !== undefined) add(fill(s.sent, { sent: m.sent, of: m.of }));
   if (a === "admin.staff_access_ended" && s.ended[m.how]) add(s.ended[m.how]);

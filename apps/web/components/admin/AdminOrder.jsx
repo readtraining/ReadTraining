@@ -53,9 +53,9 @@ export default function AdminOrder({ reference }) {
             <span className="rt-adm-item__when">Booked {formatWhen(Date.parse(o.at))}{o.bookedBy ? ` · ${copy.staff.replace("{name}", o.bookedBy)}` : ""}</span>
           </div>
           <h1 className="rt-adm__h1 rt-adm-hero__name">{o.ref}</h1>
-          <p className="rt-acc__note">{o.buyer.name} · {formatPrice(s.gross)} · {copy.methods[o.method]}</p>
+          <p className="rt-acc__note">{o.buyer.name} · {formatPrice(o.paid)} · {copy.methods[o.method]}</p>
         </div>
-        {open && (
+        {open && o.tookMoney && (
           <div className="rt-adm-hero__actions">
             {o.left > 0 && o.method !== "free" && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
             {o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
@@ -67,24 +67,35 @@ export default function AdminOrder({ reference }) {
       <div className="rt-adm-grid2">
         <section className="rt-acc__card" aria-labelledby="rt-ord-split-h">
           <h2 className="rt-acc__h2" id="rt-ord-split-h">{d.split}</h2>
+          {o.unpaid ? (
+            <p className="rt-acc__notice" role="status">{d.unpaid}</p>
+          ) : (
+          <>
           <p className="rt-acc__note rt-adm-cardnote">{d.splitNote.replace("{fee}", o.rates.feePercent).replace("{commission}", o.rates.commissionPercent)}</p>
           <div className="rt-adm-split" aria-hidden="true">
             {s.gross > 0 && [["fee", s.fee], ["commission", s.commission], ["provider", s.provider]].map(([k, v]) => <span key={k} className={`-${k}`} style={{ flexGrow: v }}></span>)}
           </div>
           <dl className="rt-adm-dl">
             <div><dt>{d.gross}</dt><dd><strong>{formatPrice(s.gross)}</strong></dd></div>
+            {o.discount > 0 && <div><dt>{d.discount}</dt><dd>−{formatPrice(o.discount)}</dd></div>}
+            {o.discount > 0 && <div><dt>{d.paid}</dt><dd><strong>{formatPrice(o.paid)}</strong></dd></div>}
+            {o.vat > 0 && <div><dt>{d.vat}</dt><dd>{formatPrice(o.vat)}</dd></div>}
             <div><dt><i className="rt-adm-key -fee" aria-hidden="true"></i>{d.fee}</dt><dd>{formatPrice(s.fee)}</dd></div>
             <div><dt><i className="rt-adm-key -commission" aria-hidden="true"></i>{d.commission}</dt><dd>{formatPrice(s.commission)}</dd></div>
             <div><dt><i className="rt-adm-key -provider" aria-hidden="true"></i>{d.provider}</dt><dd>{formatPrice(s.provider)}</dd></div>
             {o.given.gross > 0 && <div><dt>{d.given}</dt><dd>−{formatPrice(o.given.gross)}</dd></div>}
             <div><dt>{d.left}</dt><dd><strong>{formatPrice(o.left)}</strong></dd></div>
           </dl>
+          </>
+          )}
         </section>
         <section className="rt-acc__card" aria-labelledby="rt-ord-who-h">
           <h2 className="rt-acc__h2" id="rt-ord-who-h">{d.course}</h2>
           <dl className="rt-adm-dl">
             <div><dt>{d.course}</dt><dd>{o.course.found ? <PageLink href={`/admin/catalogue/${o.course.id}`} className="rt-adm-strong">{o.course.title}</PageLink> : o.course.title}{o.course.startsOn && <small className="rt-adm-dl__sub">{formatDate(o.course.startsOn)}</small>}</dd></div>
             <div><dt>Places</dt><dd>{d.places.replace("{n}", o.quantity).replace("{price}", formatPrice(o.unit))}</dd></div>
+            {o.packageName && <div><dt>{d.package}</dt><dd>{o.packageName}</dd></div>}
+            {o.coupon && <div><dt>{d.coupon}</dt><dd>{o.coupon}</dd></div>}
             <div><dt>Provider</dt><dd><PageLink href={`/admin/providers/${o.provider.slug}`} className="rt-adm-strong">{o.provider.name}</PageLink></dd></div>
             <div><dt>{d.buyer}</dt><dd>{o.buyer.accountId ? <PageLink href={`/admin/learners/${o.buyer.accountId}`} className="rt-adm-strong">{o.buyer.name}</PageLink> : o.buyer.name}<small className="rt-adm-dl__sub">{o.buyer.email}{o.buyer.company ? ` · ${o.buyer.company}` : ""}</small></dd></div>
             {o.note && <div><dt>Note</dt><dd>{o.note}</dd></div>}

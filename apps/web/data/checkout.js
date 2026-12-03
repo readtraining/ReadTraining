@@ -55,7 +55,7 @@ export const checkout = {
       steps: [
         "The training provider emails each delegate their joining instructions before the course.",
         "Bring photo ID on the day, plus anything the joining instructions ask for.",
-        "You can move to another date free of charge up to 7 days before the course.",
+        "To move to another date or cancel, the training provider’s terms apply: they are linked from your booking.",
       ],
     },
     actions: [
