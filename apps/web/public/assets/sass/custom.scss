@@ -5357,14 +5357,15 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 /* the switches' heading is a field label, the same as "Access" above it */
 .rt-adm-team__fieldset legend { float: none; width: auto; margin: 0 0 8px; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
 /* Custom access: "Permissions *" with "X of 18 chosen" on the right, then a collapsible card per area (AdminTeam.jsx PermissionGroup) */
-.rt-adm-team__legend { display: flex; align-items: baseline; gap: 8px; width: 100%; }
+.rt-adm-team__fieldset .rt-adm-team__legend { display: flex; align-items: baseline; gap: 8px; width: 100%; }
 .rt-adm-team__chosen { margin-left: auto; font-size: var(--rt-text-xs); font-weight: 500; color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
 .rt-adm-perms { display: grid; gap: 8px; }
 .rt-adm-perm { border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); transition: border-color 0.15s ease, background-color 0.15s ease; }
 .rt-adm-perm.is-open { border-color: color-mix(in srgb, var(--rt-c-brand) 35%, var(--rt-c-line)); background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
 .rt-adm-perm__head { display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; cursor: pointer; }
 .rt-adm-perm__toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 0 14px 0 0; border: 0; background: none; text-align: left; cursor: pointer; }
-.rt-adm-perm__toggle:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: -2px; border-radius: var(--rt-radius-sm); }
+.rt-adm-perm__toggle:focus-visible { outline: none; }
+.rt-adm-perm:has(.rt-adm-perm__toggle:focus-visible) { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-adm-perm__name { font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
 .rt-adm-perm__count { font-variant-numeric: tabular-nums; }
 .rt-adm-perm__count:not(.-accent) { background: var(--rt-c-soft); border-color: var(--rt-c-soft); color: var(--rt-c-muted); }
