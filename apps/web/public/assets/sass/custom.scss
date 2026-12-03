@@ -5359,6 +5359,9 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 /* the switches' heading is a field label, the same as "Access" above it */
 .rt-adm-team__fieldset legend { float: none; width: auto; margin: 0 0 8px; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
 /* Custom access: "Permissions *" with "X of 18 chosen" on the right, then a collapsible card per area (AdminTeam.jsx PermissionGroup) */
+/* the refund and credit limit: its hint close under its label (the field's row gap left it far below), a 160px box with £ in it */
+.rt-field.rt-adm-team__limit > .rt-field__hint { margin-top: -4px; line-height: 1.5; }
+.rt-adm-team__limit .rt-adm-rate .rt-adm-num { width: 160px !important; }
 .rt-adm-team__fieldset .rt-adm-team__legend { display: flex; align-items: baseline; gap: 8px; width: 100%; }
 .rt-adm-team__chosen { margin-left: auto; font-size: var(--rt-text-xs); font-weight: 500; color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
 .rt-adm-perms { display: grid; gap: 8px; }

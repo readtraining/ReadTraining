@@ -231,11 +231,15 @@ function AccessSheet({ form, setForm, switches, presets, canGiveFull, grantable,
         )}
 
         {needsLimit && (
-          <div className="rt-field">
-            <label htmlFor="rt-adm-t-limit">Refund and credit limit (£)<Req /></label>
+          <div className="rt-field rt-adm-team__limit">
+            <label htmlFor="rt-adm-t-limit">Refund and credit limit<Req /></label>
             <small className="rt-field__hint" id="rt-adm-t-limit-hint">Above this, a Full or Finance admin decides.{maxLimit < 100000 && ` Up to £${maxLimit}, your own limit.`}</small>
             {err("refundLimit")}
-            <input id="rt-adm-t-limit" type="text" inputMode="numeric" className="rt-adm-num" value={form.refundLimit} onChange={(e) => set({ refundLimit: e.target.value })} aria-invalid={errors.refundLimit ? true : undefined} aria-describedby={`rt-adm-t-limit-hint${errors.refundLimit ? " rt-adm-t-refundLimit-e" : ""}`} />
+            {/* the amount with its £ inside the box, as the coupon and commission fields; the error goes as soon as it is typed again */}
+            <span className="rt-adm-rate -pound">
+              <input id="rt-adm-t-limit" type="text" inputMode="numeric" className="rt-adm-num" value={form.refundLimit} onChange={(e) => { set({ refundLimit: e.target.value }); setErrors((x) => ({ ...x, refundLimit: undefined })); }} aria-invalid={errors.refundLimit ? true : undefined} aria-describedby={`rt-adm-t-limit-hint${errors.refundLimit ? " rt-adm-t-refundLimit-e" : ""}`} />
+              <span aria-hidden="true">£</span>
+            </span>
           </div>
         )}
 
