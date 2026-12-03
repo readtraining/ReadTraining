@@ -346,15 +346,17 @@ export type SkillSaverLevel = { percent: number; courses?: number; years?: numbe
 export type SkillSaverSettings = {
   on: boolean // the whole programme: off means no discount and no badge anywhere
   newCourses: boolean // whether a provider's new course starts with Skill Saver switched on (the provider can change it)
+  minPence: number // a course whose price per place is under this doesn't count towards a level (0: every paid course counts), so cheap courses can't unlock a level
   levels: [SkillSaverLevel, Required<SkillSaverLevel>, Required<SkillSaverLevel>]
 }
 
 export const SKILL_SAVER_DEFAULTS: SkillSaverSettings = {
   on: true,
   newCourses: false,
+  minPence: 0,
   levels: [{ percent: 10 }, { percent: 15, courses: 3, years: 1 }, { percent: 20, courses: 5, years: 2 }],
 }
-export const SKILL_SAVER_LIMITS = { percent: [0, 50], courses: [1, 50], years: [1, 5] } as const
+export const SKILL_SAVER_LIMITS = { percent: [0, 50], courses: [1, 50], years: [1, 5], minPence: [0, 100_000] } as const
 
 /** Stored settings over the defaults, so a setting saved before a field existed still reads whole. */
 export function skillSaverSettings(stored: unknown): SkillSaverSettings {
@@ -364,6 +366,7 @@ export function skillSaverSettings(stored: unknown): SkillSaverSettings {
   return {
     on: typeof s.on === 'boolean' ? s.on : d.on,
     newCourses: typeof s.newCourses === 'boolean' ? s.newCourses : d.newCourses,
+    minPence: Number.isInteger(s.minPence) ? s.minPence! : d.minPence,
     levels: [{ percent: levels[0].percent }, { ...d.levels[1], ...levels[1] }, { ...d.levels[2], ...levels[2] }] as SkillSaverSettings['levels'],
   }
 }
@@ -386,6 +389,7 @@ export function skillSaverProblems(s: SkillSaverSettings): Record<string, string
   for (const i of [1, 2]) {
     if (!out[`level${i + 1}`] && !out[`level${i}`] && s.levels[i].percent < s.levels[i - 1].percent) out[`level${i + 1}`] = `Level ${i + 1} can’t give less than Level ${i}.`
   }
+  if (!whole(s.minPence, SKILL_SAVER_LIMITS.minPence) || s.minPence % 100) out.minPence = 'Enter a whole number of pounds from £0 to £1,000.'
   if (!out.level2Courses && !out.level3Courses && s.levels[2].courses! <= s.levels[1].courses!) out.level3Courses = 'Level 3 must need more courses than Level 2.'
   return out
 }

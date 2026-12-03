@@ -30,14 +30,15 @@ import { loadSiteContent } from "@/lib/siteContentServer";
 const crumbs = [{ label: "Home", href: "/" }, { label: "Skill Saver Programme" }];
 
 export async function generateMetadata() {
-  const s = skillSaverLearner(saverLevels(await loadSkillSaver()));
+  const settings = await loadSkillSaver();
+  const s = skillSaverLearner(saverLevels(settings), settings.minPence);
   return pageMetadata({ title: s.title, description: s.description, path: SKILL_SAVER_PATH });
 }
 
 export default async function SkillSaverLearnerPage() {
   const [settings] = await Promise.all([loadSkillSaver(), loadSiteContent()]);
   const levels = saverLevels(settings);
-  const s = skillSaverLearner(levels);
+  const s = skillSaverLearner(levels, settings.minPence);
   // the hero's example learner: Level 2, part way to Level 3
   const ex = s.hero.example;
   const exampleStatus = { ...levels[ex.level - 1], next: { ...levels[ex.level], have: ex.have } };

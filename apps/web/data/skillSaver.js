@@ -11,7 +11,7 @@ const JOIN = { label: "Join Skill Saver", href: "/provider/onboarding" }; // as 
 // the learner page (/skill-saver). Level 1 may be 0%: the copy then says it gives no discount, never "0%".
 const pct = (l) => `${l.discount}%`;
 
-export const skillSaver = (levels) => {
+export const skillSaver = (levels, minPence = 0) => {
   const [L1, L2, L3] = levels;
   return {
     title: "Provider Skill Saver | ReadTraining for training providers",
@@ -91,7 +91,7 @@ export const skillSaver = (levels) => {
         { q: "How do I join Skill Saver?", a: "Select Join Skill Saver, then sign up or log in to your provider account. Once you have joined, your eligible courses carry the Skill Saver badge." },
         { q: "Who pays for the learner's discount?", a: "We do. ReadTraining funds Skill Saver discounts by reducing its own commission, so the price you list counts in full." },
         { q: "Can I choose the amount my course is discounted by?", a: `No. The discount is set by the learner's level: ${L1.discount > 0 ? `up to ${pct(L1)}` : "nothing"} at Level 1, ${pct(L2)} at Level 2 and ${pct(L3)} at Level 3. It is applied automatically at checkout.` },
-        { q: "How does a learner reach a higher level?", a: `By completing courses: ${L2.courses} courses in ${yearsText(L2.years)} for Level 2 and ${L3.courses} courses in ${yearsText(L3.years)} for Level 3. Cancelled courses do not count, and learners keep a level once they reach it.` },
+        { q: "How does a learner reach a higher level?", a: `By completing courses: ${L2.courses} courses in ${yearsText(L2.years)} for Level 2 and ${L3.courses} courses in ${yearsText(L3.years)} for Level 3. Cancelled courses do not count${minPence > 0 ? `, nor courses under £${minPence / 100}` : ""}, and learners keep a level once they reach it.` },
         { q: "Can I opt out if I change my mind?", a: "Yes. Contact us and we will take the Skill Saver badge off your courses." },
       ],
     },

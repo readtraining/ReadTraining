@@ -12,7 +12,7 @@ const date = (id: string, over: Partial<QuoteDate> = {}): QuoteDate => ({
   pageId: null, category: 'security', pageCategory: null, vatRegistered: true, skillSaver: false, pricePence: 15000, wasPricePence: null, tiers: null, booked: 0, ...over,
 })
 const data = (dates: QuoteDate[], coupon: QuoteCoupon | null = null, saver: QuoteData['saver'] = null): QuoteData => ({
-  today: '2099-01-01', dates: new Map(dates.map((d) => [d.id, d])), selfPaced: new Map(), included: new Map(), coupon, saverOn: true, saver,
+  today: '2099-01-01', dates: new Map(dates.map((d) => [d.id, d])), selfPaced: new Map(), included: new Map(), coupon, saverOn: true, saverStart: 10, saver,
 })
 const tenOff: QuoteCoupon = { code: 'TEN', kind: 'percent', value: 10, scope: 'all', categories: [], courses: [], active: true, started: true, ended: false, usedUp: false }
 
@@ -100,16 +100,23 @@ describe('checkout.quote: Skill Saver', () => {
     assert.equal(q.lines[0].saverPence, 0)
     assert.equal(q.saver, null)
   })
-  it('signed out: nothing off, and the basket asks them to log in', () => {
+  it('signed out: nothing off, and the basket asks them to log in, saying what signing in gives', () => {
     const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })]))
     assert.equal(q.totalPence, 15000)
-    assert.equal(q.saverSignIn, true)
+    assert.deepEqual(q.saverSignIn, { percent: 10 })
+  })
+  it('signed out with Level 1 at 0%: still asked to log in (a learner with a level gets theirs), worded for 0%', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], { ...data([date('a', { skillSaver: true })]), saverStart: 0 })
+    assert.deepEqual(q.saverSignIn, { percent: 0 })
+  })
+  it('signed out with no Skill Saver course in the basket: no log-in note', () => {
+    assert.equal(priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a')])).saverSignIn, null)
   })
   it('the programme off: no discount, no badge, no log-in note', () => {
     const d = { ...data([date('a', { skillSaver: true })], null, null), saverOn: false }
     const q = priceQuote([{ cohortId: 'a', quantity: 1 }], d)
     assert.equal(q.lines[0].skillSaver, false)
-    assert.equal(q.saverSignIn, false)
+    assert.equal(q.saverSignIn, null)
   })
   it('Level 1 at 0%: nothing off, and a coupon still applies', () => {
     const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })], tenOff, { level: 1, percent: 0 }), 'TEN')

@@ -78,6 +78,7 @@ export type QuoteData = {
   included: Map<number, IncludedCourse>
   coupon: QuoteCoupon | null // the coupon with the code typed, if there is one
   saverOn: boolean // the Skill Saver programme is on (Admin › Financial settings)
+  saverStart: number // Level 1's discount: what signing in alone gives (0 means nothing until a learner has a higher level)
   saver: { level: number; percent: number } | null // the signed-in learner's level and its discount (null signed out, or the programme off)
 }
 
@@ -124,6 +125,7 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
   return {
     today,
     saverOn: settings.on,
+    saverStart: settings.levels[0].percent,
     saver: status ? { level: status.level, percent: status.percent } : null,
     dates: new Map(
       dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: booked.get(d.id) ?? 0 }]),
@@ -164,8 +166,9 @@ export type QuoteCouponResult = { code: string; discountPence: number; problem: 
 export type QuoteSaver = { level: number; percent: number; discountPence: number }
 // vatPence: the VAT inside the lines that can be bought, for the basket's "Includes VAT" line (shown only when above 0).
 // discountPence is the coupon's, saver Skill Saver's; totalPence takes off both. saverSignIn: a signed-out visitor has a line
-// in Skill Saver that can be bought (the basket asks them to log in for it).
-export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; saver: QuoteSaver | null; totalPence: number; vatPence: number; coupon: QuoteCouponResult | null; saverSignIn: boolean; ready: boolean }
+// in Skill Saver that can be bought, so the basket asks them to log in, worded by `percent` (what signing in alone gives: above 0
+// "Log in to get your Skill Saver discount"; 0, only learners with a level get one, "Have a Skill Saver level? Log in").
+export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; saver: QuoteSaver | null; totalPence: number; vatPence: number; coupon: QuoteCouponResult | null; saverSignIn: { percent: number } | null; ready: boolean }
 
 // the learner's words for a date that can't be sold (lib/bookings.mts dateProblem)
 const DATE_WORDS: Record<DateProblem, (method: string) => string> = {
@@ -330,6 +333,6 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     totalPence: subtotalPence - discountPence - saverPence,
     vatPence,
     coupon,
-    saverSignIn: data.saverOn && !saver && lines.some((l) => l.skillSaver && buyable(l)),
+    saverSignIn: data.saverOn && !saver && lines.some((l) => l.skillSaver && buyable(l)) ? { percent: data.saverStart } : null,
     ready: lines.length > 0 && lines.every((l) => !l.problem) }
 }

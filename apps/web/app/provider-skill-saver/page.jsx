@@ -29,13 +29,14 @@ const PATH = "/provider-skill-saver";
 const crumbs = [{ label: "Home", href: "/" }, { label: "For providers", href: "/for-providers" }, { label: "Skill Saver" }];
 
 export async function generateMetadata() {
-  const copy = skillSaverCopy(saverLevels(await loadSkillSaver()));
+  const settings = await loadSkillSaver();
+  const copy = skillSaverCopy(saverLevels(settings), settings.minPence);
   return pageMetadata({ title: copy.title, description: copy.description, path: PATH });
 }
 
 export default async function ProviderSkillSaverPage() {
   const [settings] = await Promise.all([loadSkillSaver(), loadSiteContent()]);
-  const skillSaver = skillSaverCopy(saverLevels(settings));
+  const skillSaver = skillSaverCopy(saverLevels(settings), settings.minPence);
   const faq = faqItems("provider-skill-saver", skillSaver.faq.items);
   return (
     <div className="main-content rt-home fb-page rt-ss-page">

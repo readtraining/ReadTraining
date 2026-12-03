@@ -5,7 +5,7 @@
 //
 // A course counts as completed for a learner when:
 //  - its order is paid or only part refunded (not pending, failed, cancelled or fully refunded), and something was paid for it
-//    (a £0 booking doesn't count);
+//    (a £0 booking doesn't count), at no less per place than the admin's minimum (minPence; 0 by default: every paid course);
 //  - it has finished: a date's last day has passed and the date wasn't cancelled; a self-paced course 14 days after it was
 //    bought (after the cooling-off period); a booking with no date of its own the day after the day it was for;
 //  - the learner attended it: they are a learner on the order (its email is their account's confirmed email, including courses
@@ -36,26 +36,33 @@ export async function loadSkillSaver(db: Writer): Promise<SkillSaverSettings & {
 
 /**
  * The day each learner completed each course (one per course, its latest), by learner: for the learners named, or every learner
- * with a confirmed email when `users` is 'all'. `today` is the UK date.
+ * with a confirmed email when `users` is 'all'. `today` is the UK date; `minPence` the lowest price per place that counts.
  */
-export async function completedCourses(db: Writer, users: string[] | 'all', today: string): Promise<Map<string, string[]>> {
+export async function completedCourses(db: Writer, users: string[] | 'all', today: string, minPence = 0): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>()
   if (users !== 'all' && !users.length) return out
   const which = users === 'all' ? sql`true` : sql`id in (${sql.join(users.map((u) => sql`${u}::uuid`), sql`, `)})`
   const rows = await db.execute<{ user_id: string; done_on: string }>(sql`
     with learner as (select id, lower(email) email from auth.users where email_confirmed_at is not null and email is not null and ${which}),
+    -- the orders each learner attended: as a learner named on it, or (an old booking with no learner names, for one place) as
+    -- its buyer; two direct joins on indexed columns, so saving everyone's level stays quick however many there are
+    attended as (
+      select l.id user_id, d.order_id from learner l join public.order_delegates d on d.email = l.email
+      union
+      select l.id, o.id from learner l join public.orders o on o.buyer_user_id = l.id
+      where o.quantity = 1 and not exists (select 1 from public.order_delegates d where d.order_id = o.id)
+    ),
     taken as (
-      select l.id user_id, coalesce(c.parent_id, o.course_id) course_key,
+      select a.user_id, coalesce(c.parent_id, o.course_id) course_key,
         case
           when o.cohort_id is not null then (select k.ends_on from public.cohorts k where k.id = o.cohort_id and k.cancelled_at is null and k.ends_on < ${today}::date)
           when o.starts_on is not null then (case when o.starts_on < ${today}::date then o.starts_on end)
           when 'self-paced' = any(c.methods) then (case when (o.created_at at time zone 'Europe/London')::date + 14 <= ${today}::date then (o.created_at at time zone 'Europe/London')::date + 14 end)
         end done_on
-      from public.orders o
+      from attended a
+      join public.orders o on o.id = a.order_id
       left join public.courses c on c.id = o.course_id
-      join learner l on exists (select 1 from public.order_delegates d where d.order_id = o.id and d.email = l.email)
-        or (o.buyer_user_id = l.id and o.quantity = 1 and not exists (select 1 from public.order_delegates d where d.order_id = o.id))
-      where o.status in ('paid', 'part_refunded') and o.method <> 'free' and o.gross_pence > o.discount_pence
+      where o.status in ('paid', 'part_refunded') and o.method <> 'free' and o.gross_pence > o.discount_pence and o.unit_pence >= ${minPence}
     )
     select user_id, max(done_on)::text done_on from taken where done_on is not null group by user_id, course_key`)
   for (const r of rows) out.set(r.user_id, [...(out.get(r.user_id) ?? []), r.done_on])
@@ -73,7 +80,7 @@ async function keepLevel(db: Writer, userId: string, level: number) {
 /** A signed-in learner's Skill Saver status under today's settings, keeping a level reached for the first time. */
 export async function learnerSkillSaver(db: Writer, userId: string, settings: SkillSaverSettings, today: string): Promise<SkillSaverStatus> {
   const [done, [kept]] = await Promise.all([
-    completedCourses(db, [userId], today),
+    completedCourses(db, [userId], today, settings.minPence),
     db.execute<{ level: number }>(sql`select level from ${skillSaverLevels} where user_id = ${userId}::uuid`),
   ])
   const status = skillSaverStatus(done.get(userId) ?? [], settings, today, kept?.level ?? 1)
@@ -83,7 +90,7 @@ export async function learnerSkillSaver(db: Writer, userId: string, settings: Sk
 
 /** Before the rules change: save every learner's level under the rules in force now, so nobody moves down. */
 export async function keepEveryonesLevel(db: Writer, settings: SkillSaverSettings, today: string) {
-  const all = await completedCourses(db, 'all', today)
+  const all = await completedCourses(db, 'all', today, settings.minPence)
   const raised = [...all].map(([userId, done]) => ({ userId, level: levelReached(done, settings) })).filter((x) => x.level >= 2)
   if (raised.length)
     await db.execute(sql`

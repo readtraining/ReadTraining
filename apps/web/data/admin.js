@@ -251,6 +251,7 @@ export const admin = {
       saver: {
         on: "Programme", newCourses: "New courses start in Skill Saver",
         level1: "Level 1", level2: "Level 2", level3: "Level 3",
+        minPence: "Courses under this don't count",
         level2Courses: "Level 2 courses", level3Courses: "Level 3 courses", level2Years: "Level 2 years", level3Years: "Level 3 years",
         yes: { on: "on", newCourses: "yes" }, no: { on: "off", newCourses: "no" },
         kept: "{v} learners kept their level",
@@ -821,7 +822,8 @@ export const admin = {
     signIn: "Every signed-in learner",
     courses: { label: "Completed courses" },
     years: { label: "Within (years)" },
-    costsMoney: "Above what Read Training keeps from a booking ({kept}% after the card fee): each booking at this level loses money.",
+    minPrice: { label: "Courses under (£) don't count", hint: "Whole pounds. 0 counts every paid course; a higher figure stops cheap courses unlocking a level." },
+    costsMoney: "Above what Read Training keeps from a booking at the lowest commission any provider pays ({kept}% after the card fee): such bookings at this level lose money.",
     rulesNote: "Changing the courses or years needed doesn't move anyone down: learners keep the level they have reached.",
     saved: "Skill Saver saved",
   },

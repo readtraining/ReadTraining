@@ -11,7 +11,7 @@ const SIGN_UP = { label: "Create a free account", href: AUTH_ROUTES.signUp };
 const YOUR_LEVEL = { label: "See your level", href: "#rt-sv-progress" }; // signed-in visitors already have an account
 export const SKILL_SAVER_PATH = "/skill-saver";
 
-export const skillSaverLearner = (levels) => {
+export const skillSaverLearner = (levels, minPence = 0) => {
   const [L1, L2, L3] = levels;
   const start = L1.discount > 0 ? `with up to ${L1.discount}% off Skill Saver courses` : `and completing ${L2.courses} courses in ${yearsText(L2.years)} unlocks ${L2.discount}% off`;
   return {
@@ -54,6 +54,7 @@ export const skillSaverLearner = (levels) => {
       rules: [
         "Only completed courses count towards a level",
         "Cancelled courses do not count",
+        ...(minPence > 0 ? [`Courses under £${minPence / 100} do not count`] : []),
         "Discounts apply to courses with the Skill Saver badge",
         "You keep a level once you reach it",
       ],
@@ -75,7 +76,7 @@ export const skillSaverLearner = (levels) => {
         { q: "How many levels are there?", a: `Three. Level 1 when you sign in (${L1.discount > 0 ? `up to ${L1.discount}% off` : "no discount yet"}), Level 2 when you complete ${L2.courses} courses in ${yearsText(L2.years)} (${L2.discount}% off) and Level 3 when you complete ${L3.courses} courses in ${yearsText(L3.years)} (${L3.discount}% off).` },
         { q: "Can I use a coupon as well?", a: "Not on the same course. If you have a coupon too, each course gets whichever takes more off, worked out for you." },
         { q: "Can I lose my level?", a: "No. Once you reach a level, you keep it for life." },
-        { q: "What if I cancel a course?", a: "Cancelled courses don't count. A course counts towards your level once you have completed it." },
+        { q: "What if I cancel a course?", a: `Cancelled courses don't count. A course counts towards your level once you have completed it${minPence > 0 ? `, if it costs £${minPence / 100} or more` : ""}.` },
         { q: "Does it cost anything?", a: "No. Skill Saver is free to join, and ReadTraining pays for the discount, so the course provider's price stays the same." },
       ],
     },

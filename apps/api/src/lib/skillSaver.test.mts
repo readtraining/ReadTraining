@@ -66,6 +66,12 @@ describe('Skill Saver settings', () => {
   it('refuses Level 3 not needing more courses than Level 2', () => {
     assert.equal(skillSaverProblems(withLevels(10, [15, 5, 1], [20, 3, 2])).level3Courses, 'Level 3 must need more courses than Level 2.')
   })
+  it('the lowest price that counts: whole pounds from £0 to £1,000', () => {
+    assert.deepEqual(skillSaverProblems({ ...S, minPence: 2000 }), {})
+    assert.equal(skillSaverProblems({ ...S, minPence: 1050 }).minPence, 'Enter a whole number of pounds from £0 to £1,000.')
+    assert.equal(skillSaverProblems({ ...S, minPence: 100_100 }).minPence, 'Enter a whole number of pounds from £0 to £1,000.')
+    assert.equal(skillSaverSettings({}).minPence, 0)
+  })
   it('refuses a window under a year', () => {
     assert.ok(skillSaverProblems(withLevels(10, [15, 3, 0], [20, 5, 2])).level2Years)
   })

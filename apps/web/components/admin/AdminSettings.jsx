@@ -118,11 +118,12 @@ function CommissionCard({ onSaved }) {
 // discount and what unlocks it. The checks are the API's own (skillSaverProblems, shared); a level above what Read Training
 // keeps from a booking is allowed, with a warning beside it. Read-only without the switch.
 const S = A.skillSaver;
-const asText = (s) => ({ on: s.on, newCourses: s.newCourses, ...Object.fromEntries(s.levels.flatMap((l, i) => [[`level${i + 1}`, String(l.percent)], ...(i ? [[`level${i + 1}Courses`, String(l.courses)], [`level${i + 1}Years`, String(l.years)]] : [])])) });
+const asText = (s) => ({ on: s.on, newCourses: s.newCourses, minPounds: String(s.minPence / 100), ...Object.fromEntries(s.levels.flatMap((l, i) => [[`level${i + 1}`, String(l.percent)], ...(i ? [[`level${i + 1}Courses`, String(l.courses)], [`level${i + 1}Years`, String(l.years)]] : [])])) });
 const asNumber = (x) => (/^\d+$/.test(x.trim()) ? Number(x.trim()) : NaN);
 const asSettings = (v) => ({
   on: v.on,
   newCourses: v.newCourses,
+  minPence: asNumber(v.minPounds) * 100,
   levels: [{ percent: asNumber(v.level1) }, ...[2, 3].map((n) => ({ percent: asNumber(v[`level${n}`]), courses: asNumber(v[`level${n}Courses`]), years: asNumber(v[`level${n}Years`]) }))],
 });
 
@@ -204,6 +205,14 @@ function SkillSaverCard({ onSaved }) {
           </fieldset>
         );
       })}
+      <div className="rt-adm-fees__grid">
+        <div className="rt-field">
+          <label htmlFor="rt-adm-sv-minPence">{S.minPrice.label}<Req /></label>
+          <small className="rt-field__hint" id="rt-adm-sv-minPence-hint">{S.minPrice.hint}</small>
+          {err("minPence")}
+          <input id="rt-adm-sv-minPence" type="text" inputMode="numeric" value={v.minPounds} readOnly={!canEdit} onChange={(e) => set({ minPounds: e.target.value })} aria-invalid={errors.minPence ? true : undefined} aria-describedby={described("minPence", "rt-adm-sv-minPence-hint")} />
+        </div>
+      </div>
       <p className="rt-acc__note">{S.rulesNote}</p>
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
       {canEdit && <button type="submit" className="button -md -purple-1 text-white" disabled={save.isPending}>{A.content.save}</button>}

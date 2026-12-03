@@ -149,8 +149,8 @@ export const contentRouter = createTRPCRouter({
   // Skill Saver's settings as the website words them (Admin › Financial settings): on or off, each level's discount and what
   // unlocks it, and whether a provider's new course starts in it. Nothing private: the same numbers the public pages show.
   skillSaver: publicProcedure.query(async ({ ctx }) => {
-    const { on, newCourses, levels } = await loadSkillSaver(ctx.db)
-    return { on, newCourses, levels }
+    const { on, newCourses, minPence, levels } = await loadSkillSaver(ctx.db)
+    return { on, newCourses, minPence, levels }
   }),
 
   // The customer reviews the website shows: the published ones, newest first (admin.reviews keeps them).
