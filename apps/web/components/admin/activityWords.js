@@ -58,6 +58,8 @@ export function entrySummary(e) {
   if (a === "provider.faqs_updated" && m.count !== undefined) add(fill(s.count, { v: m.count }));
   if (m.registered !== undefined) add(s.registered[String(m.registered)]);
   if (m.rating !== undefined && a.startsWith("admin.review_")) add(fill(s.rating, { v: m.rating }));
+  // Stripe's own name for the event (payment_intent.succeeded), as its dashboard shows it, to find it there
+  if (a === "stripe.event_received" && m.type) add(m.type);
   if (a.startsWith("admin.coupon_") && m.value !== undefined && s.coupon[m.kind]) add(fill(s.coupon[m.kind], { v: m.value }));
   if (m.pounds !== undefined) add(pounds(m.pounds));
   if (m.sent !== undefined && m.of !== undefined) add(fill(s.sent, { sent: m.sent, of: m.of }));

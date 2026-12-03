@@ -27,6 +27,8 @@ const ROUTINE = [
   'auth.banned', 'auth.unbanned', 'auth.account_deleted',
   // a staff session ending, resending an invite, a test email
   'admin.staff_access_ended', 'admin.invite_resent', 'admin.email_test_sent',
+  // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)
+  'stripe.event_received',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [
@@ -80,7 +82,7 @@ const AREAS: [AdminPermission[], SQL][] = [
   [['catalogue'], actions('admin.catalogue_%', 'admin.shared_course_%', 'email.shared_page_paused_sent')],
   [['content', 'platform.settings'], actions('admin.content_%', 'admin.review_%', 'admin.email_test_sent')],
   [['coupons'], actions('admin.coupon_%')],
-  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed')],
+  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'stripe.%')],
   [['export'], actions('admin.data_exported')],
 ]
 function seenBy(userId: string, held: AdminPermission[]) {

@@ -4,6 +4,7 @@ import express from 'express'
 
 import { clientIp } from './lib/clientIp.mjs'
 import { allowed, LIMITS } from './lib/rateLimit.mjs'
+import { stripeWebhook } from './modules/stripe/webhook.mjs'
 import { createTRPCContext } from './trpc/context.mjs'
 import { appRouter } from './trpc/router.mjs'
 
@@ -31,6 +32,18 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('X-Frame-Options', 'DENY')
   next()
+})
+
+// Stripe's webhook (modules/stripe/webhook.mts): outside tRPC, with the body kept exactly as sent, since Stripe's signature is
+// checked on those bytes. Only JSON, up to 1 MB (Stripe's events are a few KB). Not under the API's per-IP limit below: Stripe
+// sends from a few addresses, every request is checked by its signature, and the Vercel Firewall's rule exempts this path.
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json', limit: '1mb' }), stripeWebhook)
+// a body too large or cut off: a short answer, never Express's page with the error
+app.use('/api/stripe/webhook', (error: Error & { status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(error)
+  const status = error.status && error.status >= 400 && error.status < 500 ? error.status : 500
+  console.warn(`Stripe webhook refused (${status}): ${error.message}`)
+  res.status(status).json({ error: status === 413 ? 'This request is too large.' : 'Could not read the request.' })
 })
 
 // A request body over 100 KB is refused straight away (413), before anything else runs: no form or editor sends that much

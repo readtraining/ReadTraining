@@ -144,7 +144,7 @@ export const pw = {
   // widgets and settings tabs (DemoTag)
   demo: {
     all: { label: "Demo data", note: "The records on this page are made up for now. They become real when bookings and payments are connected." },
-    partly: { label: "Partly demo", note: "Some records on this page are made up for now. They become real when bookings and payments are connected." },
+    partly: { label: "Some demo data", note: "Some records on this page are made up for now. They become real when bookings and payments are connected." },
     orders: "These orders, customers and amounts are made up, to show how this page works. Your real orders show here once learners can book and pay.",
     learners: "These learners and their details are made up, to show how this page works. Your real learners show here once they book.",
     performance: "These figures, reviews and leads are made up, to show how this page works. Your real ones show here once learners book and review.",

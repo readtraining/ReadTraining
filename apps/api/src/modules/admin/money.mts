@@ -7,7 +7,7 @@ import { disputes, ledgerEntries, orders, organisations, platformSettings, refun
 import { can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { placesBooked, placesBookedSql } from '../../lib/bookings.mjs'
+import { DATE_FROM, DATE_STATE, dateProblem, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { reversalOf, splitOf, type Split } from '../../lib/money.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
@@ -29,6 +29,15 @@ const notFound = (what: string) => new TRPCError({ code: 'NOT_FOUND', message: `
 const pence = z.number().int().positive('Enter an amount above £0.').max(100_000_00, 'Enter a smaller amount.')
 const text = (min: number, max: number, what: string) => z.string().trim().min(min, `Enter ${what}.`).max(max, `Keep it to ${max} characters or fewer.`)
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date, like 2026-11-30.')
+// a staff booking's words for a date that can't be sold (lib/bookings.mts dateProblem; `started` never applies to staff)
+const STAFF_DATE_PROBLEM: Record<DateProblem, (method: string) => string> = {
+  cancelled: () => 'This date has been cancelled. Choose another.',
+  finished: () => 'This date has already finished. Choose another.',
+  started: () => 'This date has already started. Choose another.',
+  course_closed: () => 'Choose one of this provider’s live courses.',
+  bookings_off: () => 'This date isn’t taking bookings: its provider has turned bookings off for it.',
+  option_closed: (method) => `${method} isn’t taking bookings on this course: its provider has stopped new bookings for it.`,
+}
 
 // ---- fees: the payment fee each method pays (platform setting `fees`; 3% card and 6% Klarna until changed) -----------
 export const FEES_KEY = 'fees'
@@ -180,20 +189,23 @@ export const ordersRouter = createTRPCRouter({
       }
     }),
 
-  // The dates a staff booking can be for (the booking form's Date list): a provider course's dates that learners could book now
-  // or that are under way (not cancelled, not finished, bookings on, its learning option taking bookings), soonest first, with
-  // the places left (lib/bookings.mts). `book` checks every one of these again under the date's lock.
+  // The dates a staff booking can be for (the booking form's Date list): a provider course's dates that can be sold now or are under
+  // way, by the same rules as learners' checkout (dateProblem in lib/bookings.mts, with a date under way allowed for staff),
+  // soonest first, with the places left. `book` checks every one of these again under the date's lock.
   bookingDates: adminProcedure('admin.orders.book')
     .input(z.object({ courseId: z.number().int().positive() }))
     .query(async ({ ctx, input }) => {
-      const rows = await ctx.db.execute<{ id: string; method: string; starts_on: string; ends_on: string; capacity: number; taken: number; venue: string | null; city: string | null }>(sql`
-        select k.id, k.method, k.starts_on::text, k.ends_on::text, k.capacity, ${placesBookedSql(sql`k.id`)} taken, v.name venue, v.city
-        from public.cohorts k join public.courses c on c.id = k.course_id left join public.venues v on v.id = k.venue_id
-        where k.course_id = ${input.courseId} and c.kind = 'provider' and k.cancelled_at is null and k.bookable
-          and k.ends_on >= ${ukToday()}::date and k.method <> all(c.closed_methods)
+      const today = ukToday()
+      // (not cancelled and not finished only narrows the list to read; dateProblem decides)
+      const rows = await ctx.db.execute<DateState & { taken: number; venue: string | null; city: string | null }>(sql`
+        select ${DATE_STATE}, ${placesBookedSql(sql`k.id`)} taken, v.name venue, v.city
+        from ${DATE_FROM} left join public.venues v on v.id = k.venue_id
+        where k.course_id = ${input.courseId} and k.cancelled_at is null and k.ends_on >= ${today}::date
         order by k.starts_on, k.created_at
         limit 200`)
-      return rows.map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null }))
+      return rows
+        .filter((r) => !dateProblem(r, today, { startedOk: true }))
+        .map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null }))
     }),
 
   // A staff booking ("Booked by" staff sales): invoice or payment link, or free with the "free bookings" switch. The order
@@ -240,18 +252,12 @@ export const ordersRouter = createTRPCRouter({
         // whether it is cancelled are read as they are, and a second booking or a change to its places at the same moment waits
         let startsOn: string | null = null
         if (input.cohortId) {
-          const [k] = await tx.execute<{ course_id: number; starts_on: string; ends_on: string; capacity: number; bookable: boolean; cancelled: boolean; closed: boolean; name: string }>(sql`
-            select k.course_id, k.starts_on::text, k.ends_on::text, k.capacity, k.bookable, k.cancelled_at is not null cancelled,
-                   k.method = any(c.closed_methods) closed, (select name from public.delivery_methods where slug = k.method) name
-            from public.cohorts k join public.courses c on c.id = k.course_id
-            where k.id = ${input.cohortId}::uuid
-            for update of k`)
+          // the same rules as learners' checkout (lib/bookings.mts dateProblem), with a date under way allowed for staff; the course
+          // and provider were checked above (its course's row is held), and its learning option is read under that lock
+          const [k] = await tx.execute<DateState>(sql`select ${DATE_STATE} from ${DATE_FROM} where k.id = ${input.cohortId}::uuid for update of k`)
           if (!k || k.course_id !== input.courseId) throw fieldError('cohortId', 'Choose one of this course’s dates.')
-          if (k.cancelled) throw fieldError('cohortId', 'This date has been cancelled. Choose another.')
-          if (k.ends_on < ukToday()) throw fieldError('cohortId', 'This date has already finished. Choose another.')
-          if (!k.bookable) throw fieldError('cohortId', 'This date isn’t taking bookings: its provider has turned bookings off for it.')
-          // its learning option isn't taking new bookings on the course (courses.closed_methods, read under the course's row lock)
-          if (k.closed) throw fieldError('cohortId', `${k.name} isn’t taking bookings on this course: its provider has stopped new bookings for it.`)
+          const problem = dateProblem(k, ukToday(), { startedOk: true })
+          if (problem) throw fieldError('cohortId', STAFF_DATE_PROBLEM[problem](k.method_name ?? k.method))
           const left = k.capacity - (await placesBooked(tx, input.cohortId))
           if (input.quantity > left) throw fieldError('quantity', left > 0 ? `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date.` : 'This date is full. Choose another.')
           startsOn = k.starts_on

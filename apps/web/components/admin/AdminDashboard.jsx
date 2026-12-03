@@ -17,7 +17,6 @@ import { useFromLink } from "@/lib/backLink";
 const copy = A.dashboard;
 // "Approved a course" after a name reads "approved a course"; only the first letter changes, so names and quotes keep theirs
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
-const demoTag = <span className="rt-demo-tag" title={A.demo.all.note}>{copy.demoTag}</span>;
 
 // The latest things people did on the platform (API admin.activity.list, kind "work": the log's Important entries without the
 // refused attempts; sign-ins, automatic emails and providers' everyday edits stay on the Activity log page): who did what, and when.
@@ -149,7 +148,6 @@ export default function AdminDashboard() {
         <section className="rt-acc__card" aria-labelledby="rt-adm-risk-h">
           <div className="rt-acc__cardhead">
             <h2 className="rt-acc__h2" id="rt-adm-risk-h">{copy.atRisk}</h2>
-            {demoTag}
             {/* in the card's header, as Activity log and All orders */}
             {soon.length > 0 && <Link href="/admin/sessions?tab=week" className="fb-textlink">{soon.length > 5 ? `All ${soon.length} sessions` : "Open sessions"}<i className="icon-arrow-right text-12" aria-hidden="true"></i></Link>}
           </div>

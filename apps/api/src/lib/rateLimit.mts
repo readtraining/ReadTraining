@@ -21,6 +21,9 @@ export const LIMITS = {
   closure: { requests: 5, window: '1 h', message: 'Too many requests in a short time. Please wait and try again later.' },
   setPassword: { requests: 5, window: '1 h', message: 'Too many tries in a short time. Please wait and try again later.' },
   plans: { requests: 30, window: '1 h', message: 'Too many new price plans in a short time. Please wait and try again later.' },
+  // coupon codes tried, per connection (checkout.quote): every new code counts, right or wrong, so trying codes until one works
+  // gains nothing; a code already tried isn't counted again, so a basket asking for its price again never reaches the limit
+  couponTries: { requests: 20, window: '10 m', message: 'Too many tries. Please wait a few minutes and try again.' },
 } as const satisfies Record<string, { requests: number; window: Window; message: string }>
 export type LimitName = keyof typeof LIMITS
 
@@ -61,6 +64,36 @@ const inMemory = (name: LimitName, key: string, cost: number) => {
   }
   w.count += cost
   return w.count <= LIMITS[name].requests
+}
+
+// Things already answered, for a limit that counts each different thing once (coupon codes). A thing is marked only after its
+// request was counted and allowed (markAnswered), and a mark is never taken back: so a thing is answered only when its own
+// request was counted, or one before it was. Two copies sent at the same moment are each counted; a refused one leaves no mark.
+// Without Upstash, in this copy's memory.
+const answered = new Map<string, number>() // id → when the mark ends
+const answeredId = (name: LimitName, key: string | null | undefined, item: string) => `rt:${deployment}:${name}:answered:${key || 'unknown'}:${item}`
+
+/** True when `key` (an IP address) was already allowed `item` (a coupon code) within `name`'s window: a repeat, not counted again. */
+export async function wasAnswered(name: LimitName, key: string | null | undefined, item: string): Promise<boolean> {
+  const id = answeredId(name, key, item)
+  const inMemory = () => (answered.get(id) ?? 0) > Date.now()
+  if (!redis) return inMemory()
+  try {
+    return (await redis.get(id)) !== null
+  } catch (e) {
+    console.error(`rate limit ${name}: counter unavailable, counting in memory (${e instanceof Error ? e.message.split('\n')[0] : 'error'})`)
+    return inMemory()
+  }
+}
+
+/** Marks `item` as allowed for `key` until `name`'s window ends. Call it only after `allowed` said yes for this request. */
+export async function markAnswered(name: LimitName, key: string | null | undefined, item: string): Promise<void> {
+  const id = answeredId(name, key, item)
+  const ms = windowMs(LIMITS[name].window)
+  const now = Date.now()
+  if (answered.size > 50_000) for (const [k, v] of answered) if (v <= now) answered.delete(k)
+  answered.set(id, now + ms) // kept in memory too, so a broken Upstash token never loses a mark
+  if (redis) await redis.set(id, 1, { px: ms }).catch((e) => console.error(`rate limit ${name}: counter unavailable, counting in memory (${e instanceof Error ? e.message.split('\n')[0] : 'error'})`))
 }
 
 /** True when `key` (an IP address or a user id) may go ahead under `name`, counting `cost` uses (the calls in one batched API
