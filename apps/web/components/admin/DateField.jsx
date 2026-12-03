@@ -42,12 +42,18 @@ export default function DateField({ id, value, onChange, min, max, invalid = fal
     btn.current?.focus();
   };
 
-  // the calendar opens under the field; where it would run past the right edge of the window it lines up with the field's
-  // right edge instead (the Activity log's "To" field sits near the edge)
+  // the calendar opens under the field; where it would run past the right edge of the window, or of a box that cuts off what
+  // sticks out of it (a pop-up's scrolling body: the coupon pop-up's Last day), it lines up with the field's right edge instead
+  // (the Activity log's "To" field sits near the window's edge)
   const fitPop = (el) => {
     if (!el) return;
     el.classList.remove("-right");
-    if (el.getBoundingClientRect().right > window.innerWidth - 8) el.classList.add("-right");
+    let edge = window.innerWidth;
+    for (let box = wrap.current?.parentElement; box && box !== document.body; box = box.parentElement) {
+      const s = getComputedStyle(box);
+      if (s.overflowX !== "visible" || s.overflowY !== "visible") edge = Math.min(edge, box.getBoundingClientRect().right);
+    }
+    if (el.getBoundingClientRect().right > edge - 8) el.classList.add("-right");
   };
 
   return (

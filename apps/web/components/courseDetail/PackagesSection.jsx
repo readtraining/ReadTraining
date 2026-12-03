@@ -46,7 +46,7 @@ export default function PackagesSection({ course }) {
           </li>
         ))}
       </ul>
-      <p className="rt-cd__lead rt-cg__note">All prices include VAT.</p>
+      <p className="rt-cd__lead rt-cg__note">Prices are all inclusive.</p>
     </section>
   );
 }

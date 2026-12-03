@@ -25,6 +25,7 @@ import {
 import { awaitingApproval, can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
+import { deadOrder, unlinkCourseDeadOrders } from '../../lib/bookings.mjs'
 import { refuseRetired, retiredEntries, retiredMethods } from '../../lib/retired.mjs'
 import { loadCoursePage } from '../catalogue/listings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
@@ -537,14 +538,14 @@ export const hasBeenLive = (course: Pick<Course, 'status' | 'publishedAt'>) => B
  * Why a provider's course can't be deleted now, or null when it can: 'in_review' while it waits for our team's review,
  * 'paused_by_team' while our team has paused it (paused with their reason in status_note, as setPaused's "put back live" rule
  * and the admin's pause decision use it; a course the provider paused has no note), 'in_use' once a learner has booked it (an
- * order) or reviewed it (a review). The gear (courseDetail's `deleteBlock`), the Courses list (`list`, through blockFor) and
+ * order that went through: a failed or abandoned checkout doesn't count) or reviewed it (a review). The gear (courseDetail's `deleteBlock`), the Courses list (`list`, through blockFor) and
  * `remove` all ask this, so they never disagree.
  */
 export async function deleteBlock(db: Writer, course: Pick<Course, 'id' | 'status' | 'statusNote'>) {
   const first = blockFor(course, false)
   if (first) return first
   const [row] = await db.execute<{ used: boolean }>(sql`
-    select exists (select 1 from public.orders where course_id = ${course.id}) or exists (select 1 from public.reviews where course_id = ${course.id}) used`)
+    select exists (select 1 from public.orders o where o.course_id = ${course.id} and not ${deadOrder}) or exists (select 1 from public.reviews where course_id = ${course.id}) used`)
   return blockFor(course, Boolean(row?.used))
 }
 /** deleteBlock's rule, given whether a learner has booked or reviewed the course (`used`). */
@@ -726,7 +727,7 @@ export const providerCoursesRouter = createTRPCRouter({
              exists (select 1 from public.course_units u where u.course_id = c.id) has_units, c.price_pence is not null or c.plan_id is not null priced,
              not exists (select 1 from unnest(c.methods) m where m in ('classroom', 'live-online') and m <> all(c.closed_methods)
                and not exists (select 1 from public.cohorts k where k.course_id = c.id and k.method = m and k.cancelled_at is null and (k.bookable or ${waiting}) and k.starts_on > ${ukToday()}::date)) dates_ok,
-             exists (select 1 from public.orders o where o.provider_id = c.organisation_id and o.course_id = c.id) or exists (select 1 from public.reviews v where v.course_id = c.id) used,
+             exists (select 1 from public.orders o where o.provider_id = c.organisation_id and o.course_id = c.id and not ${deadOrder}) or exists (select 1 from public.reviews v where v.course_id = c.id) used,
              -- learners have been able to book it: it has gone live (published_at stays once set) and has a date taking bookings, not
              -- cancelled (one that has since run still counts), or a self-paced option. The set-up checklist's "first date" step.
              c.published_at is not null and ('self-paced' = any(c.methods)
@@ -1204,6 +1205,8 @@ export const providerCoursesRouter = createTRPCRouter({
           const wasLive = hasBeenLive(now)
           if (wasLive && !input.confirmTitle?.trim()) throw bad('Type the course name to confirm.', 'confirmTitle')
           if (wasLive && !sameName(input.confirmTitle!, now.title)) throw bad('That isn’t this course’s name. Type it as it is shown above.', 'confirmTitle')
+          // a failed or abandoned checkout booked nothing: it lets go of the course's dates (which go with the course) and stays on record
+          await unlinkCourseDeadOrders(tx, now.id)
           return { status: now.status, wasLive }
         },
       )

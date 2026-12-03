@@ -55,7 +55,7 @@ export const bookingOptions = {
   ],
   // the example under the benefits is a live course's real packages (lib/catalogueServer.js examplePackages), never typed here
   example: { eyebrow: "Example packages" },
-  footnote: "Starting prices including VAT; they vary by location and date. The SIA licence fee is paid separately, to the SIA.",
+  footnote: "Starting prices, all inclusive; they vary by location and date. The SIA licence fee is paid separately, to the SIA.",
   disclaimer: "Courses are delivered by independent training providers. ReadTraining helps you find, book and manage the option that suits you.",
   cta: { label: "Find course options", href: CATALOGUE_HREF },
 };
