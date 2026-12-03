@@ -5374,9 +5374,10 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 /* each permission under the area's name (14px padding + 18px box + 12px gap), a thin line between rows */
 .rt-adm-perm__list { padding: 0 14px 6px 44px; }
 .rt-adm-perm__row { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 0; border-top: 1px solid var(--rt-c-line); cursor: pointer; }
-.rt-adm-perm__row .rt-fp__check { width: 16px; height: 16px; margin-top: 1px; }
+/* smaller than the area's box; specific enough to win over the admin pop-up's 18px (:is(.rt-adm, .rt-dd) .rt-field input…) */
+.rt-field .rt-adm-perms .rt-adm-perm__row input.rt-fp__check { width: 16px; height: 16px; margin-top: 1px; }
 /* the smaller box's tick, centred in it (a little above the middle, so the tick's weight sits centred) */
-.rt-adm-perm__row .rt-fp__check:checked::after { left: 50%; top: 45%; width: 5px; height: 9px; transform: translate(-50%, -50%) rotate(45deg); }
+.rt-adm-perm__row .rt-fp__check:checked::after { left: 50%; top: 45%; width: 4px; height: 8px; transform: translate(-50%, -50%) rotate(45deg); }
 .rt-adm-perm__row b { display: block; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.35; color: var(--rt-c-text); }
 .rt-adm-perm__row small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
 @media (prefers-reduced-motion: reduce) { .rt-adm-perm, .rt-adm-perm__chev { transition: none; } }
