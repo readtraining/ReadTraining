@@ -5811,7 +5811,6 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws, body.rt-pws-open .rt-dd, body.rt-adm-open .rt-dd { --fp-text: var(--rt-c-text); --fp-muted: var(--rt-c-muted); --fp-border: var(--rt-c-line); --fp-border-strong: var(--color-border-strong); --fp-brand: var(--rt-c-brand); --fp-surface: var(--rt-c-surface); }
 /* the page head's buttons line up with the title, so a description on two lines doesn't move them (Cohorts and Calendar share a switch) */
 .rt-pws .rt-adm__head { align-items: flex-start; }
-.rt-pws__org { display: flex; align-items: center; gap: 10px; margin: 4px 4px 0; padding: 10px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
 /* cohorts: List / Calendar switch */
 /* top bar: New course, Student, the bell and the account menu */
 .rt-pws__nav { display: grid; gap: 2px; margin: 16px 0 0; padding: 0; list-style: none; }
@@ -5847,15 +5846,11 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 }
 @media (max-width: 575px) { .rt-adm__tag { display: none; } }
 @media (prefers-reduced-motion: reduce) { .rt-pws__bell { transition: none; } }
-.rt-pws__orgmark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--rt-radius-sm); background: var(--rt-c-brand); font-size: var(--rt-text-xs); font-weight: 700; color: var(--rt-c-surface); }
-.rt-pws__orgname { flex: 1 1 auto; min-width: 0; }
 /* the fold button shows only on the folded rail, at its top, to open the menu again; the open menu folds with Ctrl+B or its edge
    (both sidebars, from 992px; the drawer below that has its own close) */
 @media (min-width: 992px) {
   :is(.rt-pws, .rt-adm--platform):not(.is-sideclosed) .rt-adm__sidetools { display: none; }
 }
-.rt-pws__orgname strong { display: block; overflow: hidden; font-size: var(--rt-text-sm); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; color: var(--rt-c-text); }
-.rt-pws__orgname span { display: block; overflow: hidden; font-size: var(--rt-text-xs); text-overflow: ellipsis; white-space: nowrap; color: var(--rt-c-muted); }
 /* "← Orders" above a page title: the arrow and words centred on one line */
 .rt-pws__back { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; margin: 0 0 8px -6px; padding: 0 10px 0 6px; border-radius: var(--rt-radius-sm); font-size: var(--rt-text-sm); font-weight: 600; line-height: 1; text-decoration: none; color: var(--rt-c-muted) !important; transition: background-color 150ms ease, color 150ms ease; }
 .rt-pws__demo { margin: 0 0 16px; }
@@ -7528,7 +7523,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
      open menu's list is hidden) */
   :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__side { padding: 12px 8px 32px; overflow-x: hidden; }
   :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__sidetools { position: sticky; top: -12px; z-index: 2; justify-content: center; margin: -12px -8px 4px; padding: 12px 0 4px; background: var(--rt-c-surface); }
-  .rt-pws.is-sideclosed :is(.rt-pws__org, .rt-pws__nav) { display: none; }
+  .rt-pws.is-sideclosed .rt-pws__nav { display: none; }
   .rt-pws__rail { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
   .rt-pws__rail li { list-style: none; }
   .rt-pws__rail .rt-adm__link { justify-content: center; padding: 10px 0; }
