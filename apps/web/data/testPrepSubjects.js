@@ -868,7 +868,7 @@ export const subjects = {
         blocks: [
           {
             type: "p",
-            text: "The CSCS Green Card Training (RQF Level 1 Award in Health and Safety in a Construction Environment) starts from £79.99 (VAT inc), and the safety test additionally costs £23.50 – this makes it £102.50 combined."
+            text: "The CSCS Green Card Training (RQF Level 1 Award in Health and Safety in a Construction Environment) is priced by each training provider, so the cost depends on where and when you train: the course's dates show today's prices, all inclusive. The safety test is paid separately and costs £23.50."
           },
           {
             type: "p",
@@ -1283,7 +1283,7 @@ export const subjects = {
         blocks: [
           {
             type: "p",
-            text: "The cost of a CITB Site Manager Safety Training Scheme (SMSTS) course offered by ReadTraining Learning is £450, including VAT."
+            text: "The cost of a CITB Site Manager Safety Training Scheme (SMSTS) course is set by each training provider and depends on where and when you train. The course's dates show today's prices, all inclusive."
           }
         ]
       },
@@ -2710,7 +2710,7 @@ export const subjects = {
         blocks: [
           {
             type: "p",
-            text: "The course fee of a Level 2 NVQ/SVQ offered by ReadTraining Learning is approximately £550, including VAT. Check our courses here."
+            text: "The course fee of a Level 2 NVQ/SVQ is set by each training provider and depends on the qualification. Check our courses here for today's prices, all inclusive."
           }
         ]
       },
@@ -2845,7 +2845,7 @@ export const subjects = {
         blocks: [
           {
             type: "p",
-            text: "ReadTraining Learning offers many NVQ Level 2 and 3 courses, and their fee ranges from approximately £550 to £850, including VAT. Check our NVQ Level 3 or 4 courses here."
+            text: "NVQ Level 2 and 3 courses are priced by each training provider, so the fee depends on the qualification and the provider. Check our NVQ Level 3 or 4 courses here for today's prices, all inclusive."
           }
         ]
       },
