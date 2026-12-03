@@ -5,6 +5,7 @@ import { sql } from '@readtraining/db'
 import { DATE_FROM, DATE_STATE, dateProblem, placesBookedOn, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { vatIn } from '../../lib/money.mjs'
+import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { includedCourses, includedIds, type IncludedCourse, type Tier } from '../provider/plans.mjs'
 
@@ -15,10 +16,16 @@ type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
 // code typed. Every price and discount comes from the database, so a price changed in the browser (the basket in localStorage)
 // changes nothing.
 // Two parts: loadQuote reads what the lines need from the database; priceQuote does the sums from that alone (no database), so
-// Skill Saver (M4-50) adds one step to it and it is checked with fixed numbers (quote.test.mts).
+// it is checked with fixed numbers (quote.test.mts).
 // A line that can't be bought says why and is left out of the totals; the quote is `ready` only when every line can be bought.
 // A coupon that can't be used says why and takes nothing off; it never stops the basket being bought.
 // VAT is never added: each line says how much of its price is VAT (lib/money.mts vatIn), for a VAT-registered provider only.
+// Skill Saver (M4-50): a signed-in learner's level discount comes off each line whose course is in Skill Saver (lib/skillSaver.mts
+// works out the level from their real completed courses; nothing the browser sends can raise it). A coupon and Skill Saver never
+// both come off one line: each line gets whichever takes more off. A percentage coupon is compared line by line; a fixed amount is
+// shared across the lines it covers, and where Skill Saver takes more off a line, that line keeps Skill Saver and the coupon's
+// amount is shared again across its other lines, so none of it is lost needlessly. Read Training pays for both, so VAT stays on the
+// full price.
 
 // the most places one order can hold (orders_amounts in the database); a date's own places are its limit (the brief: the + stops
 // at the places left), and a self-paced course has no places to run out
@@ -49,7 +56,7 @@ const CODE_FORMAT = /^[A-Z0-9][A-Z0-9-]{2,29}$/
 // the provider course behind a line: for a coupon that names courses or categories, its number and its shared page's, and the
 // category each is filed under (a coupon may name either, an admin picking from the catalogue); for VAT, whether its provider
 // is VAT registered
-type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean }
+type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean; skillSaver: boolean }
 export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number }
 export type QuoteSelfPaced = Course & { id: number; open: boolean; offered: boolean; closed: boolean; methodName: string | null; pricePence: number | null; tiers: Tier[] | null }
 export type QuoteCoupon = {
@@ -70,17 +77,19 @@ export type QuoteData = {
   selfPaced: Map<number, QuoteSelfPaced>
   included: Map<number, IncludedCourse>
   coupon: QuoteCoupon | null // the coupon with the code typed, if there is one
+  saverOn: boolean // the Skill Saver programme is on (Admin › Financial settings)
+  saver: { level: number; percent: number } | null // the signed-in learner's level and its discount (null signed out, or the programme off)
 }
 
 // a line's course: its title, provider and the facts a coupon checks
-const COURSE = sql`c.title, o.name provider, o.slug provider_slug, o.vat_registered, c.parent_id page_id,
+const COURSE = sql`c.title, o.name provider, o.slug provider_slug, o.vat_registered, c.skill_saver, c.parent_id page_id,
   (select g.slug from public.categories g where g.id = c.category_id) category,
   (select g.slug from public.courses p join public.categories g on g.id = p.category_id where p.id = c.parent_id) page_category`
-type CourseRow = { title: string; provider: string; provider_slug: string; vat_registered: boolean; page_id: number | null; category: string | null; page_category: string | null }
-const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered })
+type CourseRow = { title: string; provider: string; provider_slug: string; vat_registered: boolean; skill_saver: boolean; page_id: number | null; category: string | null; page_category: string | null }
+const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered, skillSaver: r.skill_saver })
 
-/** Everything the lines and the coupon code need, read from the database. */
-export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: string | null = null): Promise<QuoteData> {
+/** Everything the lines, the coupon code and Skill Saver need, read from the database; `learner` is the signed-in person, if any. */
+export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: string | null = null, learner: string | null = null): Promise<QuoteData> {
   const cohortIds = [...new Set(lines.flatMap((l) => (l.cohortId ? [l.cohortId] : [])))]
   const courseIds = [...new Set(lines.flatMap((l) => (l.courseId ? [l.courseId] : [])))]
   const [dateRows, courseRows, booked, couponRows] = await Promise.all([
@@ -109,8 +118,13 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
   ])
   const included = await includedCourses(db, includedIds([...dateRows.map((d) => d.tiers), ...courseRows.map((c) => c.tiers)]))
   const [c] = couponRows
+  const today = ukToday()
+  const settings = await loadSkillSaver(db)
+  const status = settings.on && learner ? await learnerSkillSaver(db, learner, settings, today) : null
   return {
-    today: ukToday(),
+    today,
+    saverOn: settings.on,
+    saver: status ? { level: status.level, percent: status.percent } : null,
     dates: new Map(
       dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: booked.get(d.id) ?? 0 }]),
     ),
@@ -139,13 +153,19 @@ export type QuoteLine = {
   totalPence: number | null // unit × places, for a line that can be bought (before any coupon)
   vatPence: number // how much of totalPence is VAT: the provider's, when it is VAT registered (0 otherwise, and for a line that can't be bought)
   discountPence: number // what the coupon takes off this line (0 without one)
+  skillSaver: boolean // the course is in Skill Saver (shown with its badge; the discount needs a signed-in learner)
+  saverPence: number // what Skill Saver takes off this line (0 when the coupon takes more off it, signed out, or not in Skill Saver)
   placesLeft: number | null // on its date (null for self-paced, which has no places to run out)
   problem: string | null // why it can't be bought, in the learner's words
 }
 // the coupon as the basket shows it: the code, what it takes off in all, or why it takes nothing off
 export type QuoteCouponResult = { code: string; discountPence: number; problem: string | null }
-// vatPence: the VAT inside the lines that can be bought, for the basket's "Includes VAT" line (shown only when above 0)
-export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; totalPence: number; vatPence: number; coupon: QuoteCouponResult | null; ready: boolean }
+// the learner's Skill Saver discount as the basket shows it: their level, its percentage and what it takes off in all
+export type QuoteSaver = { level: number; percent: number; discountPence: number }
+// vatPence: the VAT inside the lines that can be bought, for the basket's "Includes VAT" line (shown only when above 0).
+// discountPence is the coupon's, saver Skill Saver's; totalPence takes off both. saverSignIn: a signed-out visitor has a line
+// in Skill Saver that can be bought (the basket asks them to log in for it).
+export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; saver: QuoteSaver | null; totalPence: number; vatPence: number; coupon: QuoteCouponResult | null; saverSignIn: boolean; ready: boolean }
 
 // the learner's words for a date that can't be sold (lib/bookings.mts dateProblem)
 const DATE_WORDS: Record<DateProblem, (method: string) => string> = {
@@ -169,6 +189,7 @@ export const COUPON_WORDS = {
   invalid: 'This code isn’t valid.',
   expired: 'This code has expired.',
   elsewhere: 'This code doesn’t apply to the courses in your basket.',
+  saverBetter: 'Your Skill Saver discount saves you more on these courses.',
 }
 
 type Price = { unitPence: number; wasPence: number | null; packageName: string | null } | { problem: string }
@@ -219,7 +240,7 @@ export function shareOut(amount: number, totals: number[]): number[] {
 export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
-    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, discountPence: 0, placesLeft: null, problem: null }
+    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
     // a course that isn't on sale (a draft, one in review or paused, or its provider not active) gives its reason and nothing else:
     // never its title, provider or dates, which anyone could otherwise read by trying course numbers one by one
     if (l.cohortId) {
@@ -227,7 +248,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       courses.push(d?.course_open ? { ...d, id: d.course_id } : null)
       if (!d) return { ...base, problem: 'This date is no longer available.' }
       if (!d.course_open) return { ...base, problem: DATE_WORDS.course_closed('') }
-      const known = { ...base, courseId: d.course_id, title: d.title, provider: d.provider, providerSlug: d.providerSlug, method: d.method, startsOn: d.starts_on, endsOn: d.ends_on, placesLeft: Math.max(0, d.capacity - d.booked) }
+      const known = { ...base, courseId: d.course_id, title: d.title, provider: d.provider, providerSlug: d.providerSlug, method: d.method, startsOn: d.starts_on, endsOn: d.ends_on, skillSaver: data.saverOn && d.skillSaver, placesLeft: Math.max(0, d.capacity - d.booked) }
       const problem = dateProblem(d, data.today)
       if (problem) return { ...known, problem: DATE_WORDS[problem](d.method_name ?? d.method) }
       const price = priceOf(d.tiers, d, l.package, data.included)
@@ -237,7 +258,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     courses.push(c?.open ? c : null)
     if (!c) return { ...base, problem: 'This course is no longer available.' }
     if (!c.open) return { ...base, problem: DATE_WORDS.course_closed('') }
-    const known = { ...base, title: c.title, provider: c.provider, providerSlug: c.providerSlug, method: 'self-paced' }
+    const known = { ...base, title: c.title, provider: c.provider, providerSlug: c.providerSlug, method: 'self-paced', skillSaver: data.saverOn && c.skillSaver }
     if (!c.offered) return { ...known, problem: 'This course isn’t offered self-paced any more.' }
     if (c.closed) return { ...known, problem: DATE_WORDS.option_closed(c.methodName ?? 'Self-paced') }
     const price = priceOf(c.tiers, { pricePence: c.pricePence, wasPricePence: null }, l.package, data.included)
@@ -265,22 +286,50 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     l.vatPence = courses[i]?.vatRegistered ? vatIn(l.totalPence) : 0
   })
   const subtotalPence = lines.reduce((sum, l) => sum + (l.totalPence ?? 0), 0)
+  const buyable = (l: QuoteLine) => !l.problem && Boolean(l.totalPence)
+
+  // Skill Saver: the signed-in learner's percentage off each line in it that can be bought
+  const saver = data.saver
+  if (saver) for (const l of lines) if (l.skillSaver && buyable(l)) l.saverPence = Math.round((l.totalPence! * saver.percent) / 100)
 
   // the coupon: checked, then taken off the lines it covers that can be bought (a percentage off each line; a fixed amount once
-  // for the basket, shared across them and never more than they cost)
+  // for the basket, shared across them and never more than they cost), except a line where Skill Saver takes off more
   let coupon: QuoteCouponResult | null = null
   if (code) {
     const c = data.coupon
     const covered = c ? lines.flatMap((l, i) => (courses[i] && covers(c, courses[i]!) ? [l] : [])) : []
-    const problem = !c || !c.active || !c.started ? COUPON_WORDS.invalid : c.ended || c.usedUp ? COUPON_WORDS.expired : !covered.length ? COUPON_WORDS.elsewhere : null
+    let problem = !c || !c.active || !c.started ? COUPON_WORDS.invalid : c.ended || c.usedUp ? COUPON_WORDS.expired : !covered.length ? COUPON_WORDS.elsewhere : null
     if (c && !problem) {
-      const taken = covered.filter((l) => !l.problem && l.totalPence)
-      const off = c.kind === 'percent' ? taken.map((l) => Math.round((l.totalPence! * c.value) / 100)) : shareOut(c.value, taken.map((l) => l.totalPence!))
-      taken.forEach((l, i) => (l.discountPence = off[i]))
+      let taken = covered.filter(buyable)
+      const offs = (on: QuoteLine[]) => (c.kind === 'percent' ? on.map((l) => Math.round((l.totalPence! * c.value) / 100)) : shareOut(c.value, on.map((l) => l.totalPence!)))
+      // drop the lines where Skill Saver takes off as much or more, and share again across the rest, until every line left is better off with the coupon
+      for (;;) {
+        const off = offs(taken)
+        const better = taken.filter((l, i) => off[i] > l.saverPence)
+        if (better.length === taken.length) {
+          taken.forEach((l, i) => {
+            l.discountPence = off[i]
+            l.saverPence = 0
+          })
+          break
+        }
+        taken = better
+      }
+      if (!taken.length && covered.some((l) => buyable(l) && l.saverPence > 0)) problem = COUPON_WORDS.saverBetter
     }
     coupon = { code, discountPence: lines.reduce((sum, l) => sum + l.discountPence, 0), problem }
   }
   const discountPence = coupon?.discountPence ?? 0
+  const saverPence = lines.reduce((sum, l) => sum + l.saverPence, 0)
   const vatPence = lines.reduce((sum, l) => sum + l.vatPence, 0)
-  return { lines, subtotalPence, discountPence, totalPence: subtotalPence - discountPence, vatPence, coupon, ready: lines.length > 0 && lines.every((l) => !l.problem) }
+  return {
+    lines,
+    subtotalPence,
+    discountPence,
+    saver: saver && saverPence > 0 ? { level: saver.level, percent: saver.percent, discountPence: saverPence } : null,
+    totalPence: subtotalPence - discountPence - saverPence,
+    vatPence,
+    coupon,
+    saverSignIn: data.saverOn && !saver && lines.some((l) => l.skillSaver && buyable(l)),
+    ready: lines.length > 0 && lines.every((l) => !l.problem) }
 }

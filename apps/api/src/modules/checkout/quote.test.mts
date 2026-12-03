@@ -9,10 +9,10 @@ import { priceQuote, type QuoteCoupon, type QuoteData, type QuoteDate } from './
 const date = (id: string, over: Partial<QuoteDate> = {}): QuoteDate => ({
   id, course_id: 1000, method: 'classroom', starts_on: '2099-02-01', ends_on: '2099-02-02', capacity: 20, bookable: true, cancelled: false,
   closed: false, course_open: true, method_name: 'Classroom', title: 'SIA Door Supervisor', provider: 'A Provider', providerSlug: 'a-provider',
-  pageId: null, category: 'security', pageCategory: null, vatRegistered: true, pricePence: 15000, wasPricePence: null, tiers: null, booked: 0, ...over,
+  pageId: null, category: 'security', pageCategory: null, vatRegistered: true, skillSaver: false, pricePence: 15000, wasPricePence: null, tiers: null, booked: 0, ...over,
 })
-const data = (dates: QuoteDate[], coupon: QuoteCoupon | null = null): QuoteData => ({
-  today: '2099-01-01', dates: new Map(dates.map((d) => [d.id, d])), selfPaced: new Map(), included: new Map(), coupon,
+const data = (dates: QuoteDate[], coupon: QuoteCoupon | null = null, saver: QuoteData['saver'] = null): QuoteData => ({
+  today: '2099-01-01', dates: new Map(dates.map((d) => [d.id, d])), selfPaced: new Map(), included: new Map(), coupon, saverOn: true, saver,
 })
 const tenOff: QuoteCoupon = { code: 'TEN', kind: 'percent', value: 10, scope: 'all', categories: [], courses: [], active: true, started: true, ended: false, usedUp: false }
 
@@ -75,5 +75,84 @@ describe('checkout.quote: VAT', () => {
   })
   it('an empty basket has no VAT', () => {
     assert.equal(priceQuote([], data([])).vatPence, 0)
+  })
+})
+
+describe('checkout.quote: Skill Saver', () => {
+  const L1 = { level: 1, percent: 10 }
+  const L2 = { level: 2, percent: 15 }
+  const pct = (value: number): QuoteCoupon => ({ ...tenOff, code: `P${value}`, value })
+  const amount = (pence: number): QuoteCoupon => ({ ...tenOff, code: 'FIXED', kind: 'amount', value: pence })
+
+  it('a signed-in learner’s level comes off a course in Skill Saver; VAT stays on the full price', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })], null, L1))
+    assert.equal(q.lines[0].saverPence, 1500)
+    assert.deepEqual(q.saver, { level: 1, percent: 10, discountPence: 1500 })
+    assert.equal(q.totalPence, 13500)
+    assert.equal(q.vatPence, 2500)
+  })
+  it('every place on the line: 3 places at £33.33 with 15% off is £15.00 off', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 3 }], data([date('a', { skillSaver: true, pricePence: 3333 })], null, L2))
+    assert.equal(q.lines[0].saverPence, 1500) // 15% of £99.99 = £14.9985 → £15.00
+  })
+  it('nothing off a course not in Skill Saver', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a')], null, L2))
+    assert.equal(q.lines[0].saverPence, 0)
+    assert.equal(q.saver, null)
+  })
+  it('signed out: nothing off, and the basket asks them to log in', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })]))
+    assert.equal(q.totalPence, 15000)
+    assert.equal(q.saverSignIn, true)
+  })
+  it('the programme off: no discount, no badge, no log-in note', () => {
+    const d = { ...data([date('a', { skillSaver: true })], null, null), saverOn: false }
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], d)
+    assert.equal(q.lines[0].skillSaver, false)
+    assert.equal(q.saverSignIn, false)
+  })
+  it('Level 1 at 0%: nothing off, and a coupon still applies', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })], tenOff, { level: 1, percent: 0 }), 'TEN')
+    assert.equal(q.saver, null)
+    assert.equal(q.discountPence, 1500)
+  })
+  it('a line that can’t be bought gets nothing off', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true, booked: 20 })], null, L2))
+    assert.equal(q.lines[0].saverPence, 0)
+  })
+  it('a coupon taking off less than Skill Saver isn’t used, and says why', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })], pct(10), L2), 'P10')
+    assert.equal(q.lines[0].saverPence, 2250)
+    assert.equal(q.lines[0].discountPence, 0)
+    assert.equal(q.coupon?.problem, 'Your Skill Saver discount saves you more on these courses.')
+    assert.equal(q.totalPence, 12750)
+  })
+  it('a coupon taking off more replaces Skill Saver on that line (never both)', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })], pct(20), L2), 'P20')
+    assert.equal(q.lines[0].discountPence, 3000)
+    assert.equal(q.lines[0].saverPence, 0)
+    assert.equal(q.coupon?.problem, null)
+    assert.equal(q.totalPence, 12000)
+  })
+  it('each line gets whichever takes more off', () => {
+    const q = priceQuote(
+      [{ cohortId: 'a', quantity: 1 }, { cohortId: 'b', quantity: 1 }],
+      data([date('a', { skillSaver: true }), date('b', { course_id: 2000 })], pct(10), L2),
+      'P10',
+    )
+    assert.deepEqual(q.lines.map((l) => [l.saverPence, l.discountPence]), [[2250, 0], [0, 1500]])
+    assert.equal(q.coupon?.problem, null)
+    assert.equal(q.totalPence, 30000 - 2250 - 1500)
+  })
+  it('a fixed amount is shared again across the lines where it takes off more', () => {
+    // £30 off, shared £15 + £15; on line a Skill Saver's £22.50 is more, so line a keeps it and line b gets the whole £30
+    const q = priceQuote(
+      [{ cohortId: 'a', quantity: 1 }, { cohortId: 'b', quantity: 1 }],
+      data([date('a', { skillSaver: true }), date('b', { course_id: 2000 })], amount(3000), L2),
+      'FIXED',
+    )
+    assert.deepEqual(q.lines.map((l) => [l.saverPence, l.discountPence]), [[2250, 0], [0, 3000]])
+    assert.equal(q.discountPence, 3000)
+    assert.equal(q.totalPence, 30000 - 2250 - 3000)
   })
 })

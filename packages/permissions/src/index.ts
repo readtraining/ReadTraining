@@ -332,3 +332,104 @@ export function identitiesOf(actor: Actor | null) {
     ...(actor.admin?.active ? [{ kind: 'admin' as const }] : []),
   ]
 }
+
+// Skill Saver, the learner loyalty programme: its settings and the maths for a learner's level, one copy for the API (the
+// discount at checkout) and the website (the admin's settings form, the Skill Saver pages), so they can never disagree.
+// Plain data and pure functions, no I/O.
+//
+// An admin sets the programme in Financial settings (the Part B brief: "how many completed courses unlock each level, and the
+// discount percentage at each one, and the provider-facing opt-in default"). The defaults are placeholders taken from Hurak's
+// Skill Saver page until the client chooses their own: 10% once signed in, 15% after 3 completed courses in 1 year, 20% after
+// 5 in 2 years. Level 1 is every signed-in learner; it may be 0%, so signing in alone gives nothing.
+
+export type SkillSaverLevel = { percent: number; courses?: number; years?: number }
+export type SkillSaverSettings = {
+  on: boolean // the whole programme: off means no discount and no badge anywhere
+  newCourses: boolean // whether a provider's new course starts with Skill Saver switched on (the provider can change it)
+  levels: [SkillSaverLevel, Required<SkillSaverLevel>, Required<SkillSaverLevel>]
+}
+
+export const SKILL_SAVER_DEFAULTS: SkillSaverSettings = {
+  on: true,
+  newCourses: false,
+  levels: [{ percent: 10 }, { percent: 15, courses: 3, years: 1 }, { percent: 20, courses: 5, years: 2 }],
+}
+export const SKILL_SAVER_LIMITS = { percent: [0, 50], courses: [1, 50], years: [1, 5] } as const
+
+/** Stored settings over the defaults, so a setting saved before a field existed still reads whole. */
+export function skillSaverSettings(stored: unknown): SkillSaverSettings {
+  const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<SkillSaverSettings>
+  const d = SKILL_SAVER_DEFAULTS
+  const levels = Array.isArray(s.levels) && s.levels.length === 3 ? s.levels : d.levels
+  return {
+    on: typeof s.on === 'boolean' ? s.on : d.on,
+    newCourses: typeof s.newCourses === 'boolean' ? s.newCourses : d.newCourses,
+    levels: [{ percent: levels[0].percent }, { ...d.levels[1], ...levels[1] }, { ...d.levels[2], ...levels[2] }] as SkillSaverSettings['levels'],
+  }
+}
+
+/**
+ * What is wrong with these settings, by field (`level1`, `level2`, `level2Courses`, `level2Years`, `level3`…), in the admin's
+ * words; empty when they can be saved. Only impossible or mistyped values are refused: any real business choice is allowed
+ * (a level costing more than the commission is a warning, `costsMoney`, not a refusal).
+ */
+export function skillSaverProblems(s: SkillSaverSettings): Record<string, string> {
+  const out: Record<string, string> = {}
+  const whole = (v: unknown, [min, max]: readonly [number, number]) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max
+  const [p0, p1] = SKILL_SAVER_LIMITS.percent
+  s.levels.forEach((l, i) => {
+    if (!whole(l.percent, SKILL_SAVER_LIMITS.percent)) out[`level${i + 1}`] = `Enter a whole number from ${p0} to ${p1}.`
+    if (i === 0) return
+    if (!whole(l.courses, SKILL_SAVER_LIMITS.courses)) out[`level${i + 1}Courses`] = `Enter a whole number of courses from ${SKILL_SAVER_LIMITS.courses[0]} to ${SKILL_SAVER_LIMITS.courses[1]}.`
+    if (!whole(l.years, SKILL_SAVER_LIMITS.years)) out[`level${i + 1}Years`] = `Enter a whole number of years from ${SKILL_SAVER_LIMITS.years[0]} to ${SKILL_SAVER_LIMITS.years[1]}.`
+  })
+  for (const i of [1, 2]) {
+    if (!out[`level${i + 1}`] && !out[`level${i}`] && s.levels[i].percent < s.levels[i - 1].percent) out[`level${i + 1}`] = `Level ${i + 1} can’t give less than Level ${i}.`
+  }
+  if (!out.level2Courses && !out.level3Courses && s.levels[2].courses! <= s.levels[1].courses!) out.level3Courses = 'Level 3 must need more courses than Level 2.'
+  return out
+}
+
+/** Whether a level's discount is more than Read Training keeps from a booking (its commission after the card fee), in percent. */
+export const costsMoney = (percent: number, keptPercent: number) => percent > keptPercent
+
+// ---- a learner's level -------------------------------------------------------------------------------------------------------
+// `done` is the day each completed course finished, as "YYYY-MM-DD" (UK dates), one per course (the API counts a course once).
+const DAY = 86_400_000
+const dayOf = (d: string) => Date.parse(`${d}T00:00:00Z`)
+// how many courses finished in the window of `years` ending on `end` (that day included, a year counted as 365 days)
+const inWindow = (days: number[], end: number, years: number) => days.filter((d) => d <= end && d > end - years * 365 * DAY).length
+
+/** The highest level these completions have ever reached (1 to 3): a window ending on any completion day counts. */
+export function levelReached(done: string[], s: SkillSaverSettings): 1 | 2 | 3 {
+  const days = done.map(dayOf).filter((d) => !Number.isNaN(d))
+  let level: 1 | 2 | 3 = 1
+  for (const i of [1, 2] as const) {
+    const l = s.levels[i]
+    if (days.some((end) => inWindow(days, end, l.years) >= l.courses)) level = (i + 1) as 2 | 3
+  }
+  return level
+}
+
+export type SkillSaverStatus = {
+  level: 1 | 2 | 3
+  percent: number // the discount at that level
+  completed: number // courses completed in all
+  next: { level: 2 | 3; percent: number; courses: number; years: number; have: number } | null // progress in the window ending today
+}
+
+/**
+ * A signed-in learner's status: the higher of the level stored for them (`stored`: a level once reached is kept for life, even
+ * if the rules change later) and what their completions reach under today's rules; and their progress to the next level.
+ */
+export function skillSaverStatus(done: string[], s: SkillSaverSettings, today: string, stored = 1): SkillSaverStatus {
+  const level = Math.max(stored, levelReached(done, s)) as 1 | 2 | 3
+  const days = done.map(dayOf).filter((d) => !Number.isNaN(d) && d <= dayOf(today))
+  const n = level < 3 ? s.levels[level as 1 | 2] : null
+  return {
+    level,
+    percent: s.levels[level - 1].percent,
+    completed: days.length,
+    next: n ? { level: (level + 1) as 2 | 3, percent: n.percent, courses: n.courses!, years: n.years!, have: Math.min(inWindow(days, dayOf(today), n.years!), n.courses!) } : null,
+  }
+}

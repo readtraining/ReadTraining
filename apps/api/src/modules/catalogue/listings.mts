@@ -8,6 +8,7 @@ import { mediaUrl } from '../../lib/media.mjs'
 import { loadProviderFaqs } from '../provider/faqs.mjs'
 import { includedCourses, includedIds, publicTiers } from '../provider/plans.mjs'
 import { formatPostcode, POSTCODE } from '../../lib/postcode.mjs'
+import { SAVER_ON } from '../../lib/skillSaver.mjs'
 
 // The public catalogue (Milestone 2): what learners see on the search, category and course pages, read from the real courses.
 //
@@ -68,7 +69,7 @@ const lengthText = (n: number) => (n ? `${n} ${n === 1 ? 'day' : 'days'}` : '')
 // offering's `methods` are the ones still taking bookings (the primary always is) and its dates are only theirs.
 async function offeringsAndDates(db: typeof Db, where = sql`true`, anyStatus = false) {
   const offers = await db.execute<{ id: number; parent_id: number | null; slug: string; title: string; method: string | null; methods: string[]; model: string; price_pence: number | null; skill_saver: boolean; is_public: boolean; listed: boolean; organisation_id: string; provider: string; provider_slug: string; logo_path: string | null; provider_city: string | null; plan_tiers: unknown }>(sql`
-    select c.id, c.parent_id, c.slug, c.title, c.method, array(select u.m from unnest(c.methods) with ordinality u(m, n) where u.m <> all(c.closed_methods) order by u.n) methods, c.model, c.skill_saver, c.is_public, c.listed, c.organisation_id,
+    select c.id, c.parent_id, c.slug, c.title, c.method, array(select u.m from unnest(c.methods) with ordinality u(m, n) where u.m <> all(c.closed_methods) order by u.n) methods, c.model, (c.skill_saver and ${SAVER_ON}) skill_saver, c.is_public, c.listed, c.organisation_id,
            c.price_pence, p.tiers plan_tiers,
            o.name provider, o.slug provider_slug, o.logo_path, o.city provider_city
     from public.courses c join public.organisations o on o.id = c.organisation_id left join public.price_plans p on p.id = c.plan_id
@@ -178,7 +179,7 @@ export async function loadCoursePage(db: typeof Db, slug: string, preview: Cours
   const id = /^\d{1,9}$/.test(slug) ? Number(slug) : null
   const [c] = await db.execute<Row & { id: number; kind: 'shared' | 'provider'; parent_id: number | null; organisation_id: string | null; method: string | null; price_pence: number | null }>(sql`
     select c.id, c.kind, c.slug, c.title, c.summary, c.description, c.audience, c.entry_requirements, c.syllabus_intro, c.exams_intro, c.outcomes, c.features, c.level, c.compliance, c.method, c.model,
-           c.price_pence, c.skill_saver, c.video_url, c.seo_title, c.seo_description, c.seo_keywords, c.published_at, c.updated_at, c.parent_id, c.organisation_id, c.is_public, c.listed,
+           c.price_pence, (c.skill_saver and ${SAVER_ON}) skill_saver, c.video_url, c.seo_title, c.seo_description, c.seo_keywords, c.published_at, c.updated_at, c.parent_id, c.organisation_id, c.is_public, c.listed,
            (select slug from public.categories where id = c.category_id) category,
            (select slug from public.subcategories where id = c.subcategory_id) subcategory,
            (select slug from public.topics where id = c.topic_id) topic

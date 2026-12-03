@@ -10,6 +10,7 @@ import { provider } from "@/data/provider";
 import { securityJobs } from "@/data/securityJobs";
 import { skillSaver } from "@/data/skillSaver";
 import { skillSaverLearner } from "@/data/skillSaverLearner";
+import { saverLevels } from "@/lib/skillSaver";
 import { testPrepPage } from "@/data/testPrep";
 import { getTaxonomy } from "@/lib/taxonomy";
 
@@ -26,8 +27,8 @@ export const faqGroups = [
     { key: "for-providers", label: "For providers", href: "/for-providers", defaults: () => provider.faq.items },
     { key: "certificate-checker", label: "Certificate checker", href: "/certificate-checker", defaults: () => certificateChecker.faq.items },
     { key: "security-jobs", label: "Security jobs", href: "/security-jobs", defaults: () => securityJobs.faq.items },
-    { key: "skill-saver", label: "Skill Saver (learners)", href: "/skill-saver", defaults: () => skillSaverLearner.faq.items },
-    { key: "provider-skill-saver", label: "Skill Saver (providers)", href: "/provider-skill-saver", defaults: () => skillSaver.faq.items },
+    { key: "skill-saver", label: "Skill Saver (learners)", href: "/skill-saver", defaults: (saver) => skillSaverLearner(saverLevels(saver)).faq.items },
+    { key: "provider-skill-saver", label: "Skill Saver (providers)", href: "/provider-skill-saver", defaults: (saver) => skillSaver(saverLevels(saver)).faq.items },
     { key: "test-prep", label: "Test prep", href: "/test-prep", defaults: () => testPrepPage.faq.items },
     { key: "courses", label: "All courses", href: "/courses", defaults: () => courseFaq },
     { key: "licences", label: "Licences and cards", href: "/licences", defaults: () => licencesHub.faq.items },

@@ -1,11 +1,12 @@
 import React from "react";
 import ProductFrame from "@/components/marketing/ProductFrame";
-import { SKILL_SAVER_LEVELS } from "@/lib/skillSaver";
+import { offText } from "@/lib/skillSaver";
 
 // A learner's Skill Saver level in a product frame: their level and discount, the three levels as a ladder, and the progress
-// towards the next level (or a note at the top level). `status` comes from skillSaverStatus (lib/skillSaver.js). The learner
-// page's hero shows an example; its "Your level" section shows the signed-in learner's own. `children` go at the bottom.
-export default function SaverStatus({ title, greeting, status: s, children }) {
+// towards the next level (or a note at the top level). `status` is lib/skillSaver.js displayStatus (the API's me.skillSaver),
+// `levels` the programme's levels (saverLevels). The learner page's hero shows an example; its "Your level" section shows the
+// signed-in learner's own. `children` go at the bottom. A level at 0% says "No discount", never "0% off".
+export default function SaverStatus({ title, greeting, status: s, levels, children }) {
   const left = s.next ? s.next.courses - s.next.have : 0;
   return (
     <ProductFrame title={title} className="rt-sv__status">
@@ -14,17 +15,21 @@ export default function SaverStatus({ title, greeting, status: s, children }) {
           <span className="rt-ss__levelLabel">Skill Saver Level {s.level}</span>
           <b className="rt-ss__levelWho">{greeting}</b>
         </div>
-        <div className="rt-ss__levelOff">{s.upTo && <span>up to</span>}<b>{s.discount}%</b><span>off Skill Saver courses</span></div>
+        {s.discount > 0 ? (
+          <div className="rt-ss__levelOff">{s.upTo && <span>up to</span>}<b>{s.discount}%</b><span>off Skill Saver courses</span></div>
+        ) : (
+          <div className="rt-ss__levelOff"><span>No discount at this level</span></div>
+        )}
       </div>
 
       <ol className="rt-sv__ladder" aria-label="Skill Saver levels">
-        {SKILL_SAVER_LEVELS.map((l) => {
+        {levels.map((l) => {
           const state = l.level < s.level ? "-done" : l.level === s.level ? "-current" : "";
           return (
             <li key={l.level} className={state} aria-current={l.level === s.level ? "step" : undefined}>
               <span className="rt-sv__stepBar" aria-hidden="true"></span>
               <b>Level {l.level}</b>
-              <span>{l.upTo ? "Up to " : ""}{l.discount}% off</span>
+              <span>{offText(l)}</span>
             </li>
           );
         })}

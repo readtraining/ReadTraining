@@ -5358,6 +5358,10 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-team__switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 @media (max-width: 575px) { .rt-adm-team__switches { grid-template-columns: minmax(0, 1fr); } }
 .rt-adm-fees__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; width: 100%; }
+/* Financial settings › Skill Saver: one group per level (its discount, and the courses and years that unlock it) */
+.rt-adm-saver__level { display: grid; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--rt-c-line); }
+.rt-adm-saver__legend { float: left; width: 100%; margin: 0 0 4px; padding: 0; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-adm-saver__who { align-self: end; margin: 0 0 12px; }
 @media (max-width: 767px) {
   .rt-adm-fees__grid { grid-template-columns: minmax(0, 1fr); }
   .rt-adm-select { min-width: 0; width: 100%; }

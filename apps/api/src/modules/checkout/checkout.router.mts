@@ -9,16 +9,19 @@ import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
 // answer. So requests sent at the same moment, or the same code sent twice at once, can't get past the limit (each copy is
 // counted), and a turned-off code counts the same as a made-up one. A refused code leaves no mark and is refused again. Past the
 // limit the basket is still priced, the code saying why it took nothing off.
+// Skill Saver: a signed-in learner whose session is still live gets their level's discount (lib/skillSaver.mts); a token for a
+// session that has ended, or a closed or banned account, is priced as signed out.
 export const checkoutRouter = createTRPCRouter({
   quote: publicProcedure.input(quoteInput).query(async ({ ctx, input }) => {
     const code = couponCode(input.coupon)
+    const learner = ctx.user && (await ctx.loadIdentity()).live ? ctx.user.id : null
     if (code && !(await wasAnswered('couponTries', ctx.ip, code))) {
       if (!(await allowed('couponTries', ctx.ip))) {
-        const q = priceQuote(input.lines, await loadQuote(ctx.db, input.lines))
+        const q = priceQuote(input.lines, await loadQuote(ctx.db, input.lines, null, learner))
         return { ...q, coupon: { code, discountPence: 0, problem: LIMITS.couponTries.message } }
       }
       await markAnswered('couponTries', ctx.ip, code)
     }
-    return priceQuote(input.lines, await loadQuote(ctx.db, input.lines, code), code)
+    return priceQuote(input.lines, await loadQuote(ctx.db, input.lines, code, learner), code)
   }),
 })

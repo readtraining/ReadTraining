@@ -10,6 +10,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { adminProcedure, createTRPCRouter, publicProcedure, refuse } from '../../trpc/trpc.mjs'
 import { courseReviews, publishedReviews } from '../admin/reviews.mjs'
+import { loadSkillSaver } from '../../lib/skillSaver.mjs'
 
 // The site's editable content (Part B, B2), one value per key. The website reads them all at once (public); a key with no
 // value uses the website's built-in wording. Admins with the "content" switch save one key at a time; each save is checked
@@ -145,6 +146,13 @@ export async function providerTermsVersion(db: typeof Db, builtIn: string) {
 }
 
 export const contentRouter = createTRPCRouter({
+  // Skill Saver's settings as the website words them (Admin › Financial settings): on or off, each level's discount and what
+  // unlocks it, and whether a provider's new course starts in it. Nothing private: the same numbers the public pages show.
+  skillSaver: publicProcedure.query(async ({ ctx }) => {
+    const { on, newCourses, levels } = await loadSkillSaver(ctx.db)
+    return { on, newCourses, levels }
+  }),
+
   // The customer reviews the website shows: the published ones, newest first (admin.reviews keeps them).
   reviews: publicProcedure.query(({ ctx }) => publishedReviews(ctx.db)),
 

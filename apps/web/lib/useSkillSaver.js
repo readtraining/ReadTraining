@@ -1,22 +1,16 @@
 "use client";
-import { useEffect, useState } from "react";
 import { useAuthUser } from "@/lib/auth/authClient";
-import { getLearning } from "@/lib/account";
-import { skillSaverStatus } from "@/lib/skillSaver";
+import { api } from "@/lib/trpc/react";
 
-// The end dates of the courses this learner has completed: read from the account's bookings in the browser (lib/account.js);
-// with a backend the learner's level comes from the server instead. The account pages' made-up demo bookings never count, so
-// nobody sees progress (or a discount) for courses they didn't take.
-export const completedCourseDates = () => getLearning().filter((l) => l.state === "completed" && !l.demo).map((l) => l.endDate || l.date);
-
-// The signed-in learner's Skill Saver level (lib/skillSaver.js skillSaverStatus): undefined while it is being worked out,
-// null when nobody is signed in. The basket and the checkout use it for the discount.
+// The signed-in learner's Skill Saver level and its discount, worked out by the API from their real completed courses
+// (me.skillSaver; nothing in the browser can raise it): { level, discount }, null when nobody is signed in or the programme is
+// off, undefined while it is being checked. The basket and the checkout use it for the discount until they read the server's
+// own totals (checkout.quote, M4-16).
 export function useSkillSaver() {
   const person = useAuthUser();
-  const [dates, setDates] = useState(null);
-  useEffect(() => {
-    setDates(completedCourseDates());
-  }, []);
-  if (person === undefined || dates === null) return undefined;
-  return person ? skillSaverStatus(dates, true) : null;
+  const mine = api.me.skillSaver.useQuery(undefined, { enabled: Boolean(person), staleTime: 60_000 });
+  if (person === undefined) return undefined;
+  if (!person) return null;
+  if (!mine.data) return mine.isError ? null : undefined;
+  return mine.data.on ? { level: mine.data.status.level, discount: mine.data.status.percent } : null;
 }

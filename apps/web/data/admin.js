@@ -247,6 +247,14 @@ export const admin = {
       kind: "{v}",
       script: "Done with a set-up script",
       platformDefault: "Platform default",
+      // Skill Saver's settings: each value that changed (admin.skill_saver_changed)
+      saver: {
+        on: "Programme", newCourses: "New courses start in Skill Saver",
+        level1: "Level 1", level2: "Level 2", level3: "Level 3",
+        level2Courses: "Level 2 courses", level3Courses: "Level 3 courses", level2Years: "Level 2 years", level3Years: "Level 3 years",
+        yes: { on: "on", newCourses: "yes" }, no: { on: "off", newCourses: "no" },
+        kept: "{v} learners kept their level",
+      },
       ended: { ended: "Finished by the admin", replaced: "Opened another provider", idle: "Unused for two hours" },
     },
     // words for codes an entry stores
@@ -435,6 +443,7 @@ export const admin = {
       "admin.balance_adjusted": "Adjusted a provider's balance",
       "admin.provider_charged": "Charged a provider",
       "admin.fees_changed": "Changed the booking fees",
+      "admin.skill_saver_changed": "Changed Skill Saver",
       "admin.email_test_sent": "Sent a test email",
       "system.test_content_removed": "Test providers and courses removed",
       "stripe.event_received": "Stripe event received",
@@ -798,6 +807,23 @@ export const admin = {
     bnpl: { label: "Klarna fee (%)", hint: "Buy now, pay later." },
     payoutDay: { label: "Payout day of the month", hint: "1 to 28 (or the next working day)." },
     saved: "Fees saved",
+  },
+
+  // Financial settings › Skill Saver (the Part B brief): the learner loyalty programme's levels, and whether a provider's new
+  // course starts in it. Read Training pays every Skill Saver discount.
+  skillSaver: {
+    title: "Skill Saver",
+    note: "The learner loyalty discount, paid for by Read Training. Every signed-in learner is Level 1; completing courses moves them up, and a level once reached is kept for life. Changes apply to new bookings; paid orders keep their discount.",
+    on: { label: "Skill Saver is on", hint: "Turned off, no discount is given and no course shows the badge. Learners keep their levels." },
+    newCourses: { label: "New courses start in Skill Saver", hint: "Ticked for a provider's new course; the provider can untick it." },
+    level: "Level {n}",
+    percent: { label: "Discount (%)", hint: "0 to 50. 0 means no discount at this level." },
+    signIn: "Every signed-in learner",
+    courses: { label: "Completed courses" },
+    years: { label: "Within (years)" },
+    costsMoney: "Above what Read Training keeps from a booking ({kept}% after the card fee): each booking at this level loses money.",
+    rulesNote: "Changing the courses or years needed doesn't move anyone down: learners keep the level they have reached.",
+    saved: "Skill Saver saved",
   },
 
   changes: {

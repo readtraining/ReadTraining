@@ -10,8 +10,10 @@ import SkillSaverHero from "@/components/skillSaver/SkillSaverHero";
 import SaverStatus from "@/components/skillSaver/SaverStatus";
 import SaverLevels from "@/components/skillSaver/SaverLevels";
 import SaverProgress from "@/components/skillSaver/SaverProgress";
-import { SKILL_SAVER_PATH, skillSaverLearner as s } from "@/data/skillSaverLearner";
-import { SKILL_SAVER_LEVELS } from "@/lib/skillSaver";
+import SaverPaused from "@/components/skillSaver/SaverPaused";
+import { SKILL_SAVER_PATH, skillSaverLearner } from "@/data/skillSaverLearner";
+import { saverLevels } from "@/lib/skillSaver";
+import { loadSkillSaver } from "@/lib/skillSaverServer";
 import { breadcrumbLd, faqPageLd, jsonLd, pageMetadata } from "@/lib/seo";
 import { getServerClaims } from "@/lib/supabase/server";
 import { faqItems } from "@/lib/siteContent";
@@ -22,19 +24,23 @@ import { loadSiteContent } from "@/lib/siteContentServer";
 // rules (signed in) or a sign-in prompt > FAQs > call to action > need help > footer. Copy: data/skillSaverLearner.js.
 // Who is signed in is read on the server (proxy.js refreshes the session first), so the hero's buttons arrive right with no
 // flash: signed out "Create a free account" and "See the levels", signed in "Find a course" and "See your level".
+// The levels' numbers are an admin's (Admin › Financial settings, loaded on the server: lib/skillSaverServer.js); while the
+// programme is turned off, the page says so under the masthead.
 
 const crumbs = [{ label: "Home", href: "/" }, { label: "Skill Saver Programme" }];
 
-export const metadata = pageMetadata({ title: s.title, description: s.description, path: SKILL_SAVER_PATH });
-
-// the hero's example learner: Level 2, part way to Level 3
-const ex = s.hero.example;
-const exLevel = SKILL_SAVER_LEVELS[ex.level - 1];
-const exNext = SKILL_SAVER_LEVELS[ex.level];
-const exampleStatus = { ...exLevel, next: { ...exNext, have: ex.have } };
+export async function generateMetadata() {
+  const s = skillSaverLearner(saverLevels(await loadSkillSaver()));
+  return pageMetadata({ title: s.title, description: s.description, path: SKILL_SAVER_PATH });
+}
 
 export default async function SkillSaverLearnerPage() {
-  await loadSiteContent();
+  const [settings] = await Promise.all([loadSkillSaver(), loadSiteContent()]);
+  const levels = saverLevels(settings);
+  const s = skillSaverLearner(levels);
+  // the hero's example learner: Level 2, part way to Level 3
+  const ex = s.hero.example;
+  const exampleStatus = { ...levels[ex.level - 1], next: { ...levels[ex.level], have: ex.have } };
   const faq = faqItems("skill-saver", s.faq.items);
   const claims = await getServerClaims();
   const person = claims ? { firstName: claims.user_metadata?.first_name || "" } : null;
@@ -50,12 +56,13 @@ export default async function SkillSaverLearnerPage() {
           <SkillSaverHero
             hero={{ ...s.hero, primary, secondary }}
             id="rt-sv-hero"
-            visual={<SaverStatus title={ex.frame} greeting={`Hi ${ex.name}, here's your level`} status={exampleStatus} />}
+            visual={<SaverStatus title={ex.frame} greeting={`Hi ${ex.name}, here's your level`} status={exampleStatus} levels={levels} />}
             float={s.hero.float}
           />
+          {!settings.on && <SaverPaused />}
           <StepsSection workflow={s.steps} />
-          <SaverLevels levels={s.levels} />
-          <SaverProgress progress={s.progress} initialPerson={person} />
+          <SaverLevels levels={s.levels} items={levels} />
+          <SaverProgress progress={s.progress} initialPerson={person} levels={levels} />
           <FaqSection eyebrow={s.faq.eyebrow} title={s.faq.title} items={faq} idPrefix="sv-faq" className="layout-pt-lg layout-pb-lg bg-light-4" />
           <div className="layout-pt-lg">
             <CtaBand cta={s.cta} id="rt-sv-cta-h" />

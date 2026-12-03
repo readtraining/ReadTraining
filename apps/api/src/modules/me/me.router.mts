@@ -11,6 +11,8 @@ import { renderEmail, wordsFor } from '../../emails/templates.mjs'
 import { closureBlockers } from '../../lib/closureBlockers.mjs'
 import { inviteExpired } from '../../lib/adminInvite.mjs'
 import { checkCurrentPassword } from '../../lib/credentials.mjs'
+import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
+import { ukToday } from '../provider/courses.mjs'
 import { sendEmail } from '../../lib/email.mjs'
 import { notify, notifyAdmins, personOf } from '../../lib/notify.mjs'
 import { newPassword, personName } from '../../lib/rules.mjs'
@@ -62,6 +64,13 @@ const passwordProblem = (result: 'wrong' | 'no_password' | 'locked') =>
       : fieldError('currentPassword', 'Your current password is not right. Check it and try again.')
 
 export const meRouter = createTRPCRouter({
+  // The signed-in learner's Skill Saver level, its discount and their progress to the next one, from their real completed
+  // courses (lib/skillSaver.mts); `on` false while an admin has the programme turned off.
+  skillSaver: protectedProcedure.query(async ({ ctx }) => {
+    const settings = await loadSkillSaver(ctx.db)
+    return { on: settings.on, status: await learnerSkillSaver(ctx.db, ctx.user.id, settings, ukToday()) }
+  }),
+
   // The signed-in person: profile, sign-in details, the identities they can switch between, and admin switches (if any).
   get: protectedProcedure.query(async ({ ctx }) => {
     const profile = await ctx.db.query.profiles.findFirst({ where: eq(profiles.id, ctx.user.id) })
