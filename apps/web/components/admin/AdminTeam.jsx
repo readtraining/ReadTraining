@@ -224,7 +224,7 @@ function AccessSheet({ form, setForm, switches, presets, canGiveFull, grantable,
             <div className="rt-adm-perms">
               {/* a collapsible card per area, with only the permissions this admin may give; an area with none of them is left out */}
               {copy.switchGroups.map((g) => ({ ...g, items: g.items.filter((s) => switches.includes(s)) })).filter((g) => g.items.length).map((g) => (
-                <PermissionGroup key={g.key} group={g} chosen={form.permissions} onChange={(permissions) => set({ permissions })} />
+                <PermissionGroup key={g.key} group={g} chosen={form.permissions} onChange={(permissions) => { set({ permissions }); if (permissions.length) setErrors((e) => ({ ...e, permissions: undefined })); }} />
               ))}
             </div>
           </fieldset>
