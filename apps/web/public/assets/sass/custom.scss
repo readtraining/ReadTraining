@@ -5809,7 +5809,6 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws, body.rt-pws-open .rt-dd, body.rt-adm-open .rt-dd { --fp-text: var(--rt-c-text); --fp-muted: var(--rt-c-muted); --fp-border: var(--rt-c-line); --fp-border-strong: var(--color-border-strong); --fp-brand: var(--rt-c-brand); --fp-surface: var(--rt-c-surface); }
 /* the page head's buttons line up with the title, so a description on two lines doesn't move them (Cohorts and Calendar share a switch) */
 .rt-pws .rt-adm__head { align-items: flex-start; }
-.rt-pws__org { display: flex; align-items: center; gap: 10px; margin: 4px 4px 0; padding: 10px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
 /* cohorts: List / Calendar switch */
 /* top bar: New course, Student, the bell and the account menu */
 .rt-pws__nav { display: grid; gap: 2px; margin: 16px 0 0; padding: 0; list-style: none; }
@@ -5845,15 +5844,11 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 }
 @media (max-width: 575px) { .rt-adm__tag { display: none; } }
 @media (prefers-reduced-motion: reduce) { .rt-pws__bell { transition: none; } }
-.rt-pws__orgmark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--rt-radius-sm); background: var(--rt-c-brand); font-size: var(--rt-text-xs); font-weight: 700; color: var(--rt-c-surface); }
-.rt-pws__orgname { flex: 1 1 auto; min-width: 0; }
 /* the fold button shows only on the folded rail, at its top, to open the menu again; the open menu folds with Ctrl+B or its edge
    (both sidebars, from 992px; the drawer below that has its own close) */
 @media (min-width: 992px) {
   :is(.rt-pws, .rt-adm--platform):not(.is-sideclosed) .rt-adm__sidetools { display: none; }
 }
-.rt-pws__orgname strong { display: block; overflow: hidden; font-size: var(--rt-text-sm); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; color: var(--rt-c-text); }
-.rt-pws__orgname span { display: block; overflow: hidden; font-size: var(--rt-text-xs); text-overflow: ellipsis; white-space: nowrap; color: var(--rt-c-muted); }
 /* "← Orders" above a page title: the arrow and words centred on one line */
 .rt-pws__back { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; margin: 0 0 8px -6px; padding: 0 10px 0 6px; border-radius: var(--rt-radius-sm); font-size: var(--rt-text-sm); font-weight: 600; line-height: 1; text-decoration: none; color: var(--rt-c-muted) !important; transition: background-color 150ms ease, color 150ms ease; }
 .rt-pws__demo { margin: 0 0 16px; }
@@ -7526,7 +7521,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
      open menu's list is hidden) */
   :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__side { padding: 12px 8px 32px; overflow-x: hidden; }
   :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__sidetools { position: sticky; top: -12px; z-index: 2; justify-content: center; margin: -12px -8px 4px; padding: 12px 0 4px; background: var(--rt-c-surface); }
-  .rt-pws.is-sideclosed :is(.rt-pws__org, .rt-pws__nav) { display: none; }
+  .rt-pws.is-sideclosed .rt-pws__nav { display: none; }
   .rt-pws__rail { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
   .rt-pws__rail li { list-style: none; }
   .rt-pws__rail .rt-adm__link { justify-content: center; padding: 10px 0; }
@@ -7638,19 +7633,16 @@ body.rt-pws-open .rt-dd .button.-outline-purple-1:disabled { background-color: t
 @media (hover: hover) and (pointer: fine) { .rt-pws-cohd__link:hover { text-decoration: underline; text-underline-offset: 3px; } }
 .rt-pws-coh__details dd s { color: var(--rt-c-muted); }
 /* a value and its extra on one line (the venue's name, then its address; the price, its old price, VAT), wrapping only when narrow */
-.rt-pws-coh__details .rt-pws-cohd__line { display: flex; flex-flow: row wrap; align-items: baseline; gap: 2px 8px; }
+.rt-pws-coh__details .rt-pws-cohd__line { display: flex; flex-flow: row wrap; align-items: baseline; gap: 2px 6px; }
 .rt-pws-coh__details .rt-pws-cohd__line small { font-size: var(--rt-text-sm); }
-.rt-pws-coh__details .rt-pws-cohd__line small::before { content: "·"; margin-right: 8px; } /* london · 6 London Street…, £299.00 £349.00 · Including VAT */
 .rt-pws-cohd__count { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--rt-c-soft); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); vertical-align: 2px; }
 .rt-pws-cohd__sessions { margin: 0; padding: 0; list-style: none; }
 .rt-pws-cohd__sessions li { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 0; }
 .rt-pws-cohd__sessions li:first-child { padding-top: 4px; }
 /* the line between sessions starts where the text does, after the date tile (48px and its 16px gap) */
 .rt-pws-cohd__sessions li + li::before { content: ""; position: absolute; top: 0; right: 0; left: 64px; border-top: 1px solid var(--rt-c-line); }
-.rt-pws-cohd__next { font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--rt-c-brand); }
 .rt-pws-cohd__sessions li:last-child { padding-bottom: 0; }
 .rt-pws-cohd__sessions li > div { display: grid; gap: 2px; min-width: 0; }
-.rt-pws-cohd__sessions p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
 .rt-pws-cohd__sessions li > div b { font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
 .rt-pws-cohd__sessions li > div small { font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
 .rt-pws-cohd__time { font-size: var(--rt-text-sm); font-variant-numeric: tabular-nums; color: var(--rt-c-text); white-space: nowrap; }
@@ -7899,8 +7891,33 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 @media (max-width: 575px) { .rt-adm-email__frame { height: 520px; } }
 .rt-adm-coupon { display: inline-block; padding: 3px 8px; border: 1px dashed var(--rt-c-brand); border-radius: var(--rt-radius-sm); background: var(--rt-c-brand-soft); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--rt-text-xs); font-weight: 700; letter-spacing: 0.04em; color: var(--rt-c-brand); }
 .rt-adm-coupon-input { text-transform: uppercase; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.04em; }
-.rt-adm-couponform { display: grid; gap: 4px; }
-.rt-adm-couponform__two { display: grid; gap: 0 16px; }
+/* the coupon pop-up is a form with a two-column row and a list of courses to tick: the standard 600px pop-up, not the 480px one
+   for a question or a short form (phones: full screen, as every pop-up) */
+@media (min-width: 576px) { .rt-adm-couponsheet .rt-dd__panel { width: 600px; } }
+/* the Create / Edit coupon pop-up: three titled groups (as the New course pop-up), 16px between fields, a line and 24px between groups */
+.rt-adm-couponform { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.rt-adm-couponform__group { display: grid; gap: 16px; min-width: 0; }
+.rt-adm-couponform__group + .rt-adm-couponform__group { padding-top: 24px; border-top: 1px solid var(--rt-c-line); }
+.rt-adm-couponform .rt-field { margin: 0; }
+.rt-adm-couponform__h { margin: 0; font-size: var(--rt-text-sm); font-weight: 700; line-height: 1.4; color: var(--rt-c-text); }
+/* here a radio group's name reads as a field label, its radios line up with the labels' left edge, and Which courses lists its options one under another */
+.rt-adm-couponform .rt-pws-choice legend { font-size: 12px; font-weight: 600; color: var(--color-dark-1); }
+.rt-adm-couponform .rt-pws-choice__opt { padding-left: 0; }
+.rt-adm-couponform .rt-seg-field__legend { margin-bottom: 6px; font-size: 12px; color: var(--color-dark-1); }
+.rt-adm-couponform__scope .rt-pws-choice__row { flex-direction: column; gap: 0; }
+/* what the code will do, above the button */
+.rt-adm-couponform__summary { margin: 0; padding-top: 16px; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); line-height: 1.5; color: var(--rt-c-muted); overflow-wrap: anywhere; }
+/* an amount: the £ before the number, inside the box */
+.rt-adm-rate.-pound .rt-adm-num { padding-left: 28px !important; padding-right: 12px !important; text-align: left; }
+.rt-adm-rate.-pound > span { left: 12px; right: auto; }
+/* a field stretches what it holds to its width: the value box keeps its own, so the % or £ sits inside it */
+.rt-adm-couponform .rt-adm-rate { align-self: flex-start; }
+/* the discount: its type (segmented) and value side by side on one row, the value box beside the buttons */
+.rt-adm-couponform__discount { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.rt-adm-couponform__discount .rt-seg-field { margin: 0; }
+.rt-adm-couponform__discount .rt-adm-rate { align-self: center; }
+.rt-adm-couponform__discount .rt-adm-num { height: 48px; } /* the buttons' track: 40px buttons + 4px above and below */
+.rt-adm-couponform__two { display: grid; gap: 16px; }
 @media (min-width: 576px) { .rt-adm-couponform__two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-adm-couponform__checks { display: grid; gap: 10px; margin-top: 10px; }
 .rt-adm-couponform__checks .rt-bk__check { font-weight: 500; font-size: var(--rt-text-sm); }

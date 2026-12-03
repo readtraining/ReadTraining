@@ -8,7 +8,7 @@ import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
 import { AdminPage, Empty, RowMenu } from "@/components/admin/adminParts";
 import NavIcon from "@/components/admin/navIcons";
-import { DrawerHead, FoldChevron, MenuButton, SideMenuButton, SideResizer, sideWidthStyle, useFoldedGroups, useNameTip, useRailOpen, useRailTip, useSideMenu, useSideShortcut, useKeptScroll, useWorkDrawer } from "@/components/admin/workNav";
+import { DrawerHead, FoldChevron, MenuButton, SideMenuButton, SideResizer, sideWidthStyle, useFoldedGroups, useRailOpen, useRailTip, useSideMenu, useSideShortcut, useKeptScroll, useWorkDrawer } from "@/components/admin/workNav";
 import { pw } from "@/data/providerWorkspace";
 import { signOut } from "@/lib/auth/authClient";
 import { actAs } from "@/lib/providerWorkspace";
@@ -52,7 +52,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
   useSideShortcut();
   const [tipProps, railTip] = useRailTip(rail);
   const openRail = useRailOpen(); // a click on the folded rail's empty space opens the menu
-  const [nameTipProps, nameTip] = useNameTip(); // the account card's name, when it is cut short
   const access = useProviderAccess();
   // each role sees only its pages (`can` on each menu item and page, data/providerWorkspace.js), and a page opened by its address
   // without the permission says so instead of showing it
@@ -162,10 +161,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
           <div className="rt-adm__sidetools">
             <SideMenuButton controls="rt-pws-side" />
           </div>
-          <div className="rt-pws__org">
-            <span className="rt-pws__orgmark" aria-hidden="true">{org ? initials(org) : ""}</span>
-            <span className="rt-pws__orgname"><strong {...nameTipProps}>{org || " "}</strong><span>{roleName}</span></span>
-          </div>
           <ul className="rt-pws__nav">
             {nav.map((x) => {
               const here = x.key === current;
@@ -228,7 +223,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
         </nav>
         <SideResizer rootRef={rootRef} sideRef={sideRef} controls="rt-pws-side" />
         {railTip}
-        {nameTip}
 
         <main id="rt-pws-main" className="rt-adm__main" tabIndex={-1}>
           <ProviderAccountStatus />

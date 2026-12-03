@@ -9,8 +9,8 @@ import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
 
 // Coupons (Part B, B3): discount codes. Every admin can see them; creating, changing and turning one off or on needs the
 // "coupons" switch, and each is logged. Dates are UK days: a coupon starts at the start of its first day and ends at the end of
-// its last day (Europe/London). A coupon is never deleted; it is turned off. Checkout (still demo) will read them once payments
-// are real; until then "used" stays at 0.
+// its last day (Europe/London). A coupon is never deleted; it is turned off. The checkout's price quote reads them (checkout/quote.mts);
+// "used" goes up only when a payment succeeds, so until card payments are live it stays at 0.
 
 const fieldError = (field: string, message: string) => new TRPCError({ code: 'BAD_REQUEST', message, cause: Object.assign(new Error(message), { field }) })
 const day = z

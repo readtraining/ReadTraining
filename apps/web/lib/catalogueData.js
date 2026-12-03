@@ -2,7 +2,7 @@ import { coursePath } from "@/lib/routes";
 import { guideOf } from "@/lib/courseGuide";
 
 // The real catalogue (API catalogue.listings / catalogue.course) in the shapes the public pages read: the listing card and the
-// filters (toCatalogueCourse), and the course page (toCourseDetail). Prices arrive in pence and include VAT; the pages work in
+// filters (toCatalogueCourse), and the course page (toCourseDetail). Prices arrive in pence and include any VAT the provider charges; the pages work in
 // pounds. Nothing the courses don't have yet (ratings, reviews, learner numbers) is made up. Plain functions, safe in the browser and on the server.
 
 const pounds = (p) => (p == null ? null : p / 100);

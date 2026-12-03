@@ -14,7 +14,8 @@ loadEnvConfig(path.resolve(process.cwd(), '../..'), process.env.NODE_ENV !== 'pr
 // - Supabase (sign-in, data, pictures in course-media) and the API (on Vercel the site's own /api; locally :4000);
 // - Google sign-in (its script, frame and style from accounts.google.com);
 // - course videos (youtube-nocookie.com and Vimeo frames); the test-centre search's postcode lookups (api.postcodes.io);
-// - Google Analytics, for when its tag is added (lib/analytics.js already queues the events).
+// - Google Analytics, for when its tag is added (lib/analytics.js already queues the events);
+// - Stripe's card form at checkout (Stripe.js and its frames, its API, and its 3D Secure frame).
 // 'unsafe-inline' scripts: Next's own inline start-up scripts (the pages are prebuilt, so a per-request nonce isn't possible);
 // 'unsafe-eval' only in development (hot reload). Add an origin here before using a new outside service in the browser.
 const isDev = process.env.NODE_ENV !== 'production'
@@ -30,14 +31,21 @@ const api = originOf(process.env.NEXT_PUBLIC_API_URL)
 // Cloudflare Turnstile, the human check on sign-in and public forms (lib/humanCheck.js): its script and its frame
 const TURNSTILE = 'https://challenges.cloudflare.com'
 const GA = ['https://www.googletagmanager.com', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com']
+// Stripe's card form (the Payment Element), as Stripe's security guide lists it for Stripe.js: its script and frames (the wildcard
+// lets Stripe start frames on other origins for speed), its API, and hooks.stripe.com for 3D Secure (UK cards often need it).
+// Card only, as the brief asks: Link, Apple Pay and Google Pay are off in the payment and the form (M4-21/M4-26), so their origins
+// (link.com) and the `payment` permission for Stripe's frames are not added. Turning one on means adding them here.
+const STRIPE_JS = 'https://js.stripe.com https://*.js.stripe.com'
+const STRIPE_API = 'https://api.stripe.com'
+const STRIPE_3DS = 'https://hooks.stripe.com'
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://accounts.google.com ${TURNSTILE} ${GA[0]}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} https://accounts.google.com ${TURNSTILE} ${GA[0]} ${STRIPE_JS}`,
   "style-src 'self' 'unsafe-inline' https://accounts.google.com",
   `img-src 'self' data: blob: ${supabase} https://lh3.googleusercontent.com https://platform-lookaside.fbsbx.com https://*.fbcdn.net ${GA.join(' ')}`,
   "font-src 'self' data:",
-  `connect-src 'self' ${api} ${supabase} ${supabase.replace(/^https:/, 'wss:')} https://accounts.google.com https://api.postcodes.io ${TURNSTILE} ${GA.join(' ')}${isDev ? ' ws: http://localhost:*' : ''}`,
-  `frame-src 'self' https://accounts.google.com ${TURNSTILE} https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com`,
+  `connect-src 'self' ${api} ${supabase} ${supabase.replace(/^https:/, 'wss:')} https://accounts.google.com https://api.postcodes.io ${TURNSTILE} ${GA.join(' ')} ${STRIPE_API}${isDev ? ' ws: http://localhost:*' : ''}`,
+  `frame-src 'self' https://accounts.google.com ${TURNSTILE} https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com ${STRIPE_JS} ${STRIPE_3DS}`,
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",

@@ -1,8 +1,10 @@
 // Empties a DEVELOPMENT database of everything made while building and testing, so seed:demo can start it again cleanly:
 // every account except the one(s) named with --keep (deleted through Supabase's admin API, which also removes their profiles,
-// memberships and admin rows), and all orders, refunds, disputes, payouts, ledger entries, activity log rows, organisations
-// and admin rows. The catalogue settings (categories, levels, delivery methods), coupons and site content stay.
-// The ledger and the activity log are append-only: their locks are switched off for this delete only and back on in the same
+// memberships and admin rows, and their saved baskets, notifications and Stripe customers), and all orders (with their
+// delegates), payments, refunds, disputes, payouts, ledger and wallet entries, Stripe webhook events, activity log rows,
+// organisations (with their Stripe accounts) and admin rows. The catalogue settings (categories, levels, delivery methods),
+// coupons and site content stay.
+// The ledger, the wallet and the activity log are append-only: their locks are switched off for this delete only and back on in the same
 // transaction. Refuses to run on the live project (pnpm live sets DATABASE_URL to the live one, which this checks).
 //
 //   pnpm --filter @readtraining/api clean:dev --keep readtrainingwebsite@gmail.com
@@ -33,8 +35,9 @@ const going = users.filter((u) => !keep.includes((u.email ?? '').toLowerCase()))
 console.log(`Keeping: ${keep.join(', ') || 'nobody'}. Deleting ${going.length} accounts: ${going.map((u) => u.email).join(', ')}`)
 
 await db.transaction(async (tx) => {
-  for (const t of ['disputes', 'refunds', 'orders', 'payouts']) await tx.execute(sql.raw(`delete from public.${t}`))
-  for (const t of ['ledger_entries', 'activity_log']) {
+  // orders before payments (an order points to its payment); an order's delegates go with it
+  for (const t of ['disputes', 'refunds', 'orders', 'payments', 'payouts', 'stripe_events']) await tx.execute(sql.raw(`delete from public.${t}`))
+  for (const t of ['ledger_entries', 'wallet_entries', 'activity_log']) {
     await tx.execute(sql.raw(`alter table public.${t} disable trigger user`))
     await tx.execute(sql.raw(`delete from public.${t}`))
     await tx.execute(sql.raw(`alter table public.${t} enable trigger user`))

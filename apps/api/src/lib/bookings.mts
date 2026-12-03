@@ -22,9 +22,82 @@ export async function placesBooked(db: Writer, cohortId: string): Promise<number
   return r?.n ?? 0
 }
 
-/** Whether any order was ever made on a date, refunded or not: such a date is the record of what was bought, so it is never
- *  deleted (the database refuses it too: orders.cohort_id restricts) or moved to another course. */
+/** Places booked on several dates at once (cohort id → places booked). Read it in its own query, after any row lock: a count
+ *  in the same statement as `for update` reads the database as it was before the lock was waited for. */
+export async function placesBookedOn(db: Writer, cohortIds: string[]): Promise<Map<string, number>> {
+  const ids = [...new Set(cohortIds)]
+  if (!ids.length) return new Map()
+  const rows = await db.execute<{ id: string; n: number }>(sql`
+    select k.id, ${placesBookedSql(sql`k.id`)} n from public.cohorts k where k.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)
+  return new Map(rows.map((r) => [r.id, r.n]))
+}
+
+// ---- whether a date can be sold: one set of rules for every way of booking -------------------------------------------------------
+// Staff bookings (admin.orders.bookingDates / book, modules/admin/money.mts) and learners' checkout (checkout.quote, and
+// checkout.start under the date's lock) read a date the same way and ask dateProblem; each words the answer for its reader.
+// Places are checked by the caller, against everything it books on the date at once.
+
+/** What dateProblem reads of a date. `k` is the cohorts alias, `c` its course, `o` the course's provider (joins: DATE_FROM). */
+export const DATE_STATE = sql`k.id, k.course_id, k.method, k.starts_on::text starts_on, k.ends_on::text ends_on, k.capacity, k.bookable,
+  k.cancelled_at is not null cancelled, k.method = any(c.closed_methods) closed,
+  (c.kind = 'provider' and c.status = 'live' and o.status = 'active') course_open,
+  (select name from public.delivery_methods where slug = k.method) method_name`
+export const DATE_FROM = sql`public.cohorts k join public.courses c on c.id = k.course_id join public.organisations o on o.id = c.organisation_id`
+export type DateState = {
+  id: string
+  course_id: number
+  method: string
+  starts_on: string
+  ends_on: string
+  capacity: number
+  bookable: boolean
+  cancelled: boolean
+  closed: boolean
+  course_open: boolean
+  method_name: string | null
+}
+
+/** Why a date can't be sold, or null (places apart):
+ *  - `cancelled`, `finished` (its last day has gone, UK time);
+ *  - `started`: its first day has come. Learners book only dates still to start, as the course page lists them; staff may book a
+ *    place on a date under way (`startedOk`);
+ *  - `course_closed`: its course isn't live, or its provider isn't active;
+ *  - `bookings_off`: the provider turned bookings off for it; `option_closed`: its learning option has stopped taking bookings on
+ *    the course (courses.closed_methods). */
+export type DateProblem = 'cancelled' | 'finished' | 'started' | 'course_closed' | 'bookings_off' | 'option_closed'
+export function dateProblem(d: DateState, today: string, { startedOk = false } = {}): DateProblem | null {
+  if (d.cancelled) return 'cancelled'
+  if (d.ends_on < today) return 'finished'
+  if (!startedOk && d.starts_on <= today) return 'started'
+  if (!d.course_open) return 'course_closed'
+  if (!d.bookable) return 'bookings_off'
+  if (d.closed) return 'option_closed'
+  return null
+}
+
+/** An order that never went through (`o`, or the alias given to deadOrderOf, is the orders table): its payment failed, or its checkout was left pending until the
+ *  payment's place hold ran out. It books nothing, so it never keeps a date or a course from being deleted or moved. */
+export const deadOrderOf = (orders: 'o' | 'r') => sql.raw(`(${orders}.status = 'failed' or (${orders}.status = 'pending' and coalesce((select p.hold_expires_at from public.payments p where p.id = ${orders}.payment_id), '-infinity') <= now()))`)
+export const deadOrder = deadOrderOf('o')
+
+/** Whether any order was made on a date, refunded or not (an abandoned or failed checkout doesn't count): such a date is the
+ *  record of what was bought, so it is never deleted (the database refuses it too: orders.cohort_id restricts) or moved to
+ *  another course. */
 export async function hasOrders(db: Writer, cohortId: string): Promise<boolean> {
-  const [r] = await db.execute<{ any: boolean }>(sql`select exists (select 1 from public.orders where cohort_id = ${cohortId}::uuid) "any"`)
+  const [r] = await db.execute<{ any: boolean }>(sql`select exists (select 1 from public.orders o where o.cohort_id = ${cohortId}::uuid and not ${deadOrder}) "any"`)
   return Boolean(r?.any)
+}
+
+/** Before a date is deleted: its dead orders let go of it (kept, with no date), so orders.cohort_id's restrict doesn't refuse
+ *  the delete. They stay on record with their payment, and a payment that succeeds after its hold ran out still finds its
+ *  order to refund. Call it under the date's lock, after hasOrders. */
+export async function unlinkDeadOrders(db: Writer, cohortId: string): Promise<void> {
+  await db.execute(sql`update public.orders o set cohort_id = null, updated_at = now() where o.cohort_id = ${cohortId}::uuid and ${deadOrder}`)
+}
+
+/** Before a course is deleted (its dates go with it): the dead orders on its dates let go of them, as unlinkDeadOrders does for
+ *  one date. They stay on record with the course's number and title. Call it under the course's lock, after deleteBlock. */
+export async function unlinkCourseDeadOrders(db: Writer, courseId: number): Promise<void> {
+  await db.execute(sql`update public.orders o set cohort_id = null, updated_at = now()
+    where o.cohort_id in (select k.id from public.cohorts k where k.course_id = ${courseId}) and ${deadOrder}`)
 }

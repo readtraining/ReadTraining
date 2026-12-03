@@ -432,7 +432,7 @@ export const courses = pgTable(
     // false = only people with the link can book (the editor's "private"); listed = shown on ReadTraining's search and pages
     isPublic: boolean('is_public').notNull().default(true),
     listed: boolean('listed').notNull().default(true),
-    pricePence: integer('price_pence'), // the self-paced option's price, including VAT; classroom and live-online prices are on each cohort
+    pricePence: integer('price_pence'), // the self-paced option's price, including any VAT the provider charges; classroom and live-online prices are on each cohort
     // the self-paced option sold in packages: its price plan, whose cheapest package is price_pence; null = one
     // flat price. Classroom and live-online dates choose their own plan (cohorts.plan_id).
     planId: uuid('plan_id').references((): AnyPgColumn => pricePlans.id, { onDelete: 'restrict' }),
@@ -654,7 +654,7 @@ export const pricePlans = pgTable(
 
 // One bookable run of a provider course (classroom or live online; self-paced has none). `sessions` = the days, in order:
 // [{ date: 'YYYY-MM-DD', end: 'YYYY-MM-DD', from: 'HH:MM', to: 'HH:MM' }]; starts_on/ends_on are the first and last day, for
-// search. Classroom needs a venue; live online has a join link (it can be added after the cohort is made). Price includes VAT.
+// search. Classroom needs a venue; live online has a join link (it can be added after the cohort is made). Price includes any VAT the provider charges.
 export const cohorts = pgTable(
   'cohorts',
   {
@@ -806,13 +806,48 @@ export const reviews = pgTable(
 // (decided, approved, marked sent) without moving money. When Stripe is connected it writes the same rows.
 // Amounts are whole pence. An order keeps the card fee and commission rates it was booked at, so later rate changes never
 // rewrite the past. Read and written by the API only (no grants, and its "API only" policy).
-export const paymentMethod = pgEnum('payment_method', ['card', 'bnpl', 'invoice', 'payment_link', 'free'])
-export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'refunded', 'cancelled'])
+// wallet: an order paid in full by wallet credit or a 100% coupon (no card payment, no card fee)
+export const paymentMethod = pgEnum('payment_method', ['card', 'bnpl', 'invoice', 'payment_link', 'free', 'wallet'])
+// pending: an online checkout waiting for its payment; failed: its payment failed (holds no places, books nothing).
+// Staff bookings and the seeded orders are saved straight away as paid.
+export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'refunded', 'cancelled', 'pending', 'failed'])
+export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed'])
 export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined'])
 export const disputeStatus = pgEnum('dispute_status', ['open', 'won', 'lost'])
 export const payoutStatus = pgEnum('payout_status', ['draft', 'approved', 'held', 'sent'])
 // seven transaction types
 export const ledgerType = pgEnum('ledger_type', ['purchase', 'refund', 'cancel', 'dispute', 'charge', 'adjust', 'payout'])
+
+// One online checkout, paid with one Stripe payment. A basket can hold courses from several providers; each line is its own
+// order (its own provider, date and money split), and every order of the basket points here. So the Stripe payment ID is
+// unique here, not on orders. amount_pence is what the card is charged, after the discount and the wallet credit used; a
+// checkout paid in full by wallet or a 100% coupon charges £0 and has no Stripe payment. While pending, its places are held
+// until hold_expires_at.
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // shown on the confirmation page and the receipt
+    ref: text('ref').notNull(),
+    buyerUserId: uuid('buyer_user_id').references(() => authUsers.id, { onDelete: 'set null' }),
+    stripePaymentIntentId: text('stripe_payment_intent_id'),
+    amountPence: integer('amount_pence').notNull(),
+    discountPence: integer('discount_pence').notNull().default(0),
+    walletPence: integer('wallet_pence').notNull().default(0),
+    status: paymentStatus('status').notNull().default('pending'),
+    holdExpiresAt: timestamp('hold_expires_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('payments_ref_key').on(t.ref),
+    uniqueIndex('payments_intent_key').on(t.stripePaymentIntentId),
+    index('payments_buyer_idx').on(t.buyerUserId),
+    check('payments_amounts', sql`${t.amountPence} >= 0 and ${t.discountPence} >= 0 and ${t.walletPence} >= 0`),
+    check('payments_pending_hold', sql`${t.status} <> 'pending' or ${t.holdExpiresAt} is not null`),
+    apiOnly('payments'),
+  ],
+).enableRLS()
 
 export const orders = pgTable(
   'orders',
@@ -843,11 +878,28 @@ export const orders = pgTable(
     commissionBps: integer('commission_bps').notNull(),
     bookedBy: uuid('booked_by').references(() => authUsers.id, { onDelete: 'set null' }), // a staff booking: the admin
     note: text('note'),
+    // online checkout (Milestone 4); a staff booking and the orders made before it have none of these (pence fields 0)
+    paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'restrict' }),
+    discountPence: integer('discount_pence').notNull().default(0),
+    vatPence: integer('vat_pence').notNull().default(0),
+    // the coupon used: its row (to count its uses, whatever its code is renamed to) and the code as it was typed (the record);
+    // a coupon can only be deleted while unused, and the order then keeps the code
+    couponId: uuid('coupon_id').references(() => coupons.id, { onDelete: 'set null' }),
+    couponCode: text('coupon_code'),
+    packageName: text('package_name'),
+    buyerPhone: text('buyer_phone'),
+    billingLine1: text('billing_line1'),
+    billingCity: text('billing_city'),
+    billingPostcode: text('billing_postcode'),
+    companyRole: text('company_role'),
+    companySize: text('company_size'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('orders_ref_key').on(t.ref),
+    index('orders_payment_idx').on(t.paymentId),
+    index('orders_coupon_idx').on(t.couponId),
     index('orders_provider_idx').on(t.providerId, t.createdAt.desc()),
     index('orders_created_idx').on(t.createdAt.desc()),
     index('orders_buyer_idx').on(t.buyerUserId),
@@ -856,7 +908,33 @@ export const orders = pgTable(
     check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity}`),
     check('orders_free_is_zero', sql`(${t.method} = 'free') = (${t.grossPence} = 0)`),
     check('orders_rates', sql`${t.feeBps} between 0 and 2000 and ${t.commissionBps} between 0 and 6000`),
+    check('orders_discount_vat', sql`${t.discountPence} between 0 and ${t.grossPence} and ${t.vatPence} >= 0`),
     apiOnly('orders'),
+  ],
+).enableRLS()
+
+// The people an online order's places are for, one row per place (checkout's delegate blocks). Each gets the joining
+// instructions, and My Learning shows the booking to a delegate whose account has the same email, so the email is kept in lower
+// case. Removed with its order. A staff booking has none.
+export const orderDelegates = pgTable(
+  'order_delegates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    firstName: text('first_name').notNull(),
+    lastName: text('last_name').notNull(),
+    email: text('email').notNull(),
+    phone: text('phone'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('order_delegates_order_idx').on(t.orderId),
+    index('order_delegates_email_idx').on(t.email),
+    check('order_delegates_filled', sql`btrim(${t.firstName}) <> '' and btrim(${t.lastName}) <> '' and btrim(${t.email}) <> ''`),
+    check('order_delegates_email_lower', sql`${t.email} = lower(${t.email})`),
+    apiOnly('order_delegates'),
   ],
 ).enableRLS()
 
@@ -975,6 +1053,102 @@ export const ledgerEntries = pgTable(
     check('ledger_split_adds_up', sql`${t.grossPence} = ${t.feePence} + ${t.commissionPence} + ${t.providerPence} or ${t.type} in ('charge', 'adjust', 'payout')`),
     apiOnly('ledger_entries'),
   ],
+).enableRLS()
+
+// A learner's wallet: one row per movement of credit, never changed or removed (a trigger blocks it, as for the ledger), and the
+// balance is the sum of their rows. Plus is credit (an admin adding it, a spend given back), minus is a spend at checkout. A spend
+// belongs to one checkout (`payment_id`: a basket of several orders is one payment) and, when it is for one order, that order. No
+// foreign keys, like the ledger: closing an account never has to change a row.
+export const walletEntries = pgTable(
+  'wallet_entries',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
+    userId: uuid('user_id').notNull(),
+    amountPence: integer('amount_pence').notNull(),
+    orderId: uuid('order_id'),
+    paymentId: uuid('payment_id'),
+    note: text('note'),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    index('wallet_user_idx').on(t.userId, t.at.desc()),
+    index('wallet_payment_idx').on(t.paymentId),
+    check('wallet_amount_not_zero', sql`${t.amountPence} <> 0`),
+    apiOnly('wallet_entries'),
+  ],
+).enableRLS()
+
+// ---- online checkout support (Milestone 4) ------------------------------------------------------------------------------------
+// A signed-in learner's basket, kept between visits and browsers (one row each; the lines as the basket holds them).
+export const savedBaskets = pgTable(
+  'saved_baskets',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    items: jsonb('items').notNull().default(sql`'[]'::jsonb`),
+    updatedAt: updatedAt(),
+  },
+  () => [apiOnly('saved_baskets')],
+).enableRLS()
+
+// The account's notifications (the bell): booking confirmed, payment failed… Unread until opened.
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    link: text('link'),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('notifications_user_idx').on(t.userId, t.createdAt.desc()), apiOnly('notifications')],
+).enableRLS()
+
+// Every Stripe webhook event handled, by its ID: the webhook writes it first, so an event Stripe sends again is never handled twice.
+export const stripeEvents = pgTable(
+  'stripe_events',
+  {
+    id: text('id').primaryKey(),
+    type: text('type').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  () => [apiOnly('stripe_events')],
+).enableRLS()
+
+// Stripe IDs live in their own API-only tables, never on profiles or organisations: those two are the tables the browser can read
+// (its own row), and RLS can't hide a column. A provider's Stripe connected account (Express), which its payouts go to.
+export const stripeAccounts = pgTable(
+  'stripe_accounts',
+  {
+    organisationId: uuid('organisation_id')
+      .primaryKey()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    stripeAccountId: text('stripe_account_id').notNull(),
+    // Stripe's account.updated: whether it can receive payouts yet (onboarding finished and checked)
+    payoutsEnabled: boolean('payouts_enabled').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('stripe_accounts_account_key').on(t.stripeAccountId), apiOnly('stripe_accounts')],
+).enableRLS()
+
+// A learner's Stripe customer, which their saved cards belong to.
+export const stripeCustomers = pgTable(
+  'stripe_customers',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    stripeCustomerId: text('stripe_customer_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('stripe_customers_customer_key').on(t.stripeCustomerId), apiOnly('stripe_customers')],
 ).enableRLS()
 
 // ---- account closure requests ------------------------------------------------------------------------------------------------

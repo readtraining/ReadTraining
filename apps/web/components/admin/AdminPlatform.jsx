@@ -117,7 +117,8 @@ function Services({ list }) {
               <p className="rt-adm-strong">{s.name}</p>
               <p className="rt-acc__note">{s.purpose}</p>
               <small>{s.used === "now" ? c.now : c.later}</small>
-              {!s.connected && <small className="rt-adm-svc__vars">{c.settings} {s.missing.map((m) => <code key={m}>{m}</code>)}</small>}
+              {s.note && <small>{s.note}</small>}
+              {!s.connected && s.missing.length > 0 &&<small className="rt-adm-svc__vars">{c.settings} {s.missing.map((m) => <code key={m}>{m}</code>)}</small>}
             </div>
             <AdminStatus kind="service" status={s.connected ? "connected" : s.used === "now" ? "needed" : "missing"}>{s.connected ? c.connected : c.missing}</AdminStatus>
           </li>

@@ -188,7 +188,7 @@ export default function CatalogueCourseCard({ course, index = 0, onNotify, dista
               )}
             </div>
             <span className="rt-card__save">{hasDiscount ? `Save ${discount}%` : ""}</span>
-            <span className="rt-card__vat">inc. VAT</span>
+            <span className="rt-card__vat">All inclusive</span>
           </div>
         ) : (
           <div className="rt-card__price">

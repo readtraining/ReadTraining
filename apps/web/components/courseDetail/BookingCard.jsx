@@ -169,7 +169,7 @@ export default function BookingCard() {
               <>
                 <li><Icon name="calendar" /><span>{session.time}</span></li>
                 {saverDate && <li><Icon name="star" /><span>{SAVER_DATE}</span></li>}
-                <li><Icon name="coupon" /><span>Price includes VAT</span></li>
+                <li><Icon name="coupon" /><span>All-inclusive price</span></li>
               </>
             ) : (
               <>
@@ -177,7 +177,7 @@ export default function BookingCard() {
                 <li><Icon name="calendar" /><span>{sum.count} {sum.count === 1 ? "date" : "dates"}{mode === "classroom" ? ` at ${sum.venues} ${sum.venues === 1 ? "venue" : "venues"}` : ""}<br />Next course: {formatWeekdayDate(sum.next.date)}</span></li>
                 <li><Icon name="location" /><span>{mode === "classroom" ? towns : "Live online"}</span></li>
                 {course.skillSaver === "some" && <li><Icon name="star" /><span>Skill Saver on some dates</span></li>}
-                <li><Icon name="coupon" /><span>Price includes VAT</span></li>
+                <li><Icon name="coupon" /><span>All-inclusive price</span></li>
               </>
             )}
           </ul>}

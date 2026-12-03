@@ -33,6 +33,8 @@ jobs:
         run: pnpm --filter @readtraining/db build
       - name: Type-check every package
         run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
       - name: Public forms never fake a result
         run: pnpm check:forms
       - name: Build the API and the website

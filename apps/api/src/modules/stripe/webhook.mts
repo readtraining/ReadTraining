@@ -1,0 +1,85 @@
+import type { Request, Response } from 'express'
+import type Stripe from 'stripe'
+
+import { stripeEvents } from '@readtraining/db'
+
+import { logActivity } from '../../lib/activity.mjs'
+import { clientIp } from '../../lib/clientIp.mjs'
+import { db } from '../../lib/db.mjs'
+import { stripe, stripeMode } from '../../lib/stripe.mjs'
+
+// Stripe's webhook (POST /api/stripe/webhook, mounted in index.mts outside tRPC): Stripe tells us what happened to a payment,
+// a refund or a dispute by sending an event here. Anyone on the internet can reach the address, so an event counts only when
+// Stripe's signature proves it came from Stripe:
+//   - the signature is checked on the body exactly as it arrived (index.mts reads it raw; a parsed body never matches), with
+//     Stripe's 5-minute tolerance, so an old event can't be replayed;
+//   - a test event is refused on the live site and a live event everywhere else (the same rule as the key, lib/stripe.mts);
+//   - each event is handled once: its id goes into stripe_events in the same transaction as its handling and its log entry,
+//     so a repeat (Stripe sends again until it gets a 2xx, and may send one event twice) answers 200 and does nothing, and a
+//     handling that fails undoes the record too, so Stripe's retry handles it properly.
+// Refusals answer 400 (Stripe shows them as failed deliveries) and are logged on the server only, never with the body: an
+// unsigned request is anyone's, so it never writes to the database. Emails a handler sends go after the commit (CLAUDE.md).
+// Each environment has its own endpoint and secret (STRIPE_WEBHOOK_SECRET): `stripe listen` locally, the fixed branch domain
+// for Preview, the live address for Production. Stripe's endpoint uses the API version the client is pinned to.
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+type Handler = (tx: Tx, event: Stripe.Event) => Promise<void>
+
+// What each kind of event does, added by the task that needs it (payments M4-28/29, refunds and disputes, payouts). An event
+// with no handler is recorded, logged and answered 200: Stripe only sends the kinds the endpoint is subscribed to, and a 4xx
+// would make it send the same event again for three days.
+const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {}
+
+const refuse = (res: Response, status: number, why: string) => {
+  console.warn(`Stripe webhook refused (${status}): ${why}`)
+  res.status(status).json({ error: why })
+}
+
+export async function stripeWebhook(req: Request, res: Response) {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim()
+  // not set up here: 503, so Stripe keeps the event and tries again later
+  if (!stripe || !secret?.startsWith('whsec_')) return refuse(res, 503, 'Stripe webhooks aren’t set up on this copy.')
+
+  const signature = req.headers['stripe-signature']
+  if (typeof signature !== 'string' || !signature) return refuse(res, 400, 'Missing Stripe signature.')
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return refuse(res, 400, 'Expected the raw JSON body.')
+
+  let event: Stripe.Event
+  try {
+    event = stripe.webhooks.constructEvent(req.body, signature, secret)
+  } catch {
+    return refuse(res, 400, 'Bad Stripe signature.')
+  }
+
+  if (event.livemode !== (stripeMode === 'live')) {
+    return refuse(res, 400, `A ${event.livemode ? 'live' : 'test'} event can’t be used on this copy (${stripeMode} mode): ${event.id}`)
+  }
+
+  try {
+    const fresh = await db.transaction(async (tx) => {
+      const [added] = await tx.insert(stripeEvents).values({ id: event.id, type: event.type }).onConflictDoNothing().returning({ id: stripeEvents.id })
+      if (!added) return false
+      await HANDLERS[event.type]?.(tx, event)
+      await logActivity(tx, {
+        actorUserId: null,
+        actorIdentity: 'system',
+        action: 'stripe.event_received',
+        targetType: 'stripe_event',
+        targetId: event.id,
+        metadata: { type: event.type, handled: event.type in HANDLERS },
+        ip: clientIp(req),
+      })
+      return true
+    })
+    if (!fresh) console.info(`Stripe webhook: ${event.id} (${event.type}) already handled`)
+    res.status(200).json({ received: true })
+  } catch (error) {
+    // 500: nothing was kept, so Stripe sends it again. The deepest cause (for a failed query: the database's own code and
+    // message, never the query or its values), as index.mts logs tRPC's errors.
+    let root: unknown = error
+    while (root instanceof Error && root.cause instanceof Error) root = root.cause
+    const e = root as Error & { code?: string }
+    console.error(`Stripe webhook ${event.id} (${event.type}): ${e.code ?? e.name}: ${String(e.message).split('\n')[0]}`)
+    res.status(500).json({ error: 'Could not handle the event.' })
+  }
+}

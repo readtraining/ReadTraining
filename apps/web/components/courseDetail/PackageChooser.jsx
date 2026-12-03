@@ -98,7 +98,7 @@ function PackagePanel({ titleId, sub, step, session, quantity, current, onSelect
       <Head titleId={titleId} title="Choose your package" sub={sub} step={step} onBack={onBack} backLabel="Back to dates" onClose={onClose} />
       <div className="rt-dd__list rt-pk__list">
         <PackageCards list={session.packages || []} quantity={quantity} current={current} onSelect={onSelect} />
-        <p className="rt-pk__note">Prices are per delegate and include VAT.</p>
+        <p className="rt-pk__note">Prices are per delegate, all inclusive.</p>
       </div>
     </>
   );
@@ -128,7 +128,7 @@ function FirstAidPanel({ titleId, sub, step, quantity, pkg, unit, onChoose, onBa
       {unit != null && (
         <div className="rt-dd__total" aria-live="polite">
           <span>{[pkg?.name, `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`].filter(Boolean).join(" · ")}</span>
-          <strong>{formatPrice(unit * quantity)}<small> so far, inc. VAT</small></strong>
+          <strong>{formatPrice(unit * quantity)}<small> so far, all inclusive</small></strong>
         </div>
       )}
     </>

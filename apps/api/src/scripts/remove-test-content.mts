@@ -10,12 +10,13 @@
 //                                                                                              what would go (no change)
 //   ... the same with --confirm                                                                remove it
 //
-// It refuses anything with an order or a payout (money records are kept), shared course pages (seed:courses --remove takes the
+// It refuses anything with an order (a failed or abandoned checkout doesn't count) or a payout (money records are kept), shared course pages (seed:courses --remove takes the
 // client-review samples off) and a course another course sits on. Login accounts are never removed: the people behind a test
 // provider are listed so they can be removed in Supabase if they are test logins too. Each removal is written to the activity log.
 import { sql } from '@readtraining/db'
 
 import { logActivity } from '../lib/activity.mjs'
+import { deadOrderOf, unlinkCourseDeadOrders } from '../lib/bookings.mjs'
 import { db } from '../lib/db.mjs'
 import { removeMedia } from '../lib/media.mjs'
 import { placeVenue } from '../lib/postcode.mjs'
@@ -30,7 +31,8 @@ const TEST_WORDS = /\b(test|testing|sample|demo|dummy|qa)\b/i
 type Org = { id: string; name: string; slug: string; status: string; logo_path: string | null }
 type Course = { id: number; title: string; slug: string; kind: string; status: string; organisation_id: string | null; provider: string | null }
 
-const ordersFor = async (where: ReturnType<typeof sql>) => Number((await db.execute<{ n: number }>(sql`select count(*)::int n from public.orders where ${where}`))[0]?.n ?? 0)
+// orders that went through: a failed or abandoned checkout booked nothing, so it never holds test content back
+const ordersFor = async (where: ReturnType<typeof sql>) => Number((await db.execute<{ n: number }>(sql`select count(*)::int n from public.orders r where ${where} and not ${deadOrderOf('r')}`))[0]?.n ?? 0)
 
 // ---- 1. no names: list the candidates -------------------------------------------------------------------------------------
 if (!providers.length && !courseRefs.length) {
@@ -38,7 +40,7 @@ if (!providers.length && !courseRefs.length) {
     select o.id, o.name, o.slug, o.status, o.logo_path,
            (select count(*)::int from public.courses c where c.organisation_id = o.id and c.status = 'live') live,
            (select count(*)::int from public.courses c where c.organisation_id = o.id) courses,
-           (select count(*)::int from public.orders r where r.provider_id = o.id) orders,
+           (select count(*)::int from public.orders r where r.provider_id = o.id and not ${deadOrderOf('r')}) orders,
            (select string_agg(u.email, ', ') from public.organisation_members m join auth.users u on u.id = m.user_id where m.organisation_id = o.id) people
     from public.organisations o where o.type = 'provider' order by o.created_at`)
   const nameKey = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase()
@@ -55,7 +57,7 @@ if (!providers.length && !courseRefs.length) {
   }
   const cs = await db.execute<Course & { orders: number; copied: boolean }>(sql`
     select c.id, c.title, c.slug, c.kind, c.status, c.organisation_id, o.name provider,
-           (select count(*)::int from public.orders r where r.course_id = c.id) orders,
+           (select count(*)::int from public.orders r where r.course_id = c.id and not ${deadOrderOf('r')}) orders,
            coalesce(c.description = p.description, false) copied
     from public.courses c left join public.organisations o on o.id = c.organisation_id left join public.courses p on p.id = c.parent_id
     where c.kind = 'provider' order by c.created_at`)
@@ -84,7 +86,7 @@ const orgs: Org[] = []
 for (const slug of providers) {
   const [o] = await db.execute<Org>(sql`select id, name, slug, status, logo_path from public.organisations where slug = ${slug} and type = 'provider'`)
   if (!o) { problems.push(`No provider "${slug}".`); continue }
-  const orders = await ordersFor(sql`provider_id = ${o.id}::uuid`)
+  const orders = await ordersFor(sql`r.provider_id = ${o.id}::uuid`)
   const [p] = await db.execute<{ n: number }>(sql`select count(*)::int n from public.payouts where provider_id = ${o.id}::uuid`)
   if (orders || p.n) problems.push(`"${o.name}" has ${orders} orders and ${p.n} payouts: money records are kept, so it can't be removed.`)
   orgs.push(o)
@@ -110,7 +112,7 @@ if (orgIds.length) {
   owned.forEach(addCourse)
 }
 for (const c of courses) {
-  const orders = await ordersFor(sql`course_id = ${c.id}`)
+  const orders = await ordersFor(sql`r.course_id = ${c.id}`)
   if (orders) problems.push(`"${c.title}" has ${orders} orders: money records are kept, so it can't be removed.`)
   const [kids] = await db.execute<{ n: number }>(sql`select count(*)::int n from public.courses where parent_id = ${c.id}`)
   if (kids.n) problems.push(`"${c.title}" has ${kids.n} courses listed on it, so it can't be removed.`)
@@ -149,6 +151,7 @@ if (!confirm) {
 await db.transaction(async (tx) => {
   // courses take their dates, revisions, units, exams, FAQs and picture rows with them (cascade)
   for (const c of courses) {
+    await unlinkCourseDeadOrders(tx, c.id) // its failed or abandoned checkouts let go of its dates and stay on record
     await tx.execute(sql`delete from public.courses where id = ${c.id}`)
     await logActivity(tx, { actorIdentity: 'system', organisationId: c.organisation_id, action: 'system.test_content_removed', targetType: 'course', targetId: String(c.id), metadata: { title: c.title, slug: c.slug, by: 'remove:test-content' } })
   }
@@ -156,6 +159,9 @@ await db.transaction(async (tx) => {
     await tx.execute(sql`delete from public.venues where organisation_id = ${o.id}::uuid`)
     // its price plans (its courses and dates on them are gone above; a plan holds the provider back otherwise)
     await tx.execute(sql`delete from public.price_plans where organisation_id = ${o.id}::uuid`)
+    // a failed or abandoned checkout on a test provider booked nothing and moved no money: it goes with the provider (its row
+    // points at the provider, so it would otherwise hold the delete back); its payment row stays
+    await tx.execute(sql`delete from public.orders r where r.provider_id = ${o.id}::uuid and ${deadOrderOf('r')}`)
     await tx.execute(sql`delete from public.organisations where id = ${o.id}::uuid`) // its team rows go with it (cascade)
     await logActivity(tx, { actorIdentity: 'system', organisationId: o.id, action: 'system.test_content_removed', targetType: 'organisation', targetId: o.id, metadata: { name: o.name, slug: o.slug, by: 'remove:test-content' } })
   }
