@@ -21,6 +21,9 @@ export const basket = {
   chooseDate: "Choose a date",
   edit: "Edit", // a line's pencil button: a menu of what it can change (components/basket/BasketLine.jsx)
   remove: "Remove", // a line's bin button
+  // the bin asks first (the brief: "Remove asks for confirmation"); the line under the title says which booking it is, as the same
+  // course can be in the basket on two dates
+  removeAsk: { title: "Remove {title} from your basket?", confirm: "Remove", done: "{title} removed from your basket." },
   changeDate: "Change date",
   dateChanged: "Date changed to {date}, {place}.",
   // the tick boxes: pay for the ticked courses, keep the rest in the basket (as Amazon's basket does)

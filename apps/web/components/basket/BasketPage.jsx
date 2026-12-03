@@ -4,10 +4,12 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MERGED_KEY, useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { basketIssues, bookingSteps, choosePackage, isSelected, lineFor, lineKey, maxDelegates, mergeLines, needsFirstAid } from "@/lib/basket";
+import { basketIssues, bookingSteps, bundleOf, choosePackage, hasDate, isSelected, lineFor, lineKey, lineParts, maxDelegates, mergeLines, modeLabel, needsFirstAid, needsPackage } from "@/lib/basket";
 import { quoteLineOf, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { bookableModes, defaultMode, formatShortDate } from "@/lib/courses";
+import { formatDateRange } from "@/lib/format";
+import { Confirm } from "@/components/providerWorkspace/settingsForm";
 import { DatesPicker } from "@/components/courseDetail/DatesDialog";
 import PackageDialog from "@/components/courseDetail/PackageChooser";
 import { api } from "@/lib/trpc/react";
@@ -20,11 +22,23 @@ import { useHeaderOffset } from "@/components/testPrep/subject/useHeaderOffset";
 import { EmptyState } from "@/components/states/States";
 
 const PROMO_KEY = "rt-promo";
-const UNDO_MS = 9000;
+
+// which booking a line is, for the remove question: its date, where, the delegates and the package ("Sun 10 Jan 2027 · London ·
+// 2 delegates · Course only"), as the line shows them
+const bookingOf = (item) => {
+  const quantity = lineParts(item).quantity;
+  const bundle = !needsPackage(item) && bundleOf(item);
+  return [
+    hasDate(item) && (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)),
+    hasDate(item) && item.mode !== "ondemand" && (item.city || item.venue || modeLabel(item.mode)),
+    `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`,
+    bundle?.name,
+  ].filter(Boolean).join(" · ");
+};
 
 // The course basket: the title and the booking steps, then the lines (one per course and date) beside a sticky order summary, then
 // a few more courses. Everything is kept in the shared basket (context, saved in this browser): changing the delegates, the package
-// or the first aid choice updates the line at once. A removed line can be put back for a few seconds. Courses already in the basket
+// or the first aid choice updates the line at once. Removing a line asks first (its bin opens a confirmation). Courses already in the basket
 // are left out of "You might also like" (`recommended` arrives from the server as home's course cards).
 // Only the ticked lines are paid for (the summary, Proceed and what blocks it count those); "Select all" ticks or clears them all.
 // A date is chosen or changed in the date pop-up on this page; the line takes the new date (merging with a line already on it).
@@ -35,7 +49,8 @@ export default function BasketPage({ recommended }) {
   const utils = api.useUtils();
   const [ready, setReady] = useState(false);
   const [promo, setPromo] = useState(null); // the promo code applied (as typed); the server says what it takes off
-  const [removed, setRemoved] = useState(null); // { item, index }
+  const [removing, setRemoving] = useState(null); // the line whose bin was pressed, until Remove or Cancel
+  const headRef = useRef(null); // where focus goes once a line is removed (its bin has gone)
   const [dates, setDates] = useState(null); // { key, detail, mode, selectedId } while the date pop-up is in use
   const [datesOpen, setDatesOpen] = useState(false);
   const [announce, setAnnounce] = useState("");
@@ -62,12 +77,6 @@ export default function BasketPage({ recommended }) {
       next ? window.sessionStorage.setItem(PROMO_KEY, next) : window.sessionStorage.removeItem(PROMO_KEY);
     } catch {}
   };
-
-  useEffect(() => {
-    if (!removed) return;
-    const t = setTimeout(() => setRemoved(null), UNDO_MS);
-    return () => clearTimeout(t);
-  }, [removed]);
 
   const change = (key, patch) => setCartCourses((list) => mergeLines(list.map((i) => (lineKey(i) === key ? { ...i, ...patch } : i))));
 
@@ -106,17 +115,13 @@ export default function BasketPage({ recommended }) {
     if (patch) change(pkg.key, aid && aid !== "bundle" ? { ...patch, firstAid: aid } : patch);
     closePkg();
   };
-  const remove = (item) => {
-    setRemoved({ item, index: cartCourses.indexOf(item) });
-    setCartCourses((list) => list.filter((i) => i !== item));
-  };
-  const undo = () => {
-    setCartCourses((list) => {
-      const next = [...list];
-      next.splice(Math.min(removed.index, next.length), 0, removed.item);
-      return next;
-    });
-    setRemoved(null);
+  // the bin asks first; Remove takes out that line (by its key: the same course on another date stays)
+  const remove = () => {
+    const key = removing && lineKey(removing);
+    setRemoving(null);
+    if (!key) return;
+    setCartCourses((list) => list.filter((i) => lineKey(i) !== key));
+    setAnnounce(copy.removeAsk.done.replace("{title}", removing.title));
   };
 
   // the "already in your basket" notice is about one line as it was then: it goes once that line is removed, its delegates change
@@ -161,8 +166,8 @@ export default function BasketPage({ recommended }) {
         <div className="container">
           <div className="rt-bk__headrow">
             <div>
-              <h1 className="rt-bk__h1">{copy.title}</h1>
-              {ready && cartCourses.length > 0 && <p className="rt-bk__count">{cartCourses.length} {cartCourses.length === 1 ? "course" : "courses"} in your basket</p>}
+              <h1 className="rt-bk__h1" ref={headRef} tabIndex={-1} aria-describedby="rt-bk-count">{copy.title}</h1>
+              {ready && cartCourses.length > 0 && <p className="rt-bk__count" id="rt-bk-count">{cartCourses.length} {cartCourses.length === 1 ? "course" : "courses"} in your basket</p>}
             </div>
           </div>
           <BasketSteps steps={bookingSteps(cartCourses.some((i) => i.packages?.length))} current={1} />
@@ -171,16 +176,10 @@ export default function BasketPage({ recommended }) {
 
       <section className="rt-bk layout-pt-md layout-pb-lg" aria-label="Your courses">
         <div className="container">
-          {mergedNow && !removed && (
+          {mergedNow && (
             <div className="rt-bk__undo" role="status">
               <span><b>{merged.title}</b> on that date was already in your basket, so it now has {merged.quantity} {merged.quantity === 1 ? "delegate" : "delegates"}.</span>
               <button type="button" onClick={() => setMerged(null)}>OK</button>
-            </div>
-          )}
-          {removed && (
-            <div className="rt-bk__undo" role="status">
-              <span>Removed <b>{removed.item.title}</b>.</span>
-              <button type="button" onClick={undo}>Undo</button>
             </div>
           )}
 
@@ -201,7 +200,7 @@ export default function BasketPage({ recommended }) {
                   </div>
                 )}
                 {cartCourses.map((item) => (
-                  <BasketLine key={lineKey(item)} item={item} quoted={priced.lineOf(item)} asked={priced.asks(item)} priced={priced.priced(item)} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => remove(item)} onDates={() => openDates(item)} onPackage={() => setPkg({ open: true, key: lineKey(item), item })} />
+                  <BasketLine key={lineKey(item)} item={item} quoted={priced.lineOf(item)} asked={priced.asks(item)} priced={priced.priced(item)} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => setRemoving(item)} onDates={() => openDates(item)} onPackage={() => setPkg({ open: true, key: lineKey(item), item })} />
                 ))}
                 {/* back to the courses, under the list (where people look once they have checked it); the empty basket has its own button */}
                 <Link href={copy.continueLink.href} className="fb-textlink rt-bk__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.continueLink.label}</Link>
@@ -227,6 +226,16 @@ export default function BasketPage({ recommended }) {
       {ready && cartCourses.length > 0 && <BasketBar sums={sums} issues={issues} blocked={waitingForTotal} />}
 
       <p className="rt-sr" aria-live="polite">{announce}</p>
+      <Confirm
+        open={Boolean(removing)}
+        onClose={() => setRemoving(null)}
+        title={removing ? copy.removeAsk.title.replace("{title}", removing.title) : ""}
+        text={removing ? bookingOf(removing) : ""}
+        confirmLabel={copy.removeAsk.confirm}
+        onConfirm={remove}
+        fallbackFocus={headRef}
+        danger
+      />
       <PackageDialog open={pkg.open} onClose={closePkg} course={pkg.item ? { title: pkg.item.title } : null} quantity={pkg.item?.quantity || 1} current={pkg.item?.bundle?.key ?? null} onDone={pickPackage} needsAid={pkg.item ? needsFirstAid(pkg.item) : false}
         session={pkg.item ? { mode: pkg.item.mode, date: pkg.item.date, endDate: pkg.item.endDate, time: pkg.item.time, location: pkg.item.city || "Online", packages: pkg.item.packages } : null} />
       <DatesPicker

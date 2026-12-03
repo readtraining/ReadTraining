@@ -7366,6 +7366,9 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__confirmbody .rt-acc__note { margin: 0; }
 .rt-pws-set__confirm .rt-dd__panel { width: 480px; }
 @media (max-width: 767px) { .rt-pws-set__confirm .rt-dd__panel { height: auto; max-height: 90dvh; border-radius: var(--rt-radius-card) var(--rt-radius-card) 0 0; } }
+/* a confirmation is a bottom sheet on phones, so the page above it stays in view: dim it, as on a computer (the booking pop-ups fill the
+   phone screen, so .rt-dd drops the dim there) */
+@media (max-width: 575px) { .rt-dd.rt-pws-set__confirm.is-in { background: color-mix(in srgb, var(--color-dark-1) 40%, transparent); } }
 
 /* ---------- provider workspace: price package editor (PackageEditor) and the packages list ---------- */
 .rt-pws-pkg__sheet .rt-dd__panel { width: 1040px; }
