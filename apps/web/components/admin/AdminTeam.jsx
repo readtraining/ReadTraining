@@ -2,7 +2,6 @@
 
 import React, { useRef, useState } from "react";
 import Sheet from "@/components/testPrep/runner/Sheet";
-import { CheckRow } from "@/components/courses/RadioRow";
 import { ADMIN_TWO_STEP } from "@readtraining/permissions";
 import { ErrorState } from "@/components/states/States";
 import { admin as A } from "@/data/admin";
@@ -220,12 +219,33 @@ function AccessSheet({ form, setForm, switches, presets, canGiveFull, grantable,
 
         {single && (
           <fieldset className="rt-field rt-adm-team__fieldset" aria-describedby={errors.permissions ? "rt-adm-t-permissions-e" : undefined}>
-            <legend>Switches<Req /></legend>
+            <legend className="rt-adm-team__legend">Switches<Req /><span className="rt-adm-team__chosen" aria-live="polite">{form.permissions.length} chosen</span></legend>
             {err("permissions")}
-            <div className="rt-adm-team__switches">
-              {switches.map((s) => (
-                <CheckRow key={s} name="rt-adm-t-switch" opt={{ value: s, label: copy.switches[s] }} checked={form.permissions.includes(s)} onChange={() => set({ permissions: form.permissions.includes(s) ? form.permissions.filter((p) => p !== s) : [...form.permissions, s] })} />
-              ))}
+            <div className="rt-adm-team__groups">
+              {/* a card per area, with only the switches this admin may give; a group with none of them is left out */}
+              {copy.switchGroups.map((g) => ({ ...g, items: g.items.filter((s) => switches.includes(s)) })).filter((g) => g.items.length).map((g) => {
+                const on = g.items.filter((s) => form.permissions.includes(s)).length;
+                const all = on === g.items.length;
+                const toggleAll = () => set({ permissions: all ? form.permissions.filter((p) => !g.items.includes(p)) : [...new Set([...form.permissions, ...g.items])] });
+                return (
+                  <div key={g.key} className="rt-adm-team__group" role="group" aria-labelledby={`rt-adm-t-g-${g.key}`}>
+                    <div className="rt-adm-team__ghead">
+                      <span className="rt-adm-team__gname" id={`rt-adm-t-g-${g.key}`}>{g.label}<small>{on} of {g.items.length}</small></span>
+                      <button type="button" className="rt-adm-team__gall" onClick={toggleAll} aria-label={`${all ? "Clear" : "Select all"}: ${g.label}`}>{all ? "Clear" : "Select all"}</button>
+                    </div>
+                    {g.items.map((s) => {
+                      const [name, hint] = copy.switches[s];
+                      const checked = form.permissions.includes(s);
+                      return (
+                        <label key={s} className={`rt-adm-team__sw${checked ? " is-on" : ""}`}>
+                          <input type="checkbox" className="rt-fp__check" name="rt-adm-t-switch" value={s} checked={checked} onChange={() => set({ permissions: checked ? form.permissions.filter((p) => p !== s) : [...form.permissions, s] })} aria-describedby={`rt-adm-t-h-${s.replace(".", "-")}`} />
+                          <span><b>{name}</b><small id={`rt-adm-t-h-${s.replace(".", "-")}`}>{hint}</small></span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           </fieldset>
         )}

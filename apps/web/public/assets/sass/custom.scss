@@ -5355,8 +5355,24 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-team__count { margin: 0; }
 /* the switches' heading is a field label, the same as "Access" above it */
 .rt-adm-team__fieldset legend { float: none; width: auto; margin: 0 0 8px; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
-.rt-adm-team__switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-@media (max-width: 575px) { .rt-adm-team__switches { grid-template-columns: minmax(0, 1fr); } }
+/* Custom access: the switches in a card per area (its name, "n of m" and Select all / Clear), a row per switch with its hint */
+.rt-adm-team__legend { display: flex; align-items: baseline; gap: 8px; }
+.rt-adm-team__chosen { margin-left: auto; font-size: var(--rt-text-xs); font-weight: 500; color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-adm-team__groups { display: grid; gap: 12px; }
+.rt-adm-team__group { overflow: hidden; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
+.rt-adm-team__ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--rt-c-line); background: var(--rt-c-soft); }
+.rt-adm-team__gname { display: flex; align-items: baseline; gap: 8px; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-adm-team__gname small { font-size: var(--rt-text-xs); font-weight: 500; color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-adm-team__gall { min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--rt-radius-sm); background: none; font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
+.rt-adm-team__gall:hover { background: var(--rt-c-brand-soft); }
+.rt-adm-team__gall:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 1px; }
+.rt-adm-team__sw { display: flex; align-items: flex-start; gap: 12px; margin: 0; padding: 10px 14px; cursor: pointer; }
+.rt-adm-team__sw + .rt-adm-team__sw { border-top: 1px solid var(--rt-c-line); }
+.rt-adm-team__sw:hover { background: var(--rt-c-soft); }
+.rt-adm-team__sw.is-on { background: color-mix(in srgb, var(--rt-c-brand-soft) 60%, var(--rt-c-surface)); }
+.rt-adm-team__sw .rt-fp__check { margin-top: 2px; }
+.rt-adm-team__sw b { display: block; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.35; color: var(--rt-c-text); }
+.rt-adm-team__sw small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
 .rt-adm-fees__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; width: 100%; }
 @media (max-width: 767px) {
   .rt-adm-fees__grid { grid-template-columns: minmax(0, 1fr); }
