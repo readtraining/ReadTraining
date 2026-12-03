@@ -2,8 +2,8 @@ import { CATALOGUE_HREF, CHECKOUT_HREF } from "@/lib/routes";
 import { TOPICS } from "@/data/courseTopics";
 // The course basket (/basket). The flow and the rules follow the client's current site (Select bundle >
 // Review basket > Pay securely, the package chosen with a date sold in packages, the first-aid rule for security courses, the
-// delegates counter and the promo code). Our own wording and layout. Draft until confirmed: the first-aid add-on price and the
-// demo promo code (there is no backend for either yet).
+// delegates counter and the promo code). Our own wording and layout. Draft until confirmed: the first-aid add-on price. A promo
+// code is any coupon an admin made (Admin › Coupons); the server checks it and gives its own message (API checkout.quote).
 
 export const basket = {
   title: "Your basket",
@@ -50,12 +50,21 @@ export const basket = {
   promo: {
     prompt: "Have a promo code?",
     apply: "Apply",
-    invalid: "That code is not valid.",
-    codes: { READ10: { percent: 10, label: "10% off" } }, // demo code until there is a backend
+    label: "Promo code",
   },
-  // Skill Saver (/skill-saver): the signed-in learner's level discount on Skill Saver courses, before any promo code
+  // the server's price quote (API checkout.quote) that every figure in the summary comes from
+  quote: {
+    working: "Working out your total…",
+    failed: "We couldn’t work out your total.",
+    retry: "Try again",
+    vat: "Includes {v} VAT. ", // only when above £0: the VAT inside what is paid
+  },
+  // Skill Saver (/skill-saver): the signed-in learner's level discount on Skill Saver courses; never with a promo code on the same
+  // course (the server gives each line whichever takes more off)
   skillSaver: {
     line: "Skill Saver Level {level} · {percent}% off",
-    signIn: { link: "Log in", after: " to get your Skill Saver discount on courses with the badge.", href: "/login?next=/basket" },
+    // a signed-out visitor with a Skill Saver course ticked; `afterZero` when signing in alone gives nothing (Level 1 at 0%), so only
+    // learners who have reached a level get a discount
+    signIn: { link: "Log in", after: " to get your Skill Saver discount on courses with the badge.", afterZero: " if you have a Skill Saver level, to get its discount on courses with the badge.", href: "/login?next=/basket" },
   },
 };

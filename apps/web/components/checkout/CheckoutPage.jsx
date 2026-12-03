@@ -6,14 +6,15 @@ import { useRouter } from "next/navigation";
 import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
-import { basketIssues, basketTotals, bookingSteps, isSelected, lineKey, lineParts, modeLabel, promoFor } from "@/lib/basket";
+import { basketIssues, bookingSteps, isSelected, lineKey, modeLabel } from "@/lib/basket";
 import { getWallet, saveBooking, spendWallet } from "@/lib/account";
 import { ORDER_KEY, PAY_FAILED_KEY, validCardNumber, validExpiry, validPostcode } from "@/lib/checkout";
 import { sendForm } from "@/lib/forms";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import BasketSteps from "@/components/basket/BasketSteps";
 import CheckoutSummary, { CheckoutMiniSummary } from "./CheckoutSummary";
-import { useSkillSaver } from "@/lib/useSkillSaver";
+import { linePrice, summaryOf } from "@/lib/quoteLines";
+import { useQuote } from "@/lib/useQuote";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { EmptyState } from "@/components/states/States";
 import FormGate from "@/components/forms/FormGate";
@@ -62,13 +63,14 @@ function validate(v, delegateList, delegates) {
 // attending, payment) beside the order summary. Only the courses ticked in the basket are booked; arriving with nothing ready to pay
 // for sends people back to the basket. The GOV.UK form patterns, as the contact form: labels above the fields, "(optional)",
 // checked on submit, a message under each field (the first field with one gets the focus) and
-// "Error: " in the page title. Paid through lib/checkout.js (simulated); a declined card keeps everything entered. On success the
+// "Error: " in the page title. Every figure is the server's price quote (lib/useQuote.js), with the promo code applied in the basket.
+// Paid through lib/checkout.js (simulated until M4-27; the page shows "coming soon" until then); a declined card keeps everything entered. On success the
 // order is kept for the confirmation page, the booked courses leave the basket and the confirmation opens.
 function CheckoutForm() {
   const router = useRouter();
   const { cartCourses, setCartCourses } = useContextElement();
   const [ready, setReady] = useState(false);
-  const [promo, setPromo] = useState(null);
+  const [promo, setPromo] = useState(null); // the promo code applied in the basket (the server says what it takes off)
   const [values, setValues] = useState(EMPTY);
   const [delegates, setDelegates] = useState({});
   const [errors, setErrors] = useState({});
@@ -81,7 +83,7 @@ function CheckoutForm() {
 
   useEffect(() => {
     try {
-      setPromo(promoFor(window.sessionStorage.getItem("rt-promo")));
+      setPromo(window.sessionStorage.getItem("rt-promo") || null);
     } catch {}
     setWalletBalance(getWallet().balance);
     setReady(true);
@@ -92,13 +94,16 @@ function CheckoutForm() {
   }, [errors]);
 
   const lines = useMemo(() => cartCourses.filter(isSelected), [cartCourses]);
-  const saver = useSkillSaver(); // the signed-in learner's Skill Saver level, for its discount
-  const totals = basketTotals(lines, promo, saver || null);
+  // every figure is the server's (API checkout.quote): the ticked lines, the code applied in the basket and, signed in, Skill Saver
+  const priced = useQuote(cartCourses, promo);
+  const sums = summaryOf(priced.quote);
+  const total = sums?.total ?? 0;
   // wallet credit (the account's Wallet), if ticked: it pays for all or part of the order; the rest is paid by card or Klarna
-  const walletUse = useWallet ? Math.min(walletBalance, totals.total) : 0;
-  const payable = Math.round((totals.total - walletUse) * 100) / 100;
+  const walletUse = useWallet ? Math.min(walletBalance, total) : 0;
+  const payable = Math.round((total - walletUse) * 100) / 100;
   const method = payable === 0 ? "wallet" : values.method;
-  const unfinished = basketIssues(lines).length > 0;
+  // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
+  const unfinished = basketIssues(lines).length > 0 || Boolean(priced.quote && !priced.quote.ready);
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
   const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: Math.max(1, Number(item.quantity) || 1) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, n: i + 1, title: item.title, first: i === 0 }))), [lines]);
 
@@ -116,6 +121,7 @@ function CheckoutForm() {
   const onSubmit = async (e) => {
     e.preventDefault();
     if (status === "paying") return;
+    if (!sums || !priced.quote?.ready || priced.updating) return; // never pay on a total the server hasn't given for this basket
     const found = validate({ ...values, method }, delegateList, delegates);
     setErrors(found);
     if (Object.keys(found).length) {
@@ -141,15 +147,15 @@ function CheckoutForm() {
         company: values.type === "business" ? values.company.trim() : "",
         method,
         walletUsed,
-        skillSaver: totals.skillSaver,
-        total: totals.total,
+        skillSaver: sums.saver,
+        total: sums.total,
         lines: lines.map((item) => ({
           title: item.title,
           ...(item.bundle?.name ? { package: item.bundle.name } : {}),
           when: when(item),
           where: where(item),
           provider: item.provider,
-          total: basketTotals([item]).subtotal,
+          total: linePrice(priced.lineOf(item))?.total ?? 0,
           delegates: namesFor(item),
         })),
       };
@@ -160,10 +166,10 @@ function CheckoutForm() {
         method,
         walletUsed,
         status: "confirmed",
-        total: totals.total,
+        total: sums.total,
         company: order.company,
         lines: lines.map((item) => {
-          const { unit, total, quantity } = lineParts(item);
+          const { unit = 0, total = 0, quantity = item.quantity } = linePrice(priced.lineOf(item)) ?? {};
           return { courseId: item.id, title: item.title, package: item.bundle?.name ?? null, slug: item.slug, imageSrc: item.imageSrc, mode: item.mode, date: item.date, endDate: item.endDate, time: item.time, venue: item.venue, city: item.city, postcode: item.postcode, provider: item.provider, quantity, unit, total, delegates: namesFor(item) };
         }),
       });
@@ -243,7 +249,7 @@ function CheckoutForm() {
           {ready && (
             <div className="rt-bk__layout">
               <form id={FORM_ID} className="rt-ck__form" onSubmit={onSubmit} noValidate ref={formRef}>
-                <CheckoutMiniSummary lines={lines} totals={totals} />
+                <CheckoutMiniSummary lines={lines} sums={sums} lineOf={priced.lineOf} />
 
                 <section className="rt-ck__card" aria-labelledby="rt-ck-details-h">
                   <h2 className="rt-ck__h2" id="rt-ck-details-h"><span className="rt-ck__num" aria-hidden="true">1</span>{copy.details.title}</h2>
@@ -374,7 +380,7 @@ function CheckoutForm() {
                   </button>
                 </section>
               </form>
-              <CheckoutSummary lines={lines} totals={totals} promo={promo} walletUse={walletUse} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
+              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry }} walletUse={walletUse} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
             </div>
           )}
         </div>

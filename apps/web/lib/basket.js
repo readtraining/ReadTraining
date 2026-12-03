@@ -4,7 +4,8 @@ import { matchesPick } from "@/lib/catalogueData";
 
 // The basket's rules and sums, in one place: the basket page, the checkout and the header all read these. A line is a course
 // on one date (`sessionId`); `quantity` is its delegates; `selected` false leaves it out of this booking. Every way in adds a date;
-// an older saved line without one asks for it in the basket's date pop-up. Swap the promo lookup for an API call later.
+// an older saved line without one asks for it in the basket's date pop-up. Prices, codes and totals are the server's
+// (lib/useQuote.js, API checkout.quote): the helpers here only describe a line as the browser holds it.
 
 // the package chosen on a date sold in packages (`bundle`: a provider's price plan's, or the client's own on a course page,
 // lib/courseGuide.js) is part of the line: the same date with another package is another line
@@ -106,7 +107,8 @@ export const firstAidInBundle = (item) => item.firstAid === "bundle";
 // a line on a date sold in packages with none chosen yet (its date was changed in the basket to one on another plan)
 export const needsPackage = (item) => Boolean(item.packages?.length) && !item.packages.some((p) => p.key === item.bundle?.key);
 
-// What one delegate pays and what it would have been without offers, then the line's totals.
+// A line as the browser holds it: its places (within what the date allows) and the price it was added at. Only the places are
+// sent for pricing; the price is shown only on an unticked line, which isn't being booked (every other figure is the server's).
 export function lineParts(item) {
   const unit = basePrice(item);
   const unitWas = wasBase(item);
@@ -121,31 +123,6 @@ export function lineIssues(item) {
   else if (needsPackage(item)) issues.push("Choose a package");
   else if (needsFirstAid(item) && !item.firstAid) issues.push("Confirm your first aid qualification");
   return issues;
-}
-
-export const promoFor = (code) => {
-  const key = String(code || "").trim().toUpperCase();
-  const found = copy.promo.codes[key];
-  return found ? { code: key, ...found } : null;
-};
-
-const round2 = (n) => Math.round(n * 100) / 100;
-
-// The sums for some lines. `saver` is the signed-in learner's Skill Saver level (lib/useSkillSaver.js), or null: its discount
-// comes off each Skill Saver course's line total, then a promo code applies to what is left. `saverEligible` says whether any
-// line is a Skill Saver course (the basket asks signed-out visitors to log in for it). DEMO: once there is a backend the server
-// works out the Skill Saver discount and the price charged; the browser only shows them.
-export function basketTotals(items, promo = null, saver = null) {
-  const parts = items.map(lineParts);
-  const subtotal = parts.reduce((sum, p) => sum + p.total, 0);
-  const saving = parts.reduce((sum, p) => sum + (p.was ? p.was - p.total : 0), 0);
-  const saverEligible = items.some((item) => item.skillSaver);
-  const saverAmount = saver ? round2(items.reduce((sum, item, i) => sum + (item.skillSaver ? (parts[i].total * saver.discount) / 100 : 0), 0)) : 0;
-  const skillSaver = saverAmount > 0 ? { level: saver.level, percent: saver.discount, amount: saverAmount } : null;
-  const afterSaver = round2(subtotal - saverAmount);
-  const discount = promo ? Math.round(afterSaver * promo.percent) / 100 : 0;
-  const delegates = parts.reduce((sum, p) => sum + p.quantity, 0);
-  return { subtotal, saving, skillSaver, saverEligible, discount, total: round2(afterSaver - discount), delegates };
 }
 
 // Everything that stops the basket going to payment, one sentence each, naming the course.

@@ -18,7 +18,7 @@ export const checkoutRouter = createTRPCRouter({
     if (code && !(await wasAnswered('couponTries', ctx.ip, code))) {
       if (!(await allowed('couponTries', ctx.ip))) {
         const q = priceQuote(input.lines, await loadQuote(ctx.db, input.lines, null, learner))
-        return { ...q, coupon: { code, discountPence: 0, problem: LIMITS.couponTries.message } }
+        return { ...q, coupon: { code, discountPence: 0, problem: LIMITS.couponTries.message, kind: 'limit' as const } }
       }
       await markAnswered('couponTries', ctx.ip, code)
     }

@@ -10,6 +10,7 @@ import { formatDateRange, formatPrice } from "@/lib/format";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
 import { RowMenu } from "@/components/admin/adminParts";
 import { QUOTE_HREF, coursePath } from "@/lib/routes";
+import { fixFor, linePrice } from "@/lib/quoteLines";
 import { providerHref } from "@/lib/providers";
 
 // One course on one date. Top: the picture, the title, when and where it runs, the package chosen when the date is sold in
@@ -19,8 +20,16 @@ import { providerHref } from "@/lib/providers";
 // or the question itself (.rt-bk__req) while it has none (removing the add-on asks it again: the learner then says they hold a
 // certificate, never assumed); a package that includes first aid says so instead. The tick box beside the title puts the course
 // in this booking or leaves it in the basket for later.
-export default function BasketLine({ item, onChange, onRemove, onDates, onPackage }) {
-  const { unit, total, was, quantity } = lineParts(item);
+// The price is the server's (`quoted`: the line of API checkout.quote, lib/useQuote.js lineOf), for a ticked line: "…" until its
+// first answer, faded while a change is re-priced (`stale`); a line the server says can't be bought shows why, with the way to
+// fix it (another date, or a package) and no price. An unticked line isn't in the booking, so it isn't priced: it keeps the price
+// it was added at, greyed with the line. `asked`: this line is in the request (ticked, with a date the server knows).
+export default function BasketLine({ item, quoted = null, asked = false, onChange, onRemove, onDates, onPackage }) {
+  const own = lineParts(item);
+  const quantity = own.quantity;
+  const { unit, total, was } = (asked && linePrice(quoted)) || own;
+  const waiting = asked && !quoted; // ticked, no answer from the server yet
+  const problem = asked && quoted?.problem ? quoted.problem : null;
   const dated = hasDate(item);
   const courseHref = coursePath(item.slug || item.id);
   const id = `bk-${item.id}-${item.sessionId || "x"}`;
@@ -32,6 +41,9 @@ export default function BasketLine({ item, onChange, onRemove, onDates, onPackag
   const bundle = bundleOf(item);
   const planned = Boolean(item.packages);
   const pickPackage = needsPackage(item);
+  // the server's reason this line can't be bought, unless the line already asks for the same thing itself (a package to choose)
+  const blocked = problem && !(pickPackage && fixFor(problem) === "package") ? problem : null;
+  const fix = fixFor(blocked);
   // the first aid answer, when this line has one of its own (not one its package gives); "need" links to the course
   const aid = dated && needsFirstAid(item) && !firstAidInBundle(item) ? firstAidAnswer(item) : null;
   const aidHref = firstAidCourseHref(useNav().courses);
@@ -70,6 +82,16 @@ export default function BasketLine({ item, onChange, onRemove, onDates, onPackag
                 {bundle && !pickPackage && <span className="rt-pill -accent"><span className="rt-sr">{copy.package.label}: </span>{bundle.name}</span>}
                 {item.skillSaver && <SaverBadge />}
               </div>
+              {blocked && (
+                <div className="rt-bk__nodate" role="status">
+                  <p>{blocked}</p>
+                  {fix && (
+                    <button type="button" className="button -sm -purple-1 text-white" aria-haspopup="dialog" onClick={fix === "package" ? onPackage : onDates}>
+                      {fix === "package" ? copy.package.choose : copy.changeDate}<span className="rt-sr"> for {item.title}</span>
+                    </button>
+                  )}
+                </div>
+              )}
               {pickPackage && (
                 <div className="rt-bk__nodate" role="status">
                   <p>{copy.package.none}</p>
@@ -91,11 +113,15 @@ export default function BasketLine({ item, onChange, onRemove, onDates, onPackag
             <output aria-live="polite"><span className="rt-sr">Delegates: </span>{quantity}</output>
             <button type="button" aria-label="Add one delegate" disabled={quantity >= max} onClick={() => setQuantity(quantity + 1)}>+</button>
           </div>
-          <p className="rt-bk__price">
-            <strong>{formatPrice(total)}</strong>
-            {was > 0 && <s><span className="rt-sr">Was </span>{formatPrice(was)}</s>}
-          </p>
-          {quantity > 1 && <p className="rt-bk__each">{formatPrice(unit)} each</p>}
+          {!blocked && (
+            <>
+              <p className={`rt-bk__price${quoted?.stale ? " -stale" : ""}`} aria-busy={waiting || quoted?.stale ? "true" : undefined}>
+                <strong>{waiting ? "…" : formatPrice(total)}</strong>
+                {!waiting && was > 0 && <s><span className="rt-sr">Was </span>{formatPrice(was)}</s>}
+              </p>
+              {!waiting && quantity > 1 && <p className="rt-bk__each">{formatPrice(unit)} each</p>}
+            </>
+          )}
           <div className="rt-bk__acts">
             {/* icon buttons: the name is for screen readers, the title shows it on hover */}
             {dated && (edits.length > 1 ? (

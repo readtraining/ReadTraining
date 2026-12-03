@@ -1,70 +1,82 @@
 import React from "react";
 import { checkout as copy } from "@/data/checkout";
-import { lineParts, modeLabel } from "@/lib/basket";
+import { basket as basketCopy } from "@/data/basket";
+import { lineKey, modeLabel } from "@/lib/basket";
+import { linePrice } from "@/lib/quoteLines";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import { IconCheck } from "@/components/marketing/parts";
 import { SaverLine } from "@/components/basket/BasketSummary";
 
+// Every figure here is the server's (API checkout.quote, lib/useQuote.js): `sums` (lib/quoteLines.js summaryOf, null before the first
+// answer), `lineOf` each line's own answer. Nothing is worked out in the browser.
+
+// One course being booked, as the server prices it ("…" until its answer).
+function Item({ item, quoted, detail }) {
+  const p = linePrice(quoted);
+  const quantity = p?.quantity ?? item.quantity;
+  return (
+    <li>
+      <div className="rt-ck__itemtop"><b>{item.title}</b><span>{p ? formatPrice(p.total) : "…"}</span></div>
+      {detail && <p>{item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)} · {item.city || modeLabel(item.mode)}</p>}
+      {p && <p>{quantity} {quantity === 1 ? "delegate" : "delegates"} × {formatPrice(p.unit)}</p>}
+    </li>
+  );
+}
+
 // Phones and tablets: the same courses and total in a fold at the top of the form (as the large checkouts do), so what is being
 // paid for is in view before the details are filled in; the full summary card follows the form.
-export function CheckoutMiniSummary({ lines, totals }) {
+export function CheckoutMiniSummary({ lines, sums, lineOf }) {
   return (
     <details className="rt-ck__mini">
       <summary>
         <span>Show order summary</span>
-        <strong>{formatPrice(totals.total)}</strong>
+        <strong>{sums ? formatPrice(sums.total) : "…"}</strong>
       </summary>
       <ul className="rt-ck__items">
-        {lines.map((item) => {
-          const { unit, total, quantity } = lineParts(item);
-          return (
-            <li key={`${item.id}:${item.sessionId}`}>
-              <div className="rt-ck__itemtop"><b>{item.title}</b><span>{formatPrice(total)}</span></div>
-              <p>{quantity} {quantity === 1 ? "delegate" : "delegates"} × {formatPrice(unit)}</p>
-            </li>
-          );
-        })}
+        {lines.map((item) => <Item key={lineKey(item)} item={item} quoted={lineOf(item)} />)}
       </ul>
     </details>
   );
 }
 
-// The order summary beside the checkout form: every course being booked (when and where, delegates × price), the sums from the
-// basket (lib/basket.js), the total, the Pay button (it submits the form) and what the customer can rely on. The basket's summary
-// card (.rt-bk__summary), sticky from 992px.
-export default function CheckoutSummary({ lines, totals, promo, walletUse = 0, payable, formId, paying }) {
-  const due = payable ?? totals.total;
+// The order summary beside the checkout form: every course being booked (when and where, delegates × price), the sums, the
+// total, the Pay button (it submits the form) and what the customer can rely on. The basket's summary card (.rt-bk__summary),
+// sticky from 992px. The promo code is the one applied in the basket: shown when it takes something off, with its reason when it
+// is real but takes nothing off this booking. `state` { loading, error, retry }: Pay waits for the server's total.
+export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse = 0, payable, formId, paying }) {
+  const due = payable ?? sums?.total ?? 0;
+  const coupon = sums?.coupon && (sums.coupon.amount > 0 || ["elsewhere", "saver"].includes(sums.coupon.kind)) ? sums.coupon : null;
+  const waiting = state.loading || state.error || !sums;
   return (
-    <aside className="rt-bk__summary rt-ck__summary" aria-labelledby="rt-ck-sum-h">
+    <aside className="rt-bk__summary rt-ck__summary" aria-labelledby="rt-ck-sum-h" aria-busy={state.loading ? "true" : undefined}>
       <h2 id="rt-ck-sum-h">Your booking</h2>
       <ul className="rt-ck__items">
-        {lines.map((item) => {
-          const { unit, total, quantity } = lineParts(item);
-          return (
-            <li key={`${item.id}:${item.sessionId}`}>
-              <div className="rt-ck__itemtop">
-                <b>{item.title}</b>
-                <span>{formatPrice(total)}</span>
-              </div>
-              <p>{item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)} · {item.city || modeLabel(item.mode)}</p>
-              <p>{quantity} {quantity === 1 ? "delegate" : "delegates"} × {formatPrice(unit)}</p>
-            </li>
-          );
-        })}
+        {lines.map((item) => <Item key={lineKey(item)} item={item} quoted={lineOf(item)} detail />)}
       </ul>
-      <dl className="rt-bk__sums">
-        <div><dt>Subtotal</dt><dd>{formatPrice(totals.subtotal)}</dd></div>
-        {totals.skillSaver && <SaverLine saver={totals.skillSaver} />}
-        {promo && <div className="-promo"><dt>{promo.code} · {promo.label}</dt><dd>−{formatPrice(totals.discount)}</dd></div>}
-        {totals.saving > 0 && <div className="-save"><dt>You are saving</dt><dd>{formatPrice(totals.saving)}</dd></div>}
-        {walletUse > 0 && <div className="-promo"><dt>Wallet credit</dt><dd>−{formatPrice(walletUse)}</dd></div>}
-      </dl>
-      <div className="rt-bk__total">
-        <span>{walletUse > 0 ? "To pay" : "Total"}</span>
-        <strong>{formatPrice(due)}</strong>
-      </div>
-      <p className="rt-bk__allinc">All-inclusive prices. No booking fee.</p>
-      <button type="submit" form={formId} className="button -md -purple-1 text-white rt-bk__go rt-ck__paybtn" disabled={paying} aria-busy={paying}>
+      {state.loading ? (
+        <p className="rt-bk__sumnote" role="status">{basketCopy.quote.working}</p>
+      ) : state.error ? (
+        <div className="rt-bk__quoteerr" role="alert">
+          <p className="rt-q__err">{basketCopy.quote.failed}</p>
+          <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={state.retry}>{basketCopy.quote.retry}</button>
+        </div>
+      ) : sums && (
+        <>
+          <dl className="rt-bk__sums">
+            <div><dt>Subtotal</dt><dd>{formatPrice(sums.subtotal)}</dd></div>
+            {sums.saver && <SaverLine saver={sums.saver} />}
+            {coupon && <div className="-promo"><dt>{coupon.code}{coupon.problem && <span className="rt-bk__promowhy">{coupon.problem}</span>}</dt><dd>{coupon.amount > 0 ? `−${formatPrice(coupon.amount)}` : "£0.00"}</dd></div>}
+            {sums.saving > 0 && <div className="-save"><dt>You are saving</dt><dd>{formatPrice(sums.saving)}</dd></div>}
+            {walletUse > 0 && <div className="-promo"><dt>Wallet credit</dt><dd>−{formatPrice(walletUse)}</dd></div>}
+          </dl>
+          <div className="rt-bk__total">
+            <span>{walletUse > 0 ? "To pay" : "Total"}</span>
+            <strong>{formatPrice(due)}</strong>
+          </div>
+          <p className="rt-bk__allinc">{sums.vatPaid > 0 ? basketCopy.quote.vat.replace("{v}", formatPrice(sums.vatPaid)) : ""}All-inclusive prices. No booking fee.</p>
+        </>
+      )}
+      <button type="submit" form={formId} className="button -md -purple-1 text-white rt-bk__go rt-ck__paybtn" disabled={paying || waiting} aria-busy={paying}>
         {paying ? copy.paying : due === 0 ? copy.complete : `${copy.pay} ${formatPrice(due)}`}
       </button>
       <ul className="rt-bk__trust">

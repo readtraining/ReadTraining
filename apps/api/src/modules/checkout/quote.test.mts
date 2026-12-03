@@ -163,3 +163,64 @@ describe('checkout.quote: Skill Saver', () => {
     assert.equal(q.totalPence, 30000 - 2250 - 3000)
   })
 })
+
+describe('checkout.quote: the VAT inside what the learner pays (the basket’s "Includes VAT" line)', () => {
+  it('no discount: the same as the provider’s VAT (£150 → £25.00)', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a')]))
+    assert.equal(q.vatPaidPence, 2500)
+  })
+  it('a 10% coupon: £135 paid includes £22.50; the provider’s VAT stays £25.00 on the full price', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a')], tenOff), 'TEN')
+    assert.equal(q.vatPaidPence, 2250)
+    assert.equal(q.vatPence, 2500)
+  })
+  it('Skill Saver 15%: £127.50 paid includes £21.25', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { skillSaver: true })], null, { level: 2, percent: 15 }))
+    assert.equal(q.vatPaidPence, 2125)
+  })
+  it('a 100% coupon: £0 paid includes no VAT (the provider still owes £25.00)', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a')], { ...tenOff, code: 'ALL', value: 100 }), 'ALL')
+    assert.equal(q.totalPence, 0)
+    assert.equal(q.vatPaidPence, 0)
+    assert.equal(q.vatPence, 2500)
+  })
+  it('a provider that isn’t VAT registered: none either way', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { vatRegistered: false })], tenOff), 'TEN')
+    assert.equal(q.vatPaidPence, 0)
+  })
+  it('a mixed basket adds up line by line, each rounded to the penny', () => {
+    const q = priceQuote(
+      [{ cohortId: 'a', quantity: 3 }, { cohortId: 'b', quantity: 1 }],
+      data([date('a', { pricePence: 3333 }), date('b', { course_id: 2000, vatRegistered: false })], tenOff),
+      'TEN',
+    )
+    // line a: £99.99 less 10% (£10.00) = £89.99, VAT £15.00 (89.99 ÷ 6 = 14.998…); line b: not registered
+    assert.deepEqual(q.lines.map((l) => l.vatPaidPence), [1500, 0])
+    assert.equal(q.vatPaidPence, 1500)
+  })
+})
+
+describe('checkout.quote: what kind of coupon answer it is (the basket refuses or keeps the code by it)', () => {
+  const one = [{ cohortId: 'a', quantity: 1 }]
+  const kindOf = (coupon: QuoteCoupon | null, code: string, d = data([date('a')], coupon)) => priceQuote(one, d, code).coupon?.kind
+  it('no such code, or turned off, or not started: invalid', () => {
+    assert.equal(kindOf(null, 'NOPE'), 'invalid')
+    assert.equal(kindOf({ ...tenOff, active: false }, 'TEN'), 'invalid')
+    assert.equal(kindOf({ ...tenOff, started: false }, 'TEN'), 'invalid')
+  })
+  it('past its last day, or used up: expired', () => {
+    assert.equal(kindOf({ ...tenOff, ended: true }, 'TEN'), 'expired')
+    assert.equal(kindOf({ ...tenOff, usedUp: true }, 'TEN'), 'expired')
+  })
+  it('for other courses: elsewhere', () => {
+    assert.equal(kindOf({ ...tenOff, scope: 'courses', courses: [9999] }, 'TEN'), 'elsewhere')
+  })
+  it('Skill Saver takes more off every line it covers: saver', () => {
+    assert.equal(kindOf(tenOff, 'TEN', data([date('a', { skillSaver: true })], tenOff, { level: 2, percent: 15 })), 'saver')
+  })
+  it('it takes something off: no problem', () => {
+    const q = priceQuote(one, data([date('a')], tenOff), 'TEN')
+    assert.equal(q.coupon?.kind, null)
+    assert.equal(q.coupon?.problem, null)
+  })
+})

@@ -4,8 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MERGED_KEY, useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { basketIssues, basketTotals, bookingSteps, choosePackage, isSelected, lineFor, lineKey, mergeLines, needsFirstAid, promoFor } from "@/lib/basket";
-import { useSkillSaver } from "@/lib/useSkillSaver";
+import { basketIssues, bookingSteps, choosePackage, isSelected, lineFor, lineKey, mergeLines, needsFirstAid } from "@/lib/basket";
+import { summaryOf } from "@/lib/quoteLines";
+import { useQuote } from "@/lib/useQuote";
 import { bookableModes, defaultMode, formatShortDate } from "@/lib/courses";
 import { DatesPicker } from "@/components/courseDetail/DatesDialog";
 import PackageDialog from "@/components/courseDetail/PackageChooser";
@@ -27,11 +28,13 @@ const UNDO_MS = 9000;
 // are left out of "You might also like" (`recommended` arrives from the server as home's course cards).
 // Only the ticked lines are paid for (the summary, Proceed and what blocks it count those); "Select all" ticks or clears them all.
 // A date is chosen or changed in the date pop-up on this page; the line takes the new date (merging with a line already on it).
+// Every price, discount and total is the server's (API checkout.quote through lib/useQuote.js): the browser sends only the ticked
+// lines' dates, packages and places, and the promo code applied (kept for the visit in sessionStorage, rt-promo).
 export default function BasketPage({ recommended }) {
   const { cartCourses, setCartCourses } = useContextElement();
   const utils = api.useUtils();
   const [ready, setReady] = useState(false);
-  const [promo, setPromo] = useState(null);
+  const [promo, setPromo] = useState(null); // the promo code applied (as typed); the server says what it takes off
   const [removed, setRemoved] = useState(null); // { item, index }
   const [dates, setDates] = useState(null); // { key, detail, mode, selectedId } while the date pop-up is in use
   const [datesOpen, setDatesOpen] = useState(false);
@@ -43,7 +46,7 @@ export default function BasketPage({ recommended }) {
   // The basket and the promo code are read in the browser after mount, so the server and the first client render match.
   useEffect(() => {
     try {
-      setPromo(promoFor(window.sessionStorage.getItem(PROMO_KEY)));
+      setPromo(window.sessionStorage.getItem(PROMO_KEY) || null);
       const note = window.sessionStorage.getItem(MERGED_KEY);
       if (note) {
         window.sessionStorage.removeItem(MERGED_KEY);
@@ -56,7 +59,7 @@ export default function BasketPage({ recommended }) {
   const choosePromo = (next) => {
     setPromo(next);
     try {
-      next ? window.sessionStorage.setItem(PROMO_KEY, next.code) : window.sessionStorage.removeItem(PROMO_KEY);
+      next ? window.sessionStorage.setItem(PROMO_KEY, next) : window.sessionStorage.removeItem(PROMO_KEY);
     } catch {}
   };
 
@@ -127,9 +130,17 @@ export default function BasketPage({ recommended }) {
   }, [merged, mergedNow]);
 
   const chosen = cartCourses.filter(isSelected);
-  const saver = useSkillSaver(); // the signed-in learner's level; null signed out, undefined while checking
-  const totals = basketTotals(chosen, promo, saver || null);
-  const issues = chosen.length ? basketIssues(chosen) : [copy.select.none];
+  // every figure is the server's (API checkout.quote): the ticked lines, the code applied and, signed in, the learner's Skill Saver
+  const priced = useQuote(cartCourses, promo);
+  const sums = summaryOf(priced.quote);
+  const state = { loading: priced.loading, error: priced.error, updating: priced.updating, retry: priced.retry };
+  // what stops payment: the basket's own (a date or package to choose, first aid to answer), then any reason the server gives
+  // for a ticked line it can't sell (full, cancelled…), once per line
+  const serverIssues = chosen.flatMap((item) => {
+    const problem = priced.lineOf(item)?.problem;
+    return problem && !basketIssues([item]).length ? [`${problem.replace(/\.$/, "")}: ${item.title}`] : [];
+  });
+  const issues = chosen.length ? [...basketIssues(chosen), ...serverIssues] : [copy.select.none];
   const allOn = chosen.length === cartCourses.length;
   const selectAll = (on) => setCartCourses((list) => list.map((i) => ({ ...i, selected: on })));
   useEffect(() => {
@@ -184,12 +195,12 @@ export default function BasketPage({ recommended }) {
                   </div>
                 )}
                 {cartCourses.map((item) => (
-                  <BasketLine key={lineKey(item)} item={item} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => remove(item)} onDates={() => openDates(item)} onPackage={() => setPkg({ open: true, key: lineKey(item), item })} />
+                  <BasketLine key={lineKey(item)} item={item} quoted={priced.lineOf(item)} asked={priced.asks(item)} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => remove(item)} onDates={() => openDates(item)} onPackage={() => setPkg({ open: true, key: lineKey(item), item })} />
                 ))}
                 {/* back to the courses, under the list (where people look once they have checked it); the empty basket has its own button */}
                 <Link href={copy.continueLink.href} className="fb-textlink rt-bk__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.continueLink.label}</Link>
               </div>
-              <BasketSummary totals={totals} issues={issues} promo={promo} onPromo={choosePromo} count={{ chosen: chosen.length, total: cartCourses.length }} signedOut={saver === null} />
+              <BasketSummary sums={sums} state={state} issues={issues} promo={promo} onPromo={choosePromo} count={{ chosen: chosen.length, total: cartCourses.length }} />
             </div>
           )}
         </div>
@@ -207,7 +218,7 @@ export default function BasketPage({ recommended }) {
         </section>
       )}
 
-      {ready && cartCourses.length > 0 && <BasketBar totals={totals} issues={issues} />}
+      {ready && cartCourses.length > 0 && <BasketBar sums={sums} issues={issues} blocked={state.loading || state.error} />}
 
       <p className="rt-sr" aria-live="polite">{announce}</p>
       <PackageDialog open={pkg.open} onClose={closePkg} course={pkg.item ? { title: pkg.item.title } : null} quantity={pkg.item?.quantity || 1} current={pkg.item?.bundle?.key ?? null} onDone={pickPackage} needsAid={pkg.item ? needsFirstAid(pkg.item) : false}
