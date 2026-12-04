@@ -40,7 +40,7 @@ export default function AddedPanel({ added, onClose }) {
           <div className="rt-added__text">
             <p className="rt-added__title">{line.title}</p>
             <p className="rt-added__facts">{bookingOf(line)}</p>
-            {a.capped && <p className="rt-added__capped">{w.capped.replaceAll("{n}", a.places).replaceAll("{s}", a.places === 1 ? "" : "s")}</p>}
+            {a.capped && <p className="rt-added__capped">{a.places === 1 ? w.capped.one : w.capped.many.replaceAll("{n}", a.places)}</p>}
           </div>
         </div>
         {n > 0 && <p className="rt-added__count">{w.count.replace("{n}", n).replace("{s}", n === 1 ? "" : "s")}</p>}

@@ -25,7 +25,8 @@ export const basket = {
   // course can be in the basket on two dates
   removeAsk: { title: "Remove {title} from your basket?", confirm: "Remove", done: "{title} removed from your basket." },
   // the panel after Book now (components/basket/AddedPanel.jsx); a date already in the basket gets the new delegates on its line
-  added: { title: "Added to your basket", already: "Already in your basket", capped: "This date has {n} place{s}, so your basket keeps {n} delegate{s}.", count: "Your basket: {n} course{s}", go: "Go to basket", more: "Continue shopping" },
+  added: { title: "Added to your basket", already: "Already in your basket", // `places` is the date's places LEFT (M4-19), so it is worded as the quote words it
+    capped: { many: "Only {n} places are left on this date, so your basket keeps {n} delegates.", one: "Only 1 place is left on this date, so your basket keeps 1 delegate." }, count: "Your basket: {n} course{s}", go: "Go to basket", more: "Continue shopping" },
   changeDate: "Change date",
   dateChanged: "Date changed to {date}, {place}.",
   // the tick boxes: pay for the ticked courses, keep the rest in the basket (as Amazon's basket does)
