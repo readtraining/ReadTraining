@@ -58,6 +58,19 @@ export function mergeLines(list) {
   }
   return out;
 }
+// Signing in (M4-20): this browser's basket and the account's saved one become one. A line in both is kept once, with the larger
+// delegate count (never added: the same basket seen twice, as after a session ran out, must not double) and this browser's copy of
+// it (the fresher); the browser's lines come first, then the account's others. mergeLines then lets a dated line replace the course's
+// undated one.
+export function mergeAccount(local, saved) {
+  const out = local.map((l) => ({ ...l }));
+  for (const s of saved) {
+    const i = out.findIndex((o) => lineKey(o) === lineKey(s));
+    if (i === -1) out.push({ ...s });
+    else out[i].quantity = Math.min(maxDelegates(out[i]), Math.max(Number(out[i].quantity) || 1, Number(s.quantity) || 1));
+  }
+  return mergeLines(out);
+}
 export { modeLabel };
 export const hasDate = (item) => Boolean(item.sessionId && item.date);
 
