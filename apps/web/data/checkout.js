@@ -36,8 +36,9 @@ export const checkout = {
   address: { title: "Billing address", country: "United Kingdom", streetHint: "Include a flat or unit number, like Flat 2, 10 High Street." },
   delegates: {
     title: "Who is attending",
-    text: "The training provider sends joining instructions to each delegate before the course.",
-    me: "This delegate is me",
+    text: "Enter each person who will attend. The training provider sends joining instructions to each of them, and their certificate is in their name.",
+    // the brief's "Copy From Billing Details": the billing name, email and phone into one block
+    copy: "Copy from billing details",
   },
   payment: {
     title: "Payment",

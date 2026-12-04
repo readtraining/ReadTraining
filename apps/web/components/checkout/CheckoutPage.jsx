@@ -32,7 +32,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const EMPTY = { company: false, companyName: "", companyRole: "", companySize: "", firstName: "", lastName: "", email: "", phone: "", line1: "", city: "", postcode: "" };
 // what a signed-in learner's account gives the form (API me.get): their name, email, phone and address
 const fromAccount = (me) => ({ firstName: me.profile?.firstName || "", lastName: me.profile?.lastName || "", phone: me.profile?.phone || "", line1: me.profile?.street || "", city: me.profile?.city || "", postcode: me.profile?.postcode || "" });
-const NO_DELEGATE = { firstName: "", lastName: "", email: "", me: false };
+// one learner per place (the brief, plan B6): their own name, email and phone, all required (certificates need them; joining
+// instructions and Skill Saver go by the email)
+const NO_DELEGATE = { firstName: "", lastName: "", email: "", phone: "" };
 const digits = (v) => v.replace(/\D/g, "");
 const when = (item) => (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate));
 const where = (item) => (item.venue ? `${item.venue}, ${item.city}` : modeLabel(item.mode));
@@ -53,14 +55,18 @@ function validate(v, delegateList, delegates) {
   if (!v.city.trim()) e.city = "Enter your town or city.";
   if (!v.postcode.trim()) e.postcode = "Enter your postcode.";
   else if (!validPostcode(v.postcode)) e.postcode = "Enter a real postcode, like SW1A 1AA.";
-  delegateList.forEach(({ key, n, title }) => {
-    const d = delegates[key] || NO_DELEGATE;
-    if (d.me) return;
+  const seen = new Map(); // a course line's learners' emails: one person can't take two places on one date
+  delegateList.forEach(({ key, n, title, line }) => {
+    const d = { ...NO_DELEGATE, ...delegates[key] };
     const who = `delegate ${n} on ${title}`;
     if (!d.firstName.trim()) e[`d-${key}-firstName`] = `Enter the first name of ${who}.`;
     if (!d.lastName.trim()) e[`d-${key}-lastName`] = `Enter the last name of ${who}.`;
-    if (!d.email.trim()) e[`d-${key}-email`] = `Enter the email address of ${who}.`;
-    else if (!EMAIL_RE.test(d.email.trim())) e[`d-${key}-email`] = `Enter the email address of ${who} in the correct format.`;
+    const email = d.email.trim().toLowerCase();
+    if (!email) e[`d-${key}-email`] = `Enter the email address of ${who}.`;
+    else if (!EMAIL_RE.test(email)) e[`d-${key}-email`] = `Enter the email address of ${who} in the correct format.`;
+    else if (seen.get(line)?.has(email)) e[`d-${key}-email`] = `Each place on this date needs a different person: change the email of ${who}.`;
+    else seen.set(line, new Set([...(seen.get(line) ?? []), email]));
+    if (digits(d.phone).length < 10) e[`d-${key}-phone`] = `Enter a phone number for ${who}, like 07700 900 982.`;
   });
   return e;
 }
@@ -136,13 +142,18 @@ function CheckoutForm() {
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
   // the places priced (the server's, else the basket's own limit for the line), never the raw saved number
   const placesOf = (item) => linePrice(priced.lineOf(item))?.quantity ?? lineParts(item).quantity;
-  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, n: i + 1, title: item.title, first: i === 0 }))), [lines, priced.quote]);
+  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, line: lineKey(item), n: i + 1, title: item.title }))), [lines, priced.quote]);
 
   const set = (k, format) => (e) => {
     const value = format ? format(e.target.value) : e.target.value;
     setValues((v) => ({ ...v, [k]: value }));
   };
   const setDelegate = (key, patch) => setDelegates((all) => ({ ...all, [key]: { ...NO_DELEGATE, ...all[key], ...patch } }));
+  // the brief's "Copy from billing details": the billing name, email and phone into this one block (they can be changed after)
+  const copyBilling = (key) => {
+    setDelegate(key, { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim(), phone: values.phone.trim() });
+    setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`d-${key}-`))));
+  };
 
   const onSubmit = async (e) => {
     e.preventDefault();
@@ -163,18 +174,18 @@ function CheckoutForm() {
       return;
     }
     setStatus("paying");
-    const booker = `${values.firstName.trim()} ${values.lastName.trim()}`;
-    // who attends each course, by name ("This delegate is me" = the booker)
-    const namesFor = (item) => delegateList.filter((d) => d.key.startsWith(`${lineKey(item)}:`)).map((d) => {
-      const x = delegates[d.key] || NO_DELEGATE;
-      return x.me ? booker : `${x.firstName.trim()} ${x.lastName.trim()}`;
+    // the learners, one per place, each with their own details (the email as the database keeps it: trimmed, small letters)
+    const learners = delegateList.map((d) => {
+      const x = { ...NO_DELEGATE, ...delegates[d.key] };
+      return { line: d.line, firstName: x.firstName.trim(), lastName: x.lastName.trim(), email: x.email.trim().toLowerCase(), phone: x.phone.trim() };
     });
+    const namesFor = (item) => learners.filter((l) => l.line === lineKey(item)).map((l) => `${l.firstName} ${l.lastName}`);
     try {
       // no card details here, ever: they stay in Stripe's fields (the payment itself is made with M4-26)
       // the company's details only when the tick box is ticked (unticked, none is sent, whatever was typed)
       const { company, companyName, companyRole, companySize, ...details } = values;
       const business = company ? { company: { name: companyName.trim(), role: companyRole.trim(), size: companySize } } : {};
-      const { reference } = await sendForm("checkout", { ...details, ...business, payment: { method, wallet: walletUse }, lines, delegates });
+      const { reference } = await sendForm("checkout", { ...details, ...business, payment: { method, wallet: walletUse }, lines, learners });
       const walletUsed = spendWallet(walletUse, reference);
       const order = {
         paid: true,
@@ -246,7 +257,7 @@ function CheckoutForm() {
       <div className="rt-field">
         <label htmlFor={id}>{label}</label>
         {err && <p className="rt-q__err" id={`${id}-e`}><span className="rt-sr">Error: </span>{err}</p>}
-        <input id={id} value={(delegates[key] || NO_DELEGATE)[name]} onChange={(e) => setDelegate(key, { [name]: e.target.value })} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-e` : undefined} {...props} />
+        <input id={id} value={{ ...NO_DELEGATE, ...delegates[key] }[name]} onChange={(e) => setDelegate(key, { [name]: e.target.value })} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-e` : undefined} {...props} />
       </div>
     );
   };
@@ -343,32 +354,26 @@ function CheckoutForm() {
                     <div key={lineKey(item)} className="rt-ck__course">
                       <h3 className="rt-ck__h3">{item.title}{item.bundle?.name ? ` · ${item.bundle.name}` : ""}</h3>
                       <p className="rt-ck__meta">{when(item)} · {where(item)}</p>
-                      {delegateList.filter((d) => d.key.startsWith(`${lineKey(item)}:`)).map((d) => {
-                        const x = delegates[d.key] || NO_DELEGATE;
-                        const meId = `ck-me-${d.key}`.replace(/[^\w-]/g, "-");
-                        return (
-                          <fieldset key={d.key} className="rt-ck__delegate">
+                      {delegateList.filter((d) => d.line === lineKey(item)).map((d) => (
+                        <fieldset key={d.key} className="rt-ck__delegate">
+                          <div className="rt-ck__delhead">
                             <legend>Delegate {d.n}</legend>
-                            {d.first && (
-                              <label className="rt-bk__check rt-ck__me" htmlFor={meId}>
-                                <input id={meId} type="checkbox" checked={x.me} onChange={(e) => setDelegate(d.key, { me: e.target.checked })} />
-                                <span>{copy.delegates.me}</span>
-                              </label>
-                            )}
-                            {x.me ? (
-                              <p className="rt-ck__meis">{[`${values.firstName} ${values.lastName}`.trim(), values.email.trim()].filter(Boolean).join(", ") || "Your details above"}</p>
-                            ) : (
-                              <div className="rt-ck__fields">
-                                <div className="rt-contact__pair">
-                                  {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off" })}
-                                  {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off" })}
-                                </div>
-                                {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off" })}
-                              </div>
-                            )}
-                          </fieldset>
-                        );
-                      })}
+                            <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
+                              {copy.delegates.copy}<span className="rt-sr"> to delegate {d.n} on {item.title}</span>
+                            </button>
+                          </div>
+                          <div className="rt-ck__fields">
+                            <div className="rt-contact__pair">
+                              {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off" })}
+                              {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off" })}
+                            </div>
+                            <div className="rt-contact__pair">
+                              {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off" })}
+                              {delegateField(d.key, "phone", "Phone number", { type: "tel", autoComplete: "off" })}
+                            </div>
+                          </div>
+                        </fieldset>
+                      ))}
                     </div>
                   ))}
                 </section>

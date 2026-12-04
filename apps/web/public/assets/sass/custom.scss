@@ -3972,8 +3972,10 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__delegate legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
 .rt-ck__delegate legend + * { clear: both; }
 .rt-ck__delegate .rt-field input { background: #fff; }
-.rt-ck__me { margin-bottom: 12px; font-size: 14px; }
-.rt-ck__meis { margin: 0; font-size: 14px; color: var(--color-dark-1); }
+/* M4-24: the block's head, "Delegate 1" with its Copy from billing details on the right (under it on a phone) */
+.rt-ck__delhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; }
+.rt-ck__delhead legend { float: none; width: auto; margin: 0; }
+@media (max-width: 575px) { .rt-ck__copy { flex: 1 1 100%; } }
 /* payment */
 /* the card: Stripe's Payment Element (components/checkout/CardPayment.jsx); room kept while it loads, so the terms and Pay don't jump */
 .rt-ck__card-element { margin-bottom: 18px; }
