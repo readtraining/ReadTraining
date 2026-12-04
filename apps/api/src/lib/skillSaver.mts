@@ -71,12 +71,15 @@ export async function completedCourses(db: Writer, users: string[] | 'all', toda
   return out
 }
 
-// raise a learner's stored level to `level` (never lower it); Level 1 isn't stored
-async function keepLevel(db: Writer, userId: string, level: number) {
-  if (level < 2) return
-  await db.execute(sql`
+// raise a learner's stored level to `level` (never lower it); Level 1 isn't stored. True only when this call raised it (a row
+// written): two requests at once both see the old level, and only one of them raises it
+async function keepLevel(db: Writer, userId: string, level: number): Promise<boolean> {
+  if (level < 2) return false
+  const rows = await db.execute(sql`
     insert into ${skillSaverLevels} (user_id, level) values (${userId}::uuid, ${level})
-    on conflict (user_id) do update set level = excluded.level, reached_at = now() where ${skillSaverLevels.level} < excluded.level`)
+    on conflict (user_id) do update set level = excluded.level, reached_at = now() where ${skillSaverLevels.level} < excluded.level
+    returning user_id`)
+  return rows.length > 0
 }
 
 /** A signed-in learner's Skill Saver status under today's settings, keeping a level reached for the first time. */
@@ -87,9 +90,9 @@ export async function learnerSkillSaver(db: Writer, userId: string, settings: Sk
   ])
   const status = skillSaverStatus(done.get(userId) ?? [], settings, today, kept?.level ?? 1)
   if (status.level > (kept?.level ?? 1)) {
-    // a level reached for the first time: kept for life, and written to the activity log with the courses that reached it
-    await keepLevel(db, userId, status.level)
-    await logActivity(db, { actorUserId: userId, actorIdentity: 'student', action: 'skill_saver.level_reached', targetType: 'user', targetId: userId, metadata: { level: status.level, from: kept?.level ?? 1, completed: status.completed } })
+    // a level reached for the first time: kept for life, and written to the activity log with the courses that reached it, once
+    // (only by the request whose save raised it)
+    if (await keepLevel(db, userId, status.level)) await logActivity(db, { actorUserId: userId, actorIdentity: 'student', action: 'skill_saver.level_reached', targetType: 'user', targetId: userId, metadata: { level: status.level, from: kept?.level ?? 1, completed: status.completed } })
   }
   return status
 }
