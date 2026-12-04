@@ -356,12 +356,11 @@ function CheckoutForm() {
                       <p className="rt-ck__meta">{when(item)} · {where(item)}</p>
                       {delegateList.filter((d) => d.line === lineKey(item)).map((d) => (
                         <fieldset key={d.key} className="rt-ck__delegate">
-                          <div className="rt-ck__delhead">
-                            <legend>Delegate {d.n}</legend>
-                            <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
-                              {copy.delegates.copy}<span className="rt-sr"> to delegate {d.n} on {item.title}</span>
-                            </button>
-                          </div>
+                          {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS */}
+                          <legend>Delegate {d.n}<span className="rt-sr"> on {item.title}</span></legend>
+                          <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
+                            {copy.delegates.copy}<span className="rt-sr"> to delegate {d.n} on {item.title}</span>
+                          </button>
                           <div className="rt-ck__fields">
                             <div className="rt-contact__pair">
                               {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off" })}

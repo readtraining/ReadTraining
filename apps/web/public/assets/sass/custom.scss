@@ -3971,11 +3971,12 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__delegate + .rt-ck__delegate { margin-top: 12px; }
 .rt-ck__delegate legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
 .rt-ck__delegate legend + * { clear: both; }
+/* M4-24: "Copy from billing details" beside the legend (the legend stays the fieldset's first child: it names the block), under it on a phone */
+.rt-ck__delegate legend:has(+ .rt-ck__copy) { width: auto; line-height: 32px; margin: 0 0 12px; }
+.rt-ck__delegate legend + .rt-ck__copy { float: right; clear: none; margin: 0 0 12px; }
+.rt-ck__delegate .rt-ck__copy + .rt-ck__fields { clear: both; }
 .rt-ck__delegate .rt-field input { background: #fff; }
-/* M4-24: the block's head, "Delegate 1" with its Copy from billing details on the right (under it on a phone) */
-.rt-ck__delhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; }
-.rt-ck__delhead legend { float: none; width: auto; margin: 0; }
-@media (max-width: 575px) { .rt-ck__copy { flex: 1 1 100%; } }
+@media (max-width: 575px) { .rt-ck__delegate legend:has(+ .rt-ck__copy) { width: 100%; margin-bottom: 8px; } .rt-ck__delegate legend + .rt-ck__copy { float: none; width: 100%; } }
 /* payment */
 /* the card: Stripe's Payment Element (components/checkout/CardPayment.jsx); room kept while it loads, so the terms and Pay don't jump */
 .rt-ck__card-element { margin-bottom: 18px; }

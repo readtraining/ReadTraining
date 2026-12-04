@@ -22,6 +22,8 @@ const cleanLines = (list) => {
 // what the account keeps (API me.basket.save): at most 100 lines
 const BASKET_LINES = 100
 const SAVE_AFTER_MS = 600
+// a save that failed (no connection, the API down) is tried again after these waits, and when the browser is back online
+const RETRY_MS = [5000, 15000, 30000, 60000]
 
   export default function Context({ children }) {
     const [cartCourses, setCartCourses] = useState([])
@@ -30,13 +32,17 @@ const SAVE_AFTER_MS = 600
     // `owner`: whose basket it is (the signed-in learner it was last kept for), so another person's leftover basket is never merged
     // into an account.
     const CART_KEY = "rt-cart"
+    // `unsaved`: a change made while signed in that hadn't reached the account when the page closed (a save that failed): on the
+    // next visit this browser's copy is the newer one, and is sent rather than replaced.
     const cartLoaded = useRef(false)
     const owner = useRef(null)
+    const unsavedAtLoad = useRef(false)
     useEffect(() => {
         try {
             const saved = JSON.parse(window.localStorage.getItem(CART_KEY) || "null")
             if (saved) {
                 owner.current = typeof saved.owner === "string" ? saved.owner : null
+                unsavedAtLoad.current = saved.unsaved === true
                 setCartCourses(cleanLines(saved.courses))
             }
         } catch {}
@@ -49,21 +55,69 @@ const SAVE_AFTER_MS = 600
     // learner's takes the account's as it is, so a line removed in another browser never comes back from this one's old copy, and
     // another person's leftover basket is never merged. A tab coming back into view reads the account's basket again, so two open
     // devices don't overwrite each other with an old copy. Every change is saved to the account, 0.6 s after the last one, and only
-    // once the account's basket has loaded, so an API outage never overwrites it with an empty one. Signing out empties this
-    // browser's basket (it stays on the account), so a shared computer doesn't show it to the next person.
+    // once the account's basket has loaded, so an API outage never overwrites it with an empty one. A change counts as saved only
+    // when its save, the latest, succeeds: saves go one at a time (an older one can't overwrite a newer), a failed one is tried
+    // again, and until then the tab never takes the account's copy over its own. Signing out empties this browser's basket (it
+    // stays on the account), so a shared computer doesn't show it to the next person.
     const person = useAuthUser() // undefined while it is checked, null when signed out
     const utils = api.useUtils()
     const saveBasket = api.me.basket.save.useMutation()
     const account = useRef({ id: null, ready: false })
     const saveTimer = useRef(null)
+    const retryTimer = useRef(null)
     const savePending = useRef(false) // a change not yet saved: this browser's copy is the newer one
     const fromAccount = useRef(false) // the basket was just set from the account: nothing to save back
+    const latest = useRef([]) // the basket as it is now (what a save sends)
+    const saveSeq = useRef(0) // the latest change's number: only its save, succeeding, marks the basket saved
+    const inFlight = useRef(false) // one save at a time
+    const again = useRef(false) // a change came while a save was on its way: send the latest when it is back
+    // this browser's copy, with whose it is and whether a change is still to reach the account
+    const persist = () => {
+        try {
+            window.localStorage.setItem(CART_KEY, JSON.stringify({ owner: owner.current, unsaved: savePending.current, courses: latest.current }))
+        } catch {}
+    }
+    const send = (seq, attempt) => {
+        if (inFlight.current) { again.current = true; return }
+        inFlight.current = true
+        saveBasket.mutate({ items: latest.current.slice(0, BASKET_LINES) }, {
+            onSuccess: () => {
+                if (seq !== saveSeq.current) return // a newer change is waiting: it is sent below
+                savePending.current = false
+                persist()
+            },
+            onError: () => {
+                if (seq !== saveSeq.current) return
+                const wait = RETRY_MS[attempt]
+                if (wait !== undefined) retryTimer.current = setTimeout(() => send(seq, attempt + 1), wait)
+            },
+            onSettled: () => {
+                inFlight.current = false
+                if (again.current) {
+                    again.current = false
+                    clearTimeout(retryTimer.current)
+                    send(saveSeq.current, 0)
+                }
+            },
+        })
+    }
+    const scheduleSave = () => {
+        const seq = ++saveSeq.current
+        clearTimeout(saveTimer.current)
+        clearTimeout(retryTimer.current)
+        savePending.current = true
+        persist()
+        saveTimer.current = setTimeout(() => send(seq, 0), SAVE_AFTER_MS)
+    }
     useEffect(() => {
         if (person === undefined || !cartLoaded.current) return
         if (!person) {
             const wasMine = account.current.id || owner.current
             account.current = { id: null, ready: false }
             clearTimeout(saveTimer.current)
+            clearTimeout(retryTimer.current)
+            savePending.current = false
+            unsavedAtLoad.current = false
             if (wasMine) {
                 owner.current = null
                 setCartCourses([])
@@ -79,10 +133,15 @@ const SAVE_AFTER_MS = 600
             .then(({ items }) => {
                 if (account.current.id !== person.id) return
                 const guest = owner.current === null
+                const mineUnsaved = owner.current === person.id && unsavedAtLoad.current
+                unsavedAtLoad.current = false
                 owner.current = person.id
                 account.current.ready = true
                 const saved = cleanLines(items)
                 if (guest) setCartCourses((here) => (here.length ? mergeAccount(here, saved) : (fromAccount.current = true, saved)))
+                // this learner's own copy with a change that never reached the account (its save failed): it is the newer one, so it
+                // is sent, not replaced
+                else if (mineUnsaved) scheduleSave()
                 else {
                     fromAccount.current = true
                     setCartCourses(saved)
@@ -110,23 +169,27 @@ const SAVE_AFTER_MS = 600
 
     useEffect(() => {
         if (!cartLoaded.current) return
-        try {
-            window.localStorage.setItem(CART_KEY, JSON.stringify({ owner: owner.current, courses: cartCourses }))
-        } catch {}
+        latest.current = cartCourses
+        persist()
         if (!account.current.ready) return
         // the basket was just set from the account: it already holds this, so nothing is sent back
         if (fromAccount.current) {
             fromAccount.current = false
             return
         }
-        clearTimeout(saveTimer.current)
-        const items = cartCourses.slice(0, BASKET_LINES)
-        savePending.current = true
-        saveTimer.current = setTimeout(() => {
-            saveBasket.mutate({ items }, { onSettled: () => { savePending.current = false } })
-        }, SAVE_AFTER_MS)
+        scheduleSave()
     }, [cartCourses]) // eslint-disable-line react-hooks/exhaustive-deps -- saveBasket.mutate is stable
-    useEffect(() => () => clearTimeout(saveTimer.current), [])
+    // back online with a change still to save: send it now
+    useEffect(() => {
+        const online = () => {
+            if (!savePending.current || !account.current.ready) return
+            clearTimeout(retryTimer.current)
+            send(saveSeq.current, 0)
+        }
+        window.addEventListener("online", online)
+        return () => window.removeEventListener("online", online)
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps -- send reads refs
+    useEffect(() => () => { clearTimeout(saveTimer.current); clearTimeout(retryTimer.current) }, [])
     // A basket line is a course on one date (lib/basket.js lineKey): the same course can be added on two dates, never twice on one,
     // and a dated line replaces the course's undated one (mergeLines).
     const addCourseToCart = (id, course)=>{
