@@ -3,6 +3,7 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
+import { ALL_FULL } from "@/lib/courseModes";
 
 // Marketplace-style course card: bordered card, image, title, provider line, badge pill and a "from" price (lib/courses.js
 // toCourseCard). `href` and `className` (the grid column) can be changed where the card is reused. A course with no dates
@@ -29,7 +30,7 @@ export default function HomeCourseCard({ data, href = data.href, className = "co
 
         <div className="rt-ucard__price">
           {data.price == null ? (
-            <span className="rt-ucard__from">New dates coming soon</span>
+            <span className="rt-ucard__from">{data.full ? ALL_FULL : "New dates coming soon"}</span>
           ) : (
             <>
               <span className="rt-ucard__from">From</span> £{data.price.toFixed(2).replace(/\.00$/, "")}

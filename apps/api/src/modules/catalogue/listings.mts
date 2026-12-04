@@ -359,7 +359,7 @@ export async function locate(q: string) {
 
 // ---- providers' public pages ------------------------------------------------------------------------------------------------
 
-export type ProviderCourse = { slug: string; title: string; imageUrl: string | null; duration: string; category: string | null; methods: string[]; cities: string[]; fromPence: number | null; wasPence: number | null }
+export type ProviderCourse = { slug: string; title: string; imageUrl: string | null; duration: string; category: string | null; methods: string[]; cities: string[]; full: boolean; fromPence: number | null; wasPence: number | null }
 
 // A provider's live, public and listed courses, A to Z, each with its length, how it runs, its venue towns and its lowest upcoming
 // price. A course on a live shared page is shown as that page (its address, name and cover: the provider's own words show only
@@ -374,8 +374,10 @@ export async function loadProviderCourses(db: typeof Db, organisationId: string)
   const cards = offers
     .map((o) => {
       const ds = dates.filter((d) => d.course_id === o.id)
-      // a full date sets no "From" price (as the search's listings)
-      const prices = [...ds.filter((d) => placesLeft(d) > 0).map((d) => ({ p: d.price_pence, was: d.was_price_pence })), ...(selfPacedOn(o) ? [{ p: o.price_pence as number, was: null }] : [])].sort((a, b) => a.p - b.p)
+      // a full date sets no "From" price (as the search's listings); every date full (and no self-paced place) says so
+      const open = ds.filter((d) => placesLeft(d) > 0)
+      const full = ds.length > 0 && !open.length && !selfPacedOn(o)
+      const prices = [...open.map((d) => ({ p: d.price_pence, was: d.was_price_pence })), ...(selfPacedOn(o) ? [{ p: o.price_pence as number, was: null }] : [])].sort((a, b) => a.p - b.p)
       const x = extra.find((e) => e.id === o.id)
       return {
         slug: x?.page_slug ?? o.slug,
@@ -385,6 +387,7 @@ export async function loadProviderCourses(db: typeof Db, organisationId: string)
         category: x?.category ?? null,
         methods: ways(o),
         cities: [...new Set(ds.map((d) => d.city).filter((c): c is string => Boolean(c)))].sort(),
+        full,
         fromPence: prices[0]?.p ?? null,
         wasPence: prices[0]?.was ?? null,
       }
@@ -395,7 +398,7 @@ export async function loadProviderCourses(db: typeof Db, organisationId: string)
     const had = bySlug.get(c.slug)
     if (!had) { bySlug.set(c.slug, c); continue }
     const cheaper = had.fromPence === null || (c.fromPence !== null && c.fromPence < had.fromPence) ? c : had
-    bySlug.set(c.slug, { ...had, methods: [...new Set([...had.methods, ...c.methods])], cities: [...new Set([...had.cities, ...c.cities])].sort(), fromPence: cheaper.fromPence, wasPence: cheaper.wasPence })
+    bySlug.set(c.slug, { ...had, methods: [...new Set([...had.methods, ...c.methods])], cities: [...new Set([...had.cities, ...c.cities])].sort(), full: had.full && c.full, fromPence: cheaper.fromPence, wasPence: cheaper.wasPence })
   }
   return [...bySlug.values()].sort((a, b) => a.title.localeCompare(b.title))
 }
