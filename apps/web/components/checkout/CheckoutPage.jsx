@@ -8,7 +8,8 @@ import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { getWallet, saveBooking, spendWallet } from "@/lib/account";
-import { ORDER_KEY, PAY_FAILED_KEY, validCardNumber, validExpiry, validPostcode } from "@/lib/checkout";
+import { ORDER_KEY, PAY_FAILED_KEY, validPostcode } from "@/lib/checkout";
+import CardPayment, { cardPaymentReady } from "./CardPayment";
 import { sendForm } from "@/lib/forms";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import BasketSteps from "@/components/basket/BasketSteps";
@@ -21,7 +22,8 @@ import FormGate from "@/components/forms/FormGate";
 
 const FORM_ID = "rt-ck-form";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const EMPTY = { type: "individual", firstName: "", lastName: "", email: "", phone: "", company: "", po: "", line1: "", line2: "", city: "", postcode: "", method: "card", cardNumber: "", expiry: "", cvc: "", cardName: "" };
+// no card fields: the card is typed into Stripe's own secure fields (CardPayment), never into this form
+const EMPTY = { type: "individual", firstName: "", lastName: "", email: "", phone: "", company: "", po: "", line1: "", line2: "", city: "", postcode: "" };
 const NO_DELEGATE = { firstName: "", lastName: "", email: "", me: false };
 const digits = (v) => v.replace(/\D/g, "");
 const when = (item) => (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate));
@@ -48,14 +50,6 @@ function validate(v, delegateList, delegates) {
     if (!d.email.trim()) e[`d-${key}-email`] = `Enter the email address of ${who}.`;
     else if (!EMAIL_RE.test(d.email.trim())) e[`d-${key}-email`] = `Enter the email address of ${who} in the correct format.`;
   });
-  if (v.method === "card") {
-    if (!digits(v.cardNumber)) e.cardNumber = "Enter your card number.";
-    else if (!validCardNumber(digits(v.cardNumber))) e.cardNumber = "Enter a valid card number.";
-    if (!v.expiry.trim()) e.expiry = "Enter the card's expiry date.";
-    else if (!validExpiry(v.expiry)) e.expiry = "Enter an expiry date in the future, like 08 / 28.";
-    if (!/^\d{3,4}$/.test(v.cvc)) e.cvc = "Enter the 3 or 4 digit security code.";
-    if (!v.cardName.trim()) e.cardName = "Enter the name on the card.";
-  }
   return e;
 }
 
@@ -101,7 +95,9 @@ function CheckoutForm() {
   // wallet credit (the account's Wallet), if ticked: it pays for all or part of the order; the rest is paid by card or Klarna
   const walletUse = useWallet ? Math.min(walletBalance, total) : 0;
   const payable = Math.round((total - walletUse) * 100) / 100;
-  const method = payable === 0 ? "wallet" : values.method;
+  // the card (Stripe's Payment Element: card, Apple Pay, Google Pay), or the wallet alone when it covers everything
+  const method = payable === 0 ? "wallet" : "card";
+  const cardRef = useRef(null);
   // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
   const unfinished = basketIssues(lines).length > 0 || Boolean(priced.quote && !priced.quote.ready);
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
@@ -114,21 +110,23 @@ function CheckoutForm() {
     setValues((v) => ({ ...v, [k]: value }));
   };
   const setDelegate = (key, patch) => setDelegates((all) => ({ ...all, [key]: { ...NO_DELEGATE, ...all[key], ...patch } }));
-  const cardFormat = (v) => digits(v).slice(0, 19).replace(/(\d{4})(?=\d)/g, "$1 ");
-  const expiryFormat = (v) => {
-    const d = digits(v).slice(0, 4);
-    return d.length > 2 ? `${d.slice(0, 2)} / ${d.slice(2)}` : d;
-  };
 
   const onSubmit = async (e) => {
     e.preventDefault();
     if (status === "paying") return;
     if (!sums || !priced.quote?.ready || priced.updating) return; // never pay on a total the server hasn't given for this basket
-    const found = validate({ ...values, method }, delegateList, delegates);
+    const found = validate(values, delegateList, delegates);
     setErrors(found);
+    // the card fields are checked by Stripe (its own message under each), with ours, so every problem shows at once
+    const card = method === "card" ? await cardRef.current?.submit() : { ok: true };
     if (Object.keys(found).length) {
       setStatus("idle");
       focusFirstError(formRef.current);
+      return;
+    }
+    if (!card?.ok) {
+      setStatus("idle");
+      document.getElementById("rt-ck-pay-h")?.scrollIntoView({ block: "start", behavior: "smooth" });
       return;
     }
     setStatus("paying");
@@ -139,7 +137,8 @@ function CheckoutForm() {
       return x.me ? booker : `${x.firstName.trim()} ${x.lastName.trim()}`;
     });
     try {
-      const { reference } = await sendForm("checkout", { ...values, payment: { method, cardNumber: digits(values.cardNumber), wallet: walletUse }, lines, delegates });
+      // no card details here, ever: they stay in Stripe's fields (the payment itself is made with M4-26)
+      const { reference } = await sendForm("checkout", { ...values, payment: { method, wallet: walletUse }, lines, delegates });
       const walletUsed = spendWallet(walletUse, reference);
       const order = {
         paid: true,
@@ -351,33 +350,12 @@ function CheckoutForm() {
                       {useWallet && <p className="rt-acc__note" role="status">{payable === 0 ? copy.payment.walletAll : copy.payment.walletPart.replace("{used}", formatPrice(walletUse)).replace("{rest}", formatPrice(payable))}</p>}
                     </div>
                   )}
-                  {payable > 0 && (
-                  <fieldset className="rt-ck__fs">
-                    <legend className="rt-sr">How you want to pay</legend>
-                    <div className="rt-bk__opts">
-                      {copy.payment.methods.map((m) => (
-                        <label key={m.value} className={`rt-bk__opt${values.method === m.value ? " is-on" : ""}`}>
-                          <input type="radio" name="method" value={m.value} checked={values.method === m.value} onChange={set("method")} />
-                          <span><b>{m.label}</b><small>{m.note}</small></span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                  )}
-                  {method === "card" && (
-                    <div className="rt-ck__fields rt-ck__cardfields">
-                      {field("cardNumber", "Card number", { type: "text", inputMode: "numeric", autoComplete: "cc-number", spellCheck: false, format: cardFormat })}
-                      <div className="rt-contact__pair">
-                        {field("expiry", "Expiry date", { type: "text", inputMode: "numeric", autoComplete: "cc-exp", placeholder: "MM / YY", format: expiryFormat }, "As shown on the card, like 08 / 28.")}
-                        {field("cvc", "Security code", { type: "text", inputMode: "numeric", autoComplete: "cc-csc", format: (v) => digits(v).slice(0, 4) }, "3 digits on the back, 4 on the front for Amex.")}
-                      </div>
-                      {field("cardName", "Name on card", { type: "text", autoComplete: "cc-name" })}
-                    </div>
-                  )}
+                  {/* Stripe's own secure card fields: what is typed there never reaches our site */}
+                  {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} />}
                   <p className="rt-ck__terms">
                     {copy.terms.text} <Link href={copy.terms.links[0].href}>{copy.terms.links[0].label}</Link>, our <Link href={copy.terms.links[1].href}>{copy.terms.links[1].label}</Link> {copy.terms.provider}
                   </p>
-                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done"} aria-busy={status === "paying"}>
+                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying"}>
                     {status === "paying" || status === "done" ? copy.paying : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}
                   </button>
                 </section>

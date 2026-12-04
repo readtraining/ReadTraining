@@ -3968,7 +3968,12 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__me { margin-bottom: 12px; font-size: 14px; }
 .rt-ck__meis { margin: 0; font-size: 14px; color: var(--color-dark-1); }
 /* payment */
-.rt-ck__cardfields { margin-bottom: 18px; }
+/* the card: Stripe's Payment Element (components/checkout/CardPayment.jsx); room kept while it loads, so the terms and Pay don't jump */
+.rt-ck__card-element { margin-bottom: 18px; }
+.rt-ck__card-element.-loading { min-height: 76px; }
+.rt-ck__cardnote { display: grid; justify-items: start; gap: 10px; margin: 0 0 18px; padding: 14px 16px; border-radius: 10px; background: var(--color-light-4); font-size: 14px; color: var(--color-dark-1); }
+.rt-ck__cardnote p { margin: 0; }
+.rt-ck__cardnote.-failed { background: var(--rt-alert-critical-bg); }
 .rt-ck__payerr p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
 .rt-ck__terms { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__terms a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }

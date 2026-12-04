@@ -26,14 +26,16 @@ export const checkout = {
   },
   payment: {
     title: "Payment",
-    methods: [
-      { value: "card", label: "Credit or debit card", note: "Visa, Mastercard and American Express." },
-      { value: "klarna", label: "Pay in 3 with Klarna", note: "Three interest-free payments. You finish on Klarna after pressing Pay." },
-    ],
+    // the card form (components/checkout/CardPayment.jsx: Stripe's own secure fields); Klarna joins it with M4-52
+    card: {
+      failed: "Card payment couldn't load. Check your connection, or turn off anything blocking it, then try again.",
+      retry: "Try again",
+      notSetUp: "Card payments aren't set up on this copy of the site yet.",
+    },
     wallet: "Use my wallet balance ({amount})",
     walletAll: "Your wallet covers the whole order. Nothing else to pay.",
     walletPart: "{used} from your wallet. Pay the remaining {rest} below.",
-    declined: "Your card was declined. Check the details, try another card or pay with Klarna.",
+    declined: "Your card was declined. Check the details or try another card.",
     failed: "We could not take your payment. Nothing has been charged. Please try again, or call us.",
   },
   terms: { text: "By paying you agree to our", links: [{ label: "Terms and Conditions", href: "/terms-and-conditions" }, { label: "Privacy Policy", href: "/privacy-policy" }], provider: "and the training provider's booking terms." },
