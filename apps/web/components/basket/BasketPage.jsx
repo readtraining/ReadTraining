@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MERGED_KEY, useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { basketIssues, bookingSteps, bundleOf, choosePackage, hasDate, isSelected, lineFor, lineKey, lineParts, maxDelegates, mergeLines, modeLabel, needsFirstAid, needsPackage } from "@/lib/basket";
+import { basketIssues, bookingSteps, bundleOf, lineName, choosePackage, hasDate, isSelected, lineFor, lineKey, lineParts, maxDelegates, mergeLines, modeLabel, needsFirstAid, needsPackage } from "@/lib/basket";
 import { quoteLineOf, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { bookableModes, defaultMode, formatShortDate } from "@/lib/courses";
@@ -147,9 +147,9 @@ export default function BasketPage({ recommended }) {
   const serverIssues = chosen.flatMap((item) => {
     if (basketIssues([item]).length) return [];
     // not in the request: a date the server doesn't know the shape of (an old saved line), or past the 50 lines one request prices
-    if (!priced.asks(item)) return [(quoteLineOf(item, 1) ? copy.quote.tooMany : copy.quote.notPriced).replace("{title}", item.title)];
+    if (!priced.asks(item)) return [(quoteLineOf(item, 1) ? copy.quote.tooMany : copy.quote.notPriced).replace("{title}", lineName(item, chosen))];
     const problem = priced.lineOf(item)?.problem;
-    return problem ? [`${problem.replace(/\.$/, "")}: ${item.title}`] : [];
+    return problem ? [`${problem.replace(/\.$/, "")}: ${lineName(item, chosen)}`] : [];
   });
   const issues = chosen.length ? [...basketIssues(chosen), ...serverIssues] : [copy.select.none];
   const allOn = chosen.length === cartCourses.length;

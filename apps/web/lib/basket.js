@@ -1,6 +1,7 @@
 import { basket as copy } from "@/data/basket";
 import { TOPICS, courseSearch } from "@/data/courseTopics";
 import { matchesPick } from "@/lib/catalogueData";
+import { formatDateRange } from "@/lib/format";
 
 // The basket's rules and sums, in one place: the basket page, the checkout and the header all read these. A line is a course
 // on one date (`sessionId`); `quantity` is its delegates; `selected` false leaves it out of this booking. Every way in adds a date;
@@ -126,4 +127,8 @@ export function lineIssues(item) {
 }
 
 // Everything that stops the basket going to payment, one sentence each, naming the course.
-export const basketIssues = (items) => items.flatMap((item) => lineIssues(item).map((issue) => `${issue}: ${item.title}`));
+// a line's name in the list of things to finish: its title, with its date when the same course is in the list more than once, so two
+// dates of one course never read the same ("No places left: Door Supervisor on Wed, 10 Feb 2027")
+export const lineName = (item, items) =>
+  hasDate(item) && items.filter((i) => i.title === item.title).length > 1 ? `${item.title} on ${formatDateRange(item.date, item.endDate)}` : item.title;
+export const basketIssues = (items) => items.flatMap((item) => lineIssues(item).map((issue) => `${issue}: ${lineName(item, items)}`));

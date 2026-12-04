@@ -121,7 +121,7 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
           <button type="button" className="button -md -purple-1 text-white rt-bk__go" disabled aria-disabled="true">{copy.checkout.label}</button>
           {issues.length > 0 && (
             <ul className="rt-bk__issues" role="status">
-              {issues.map((i) => <li key={i}>{i}</li>)}
+              {issues.map((i, n) => <li key={n + i}>{i}</li>)}
             </ul>
           )}
         </>
