@@ -41,14 +41,18 @@ export const useContextElement = () => {
         const found = course
         // the delegates chosen with the date (the dates pop-up's counter), 1 otherwise; the same date already in the basket gets them
         // added to its line, up to the date's places
-        const quantity = Math.min(maxDelegates(found), Math.max(1, Number(found.quantity) || 1))
+        const wanted = Math.max(1, Number(found.quantity) || 1)
+        const quantity = Math.min(maxDelegates(found), wanted)
         const item = {...found,quantity}
         // the same date (and package) already in the basket: its line grows; the answer says so, for the "Added to your basket"
-        // panel (components/basket/AddedPanel.jsx): { line, merged, quantity } (quantity: the line's delegates now)
+        // panel (components/basket/AddedPanel.jsx): { line, merged, quantity, capped, places } (quantity: the line's delegates now;
+        // capped: not every place asked for fitted, as the date has only `places`)
         const existing = cartCourses.find((elm)=>lineKey(elm) === lineKey(item))
-        const total = existing ? Math.min(maxDelegates(existing),(Number(existing.quantity) || 1) + quantity) : quantity
+        const had = existing ? (Number(existing.quantity) || 1) : 0
+        const places = maxDelegates(existing ?? found)
+        const total = Math.min(places, had + wanted)
         setCartCourses(pre=>pre.some((elm)=>lineKey(elm) === lineKey(item)) ? pre.map((elm)=>lineKey(elm) === lineKey(item) ? {...elm,quantity:Math.min(maxDelegates(elm),(Number(elm.quantity) || 1) + quantity)} : elm) : mergeLines([...pre,item]))
-        return { line: item, merged: Boolean(existing), quantity: total }
+        return { line: item, merged: Boolean(existing), quantity: total, capped: total < had + wanted, places }
     }
     // With a session id: is that date in the basket. Without: is the course in it on any date. With a package key (lib/basket.js
     // bundleOf): that date with that package ("" for none).

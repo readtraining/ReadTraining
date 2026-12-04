@@ -7386,6 +7386,9 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-added__title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 700; color: var(--cd-text); overflow-wrap: anywhere; }
 .rt-added__facts { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
 .rt-added__count { margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
+/* the date had no room for every place asked for: an amber "!" instead of the tick, and the reason under the booking */
+.rt-added__tick.-capped { background: var(--rt-alert-warning-bg); color: var(--rt-alert-warning); font-size: 16px; font-weight: 700; }
+.rt-added__capped { margin: 6px 0 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--cd-text); }
 @media (max-width: 575px) { .rt-added .rt-pws-set__actions > * { flex: 1 1 100%; } }
 
 /* ---------- provider workspace: price package editor (PackageEditor) and the packages list ---------- */

@@ -11,10 +11,11 @@ import { BASKET_HREF } from "@/lib/routes";
 
 // "Added to your basket" (the brief: after Book now or a package, a panel with "Continue shopping" and "Go to basket"): what went in
 // (the course, its date, place, delegates and package, as the basket line shows them) and how many courses the basket holds. A date
-// already in the basket gets its delegates added to that line, and the panel says so. No price: the basket shows the server's,
+// already in the basket gets its delegates added to that line, and the panel says so; when the date had no room for every place asked
+// for (its places are all in the basket), it says so instead of a success tick. No price: the basket shows the server's,
 // with the learner's own discounts (M4-16), so the panel never shows a second figure. Continue shopping, × and Esc close it and
 // focus goes back to the button that booked; Go to basket opens the basket. One panel for the course page and the course cards.
-// `added`: { line, merged, quantity } from addCourseToCart (context/Context.js), or null when closed.
+// `added`: { line, merged, quantity, capped, places } from addCourseToCart (context/Context.js), or null when closed.
 export default function AddedPanel({ added, onClose }) {
   const { cartCourses } = useContextElement();
   // it keeps what it showed while it fades out
@@ -29,7 +30,7 @@ export default function AddedPanel({ added, onClose }) {
     <Sheet
       open={Boolean(added)}
       onClose={onClose}
-      title={<><span className="rt-added__tick" aria-hidden="true"><i className="icon-check"></i></span>{a.merged ? w.already : w.title}</>}
+      title={<><span className={`rt-added__tick${a.capped ? " -capped" : ""}`} aria-hidden="true">{a.capped ? "!" : <i className="icon-check"></i>}</span>{a.merged ? w.already : w.title}</>}
       closeLabel={w.more}
       className="rt-pws-set__confirm rt-added"
     >
@@ -39,7 +40,7 @@ export default function AddedPanel({ added, onClose }) {
           <div className="rt-added__text">
             <p className="rt-added__title">{line.title}</p>
             <p className="rt-added__facts">{bookingOf(line)}</p>
-            {a.merged && <p className="rt-added__facts">{w.mergedNote.replace("{n}", a.quantity).replace("{s}", a.quantity === 1 ? "" : "s")}</p>}
+            {a.capped && <p className="rt-added__capped">{w.capped.replaceAll("{n}", a.places).replaceAll("{s}", a.places === 1 ? "" : "s")}</p>}
           </div>
         </div>
         {n > 0 && <p className="rt-added__count">{w.count.replace("{n}", n).replace("{s}", n === 1 ? "" : "s")}</p>}
