@@ -195,9 +195,10 @@ export function toCourseDetail(page, related = []) {
   const guide = guideOf(page);
   sessions.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.price - b.price));
 
-  // the dates that can still be booked: a full one (no places left) is listed as "Full" but sets no price or count
+  // the dates that can still be booked: a full one (no places left) is listed as "Full" and sets no price; it is still an upcoming
+  // date, so the facts strip's "upcoming dates" counts it (the booking card counts the ones that can be booked)
   const open = sessions.filter((s) => !s.full);
-  const dated = open.filter((s) => s.mode !== "ondemand");
+  const dated = sessions.filter((s) => s.mode !== "ondemand");
   const countBy = (m) => sessions.filter((s) => s.mode === m).length;
   const popularMode = ["classroom", "online", "ondemand"].sort((a, b) => countBy(b) - countBy(a))[0];
   const cheapest = open.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
