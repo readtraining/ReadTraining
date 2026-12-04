@@ -2441,6 +2441,13 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-dd__price-line { display: inline-flex; align-items: baseline; gap: 6px; }
 .rt-dd__slot-main .rt-sv-badge { align-self: flex-start; margin-top: 4px; }
 .rt-dd__per { font-size: 12px; color: var(--cd-muted); }
+/* M4-19: who provides the date, its places left, and a full date (listed, greyed, "Full" where Book now was) */
+.rt-dd__prov { color: var(--cd-muted); }
+.rt-dd__left { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--cd-muted); white-space: nowrap; }
+.rt-dd__left.-none, .rt-dd__vfrom.-full { color: var(--rt-alert-critical); }
+.rt-dd__full { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--rt-radius-sm); background: var(--rt-alert-critical-bg); color: var(--rt-alert-critical); font-size: 13px; font-weight: 700; }
+.rt-dd__slot.is-full :is(.rt-dd__tile, .rt-dd__slot-main strong, .rt-dd__price-line, .rt-dd__slot-price > strong) { opacity: .6; }
+.rt-dd__slot.is-full:disabled { cursor: not-allowed; }
 .rt-dd__total { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--cd-text); white-space: nowrap; } /* the total for more than one, here so the counter never moves */
 .rt-dd__actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .rt-dd__qty-label { display: none; font-size: 13px; color: var(--cd-muted); } /* "per delegate" above says it on wider screens */

@@ -7,7 +7,7 @@ import { toItem, trackEvent } from "@/lib/analytics";
 import { SAVED_HREF, useWishlist } from "@/lib/wishlist";
 import { bookableModes, cheapestMode, firstSession } from "@/lib/courses";
 import { cardWays, offeredModes } from "@/lib/courseModes";
-import { MODE_METHOD } from "@/lib/courseModes";
+import { ALL_FULL, MODE_METHOD } from "@/lib/courseModes";
 import { lineFor } from "@/lib/basket";
 import { DatesPicker } from "@/components/courseDetail/DatesDialog";
 import PackageDialog from "@/components/courseDetail/PackageChooser";
@@ -197,7 +197,8 @@ export default function CatalogueCourseCard({ course, index = 0, onNotify, dista
           </div>
         ) : (
           <div className="rt-card__price">
-            <strong className="rt-card__soon">New dates coming soon</strong>
+            {/* every date full (they still show on its page, as Full), or none yet */}
+            <strong className="rt-card__soon">{course.full ? ALL_FULL : "New dates coming soon"}</strong>
           </div>
         )}
 

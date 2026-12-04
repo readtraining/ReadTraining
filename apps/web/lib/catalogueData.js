@@ -33,6 +33,7 @@ export function toCatalogueCourse(l) {
     providers: l.providers,
     popularity: l.popularity,
     upcoming: l.upcoming,
+    full: Boolean(l.full), // every date full: the card says so instead of a price
     price: pounds(l.fromPence),
     wasPrice: pounds(l.wasPence),
     duration: l.duration,
@@ -180,7 +181,9 @@ export function toCourseDetail(page, related = []) {
         courseId: o.courseId,
         courseSlug: o.slug,
         days: d.days,
-        places: d.capacity || null, // the date's places (no booking takes any yet: payments come later)
+        // the date's places left (its places less those booked, API placesLeft); 0 is full: listed as "Full", never booked
+        places: d.placesLeft ?? d.capacity ?? null,
+        full: d.placesLeft === 0,
         details: d.details, // what the provider wrote for learners about this date (shown under it)
         price: pounds(d.pricePence),
         wasPrice: pounds(d.wasPricePence),

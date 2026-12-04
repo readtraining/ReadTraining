@@ -26,6 +26,15 @@ export const offeredModes = (course) => {
 // what an option with no dates yet says, wherever it shows (Learning options, the booking card and its switch, the phone's bar,
 // the dates pop-up), with Enquire
 export const NO_DATES = "No dates scheduled yet";
+// what an option whose every date is full says (the booking card, its switch, the phone's bar, a search card), with Enquire
+export const ALL_FULL = "All dates are full";
+/** A date with places left (a full one shows "Full" in the dates pop-up and sets no price, next date or default). */
+export const isOpen = (s) => !s.full;
+/** Every date of `mode` is full (it has dates, none with places left). */
+export const allFull = (course, mode) => {
+  const list = course.sessions.filter((s) => s.mode === mode);
+  return list.length > 0 && !list.some(isOpen);
+};
 /** Whether the course has anything to book in `mode` (a date, or the self-paced price); team training is a quote, always there. */
 export const hasDates = (course, mode) => mode === "inhouse" || course.sessions.some((s) => s.mode === mode);
 // A search card's learning options in the course page's order: the ones it can be booked on (a date's price, or the self-paced
@@ -36,14 +45,22 @@ export const cardWays = (course) => {
   const rank = (m) => (priced.has(m) ? 0 : 100) + (m === course.primary ? 0 : 10) + LEARNING_OPTIONS.indexOf(m);
   return [...(course.methods || [])].sort((a, b) => rank(a) - rank(b)).map((m) => ({ method: m, dated: priced.has(m) }));
 };
-export const firstSession = (course, mode) => course.sessions.filter((s) => s.mode === mode).reduce((best, s) => (!best || s.price < best.price ? s : best), null);
+export const firstSession = (course, mode) => {
+  const list = course.sessions.filter((s) => s.mode === mode);
+  const open = list.filter(isOpen);
+  return (open.length ? open : list).reduce((best, s) => (!best || s.price < best.price ? s : best), null);
+};
 // The study method of the course's cheapest date: a search card says "From" that price, so its date pop-up opens there.
-export const cheapestMode = (course) => course.sessions.reduce((best, s) => (!best || s.price < best.price ? s : best), null)?.mode;
+export const cheapestMode = (course) => {
+  const open = course.sessions.filter(isOpen);
+  return (open.length ? open : course.sessions).reduce((best, s) => (!best || s.price < best.price ? s : best), null)?.mode;
+};
 export function defaultMode(course) {
   const dated = bookableModes(course);
   if (dated.includes(course.primaryMode)) return course.primaryMode;
   if (dated.includes(course.popularMode)) return course.popularMode;
-  const cheapest = (m) => Math.min(...course.sessions.filter((s) => s.mode === m).map((s) => s.price));
+  // an option with open dates before one whose every date is full
+  const cheapest = (m) => Math.min(...course.sessions.filter((s) => s.mode === m && isOpen(s)).map((s) => s.price));
   return [...dated].sort((a, b) => cheapest(a) - cheapest(b))[0];
 }
 

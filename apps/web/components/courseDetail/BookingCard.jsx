@@ -9,7 +9,7 @@ import { toItem, trackEvent } from "@/lib/analytics";
 import { SAVED_HREF, useWishlist } from "@/lib/wishlist";
 import { formatPrice, formatWeekdayDate, savePercent } from "@/lib/format";
 import { Check, Icon } from "./Icon";
-import { NO_DATES, hasDates, modeLabel } from "@/lib/courseModes";
+import { ALL_FULL, NO_DATES, allFull, hasDates, isOpen, modeLabel } from "@/lib/courseModes";
 
 
 // The heart has no icon-font glyph, so it stays a line SVG (the same one as the listing card).
@@ -90,7 +90,7 @@ function NoDatesCard({ course }) {
 }
 
 export default function BookingCard() {
-  const { course, modes, mode, isInHouse, undated, setMode, session, status, cardButtonRef, barOn, flash, price, wasPrice, fromPrice, bookNow, summaryFor } = useBooking();
+  const { course, modes, mode, isInHouse, undated, full, setMode, session, status, cardButtonRef, barOn, flash, price, wasPrice, fromPrice, bookNow, summaryFor } = useBooking();
   const [desktop, setDesktop] = useState(false);
   const [flashing, setFlashing] = useState(false);
 
@@ -117,11 +117,11 @@ export default function BookingCard() {
   const trust = trustItems(course);
   const onDemand = mode === "ondemand";
   // a dated study method: the summary of its dates (the card never shows one date as chosen)
-  const sum = !isInHouse && !onDemand && !undated ? summaryFor(mode) : null;
+  const sum = !isInHouse && !onDemand && !undated && !full ? summaryFor(mode) : null;
   const shown = sum ? { price: sum.price, was: sum.wasPrice, from: sum.from } : { price, was: wasPrice, from: fromPrice };
   const save = isInHouse ? 0 : savePercent(shown.price, shown.was);
   const towns = sum ? (sum.towns.length > 3 ? `${sum.towns.slice(0, 3).join(", ")} +${sum.towns.length - 3} more` : sum.towns.join(", ")) : "";
-  const fromFor = (m) => Math.min(...course.sessions.filter((s) => s.mode === m).map((s) => s.price));
+  const fromFor = (m) => Math.min(...course.sessions.filter((s) => s.mode === m && isOpen(s)).map((s) => s.price));
   const others = modes.filter((m) => m !== mode);
   // a self-paced course in Skill Saver on some offers only: say when this one is
   const saverDate = course.skillSaver === "some" && session?.skillSaver;
@@ -148,8 +148,8 @@ export default function BookingCard() {
 
           {isInHouse ? (
             <p className="rt-bs__quote">{QUOTE_TEXT}</p>
-          ) : undated ? (
-            <p className="rt-bs__quote">{NO_DATES}</p>
+          ) : undated || full ? (
+            <p className="rt-bs__quote">{undated ? NO_DATES : ALL_FULL}</p>
           ) : (
             <div className="rt-bs__price">
               {/* the lowest price ("From" when dates or packages differ); Book now asks the rest */}
@@ -159,7 +159,7 @@ export default function BookingCard() {
             </div>
           )}
 
-          {!undated && <ul className="rt-bs__info">
+          {!undated && !full && <ul className="rt-bs__info">
             {isInHouse ? (
               <>
                 <li><Icon name="friend" /><span>{IN_HOUSE_NOTE}</span></li>
@@ -184,7 +184,7 @@ export default function BookingCard() {
 
           {isInHouse ? (
             <Link ref={cardButtonRef} href={quoteHref(course)} className="button -md -purple-1 text-white rt-btn-block">{TEAM.cta}</Link>
-          ) : undated ? (
+          ) : undated || full ? (
             <Link ref={cardButtonRef} href={enquireHref()} className="button -md -purple-1 text-white rt-btn-block">Enquire</Link>
           ) : (
             <button
@@ -201,7 +201,7 @@ export default function BookingCard() {
             </button>
           )}
 
-          {trust.length > 0 && !isInHouse && !undated && (
+          {trust.length > 0 && !isInHouse && !undated && !full && (
             <Fold hidden={compact} className="rt-bk__fold--trust">
               <ul className="rt-bs__trust">
                 {trust.map((t) => (
@@ -218,7 +218,7 @@ export default function BookingCard() {
             <span className="rt-bs__radio" aria-hidden="true" />
             <span className="rt-br__text">
               <span className="rt-br__name">{modeLabel(m)}</span>
-              <strong className="rt-br__from">{m === "inhouse" ? QUOTE_TEXT : hasDates(course, m) ? `From ${formatPrice(fromFor(m))}` : NO_DATES}</strong>
+              <strong className="rt-br__from">{m === "inhouse" ? QUOTE_TEXT : !hasDates(course, m) ? NO_DATES : allFull(course, m) ? ALL_FULL : `From ${formatPrice(fromFor(m))}`}</strong>
             </span>
           </label>
         ))}

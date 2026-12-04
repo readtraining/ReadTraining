@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useContextElement } from "@/context/Context";
 import Toast from "@/components/courses/Toast";
 import { toItem, trackEvent } from "@/lib/analytics";
-import { defaultMode as defaultModeOf, firstSession, hasDates, offeredModes } from "@/lib/courseModes";
+import { allFull, defaultMode as defaultModeOf, firstSession, hasDates, isOpen, offeredModes } from "@/lib/courseModes";
 import { contactHref } from "@/lib/forms";
 import { formatShortDate } from "@/lib/format";
 import { firstAidFor, lineFor } from "@/lib/basket";
@@ -60,6 +60,8 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   const isInHouse = mode === "inhouse";
   // the chosen option has no dates yet: nothing to book there, only Enquire
   const undated = Boolean(mode) && !hasDates(course, mode);
+  // every date of the chosen option is full: it says so, with Enquire (as an option with no dates)
+  const full = Boolean(mode) && mode !== "inhouse" && allFull(course, mode);
   // the date last chosen, kept while another option is looked at, so switching back restores it
   const chosen = course.sessions.find((s) => s.id === sessionId);
   const session = undated ? null : chosen || (mode ? firstOf(mode) : null) || course.sessions[0] || null;
@@ -180,7 +182,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   const book = useCallback(
     (sessionId, quantity = 1, pkgKey = null, firstAid = null) => {
       const target = sessionId ? course.sessions.find((s) => s.id === sessionId) : session;
-      if (status === "loading" || !target || isInHouse) return;
+      if (status === "loading" || !target || isInHouse || !isOpen(target)) return; // a full date is never added
       const pkg = target.packages?.find((p) => p.key === pkgKey) ?? null;
       // the package, then the first aid requirement, before the basket
       if ((target.packages && !pkg) || (needsAid(target) && !firstAid && !pkg?.firstAid)) return setPkgFor({ open: true, id: target.id, qty: quantity });
@@ -213,7 +215,8 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   // next date, and the lowest price (with that date's was-price); "From" when there is more than one price or packages.
   const summaryFor = useCallback(
     (m) => {
-      const list = course.sessions.filter((s) => s.mode === m);
+      // the dates that can still be booked: a full one sets no price, next date or count
+      const list = course.sessions.filter((s) => s.mode === m && isOpen(s));
       if (!list.length) return null;
       const cheapest = list.reduce((a, b) => (b.price < a.price ? b : a));
       const next = list.reduce((a, b) => (b.date < a.date ? b : a));
@@ -257,7 +260,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   }, [course]);
 
   const value = {
-    course, modes, mode, isInHouse, undated, setMode, city, setCity, session, selectSession,
+    course, modes, mode, isInHouse, undated, full, setMode, city, setCity, session, selectSession,
     status, inBasket, addToBasket, book, notify, cardButtonRef, barOn, setBarOn, flash, defaultMode, datesOpen, openDates, closeDates,
     price, wasPrice, fromPrice, bookNow, summaryFor,
   };
