@@ -26,7 +26,8 @@ export const couponInput = (typed) => {
 
 /**
  * The order summary's figures from the server's quote (API checkout.quote), in pounds as the summary shows them; null before the
- * first answer. `saving` is what the dates' and packages' own offers take off (their was-prices); `saver` the Skill Saver line;
+ * first answer. `saved` is everything the learner saves: the dates' and packages' own offers (their was-prices, already inside the
+ * subtotal), the Skill Saver discount and the coupon's, shown once under the total ("You save £x"); `saver` the Skill Saver line;
  * `coupon` the code, what it takes off, and why it takes nothing (`problem`, and its `kind`: lib/useQuote.js); `vatPaid` the VAT inside what the learner pays (shown only
  * above 0); `signIn` a signed-out visitor's note, with what signing in alone gives (Level 1's discount).
  */
@@ -34,11 +35,12 @@ export function summaryOf(quote) {
   if (!quote) return null;
   const pounds = (pence) => pence / 100;
   const bought = quote.lines.filter((l) => !l.problem && l.totalPence !== null);
-  const saving = bought.reduce((sum, l) => sum + (l.wasPence && l.wasPence > l.unitPence ? (l.wasPence - l.unitPence) * l.quantity : 0), 0);
+  const offers = bought.reduce((sum, l) => sum + (l.wasPence && l.wasPence > l.unitPence ? (l.wasPence - l.unitPence) * l.quantity : 0), 0);
+  const saved = offers + (quote.saver?.discountPence ?? 0) + (quote.coupon?.discountPence ?? 0);
   return {
     delegates: bought.reduce((sum, l) => sum + l.quantity, 0),
     subtotal: pounds(quote.subtotalPence),
-    saving: pounds(saving),
+    saved: pounds(saved),
     saver: quote.saver ? { level: quote.saver.level, percent: quote.saver.percent, amount: pounds(quote.saver.discountPence) } : null,
     coupon: quote.coupon ? { code: quote.coupon.code, amount: pounds(quote.coupon.discountPence), problem: quote.coupon.problem, kind: quote.coupon.kind } : null,
     total: pounds(quote.totalPence),

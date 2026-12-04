@@ -3912,6 +3912,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__total { display: flex; align-items: baseline; justify-content: space-between; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-light-5); }
 .rt-bk__total span { font-size: 16px; font-weight: 600; color: var(--color-dark-1); }
 .rt-bk__total strong { font-size: 28px; line-height: 1.2; font-weight: 700; color: var(--color-dark-1); }
+/* "You save £x" under the total: every saving together (offers, Skill Saver, coupon), never a line taken off */
+.rt-bk__saved { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0 0; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--color-success); }
 .rt-bk__allinc { margin: 2px 0 16px; font-size: 13px; color: var(--color-light-1); }
 .rt-bk__go { display: flex; width: 100%; align-items: center; justify-content: center; }
 .rt-bk__go:disabled { opacity: 0.5; cursor: not-allowed; }

@@ -66,13 +66,13 @@ export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse 
             <div><dt>Subtotal</dt><dd>{formatPrice(sums.subtotal)}</dd></div>
             {sums.saver && <SaverLine saver={sums.saver} />}
             {coupon && <div className="-promo"><dt>{coupon.code}{coupon.problem && <span className="rt-bk__promowhy">{coupon.problem}</span>}</dt><dd>{coupon.amount > 0 ? `−${formatPrice(coupon.amount)}` : "£0.00"}</dd></div>}
-            {sums.saving > 0 && <div className="-save"><dt>You are saving</dt><dd>{formatPrice(sums.saving)}</dd></div>}
             {walletUse > 0 && <div className="-promo"><dt>Wallet credit</dt><dd>−{formatPrice(walletUse)}</dd></div>}
           </dl>
           <div className="rt-bk__total">
             <span>{walletUse > 0 ? "To pay" : "Total"}</span>
             <strong>{formatPrice(due)}</strong>
           </div>
+          {sums.saved > 0 && <p className="rt-bk__saved"><span>{basketCopy.quote.saved}</span><strong>{formatPrice(sums.saved)}</strong></p>}
           <p className="rt-bk__allinc">{sums.vatPaid > 0 ? basketCopy.quote.vat.replace("{v}", formatPrice(sums.vatPaid)) : ""}All-inclusive prices. No booking fee.</p>
         </>
       )}

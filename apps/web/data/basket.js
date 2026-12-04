@@ -62,6 +62,8 @@ export const basket = {
     working: "Working out your total…",
     // a ticked line with a date the server doesn't recognise (an old saved line): choose its date again
     notPriced: "Choose the date again: {title}",
+    // under the total: the offers (was-prices), Skill Saver and the coupon together, so it never reads as one more thing taken off
+    saved: "You save",
     // more than 50 courses ticked: the rest can be booked in another booking
     tooMany: "Book up to 50 courses at a time. Untick some to book this one: {title}",
     failed: "We couldn’t work out your total.",

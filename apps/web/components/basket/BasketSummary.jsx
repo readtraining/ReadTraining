@@ -24,7 +24,7 @@ export const SaverLine = ({ saver }) => (
 // (not valid, expired, too many tries) is refused at the box with the server's words, the code left there to correct; a real one
 // that takes nothing off this basket (not for these courses, or Skill Saver saves more) stays applied with its reason.
 const REFUSED = ["invalid", "expired", "limit"];
-const NONE = { delegates: 0, subtotal: 0, saving: 0, saver: null, coupon: null, total: 0, vatPaid: 0, signIn: null };
+const NONE = { delegates: 0, subtotal: 0, saved: 0, saver: null, coupon: null, total: 0, vatPaid: 0, signIn: null };
 export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
   const s = sums ?? NONE;
   // Proceed waits for the server's total too (said once, above, while it is being worked out or couldn't be)
@@ -77,7 +77,6 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
           {answer && !refused && (
             <div className="-promo"><dt>{answer.code}<button type="button" onClick={() => onPromo(null)}>Remove<span className="rt-sr"> promo code</span></button>{answer.problem && <span className="rt-bk__promowhy">{answer.problem}</span>}</dt><dd>{answer.amount > 0 ? `−${formatPrice(answer.amount)}` : "£0.00"}</dd></div>
           )}
-          {s.saving > 0 && <div className="-save"><dt>You are saving</dt><dd>{formatPrice(s.saving)}</dd></div>}
         </dl>
       )}
       {s.signIn && (
@@ -110,6 +109,7 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
             <span>Total</span>
             <strong>{formatPrice(s.total)}</strong>
           </div>
+          {s.saved > 0 && <p className="rt-bk__saved"><span>{copy.quote.saved}</span><strong>{formatPrice(s.saved)}</strong></p>}
           <p className="rt-bk__allinc">{s.vatPaid > 0 ? copy.quote.vat.replace("{v}", formatPrice(s.vatPaid)) : ""}All-inclusive prices. No booking fee.</p>
         </>
       )}
