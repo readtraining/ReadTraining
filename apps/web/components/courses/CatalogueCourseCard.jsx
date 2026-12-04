@@ -1,5 +1,4 @@
 import React, { Fragment, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { useContextElement } from "@/context/Context";
@@ -10,9 +9,9 @@ import { bookableModes, cheapestMode, firstSession } from "@/lib/courses";
 import { cardWays, offeredModes } from "@/lib/courseModes";
 import { MODE_METHOD } from "@/lib/courseModes";
 import { lineFor } from "@/lib/basket";
-import { BASKET_HREF } from "@/lib/routes";
 import { DatesPicker } from "@/components/courseDetail/DatesDialog";
 import PackageDialog from "@/components/courseDetail/PackageChooser";
+import AddedPanel from "@/components/basket/AddedPanel";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
 import { api } from "@/lib/trpc/react";
 import { toCourseDetail } from "@/lib/catalogueData";
@@ -48,7 +47,7 @@ export default function CatalogueCourseCard({ course, index = 0, onNotify, dista
 
   // ---- Add to basket (list says the same): a course always goes in with a date. The button opens the date pop-up on the study method of the
   // card's "From" price (its cheapest date where the visitor is looking, `priceMethod`), every date there has its own "Book now",
-  // and booking goes straight to the basket. A course that runs only on demand has no date to choose and goes straight in.
+  // and booking shows the "Added to your basket" panel (AddedPanel). A course that runs only on demand has no date to choose and goes straight in.
   // States: idle > loading (fetching the dates, or booking), with a "Try again" error state. The button stays "Add to
   // basket" when the course is already in the basket: the visitor can book it again on another date, place or provider.
   const [status, setStatus] = useState("idle");
@@ -57,16 +56,22 @@ export default function CatalogueCourseCard({ course, index = 0, onNotify, dista
   const timers = useRef([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
-  const router = useRouter();
+  const [added, setAdded] = useState(null); // what the last booking put in the basket, for the panel
   // `pkgKey`: the package chosen for a date sold in packages, `firstAid`: the first aid answer (the dates pop-up asks both; a
   // self-paced course's packages are asked below)
   const add = (detail, session, quantity = 1, pkgKey = null, firstAid = null) => {
     setStatus("loading");
     try {
       const line = { ...lineFor(detail, session, pkgKey), quantity, ...(firstAid && firstAid !== "bundle" ? { firstAid } : {}) };
-      addCourseToCart(detail.id, line);
+      const result = addCourseToCart(detail.id, line);
       trackEvent("add_to_cart", { currency: "GBP", value: line.price * quantity, items: [{ ...toItem(course, index), item_variant: pkgKey ? `${session.id}:${pkgKey}` : session.id, price: line.price, quantity }] });
-      router.push(BASKET_HREF);
+      setStatus("idle");
+      // the dates or packages pop-up closes first, then the panel opens (never one pop-up over another; focus comes back to
+      // Add to basket when it closes)
+      const popup = datesOpen || pkg.open;
+      setDatesOpen(false);
+      setPkg((x) => ({ ...x, open: false }));
+      later(() => setAdded(result), popup ? 300 : 0);
     } catch {
       setStatus("error");
       onNotify?.({ message: "We could not add that course. Please try again." });
@@ -226,7 +231,8 @@ export default function CatalogueCourseCard({ course, index = 0, onNotify, dista
         onBook={bookDate}
       />
       <PackageDialog open={pkg.open} onClose={() => setPkg((x) => ({ ...x, open: false }))} course={pkg.detail} session={pkg.session}
-        onDone={(key) => { setPkg((x) => ({ ...x, open: false })); add(pkg.detail, pkg.session, 1, key); }} />
+        onDone={(key) => add(pkg.detail, pkg.session, 1, key)} />
+      <AddedPanel added={added} onClose={() => setAdded(null)} />
     </article>
   );
 }

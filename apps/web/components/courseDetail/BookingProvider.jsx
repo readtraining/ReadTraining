@@ -10,9 +10,12 @@ import { contactHref } from "@/lib/forms";
 import { formatShortDate } from "@/lib/format";
 import { firstAidFor, lineFor } from "@/lib/basket";
 import { TEAM } from "@/lib/teamTraining";
-import { BASKET_HREF, QUOTE_HREF } from "@/lib/routes";
-import { useRouter } from "next/navigation";
+import { QUOTE_HREF } from "@/lib/routes";
 import PackageDialog from "./PackageChooser";
+import AddedPanel from "@/components/basket/AddedPanel";
+
+// how long a booking pop-up takes to fade out (PopShell), before the "Added to your basket" panel opens
+const POPUP_FADE = 300;
 
 const BookingContext = createContext(null);
 export const useBooking = () => useContext(BookingContext);
@@ -164,10 +167,10 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   }, []);
 
   // ---- Book now: one shared flow for the date pop-up, the card and the mobile bar. It puts the date in the basket (never twice:
-  // the basket merges the same date and package) and goes straight to the basket. A date sold in
+  // the basket merges the same date and package) and shows the "Added to your basket" panel (AddedPanel). A date sold in
   // packages asks which one first: the dates pop-up has its own step for it; the card and the bar open the packages here ----
-  const router = useRouter();
   const [status, setStatus] = useState("idle"); // idle | loading | error
+  const [added, setAdded] = useState(null); // what the last Book now put in the basket, for the panel
   const [pkgFor, setPkgFor] = useState({ open: false, id: null, qty: 1 }); // the steps pop-up (its date stays set while closing)
   const needsAid = useCallback((s) => firstAidFor({ mode: s.mode, subject: course.subject, sub: course.sub, topic: course.topic }), [course]);
   const timers = useRef([]);
@@ -186,16 +189,21 @@ export default function BookingProvider({ course, initialMode, initialSession, c
       setStatus("loading");
       try {
         const line = { ...lineFor(course, target, pkg?.key), quantity, ...(firstAid && firstAid !== "bundle" ? { firstAid } : {}) };
-        addCourseToCart(course.id, line);
+        const result = addCourseToCart(course.id, line);
         trackEvent("add_to_cart", { currency: "GBP", value: line.price * quantity, items: [{ ...toItem(course), item_variant: pkg ? `${target.id}:${pkg.key}` : target.id, price: line.price, quantity }] });
-        router.push(BASKET_HREF);
+        setStatus("idle");
+        // the dates or packages pop-up closes first, then the panel opens (never one pop-up over another), so focus comes back to
+        // the button that started the booking when it closes
+        const popup = datesOpen || pkgFor.open;
+        if (datesOpen) closeDates();
+        later(() => setAdded(result), popup ? POPUP_FADE : 0);
       } catch {
         setStatus("error");
         notify("We could not add that course. Please try again.");
         later(() => setStatus("idle"), 1500);
       }
     },
-    [status, session, isInHouse, addCourseToCart, course, notify, router, needsAid],
+    [status, session, isInHouse, addCourseToCart, course, notify, needsAid, datesOpen, pkgFor.open, closeDates],
   );
   const addToBasket = useCallback(() => book(), [book]);
   // Book now, wherever it is on the page (hero, card, mobile bar): nothing is chosen for the learner. A course with
@@ -259,6 +267,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
       {children}
       <PackageDialog open={pkgFor.open} onClose={closePackages} course={course} session={pkgSession} quantity={pkgFor.qty} needsAid={pkgSession ? needsAid(pkgSession) : false}
         onDone={(key, aid) => { closePackages(); book(pkgFor.id, pkgFor.qty, key, aid); }} />
+      <AddedPanel added={added} onClose={() => setAdded(null)} />
       <Toast toast={toast} onDone={() => setToast(null)} duration={2600} />
     </BookingContext.Provider>
   );

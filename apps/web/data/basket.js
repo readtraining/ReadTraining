@@ -24,6 +24,8 @@ export const basket = {
   // the bin asks first (the brief: "Remove asks for confirmation"); the line under the title says which booking it is, as the same
   // course can be in the basket on two dates
   removeAsk: { title: "Remove {title} from your basket?", confirm: "Remove", done: "{title} removed from your basket." },
+  // the panel after Book now (components/basket/AddedPanel.jsx); a date already in the basket gets the new delegates on its line
+  added: { title: "Added to your basket", already: "Already in your basket", mergedNote: "It now has {n} delegate{s}.", count: "Your basket: {n} course{s}", go: "Go to basket", more: "Continue shopping" },
   changeDate: "Change date",
   dateChanged: "Date changed to {date}, {place}.",
   // the tick boxes: pay for the ticked courses, keep the rest in the basket (as Amazon's basket does)

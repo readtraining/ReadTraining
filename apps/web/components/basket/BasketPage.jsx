@@ -2,13 +2,12 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MERGED_KEY, useContextElement } from "@/context/Context";
+import { useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { basketIssues, bookingSteps, bundleOf, lineName, choosePackage, hasDate, isSelected, lineFor, lineKey, lineParts, maxDelegates, mergeLines, modeLabel, needsFirstAid, needsPackage } from "@/lib/basket";
+import { basketIssues, bookingOf, bookingSteps, choosePackage, isSelected, lineFor, lineKey, lineName, maxDelegates, mergeLines, needsFirstAid } from "@/lib/basket";
 import { quoteLineOf, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { bookableModes, defaultMode, formatShortDate } from "@/lib/courses";
-import { formatDateRange } from "@/lib/format";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
 import { DatesPicker } from "@/components/courseDetail/DatesDialog";
 import PackageDialog from "@/components/courseDetail/PackageChooser";
@@ -22,19 +21,6 @@ import { useHeaderOffset } from "@/components/testPrep/subject/useHeaderOffset";
 import { EmptyState } from "@/components/states/States";
 
 const PROMO_KEY = "rt-promo";
-
-// which booking a line is, for the remove question: its date, where, the delegates and the package ("Sun 10 Jan 2027 · London ·
-// 2 delegates · Course only"), as the line shows them
-const bookingOf = (item) => {
-  const quantity = lineParts(item).quantity;
-  const bundle = !needsPackage(item) && bundleOf(item);
-  return [
-    hasDate(item) && (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)),
-    hasDate(item) && item.mode !== "ondemand" && (item.city || item.venue || modeLabel(item.mode)),
-    `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`,
-    bundle?.name,
-  ].filter(Boolean).join(" · ");
-};
 
 // The course basket: the title and the booking steps, then the lines (one per course and date) beside a sticky order summary, then
 // a few more courses. Everything is kept in the shared basket (context, saved in this browser): changing the delegates, the package
@@ -54,7 +40,6 @@ export default function BasketPage({ recommended }) {
   const [dates, setDates] = useState(null); // { key, detail, mode, selectedId } while the date pop-up is in use
   const [datesOpen, setDatesOpen] = useState(false);
   const [announce, setAnnounce] = useState("");
-  const [merged, setMerged] = useState(null); // { key, title, quantity, seen }: a date booked again joined its line (context/Context.js)
   const allRef = useRef(null);
   useHeaderOffset();
 
@@ -62,12 +47,6 @@ export default function BasketPage({ recommended }) {
   useEffect(() => {
     try {
       setPromo(window.sessionStorage.getItem(PROMO_KEY) || null);
-      const note = window.sessionStorage.getItem(MERGED_KEY);
-      if (note) {
-        window.sessionStorage.removeItem(MERGED_KEY);
-        const n = JSON.parse(note);
-        if (n?.key) setMerged(n);
-      }
     } catch {}
     setReady(true);
   }, []);
@@ -124,17 +103,6 @@ export default function BasketPage({ recommended }) {
     setAnnounce(copy.removeAsk.done.replace("{title}", removing.title));
   };
 
-  // the "already in your basket" notice is about one line as it was then: it goes once that line is removed, its delegates change
-  // or its date or package changes (its key), and never comes back (`seen`: the line was found, so a basket still loading doesn't clear it)
-  const mergedLine = merged && cartCourses.find((i) => lineKey(i) === merged.key);
-  const mergedNow = Boolean(mergedLine && Number(mergedLine.quantity) === merged.quantity);
-  useEffect(() => {
-    if (!merged) return;
-    if (mergedNow) {
-      if (!merged.seen) setMerged((m) => m && { ...m, seen: true });
-    } else if (merged.seen) setMerged(null);
-  }, [merged, mergedNow]);
-
   const chosen = cartCourses.filter(isSelected);
   // every figure is the server's (API checkout.quote): the ticked lines, the code applied and, signed in, the learner's Skill Saver
   const priced = useQuote(cartCourses, promo, { unticked: true });
@@ -176,13 +144,6 @@ export default function BasketPage({ recommended }) {
 
       <section className="rt-bk layout-pt-md layout-pb-lg" aria-label="Your courses">
         <div className="container">
-          {mergedNow && (
-            <div className="rt-bk__undo" role="status">
-              <span><b>{merged.title}</b> on that date was already in your basket, so it now has {merged.quantity} {merged.quantity === 1 ? "delegate" : "delegates"}.</span>
-              <button type="button" onClick={() => setMerged(null)}>OK</button>
-            </div>
-          )}
-
           {empty && (
             <EmptyState large icon="icon-basket" headingLevel={2} title={copy.empty.title} text={copy.empty.text} action={{ href: copy.empty.cta.href, label: copy.empty.cta.label }} />
           )}

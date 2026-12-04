@@ -2,6 +2,7 @@ import { basket as copy } from "@/data/basket";
 import { TOPICS, courseSearch } from "@/data/courseTopics";
 import { matchesPick } from "@/lib/catalogueData";
 import { formatDateRange } from "@/lib/format";
+import { modeLabel } from "@/lib/courseModes";
 
 // The basket's rules and sums, in one place: the basket page, the checkout and the header all read these. A line is a course
 // on one date (`sessionId`); `quantity` is its delegates; `selected` false leaves it out of this booking. Every way in adds a date;
@@ -57,7 +58,7 @@ export function mergeLines(list) {
   }
   return out;
 }
-export { modeLabel } from "@/lib/courseModes";
+export { modeLabel };
 export const hasDate = (item) => Boolean(item.sessionId && item.date);
 
 const basePrice = (item) => Number(item.price ?? item.discountedPrice) || 0;
@@ -127,6 +128,19 @@ export function lineIssues(item) {
 }
 
 // Everything that stops the basket going to payment, one sentence each, naming the course.
+// which booking a line is: its date, where, the delegates and the package ("Sun, 10 Jan 2027 · London · 2 delegates · Course only"),
+// as the line shows them (the remove question, the "Added to your basket" panel)
+export const bookingOf = (item) => {
+  const quantity = lineParts(item).quantity;
+  const bundle = !needsPackage(item) && bundleOf(item);
+  return [
+    hasDate(item) && (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)),
+    hasDate(item) && item.mode !== "ondemand" && (item.city || item.venue || modeLabel(item.mode)),
+    `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`,
+    bundle?.name,
+  ].filter(Boolean).join(" · ");
+};
+
 // a line's name in the list of things to finish: its title, with its date when the same course is in the list more than once, so two
 // dates of one course never read the same ("No places left: Door Supervisor on Wed, 10 Feb 2027")
 export const lineName = (item, items) =>

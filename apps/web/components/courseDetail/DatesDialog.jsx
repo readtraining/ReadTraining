@@ -51,7 +51,7 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
   // sold in packages: the price is the cheapest package's, so it reads "From"
   const from = s.packages ? "From " : "";
   const meta = [s.days ? `${s.days} ${s.days === 1 ? "day" : "days"}` : "", s.mode === "ondemand" ? "Online" : s.time, !classroom && s.mode === "online" ? "Live online" : ""].filter(Boolean).join(" · ");
-  // the date with its own "Book now" (course page and course cards): the button books it and goes to the basket
+  // the date with its own "Book now" (course page and course cards): the button books it (then the "Added to your basket" panel, AddedPanel)
   if (onBook) {
     return (
       <li>
@@ -403,7 +403,7 @@ export function DatesPicker({ open: datesOpen, onClose: closeDates, course, mode
 }
 
 // The course page's pop-up for Classroom and Live online, on the page's booking state: every date has its own "Book now", which
-// books it and goes to the basket.
+// books it, then the "Added to your basket" panel shows (components/basket/AddedPanel.jsx).
 // When the course runs both, the pop-up's own tabs switch between their dates; the page follows only once a date is chosen.
 export default function DatesDialog() {
   const { course, modes, mode, session, selectSession, datesOpen, closeDates, book } = useBooking();

@@ -4008,8 +4008,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
   .rt-bk-page main { padding-bottom: 76px; }
 }
 /* put back a removed line, empty basket, more courses */
-.rt-bk__undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: var(--color-purple-3); font-size: 14px; color: var(--color-dark-1); }
-.rt-bk__undo button { padding: 4px 0; border: 0; background: none; font-weight: 700; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
 .rt-bk__more { background: var(--color-light-4); }
 .rt-bk__moreh { margin: 18px 0 0; font-size: var(--rt-page-h2-size); line-height: 1.25; font-weight: 700; color: var(--color-dark-1); }
 /* ---------- CUSTOMER ACCOUNT (/account): the basket's page head, then the account menu beside the content; cards as the basket
@@ -7369,6 +7367,17 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* a confirmation is a bottom sheet on phones, so the page above it stays in view: dim it, as on a computer (the booking pop-ups fill the
    phone screen, so .rt-dd drops the dim there) */
 @media (max-width: 575px) { .rt-dd.rt-pws-set__confirm.is-in { background: color-mix(in srgb, var(--color-dark-1) 40%, transparent); } }
+
+/* "Added to your basket" (components/basket/AddedPanel.jsx): the confirmation frame, a green tick in the title, then what went in */
+.rt-added .rt-dd__title { display: flex; align-items: center; gap: 10px; }
+.rt-added__tick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rt-c-success-soft); color: var(--rt-c-success); font-size: 12px; }
+.rt-added__item { display: flex; align-items: flex-start; gap: 14px; }
+.rt-added__img { flex: none; width: 96px; height: 64px; border-radius: var(--rt-radius-sm); object-fit: cover; background: var(--cd-surface-alt, var(--rt-c-brand-soft)); }
+.rt-added__text { min-width: 0; }
+.rt-added__title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 700; color: var(--cd-text); overflow-wrap: anywhere; }
+.rt-added__facts { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
+.rt-added__count { margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
+@media (max-width: 575px) { .rt-added .rt-pws-set__actions > * { flex: 1 1 100%; } }
 
 /* ---------- provider workspace: price package editor (PackageEditor) and the packages list ---------- */
 .rt-pws-pkg__sheet .rt-dd__panel { width: 1040px; }
