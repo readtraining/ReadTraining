@@ -20,13 +20,16 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import { EmptyState } from "@/components/states/States";
 import FormGate from "@/components/forms/FormGate";
 import { useMe } from "@/lib/useMe";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { AUTH_ROUTES, CHECKOUT_HREF } from "@/lib/routes";
 
 const FORM_ID = "rt-ck-form";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // no card fields: the card is typed into Stripe's own secure fields (CardPayment), never into this form. The billing address is the
 // brief's street, town and postcode (one street line, as Account settings and the order keep it)
-const EMPTY = { type: "individual", firstName: "", lastName: "", email: "", phone: "", company: "", po: "", line1: "", city: "", postcode: "" };
+// `company` is the brief's "I am booking for a company" tick box: only then are the company's name, the booker's role and its size
+// asked for and sent (plan B3)
+const EMPTY = { company: false, companyName: "", companyRole: "", companySize: "", firstName: "", lastName: "", email: "", phone: "", line1: "", city: "", postcode: "" };
 // what a signed-in learner's account gives the form (API me.get): their name, email, phone and address
 const fromAccount = (me) => ({ firstName: me.profile?.firstName || "", lastName: me.profile?.lastName || "", phone: me.profile?.phone || "", line1: me.profile?.street || "", city: me.profile?.city || "", postcode: me.profile?.postcode || "" });
 const NO_DELEGATE = { firstName: "", lastName: "", email: "", me: false };
@@ -41,7 +44,11 @@ function validate(v, delegateList, delegates) {
   if (!v.email.trim()) e.email = "Enter your email address.";
   else if (!EMAIL_RE.test(v.email.trim())) e.email = "Enter an email address in the correct format, like name@example.com.";
   if (digits(v.phone).length < 10) e.phone = "Enter a phone number, like 07700 900 982.";
-  if (v.type === "business" && !v.company.trim()) e.company = "Enter your company name.";
+  if (v.company) {
+    if (!v.companyName.trim()) e.companyName = "Enter your company name.";
+    if (!v.companyRole.trim()) e.companyRole = "Enter your role at the company.";
+    if (!v.companySize) e.companySize = "Choose the company's size.";
+  }
   if (!v.line1.trim()) e.line1 = "Enter your street address.";
   if (!v.city.trim()) e.city = "Enter your town or city.";
   if (!v.postcode.trim()) e.postcode = "Enter your postcode.";
@@ -109,6 +116,9 @@ function CheckoutForm() {
     });
   }, [account]);
   const emailLocked = Boolean(account?.email);
+  // a signed-in learner with exactly one business account: ticking fills in its name (when the field is still empty)
+  const businesses = (account?.identities || []).filter((i) => i.kind === "business" && i.name && i.status !== "rejected");
+  const tickCompany = (on) => setValues((v) => ({ ...v, company: on, companyName: on && !v.companyName.trim() && businesses.length === 1 ? businesses[0].name : v.companyName }));
 
   const lines = useMemo(() => cartCourses.filter(isSelected), [cartCourses]);
   // every figure is the server's (API checkout.quote): the ticked lines, the code applied in the basket and, signed in, Skill Saver
@@ -161,14 +171,17 @@ function CheckoutForm() {
     });
     try {
       // no card details here, ever: they stay in Stripe's fields (the payment itself is made with M4-26)
-      const { reference } = await sendForm("checkout", { ...values, payment: { method, wallet: walletUse }, lines, delegates });
+      // the company's details only when the tick box is ticked (unticked, none is sent, whatever was typed)
+      const { company, companyName, companyRole, companySize, ...details } = values;
+      const business = company ? { company: { name: companyName.trim(), role: companyRole.trim(), size: companySize } } : {};
+      const { reference } = await sendForm("checkout", { ...details, ...business, payment: { method, wallet: walletUse }, lines, delegates });
       const walletUsed = spendWallet(walletUse, reference);
       const order = {
         paid: true,
         at: Date.now(),
         reference,
         email: values.email.trim(),
-        company: values.type === "business" ? values.company.trim() : "",
+        company: values.company ? values.companyName.trim() : "",
         method,
         walletUsed,
         skillSaver: sums.saver,
@@ -280,17 +293,6 @@ function CheckoutForm() {
                   {me.person === null && (
                     <p className="rt-ck__signin">{copy.details.signIn.before} <Link href={`${AUTH_ROUTES.login}?next=${encodeURIComponent(CHECKOUT_HREF)}`}>{copy.details.signIn.link}</Link> {copy.details.signIn.after}</p>
                   )}
-                  <fieldset className="rt-ck__fs">
-                    <legend className="rt-sr">Who is paying</legend>
-                    <div className="rt-bk__opts rt-ck__types">
-                      {copy.details.types.map((t) => (
-                        <label key={t.value} className={`rt-bk__opt${values.type === t.value ? " is-on" : ""}`}>
-                          <input type="radio" name="type" value={t.value} checked={values.type === t.value} onChange={set("type")} />
-                          <span><b>{t.label}</b><small>{t.note}</small></span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
                   <div className="rt-ck__fields">
                     <div className="rt-contact__pair">
                       {field("firstName", "First name", { type: "text", autoComplete: "given-name" })}
@@ -302,10 +304,21 @@ function CheckoutForm() {
                         : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false }, "We send your confirmation here.")}
                       {field("phone", "Phone number", { type: "tel", autoComplete: "tel" }, "In case we need to reach you about the course.")}
                     </div>
-                    {values.type === "business" && (
-                      <div className="rt-contact__pair">
-                        {field("company", "Company name", { type: "text", autoComplete: "organization" })}
-                        {field("po", "Purchase order number (optional)", { type: "text", autoComplete: "off" })}
+                    <label className="rt-bk__check rt-ck__company" htmlFor="ck-company">
+                      <input id="ck-company" type="checkbox" checked={values.company} onChange={(e) => tickCompany(e.target.checked)} aria-controls="ck-company-fields" aria-expanded={values.company} />
+                      <span>{copy.details.company.tick}</span>
+                    </label>
+                    {values.company && (
+                      <div className="rt-ck__fields rt-ck__companyfields" id="ck-company-fields">
+                        {field("companyName", copy.details.company.name, { type: "text", autoComplete: "organization", maxLength: 120 })}
+                        <div className="rt-contact__pair">
+                          {field("companyRole", copy.details.company.role, { type: "text", autoComplete: "organization-title", maxLength: 80 }, copy.details.company.roleHint)}
+                          <div className="rt-field">
+                            <label htmlFor="ck-companySize">{copy.details.company.size}</label>
+                            {errors.companySize && <p className="rt-q__err" id="ck-companySize-e"><span className="rt-sr">Error: </span>{errors.companySize}</p>}
+                            <FieldSelect id="ck-companySize" label={copy.details.company.size} placeholder={copy.details.company.sizePick} value={values.companySize} onChange={(v) => setValues((x) => ({ ...x, companySize: v }))} options={copy.details.company.sizes} invalid={Boolean(errors.companySize)} describedBy={errors.companySize ? "ck-companySize-e" : undefined} />
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>

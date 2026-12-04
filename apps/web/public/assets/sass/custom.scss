@@ -3950,11 +3950,14 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--color-purple-3); font-size: 14px; font-weight: 700; color: var(--color-purple-1); }
 .rt-ck__lead { margin: -8px 0 16px; font-size: 14px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__fs { margin: 0 0 18px; padding: 0; border: 0; }
-.rt-ck__types { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 768px) { .rt-ck__types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-ck__fields { display: grid; gap: 16px; }
 .rt-ck__short { max-width: 200px; }
 .rt-ck__country { margin: 0; font-size: 14px; color: var(--color-light-1); }
+/* M4-23: "I am booking for a company", then the company's fields in a soft panel under it */
+.rt-ck__company { margin-top: 4px; }
+.rt-ck__companyfields { padding: 16px; border-radius: 12px; background: var(--color-light-4); }
+/* white fields on the pale panel, as the delegates' panels have them, so each field stands out */
+.rt-ck__companyfields .rt-field input, .rt-ck__companyfields .rt-field-dd .rt-cat-dd__trigger { background: var(--rt-c-surface); }
 /* M4-22: signed out, a line offering to log in and fill the details; signed in, the account's email shown but not changed here */
 .rt-ck__signin { margin: -6px 0 16px; font-size: 14px; color: var(--color-light-1); }
 .rt-ck__signin a { font-weight: 600; color: var(--color-purple-1); text-decoration: underline; }

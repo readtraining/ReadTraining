@@ -13,10 +13,21 @@ export const checkout = {
 
   details: {
     title: "Your details",
-    types: [
-      { value: "individual", label: "I'm booking for myself or someone else", note: "For individuals paying for their own training." },
-      { value: "business", label: "I'm booking for a business", note: "Add your company so the invoice and receipt show it." },
-    ],
+    // the brief's tick box: only then the company's name, the booker's role and the company's size (plan B3)
+    company: {
+      tick: "I am booking for a company",
+      name: "Company name",
+      role: "Your role",
+      roleHint: "Your job title at the company, like Office manager.",
+      size: "Company size",
+      sizePick: "Choose a size",
+      sizes: [
+        { value: "1-9", label: "1 to 9 people" },
+        { value: "10-49", label: "10 to 49 people" },
+        { value: "50-249", label: "50 to 249 people" },
+        { value: "250+", label: "250 or more people" },
+      ],
+    },
     // signed out: the details can come from an account (back to the checkout after logging in, the basket kept)
     signIn: { before: "Have an account?", link: "Log in", after: "and we'll fill this in." },
     // signed in: the email is the account's own (the booking belongs to it)
