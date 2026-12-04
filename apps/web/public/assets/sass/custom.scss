@@ -3955,6 +3955,10 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__fields { display: grid; gap: 16px; }
 .rt-ck__short { max-width: 200px; }
 .rt-ck__country { margin: 0; font-size: 14px; color: var(--color-light-1); }
+/* M4-22: signed out, a line offering to log in and fill the details; signed in, the account's email shown but not changed here */
+.rt-ck__signin { margin: -6px 0 16px; font-size: 14px; color: var(--color-light-1); }
+.rt-ck__signin a { font-weight: 600; color: var(--color-purple-1); text-decoration: underline; }
+.rt-field input.rt-ck__locked { background: var(--color-light-3); color: var(--color-light-1); cursor: default; }
 .rt-ck__country strong { color: var(--color-dark-1); }
 /* who is attending: a block per course, a box per delegate */
 .rt-ck__course + .rt-ck__course { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--color-light-5); }

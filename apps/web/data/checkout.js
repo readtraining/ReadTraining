@@ -17,8 +17,12 @@ export const checkout = {
       { value: "individual", label: "I'm booking for myself or someone else", note: "For individuals paying for their own training." },
       { value: "business", label: "I'm booking for a business", note: "Add your company so the invoice and receipt show it." },
     ],
+    // signed out: the details can come from an account (back to the checkout after logging in, the basket kept)
+    signIn: { before: "Have an account?", link: "Log in", after: "and we'll fill this in." },
+    // signed in: the email is the account's own (the booking belongs to it)
+    accountEmail: "This is your account's email. You can change it in Account settings.",
   },
-  address: { title: "Billing address", country: "United Kingdom" },
+  address: { title: "Billing address", country: "United Kingdom", streetHint: "Include a flat or unit number, like Flat 2, 10 High Street." },
   delegates: {
     title: "Who is attending",
     text: "The training provider sends joining instructions to each delegate before the course.",

@@ -19,11 +19,16 @@ import { useQuote } from "@/lib/useQuote";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { EmptyState } from "@/components/states/States";
 import FormGate from "@/components/forms/FormGate";
+import { useMe } from "@/lib/useMe";
+import { AUTH_ROUTES, CHECKOUT_HREF } from "@/lib/routes";
 
 const FORM_ID = "rt-ck-form";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-// no card fields: the card is typed into Stripe's own secure fields (CardPayment), never into this form
-const EMPTY = { type: "individual", firstName: "", lastName: "", email: "", phone: "", company: "", po: "", line1: "", line2: "", city: "", postcode: "" };
+// no card fields: the card is typed into Stripe's own secure fields (CardPayment), never into this form. The billing address is the
+// brief's street, town and postcode (one street line, as Account settings and the order keep it)
+const EMPTY = { type: "individual", firstName: "", lastName: "", email: "", phone: "", company: "", po: "", line1: "", city: "", postcode: "" };
+// what a signed-in learner's account gives the form (API me.get): their name, email, phone and address
+const fromAccount = (me) => ({ firstName: me.profile?.firstName || "", lastName: me.profile?.lastName || "", phone: me.profile?.phone || "", line1: me.profile?.street || "", city: me.profile?.city || "", postcode: me.profile?.postcode || "" });
 const NO_DELEGATE = { firstName: "", lastName: "", email: "", me: false };
 const digits = (v) => v.replace(/\D/g, "");
 const when = (item) => (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate));
@@ -37,7 +42,7 @@ function validate(v, delegateList, delegates) {
   else if (!EMAIL_RE.test(v.email.trim())) e.email = "Enter an email address in the correct format, like name@example.com.";
   if (digits(v.phone).length < 10) e.phone = "Enter a phone number, like 07700 900 982.";
   if (v.type === "business" && !v.company.trim()) e.company = "Enter your company name.";
-  if (!v.line1.trim()) e.line1 = "Enter the first line of your address.";
+  if (!v.line1.trim()) e.line1 = "Enter your street address.";
   if (!v.city.trim()) e.city = "Enter your town or city.";
   if (!v.postcode.trim()) e.postcode = "Enter your postcode.";
   else if (!validPostcode(v.postcode)) e.postcode = "Enter a real postcode, like SW1A 1AA.";
@@ -86,6 +91,24 @@ function CheckoutForm() {
     if (!baseTitle.current) baseTitle.current = document.title.replace(/^Error: /, "");
     document.title = Object.keys(errors).length ? `Error: ${baseTitle.current}` : baseTitle.current;
   }, [errors]);
+
+  // ---- the billing details from the account (M4-22, the brief: "filled in from the account") ----
+  // Signed in: the empty fields are filled in once from the account, never over what has been typed; the email is the account's
+  // own (read only: the booking, its confirmation and receipt belong to that account, plan B2). Signed out: empty, with Log in.
+  const me = useMe();
+  const account = me.person ? me.data : null;
+  const filled = useRef(null); // the account the form was filled from
+  useEffect(() => {
+    if (!account || filled.current === account.id) return;
+    filled.current = account.id;
+    const given = fromAccount(account);
+    setValues((v) => {
+      const next = { ...v, email: account.email };
+      for (const k of Object.keys(given)) if (!String(v[k] ?? "").trim() && given[k]) next[k] = given[k];
+      return next;
+    });
+  }, [account]);
+  const emailLocked = Boolean(account?.email);
 
   const lines = useMemo(() => cartCourses.filter(isSelected), [cartCourses]);
   // every figure is the server's (API checkout.quote): the ticked lines, the code applied in the basket and, signed in, Skill Saver
@@ -254,6 +277,9 @@ function CheckoutForm() {
 
                 <section className="rt-ck__card" aria-labelledby="rt-ck-details-h">
                   <h2 className="rt-ck__h2" id="rt-ck-details-h"><span className="rt-ck__num" aria-hidden="true">1</span>{copy.details.title}</h2>
+                  {me.person === null && (
+                    <p className="rt-ck__signin">{copy.details.signIn.before} <Link href={`${AUTH_ROUTES.login}?next=${encodeURIComponent(CHECKOUT_HREF)}`}>{copy.details.signIn.link}</Link> {copy.details.signIn.after}</p>
+                  )}
                   <fieldset className="rt-ck__fs">
                     <legend className="rt-sr">Who is paying</legend>
                     <div className="rt-bk__opts rt-ck__types">
@@ -271,7 +297,9 @@ function CheckoutForm() {
                       {field("lastName", "Last name", { type: "text", autoComplete: "family-name" })}
                     </div>
                     <div className="rt-contact__pair">
-                      {field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false }, "We send your confirmation here.")}
+                      {emailLocked
+                        ? field("email", "Email address", { type: "email", readOnly: true, autoComplete: "email", className: "rt-ck__locked" }, copy.details.accountEmail)
+                        : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false }, "We send your confirmation here.")}
                       {field("phone", "Phone number", { type: "tel", autoComplete: "tel" }, "In case we need to reach you about the course.")}
                     </div>
                     {values.type === "business" && (
@@ -286,8 +314,7 @@ function CheckoutForm() {
                 <section className="rt-ck__card" aria-labelledby="rt-ck-address-h">
                   <h2 className="rt-ck__h2" id="rt-ck-address-h"><span className="rt-ck__num" aria-hidden="true">2</span>{copy.address.title}</h2>
                   <div className="rt-ck__fields">
-                    {field("line1", "Address line 1", { type: "text", autoComplete: "address-line1" })}
-                    {field("line2", "Address line 2 (optional)", { type: "text", autoComplete: "address-line2" })}
+                    {field("line1", "Street address", { type: "text", autoComplete: "street-address" }, copy.address.streetHint)}
                     <div className="rt-contact__pair">
                       {field("city", "Town or city", { type: "text", autoComplete: "address-level2" })}
                       {field("postcode", "Postcode", { type: "text", autoComplete: "postal-code", autoCapitalize: "characters", spellCheck: false, className: "rt-ck__short" })}
