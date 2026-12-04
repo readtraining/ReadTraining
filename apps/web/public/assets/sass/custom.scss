@@ -1037,6 +1037,8 @@ body:has(.header-menu.-is-el-visible) .rt-utility { z-index: auto; }
 .rt-notes__list li + li { margin-top: 4px; }
 /* Show more (LongBody) right under the fading text: the card's gap less the fade's own space, and only as wide as its words */
 .rt-notes__card > .rt-clamp__btn { justify-self: start; margin-top: -8px; }
+/* a link in our own notes (never in a provider's terms, which hold none): the site's link look in running text */
+.rt-notes__item a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
 @media (max-width: 575px) { .rt-notes__card { padding: 16px; } }
 
 /* CTA band, horizontal */
@@ -2444,6 +2446,13 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-dd__price-line { display: inline-flex; align-items: baseline; gap: 6px; }
 .rt-dd__slot-main .rt-sv-badge { align-self: flex-start; margin-top: 4px; }
 .rt-dd__per { font-size: 12px; color: var(--cd-muted); }
+/* M4-19: who provides the date, its places left, and a full date (listed, greyed, "Full" where Book now was) */
+.rt-dd__prov { color: var(--cd-muted); }
+.rt-dd__left { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--cd-muted); white-space: nowrap; }
+.rt-dd__left.-none, .rt-dd__vfrom.-full { color: var(--rt-alert-critical); }
+.rt-dd__full { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--rt-radius-sm); background: var(--rt-alert-critical-bg); color: var(--rt-alert-critical); font-size: 13px; font-weight: 700; }
+.rt-dd__slot.is-full :is(.rt-dd__tile, .rt-dd__slot-main strong, .rt-dd__price-line, .rt-dd__slot-price > strong) { opacity: .6; }
+.rt-dd__slot.is-full:disabled { cursor: not-allowed; }
 .rt-dd__total { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--cd-text); white-space: nowrap; } /* the total for more than one, here so the counter never moves */
 .rt-dd__actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .rt-dd__qty-label { display: none; font-size: 13px; color: var(--cd-muted); } /* "per delegate" above says it on wider screens */
@@ -3892,10 +3901,17 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__summary { position: sticky; top: calc(var(--header-offset, 0px) + 16px); padding: 24px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); } /* a card like the lines beside it: no resting shadow (DESIGN-SYSTEM.md section 3) */
 .rt-bk__summary h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; color: var(--color-dark-1); }
 .rt-bk__sums { margin: 0; }
+/* the server is re-pricing a change (lib/useQuote.js): the last figures stay, faded, until the new ones come */
+.rt-bk__summary.-updating :is(.rt-bk__sums, .rt-bk__total), .rt-bk__price.-stale { opacity: .55; transition: opacity .15s ease-in; }
+@media (prefers-reduced-motion: reduce) { .rt-bk__summary.-updating :is(.rt-bk__sums, .rt-bk__total), .rt-bk__price.-stale { transition: none; } }
+/* the total couldn't be worked out (the server didn't answer): the message, then Try again */
+.rt-bk__quoteerr { display: grid; justify-items: start; gap: 10px; margin: 0 0 16px; }
 .rt-bk__sums > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 15px; }
 .rt-bk__sums dt { margin: 0; font-weight: 400; color: var(--color-light-1); }
 .rt-bk__sums dd { margin: 0; font-weight: 600; color: var(--color-dark-1); white-space: nowrap; }
 .rt-bk__sums .-save dd { color: var(--color-success); }
+/* a code that is real but takes nothing off this basket: its reason, under the code */
+.rt-bk__promowhy { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--color-light-1); }
 .rt-bk__sums .-promo dt button { margin-left: 8px; padding: 0; border: 0; background: none; font-size: 13px; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
 .rt-bk__promo { margin: 4px 0 0; }
 .rt-bk__promoopen { padding: 4px 0; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--color-purple-1); cursor: pointer; }
@@ -3908,6 +3924,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__total { display: flex; align-items: baseline; justify-content: space-between; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-light-5); }
 .rt-bk__total span { font-size: 16px; font-weight: 600; color: var(--color-dark-1); }
 .rt-bk__total strong { font-size: 28px; line-height: 1.2; font-weight: 700; color: var(--color-dark-1); }
+/* "You save £x" under the total: every saving together (offers, Skill Saver, coupon), never a line taken off */
+.rt-bk__saved { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0 0; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--color-success); }
 .rt-bk__allinc { margin: 2px 0 16px; font-size: 13px; color: var(--color-light-1); }
 .rt-bk__go { display: flex; width: 100%; align-items: center; justify-content: center; }
 .rt-bk__go:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -3937,11 +3955,18 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--color-purple-3); font-size: 14px; font-weight: 700; color: var(--color-purple-1); }
 .rt-ck__lead { margin: -8px 0 16px; font-size: 14px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__fs { margin: 0 0 18px; padding: 0; border: 0; }
-.rt-ck__types { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 768px) { .rt-ck__types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-ck__fields { display: grid; gap: 16px; }
 .rt-ck__short { max-width: 200px; }
 .rt-ck__country { margin: 0; font-size: 14px; color: var(--color-light-1); }
+/* M4-23: "I am booking for a company", then the company's fields in a soft panel under it */
+.rt-ck__company { margin-top: 4px; }
+.rt-ck__companyfields { padding: 16px; border-radius: 12px; background: var(--color-light-4); }
+/* white fields on the pale panel, as the delegates' panels have them, so each field stands out */
+.rt-ck__companyfields .rt-field input, .rt-ck__companyfields .rt-field-dd .rt-cat-dd__trigger { background: var(--rt-c-surface); }
+/* M4-22: signed out, a line offering to log in and fill the details; signed in, the account's email shown but not changed here */
+.rt-ck__signin { margin: -6px 0 16px; font-size: 14px; color: var(--color-light-1); }
+.rt-ck__signin a { font-weight: 600; color: var(--color-purple-1); text-decoration: underline; }
+.rt-field input.rt-ck__locked { background: var(--color-light-3); color: var(--color-light-1); cursor: default; }
 .rt-ck__country strong { color: var(--color-dark-1); }
 /* who is attending: a block per course, a box per delegate */
 .rt-ck__course + .rt-ck__course { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--color-light-5); }
@@ -3951,14 +3976,26 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__delegate + .rt-ck__delegate { margin-top: 12px; }
 .rt-ck__delegate legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
 .rt-ck__delegate legend + * { clear: both; }
+/* M4-24: "Copy from billing details" beside the legend (the legend stays the fieldset's first child: it names the block), under it on a phone */
+.rt-ck__delegate legend:has(+ .rt-ck__copy) { width: auto; line-height: 32px; margin: 0 0 12px; }
+.rt-ck__delegate legend + .rt-ck__copy { float: right; clear: none; margin: 0 0 12px; }
+.rt-ck__delegate .rt-ck__copy + .rt-ck__fields { clear: both; }
 .rt-ck__delegate .rt-field input { background: #fff; }
-.rt-ck__me { margin-bottom: 12px; font-size: 14px; }
-.rt-ck__meis { margin: 0; font-size: 14px; color: var(--color-dark-1); }
+@media (max-width: 575px) { .rt-ck__delegate legend:has(+ .rt-ck__copy) { width: 100%; margin-bottom: 8px; } .rt-ck__delegate legend + .rt-ck__copy { float: none; width: 100%; } }
 /* payment */
-.rt-ck__cardfields { margin-bottom: 18px; }
+/* the card: Stripe's Payment Element (components/checkout/CardPayment.jsx); room kept while it loads, so the terms and Pay don't jump */
+.rt-ck__card-element { margin-bottom: 18px; }
+.rt-ck__card-element.-loading { min-height: 76px; }
+.rt-ck__cardnote { display: grid; justify-items: start; gap: 10px; margin: 0 0 18px; padding: 14px 16px; border-radius: 10px; background: var(--color-light-4); font-size: 14px; color: var(--color-dark-1); }
+.rt-ck__cardnote p { margin: 0; }
+.rt-ck__cardnote.-failed { background: var(--rt-alert-critical-bg); }
 .rt-ck__payerr p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
 .rt-ck__terms { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__terms a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
+/* the same sentence in the order summary, above its Pay button (M4-25) */
+.rt-ck__terms.-summary { margin: 16px 0 12px; }
+/* a provider profile's Terms and policies, where the checkout links (#terms): clear of the sticky header */
+.rt-prov-page #terms { scroll-margin-top: calc(72px + 24px); }
 .rt-ck__paybtn { width: 100%; }
 /* phones and tablets: the order summary folded at the top of the form */
 .rt-ck__mini { border: 1px solid var(--color-light-5); border-radius: 16px; background: #fff; }
@@ -4004,8 +4041,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
   .rt-bk-page main { padding-bottom: 76px; }
 }
 /* put back a removed line, empty basket, more courses */
-.rt-bk__undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: var(--color-purple-3); font-size: 14px; color: var(--color-dark-1); }
-.rt-bk__undo button { padding: 4px 0; border: 0; background: none; font-weight: 700; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
 .rt-bk__more { background: var(--color-light-4); }
 .rt-bk__moreh { margin: 18px 0 0; font-size: var(--rt-page-h2-size); line-height: 1.25; font-weight: 700; color: var(--color-dark-1); }
 /* ---------- CUSTOMER ACCOUNT (/account): the basket's page head, then the account menu beside the content; cards as the basket
@@ -5385,6 +5420,10 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-perm__row small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
 @media (prefers-reduced-motion: reduce) { .rt-adm-perm, .rt-adm-perm__chev { transition: none; } }
 .rt-adm-fees__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; width: 100%; }
+/* Financial settings › Skill Saver: one group per level (its discount, and the courses and years that unlock it) */
+.rt-adm-saver__level { display: grid; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--rt-c-line); }
+.rt-adm-saver__legend { float: left; width: 100%; margin: 0 0 4px; padding: 0; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-adm-saver__who { align-self: end; margin: 0 0 12px; }
 @media (max-width: 767px) {
   .rt-adm-fees__grid { grid-template-columns: minmax(0, 1fr); }
   .rt-adm-select { min-width: 0; width: 100%; }
@@ -7377,6 +7416,23 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__confirmbody .rt-acc__note { margin: 0; }
 .rt-pws-set__confirm .rt-dd__panel { width: 480px; }
 @media (max-width: 767px) { .rt-pws-set__confirm .rt-dd__panel { height: auto; max-height: 90dvh; border-radius: var(--rt-radius-card) var(--rt-radius-card) 0 0; } }
+/* a confirmation is a bottom sheet on phones, so the page above it stays in view: dim it, as on a computer (the booking pop-ups fill the
+   phone screen, so .rt-dd drops the dim there) */
+@media (max-width: 575px) { .rt-dd.rt-pws-set__confirm.is-in { background: color-mix(in srgb, var(--color-dark-1) 40%, transparent); } }
+
+/* "Added to your basket" (components/basket/AddedPanel.jsx): the confirmation frame, a green tick in the title, then what went in */
+.rt-added .rt-dd__title { display: flex; align-items: center; gap: 10px; }
+.rt-added__tick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rt-c-success-soft); color: var(--rt-c-success); font-size: 12px; }
+.rt-added__item { display: flex; align-items: flex-start; gap: 14px; }
+.rt-added__img { flex: none; width: 96px; height: 64px; border-radius: var(--rt-radius-sm); object-fit: cover; background: var(--cd-surface-alt, var(--rt-c-brand-soft)); }
+.rt-added__text { min-width: 0; }
+.rt-added__title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 700; color: var(--cd-text); overflow-wrap: anywhere; }
+.rt-added__facts { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
+.rt-added__count { margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
+/* the date had no room for every place asked for: an amber "!" instead of the tick, and the reason under the booking */
+.rt-added__tick.-capped { background: var(--rt-alert-warning-bg); color: var(--rt-alert-warning); font-size: 16px; font-weight: 700; }
+.rt-added__capped { margin: 6px 0 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--cd-text); }
+@media (max-width: 575px) { .rt-added .rt-pws-set__actions > * { flex: 1 1 100%; } }
 
 /* ---------- provider workspace: price package editor (PackageEditor) and the packages list ---------- */
 .rt-pws-pkg__sheet .rt-dd__panel { width: 1040px; }

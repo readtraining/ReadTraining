@@ -336,7 +336,7 @@ export const TEMPLATES: Record<string, Template> = {
     words: {
       subject: 'Reminder: {course} starts soon',
       heading: 'Your course starts soon',
-      body: 'Hi {firstName},\n\n{course} starts on {date} at {place}.\n\nBring photo ID and arrive 15 minutes early. If you can’t make it, change the date from your account as soon as you can.',
+      body: 'Hi {firstName},\n\n{course} starts on {date} at {place}.\n\nBring photo ID and arrive 15 minutes early. If you can’t make it, ask for another date from your account as soon as you can.',
       button: 'View your booking',
     },
     sample: BOOKING,

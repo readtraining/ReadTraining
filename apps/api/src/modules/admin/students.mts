@@ -198,7 +198,42 @@ export const studentsRouter = createTRPCRouter({
       const activity = await ctx.db.execute(sql`
         select at, action, actor_identity, target_type, target_id, metadata, ip from public.activity_log
         where actor_user_id = ${input.userId}::uuid or target_id = ${input.userId} order by id`)
+      // bookings and money (Milestone 4): their orders as the buyer, with the billing details they gave; the courses they are named on
+      // as a learner (by their account's email); their payments, wallet, saved basket, notifications and Skill Saver level; and whether
+      // a Stripe customer exists for them (its id is Stripe's, not theirs, so it isn't exported)
+      const email = String((account as { email?: string } | undefined)?.email ?? '').toLowerCase()
+      const [orders, learner, payments, wallet, basket, notifications, skillSaver, stripe] = await Promise.all([
+        ctx.db.execute(sql`
+          select ref, created_at, course_title, starts_on, quantity, gross_pence, discount_pence, method, status, buyer_name, buyer_email, buyer_phone,
+                 buyer_company, billing_line1, billing_city, billing_postcode, company_role, company_size, coupon_code, package_name
+          from public.orders where buyer_user_id = ${input.userId}::uuid order by created_at`),
+        email
+          ? ctx.db.execute(sql`
+              select o.ref, o.course_title, o.starts_on, d.first_name, d.last_name, d.email, d.phone, d.created_at
+              from public.order_delegates d join public.orders o on o.id = d.order_id where d.email = ${email} order by d.created_at`)
+          : [],
+        ctx.db.execute(sql`select ref, amount_pence, discount_pence, wallet_pence, status, created_at from public.payments where buyer_user_id = ${input.userId}::uuid order by created_at`),
+        ctx.db.execute(sql`select at, amount_pence, note from public.wallet_entries where user_id = ${input.userId}::uuid order by at`),
+        ctx.db.execute(sql`select items, updated_at from public.saved_baskets where user_id = ${input.userId}::uuid`),
+        ctx.db.execute(sql`select kind, title, link, read_at, created_at from public.notifications where user_id = ${input.userId}::uuid order by created_at`),
+        ctx.db.execute(sql`select level, reached_at from public.skill_saver_levels where user_id = ${input.userId}::uuid`),
+        ctx.db.execute(sql`select 1 from public.stripe_customers where user_id = ${input.userId}::uuid`),
+      ])
       await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.data_exported', targetType: 'account', targetId: input.userId, metadata: {}, ip: ctx.ip })
-      return { exportedAt: new Date().toISOString(), account, profile: profile ?? null, organisations: [...organisations], activity: [...activity] }
+      return {
+        exportedAt: new Date().toISOString(),
+        account,
+        profile: profile ?? null,
+        organisations: [...organisations],
+        activity: [...activity],
+        orders: [...orders],
+        coursesAsLearner: [...learner],
+        payments: [...payments],
+        wallet: [...wallet],
+        savedBasket: basket[0] ?? null,
+        notifications: [...notifications],
+        skillSaverLevel: skillSaver[0] ?? null,
+        hasStripeCustomer: stripe.length > 0,
+      }
     }),
 })

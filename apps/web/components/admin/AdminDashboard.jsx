@@ -184,7 +184,7 @@ export default function AdminDashboard() {
                       <small title={`${o.course} · ${o.ref}`}>{o.course} · {o.ref}</small>
                     </div>
                     <div className="rt-adm-list__side">
-                      <strong className="rt-adm-num-cell">{formatPrice(o.gross)}</strong>
+                      <strong className="rt-adm-num-cell">{formatPrice(o.paid)}</strong>
                       <AdminStatus kind="order" status={o.status}>{A.orders.statuses[o.status]}</AdminStatus>
                     </div>
                   </li>

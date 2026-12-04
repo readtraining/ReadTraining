@@ -6,22 +6,36 @@ import { useRouter } from "next/navigation";
 import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
-import { basketIssues, basketTotals, bookingSteps, isSelected, lineKey, lineParts, modeLabel, promoFor } from "@/lib/basket";
+import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { getWallet, saveBooking, spendWallet } from "@/lib/account";
-import { ORDER_KEY, PAY_FAILED_KEY, validCardNumber, validExpiry, validPostcode } from "@/lib/checkout";
+import { ORDER_KEY, PAY_FAILED_KEY, validPostcode } from "@/lib/checkout";
+import CardPayment, { cardPaymentReady } from "./CardPayment";
+import TermsSentence from "./TermsSentence";
 import { sendForm } from "@/lib/forms";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import BasketSteps from "@/components/basket/BasketSteps";
 import CheckoutSummary, { CheckoutMiniSummary } from "./CheckoutSummary";
-import { useSkillSaver } from "@/lib/useSkillSaver";
+import { linePrice, summaryOf } from "@/lib/quoteLines";
+import { useQuote } from "@/lib/useQuote";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { EmptyState } from "@/components/states/States";
 import FormGate from "@/components/forms/FormGate";
+import { useMe } from "@/lib/useMe";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
+import { AUTH_ROUTES, CHECKOUT_HREF } from "@/lib/routes";
 
 const FORM_ID = "rt-ck-form";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const EMPTY = { type: "individual", firstName: "", lastName: "", email: "", phone: "", company: "", po: "", line1: "", line2: "", city: "", postcode: "", method: "card", cardNumber: "", expiry: "", cvc: "", cardName: "" };
-const NO_DELEGATE = { firstName: "", lastName: "", email: "", me: false };
+// no card fields: the card is typed into Stripe's own secure fields (CardPayment), never into this form. The billing address is the
+// brief's street, town and postcode (one street line, as Account settings and the order keep it)
+// `company` is the brief's "I am booking for a company" tick box: only then are the company's name, the booker's role and its size
+// asked for and sent (plan B3)
+const EMPTY = { company: false, companyName: "", companyRole: "", companySize: "", firstName: "", lastName: "", email: "", phone: "", line1: "", city: "", postcode: "" };
+// what a signed-in learner's account gives the form (API me.get): their name, email, phone and address
+const fromAccount = (me) => ({ firstName: me.profile?.firstName || "", lastName: me.profile?.lastName || "", phone: me.profile?.phone || "", line1: me.profile?.street || "", city: me.profile?.city || "", postcode: me.profile?.postcode || "" });
+// one learner per place (the brief, plan B6): their own name, email and phone, all required (certificates need them; joining
+// instructions and Skill Saver go by the email)
+const NO_DELEGATE = { firstName: "", lastName: "", email: "", phone: "" };
 const digits = (v) => v.replace(/\D/g, "");
 const when = (item) => (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate));
 const where = (item) => (item.venue ? `${item.venue}, ${item.city}` : modeLabel(item.mode));
@@ -33,28 +47,28 @@ function validate(v, delegateList, delegates) {
   if (!v.email.trim()) e.email = "Enter your email address.";
   else if (!EMAIL_RE.test(v.email.trim())) e.email = "Enter an email address in the correct format, like name@example.com.";
   if (digits(v.phone).length < 10) e.phone = "Enter a phone number, like 07700 900 982.";
-  if (v.type === "business" && !v.company.trim()) e.company = "Enter your company name.";
-  if (!v.line1.trim()) e.line1 = "Enter the first line of your address.";
+  if (v.company) {
+    if (!v.companyName.trim()) e.companyName = "Enter your company name.";
+    if (!v.companyRole.trim()) e.companyRole = "Enter your role at the company.";
+    if (!v.companySize) e.companySize = "Choose the company's size.";
+  }
+  if (!v.line1.trim()) e.line1 = "Enter your street address.";
   if (!v.city.trim()) e.city = "Enter your town or city.";
   if (!v.postcode.trim()) e.postcode = "Enter your postcode.";
   else if (!validPostcode(v.postcode)) e.postcode = "Enter a real postcode, like SW1A 1AA.";
-  delegateList.forEach(({ key, n, title }) => {
-    const d = delegates[key] || NO_DELEGATE;
-    if (d.me) return;
+  const seen = new Map(); // a course line's learners' emails: one person can't take two places on one date
+  delegateList.forEach(({ key, n, title, line }) => {
+    const d = { ...NO_DELEGATE, ...delegates[key] };
     const who = `delegate ${n} on ${title}`;
     if (!d.firstName.trim()) e[`d-${key}-firstName`] = `Enter the first name of ${who}.`;
     if (!d.lastName.trim()) e[`d-${key}-lastName`] = `Enter the last name of ${who}.`;
-    if (!d.email.trim()) e[`d-${key}-email`] = `Enter the email address of ${who}.`;
-    else if (!EMAIL_RE.test(d.email.trim())) e[`d-${key}-email`] = `Enter the email address of ${who} in the correct format.`;
+    const email = d.email.trim().toLowerCase();
+    if (!email) e[`d-${key}-email`] = `Enter the email address of ${who}.`;
+    else if (!EMAIL_RE.test(email)) e[`d-${key}-email`] = `Enter the email address of ${who} in the correct format.`;
+    else if (seen.get(line)?.has(email)) e[`d-${key}-email`] = `Each place on this date needs a different person: change the email of ${who}.`;
+    else seen.set(line, new Set([...(seen.get(line) ?? []), email]));
+    if (digits(d.phone).length < 10) e[`d-${key}-phone`] = `Enter a phone number for ${who}, like 07700 900 982.`;
   });
-  if (v.method === "card") {
-    if (!digits(v.cardNumber)) e.cardNumber = "Enter your card number.";
-    else if (!validCardNumber(digits(v.cardNumber))) e.cardNumber = "Enter a valid card number.";
-    if (!v.expiry.trim()) e.expiry = "Enter the card's expiry date.";
-    else if (!validExpiry(v.expiry)) e.expiry = "Enter an expiry date in the future, like 08 / 28.";
-    if (!/^\d{3,4}$/.test(v.cvc)) e.cvc = "Enter the 3 or 4 digit security code.";
-    if (!v.cardName.trim()) e.cardName = "Enter the name on the card.";
-  }
   return e;
 }
 
@@ -62,13 +76,14 @@ function validate(v, delegateList, delegates) {
 // attending, payment) beside the order summary. Only the courses ticked in the basket are booked; arriving with nothing ready to pay
 // for sends people back to the basket. The GOV.UK form patterns, as the contact form: labels above the fields, "(optional)",
 // checked on submit, a message under each field (the first field with one gets the focus) and
-// "Error: " in the page title. Paid through lib/checkout.js (simulated); a declined card keeps everything entered. On success the
+// "Error: " in the page title. Every figure is the server's price quote (lib/useQuote.js), with the promo code applied in the basket.
+// Paid through lib/checkout.js (simulated until M4-27; the page shows "coming soon" until then); a declined card keeps everything entered. On success the
 // order is kept for the confirmation page, the booked courses leave the basket and the confirmation opens.
 function CheckoutForm() {
   const router = useRouter();
   const { cartCourses, setCartCourses } = useContextElement();
   const [ready, setReady] = useState(false);
-  const [promo, setPromo] = useState(null);
+  const [promo, setPromo] = useState(null); // the promo code applied in the basket (the server says what it takes off)
   const [values, setValues] = useState(EMPTY);
   const [delegates, setDelegates] = useState({});
   const [errors, setErrors] = useState({});
@@ -81,7 +96,7 @@ function CheckoutForm() {
 
   useEffect(() => {
     try {
-      setPromo(promoFor(window.sessionStorage.getItem("rt-promo")));
+      setPromo(window.sessionStorage.getItem("rt-promo") || null);
     } catch {}
     setWalletBalance(getWallet().balance);
     setReady(true);
@@ -91,65 +106,105 @@ function CheckoutForm() {
     document.title = Object.keys(errors).length ? `Error: ${baseTitle.current}` : baseTitle.current;
   }, [errors]);
 
+  // ---- the billing details from the account (M4-22, the brief: "filled in from the account") ----
+  // Signed in: the empty fields are filled in once from the account, never over what has been typed; the email is the account's
+  // own (read only: the booking, its confirmation and receipt belong to that account, plan B2). Signed out: empty, with Log in.
+  const me = useMe();
+  const account = me.person ? me.data : null;
+  const filled = useRef(null); // the account the form was filled from
+  useEffect(() => {
+    if (!account || filled.current === account.id) return;
+    filled.current = account.id;
+    const given = fromAccount(account);
+    setValues((v) => {
+      const next = { ...v, email: account.email };
+      for (const k of Object.keys(given)) if (!String(v[k] ?? "").trim() && given[k]) next[k] = given[k];
+      return next;
+    });
+  }, [account]);
+  const emailLocked = Boolean(account?.email);
+  // a signed-in learner with exactly one business account: ticking fills in its name (when the field is still empty)
+  const businesses = (account?.identities || []).filter((i) => i.kind === "business" && i.name && i.status !== "rejected");
+  const tickCompany = (on) => setValues((v) => ({ ...v, company: on, companyName: on && !v.companyName.trim() && businesses.length === 1 ? businesses[0].name : v.companyName }));
+
   const lines = useMemo(() => cartCourses.filter(isSelected), [cartCourses]);
-  const saver = useSkillSaver(); // the signed-in learner's Skill Saver level, for its discount
-  const totals = basketTotals(lines, promo, saver || null);
+  // every figure is the server's (API checkout.quote): the ticked lines, the code applied in the basket and, signed in, Skill Saver
+  const priced = useQuote(cartCourses, promo);
+  const sums = summaryOf(priced.quote);
+  const total = sums?.total ?? 0;
   // wallet credit (the account's Wallet), if ticked: it pays for all or part of the order; the rest is paid by card or Klarna
-  const walletUse = useWallet ? Math.min(walletBalance, totals.total) : 0;
-  const payable = Math.round((totals.total - walletUse) * 100) / 100;
-  const method = payable === 0 ? "wallet" : values.method;
-  const unfinished = basketIssues(lines).length > 0;
+  const walletUse = useWallet ? Math.min(walletBalance, total) : 0;
+  const payable = Math.round((total - walletUse) * 100) / 100;
+  // the card (Stripe's Payment Element: card, Apple Pay, Google Pay), or the wallet alone when it covers everything
+  const method = payable === 0 ? "wallet" : "card";
+  const cardRef = useRef(null);
+  // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
+  const unfinished = basketIssues(lines).length > 0 || Boolean(priced.quote && !priced.quote.ready);
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
-  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: Math.max(1, Number(item.quantity) || 1) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, n: i + 1, title: item.title, first: i === 0 }))), [lines]);
+  // the places priced (the server's, else the basket's own limit for the line), never the raw saved number
+  const placesOf = (item) => linePrice(priced.lineOf(item))?.quantity ?? lineParts(item).quantity;
+  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, line: lineKey(item), n: i + 1, title: item.title }))), [lines, priced.quote]);
 
   const set = (k, format) => (e) => {
     const value = format ? format(e.target.value) : e.target.value;
     setValues((v) => ({ ...v, [k]: value }));
   };
   const setDelegate = (key, patch) => setDelegates((all) => ({ ...all, [key]: { ...NO_DELEGATE, ...all[key], ...patch } }));
-  const cardFormat = (v) => digits(v).slice(0, 19).replace(/(\d{4})(?=\d)/g, "$1 ");
-  const expiryFormat = (v) => {
-    const d = digits(v).slice(0, 4);
-    return d.length > 2 ? `${d.slice(0, 2)} / ${d.slice(2)}` : d;
+  // the brief's "Copy from billing details": the billing name, email and phone into this one block (they can be changed after)
+  const copyBilling = (key) => {
+    setDelegate(key, { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim(), phone: values.phone.trim() });
+    setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`d-${key}-`))));
   };
 
   const onSubmit = async (e) => {
     e.preventDefault();
     if (status === "paying") return;
-    const found = validate({ ...values, method }, delegateList, delegates);
+    if (!sums || !priced.quote?.ready || priced.updating) return; // never pay on a total the server hasn't given for this basket
+    const found = validate(values, delegateList, delegates);
     setErrors(found);
+    // the card fields are checked by Stripe (its own message under each), with ours, so every problem shows at once
+    const card = method === "card" ? await cardRef.current?.submit() : { ok: true };
     if (Object.keys(found).length) {
       setStatus("idle");
       focusFirstError(formRef.current);
       return;
     }
+    if (!card?.ok) {
+      setStatus("idle");
+      document.getElementById("rt-ck-pay-h")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
     setStatus("paying");
-    const booker = `${values.firstName.trim()} ${values.lastName.trim()}`;
-    // who attends each course, by name ("This delegate is me" = the booker)
-    const namesFor = (item) => delegateList.filter((d) => d.key.startsWith(`${lineKey(item)}:`)).map((d) => {
-      const x = delegates[d.key] || NO_DELEGATE;
-      return x.me ? booker : `${x.firstName.trim()} ${x.lastName.trim()}`;
+    // the learners, one per place, each with their own details (the email as the database keeps it: trimmed, small letters)
+    const learners = delegateList.map((d) => {
+      const x = { ...NO_DELEGATE, ...delegates[d.key] };
+      return { line: d.line, firstName: x.firstName.trim(), lastName: x.lastName.trim(), email: x.email.trim().toLowerCase(), phone: x.phone.trim() };
     });
+    const namesFor = (item) => learners.filter((l) => l.line === lineKey(item)).map((l) => `${l.firstName} ${l.lastName}`);
     try {
-      const { reference } = await sendForm("checkout", { ...values, payment: { method, cardNumber: digits(values.cardNumber), wallet: walletUse }, lines, delegates });
+      // no card details here, ever: they stay in Stripe's fields (the payment itself is made with M4-26)
+      // the company's details only when the tick box is ticked (unticked, none is sent, whatever was typed)
+      const { company, companyName, companyRole, companySize, ...details } = values;
+      const business = company ? { company: { name: companyName.trim(), role: companyRole.trim(), size: companySize } } : {};
+      const { reference } = await sendForm("checkout", { ...details, ...business, payment: { method, wallet: walletUse }, lines, learners });
       const walletUsed = spendWallet(walletUse, reference);
       const order = {
         paid: true,
         at: Date.now(),
         reference,
         email: values.email.trim(),
-        company: values.type === "business" ? values.company.trim() : "",
+        company: values.company ? values.companyName.trim() : "",
         method,
         walletUsed,
-        skillSaver: totals.skillSaver,
-        total: totals.total,
+        skillSaver: sums.saver,
+        total: sums.total,
         lines: lines.map((item) => ({
           title: item.title,
           ...(item.bundle?.name ? { package: item.bundle.name } : {}),
           when: when(item),
           where: where(item),
           provider: item.provider,
-          total: basketTotals([item]).subtotal,
+          total: linePrice(priced.lineOf(item))?.total ?? 0,
           delegates: namesFor(item),
         })),
       };
@@ -160,10 +215,10 @@ function CheckoutForm() {
         method,
         walletUsed,
         status: "confirmed",
-        total: totals.total,
+        total: sums.total,
         company: order.company,
         lines: lines.map((item) => {
-          const { unit, total, quantity } = lineParts(item);
+          const { unit = 0, total = 0, quantity = placesOf(item) } = linePrice(priced.lineOf(item)) ?? {};
           return { courseId: item.id, title: item.title, package: item.bundle?.name ?? null, slug: item.slug, imageSrc: item.imageSrc, mode: item.mode, date: item.date, endDate: item.endDate, time: item.time, venue: item.venue, city: item.city, postcode: item.postcode, provider: item.provider, quantity, unit, total, delegates: namesFor(item) };
         }),
       });
@@ -203,7 +258,7 @@ function CheckoutForm() {
       <div className="rt-field">
         <label htmlFor={id}>{label}</label>
         {err && <p className="rt-q__err" id={`${id}-e`}><span className="rt-sr">Error: </span>{err}</p>}
-        <input id={id} value={(delegates[key] || NO_DELEGATE)[name]} onChange={(e) => setDelegate(key, { [name]: e.target.value })} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-e` : undefined} {...props} />
+        <input id={id} value={{ ...NO_DELEGATE, ...delegates[key] }[name]} onChange={(e) => setDelegate(key, { [name]: e.target.value })} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-e` : undefined} {...props} />
       </div>
     );
   };
@@ -243,34 +298,39 @@ function CheckoutForm() {
           {ready && (
             <div className="rt-bk__layout">
               <form id={FORM_ID} className="rt-ck__form" onSubmit={onSubmit} noValidate ref={formRef}>
-                <CheckoutMiniSummary lines={lines} totals={totals} />
+                <CheckoutMiniSummary lines={lines} sums={sums} lineOf={priced.lineOf} />
 
                 <section className="rt-ck__card" aria-labelledby="rt-ck-details-h">
                   <h2 className="rt-ck__h2" id="rt-ck-details-h"><span className="rt-ck__num" aria-hidden="true">1</span>{copy.details.title}</h2>
-                  <fieldset className="rt-ck__fs">
-                    <legend className="rt-sr">Who is paying</legend>
-                    <div className="rt-bk__opts rt-ck__types">
-                      {copy.details.types.map((t) => (
-                        <label key={t.value} className={`rt-bk__opt${values.type === t.value ? " is-on" : ""}`}>
-                          <input type="radio" name="type" value={t.value} checked={values.type === t.value} onChange={set("type")} />
-                          <span><b>{t.label}</b><small>{t.note}</small></span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
+                  {me.person === null && (
+                    <p className="rt-ck__signin">{copy.details.signIn.before} <Link href={`${AUTH_ROUTES.login}?next=${encodeURIComponent(CHECKOUT_HREF)}`}>{copy.details.signIn.link}</Link> {copy.details.signIn.after}</p>
+                  )}
                   <div className="rt-ck__fields">
                     <div className="rt-contact__pair">
                       {field("firstName", "First name", { type: "text", autoComplete: "given-name" })}
                       {field("lastName", "Last name", { type: "text", autoComplete: "family-name" })}
                     </div>
                     <div className="rt-contact__pair">
-                      {field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false }, "We send your confirmation here.")}
+                      {emailLocked
+                        ? field("email", "Email address", { type: "email", readOnly: true, autoComplete: "email", className: "rt-ck__locked" }, copy.details.accountEmail)
+                        : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false }, "We send your confirmation here.")}
                       {field("phone", "Phone number", { type: "tel", autoComplete: "tel" }, "In case we need to reach you about the course.")}
                     </div>
-                    {values.type === "business" && (
-                      <div className="rt-contact__pair">
-                        {field("company", "Company name", { type: "text", autoComplete: "organization" })}
-                        {field("po", "Purchase order number (optional)", { type: "text", autoComplete: "off" })}
+                    <label className="rt-bk__check rt-ck__company" htmlFor="ck-company">
+                      <input id="ck-company" type="checkbox" checked={values.company} onChange={(e) => tickCompany(e.target.checked)} aria-controls="ck-company-fields" aria-expanded={values.company} />
+                      <span>{copy.details.company.tick}</span>
+                    </label>
+                    {values.company && (
+                      <div className="rt-ck__fields rt-ck__companyfields" id="ck-company-fields">
+                        {field("companyName", copy.details.company.name, { type: "text", autoComplete: "organization", maxLength: 120 })}
+                        <div className="rt-contact__pair">
+                          {field("companyRole", copy.details.company.role, { type: "text", autoComplete: "organization-title", maxLength: 80 }, copy.details.company.roleHint)}
+                          <div className="rt-field">
+                            <label htmlFor="ck-companySize">{copy.details.company.size}</label>
+                            {errors.companySize && <p className="rt-q__err" id="ck-companySize-e"><span className="rt-sr">Error: </span>{errors.companySize}</p>}
+                            <FieldSelect id="ck-companySize" label={copy.details.company.size} placeholder={copy.details.company.sizePick} value={values.companySize} onChange={(v) => setValues((x) => ({ ...x, companySize: v }))} options={copy.details.company.sizes} invalid={Boolean(errors.companySize)} describedBy={errors.companySize ? "ck-companySize-e" : undefined} />
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -279,8 +339,7 @@ function CheckoutForm() {
                 <section className="rt-ck__card" aria-labelledby="rt-ck-address-h">
                   <h2 className="rt-ck__h2" id="rt-ck-address-h"><span className="rt-ck__num" aria-hidden="true">2</span>{copy.address.title}</h2>
                   <div className="rt-ck__fields">
-                    {field("line1", "Address line 1", { type: "text", autoComplete: "address-line1" })}
-                    {field("line2", "Address line 2 (optional)", { type: "text", autoComplete: "address-line2" })}
+                    {field("line1", "Street address", { type: "text", autoComplete: "street-address" }, copy.address.streetHint)}
                     <div className="rt-contact__pair">
                       {field("city", "Town or city", { type: "text", autoComplete: "address-level2" })}
                       {field("postcode", "Postcode", { type: "text", autoComplete: "postal-code", autoCapitalize: "characters", spellCheck: false, className: "rt-ck__short" })}
@@ -296,32 +355,25 @@ function CheckoutForm() {
                     <div key={lineKey(item)} className="rt-ck__course">
                       <h3 className="rt-ck__h3">{item.title}{item.bundle?.name ? ` · ${item.bundle.name}` : ""}</h3>
                       <p className="rt-ck__meta">{when(item)} · {where(item)}</p>
-                      {delegateList.filter((d) => d.key.startsWith(`${lineKey(item)}:`)).map((d) => {
-                        const x = delegates[d.key] || NO_DELEGATE;
-                        const meId = `ck-me-${d.key}`.replace(/[^\w-]/g, "-");
-                        return (
-                          <fieldset key={d.key} className="rt-ck__delegate">
-                            <legend>Delegate {d.n}</legend>
-                            {d.first && (
-                              <label className="rt-bk__check rt-ck__me" htmlFor={meId}>
-                                <input id={meId} type="checkbox" checked={x.me} onChange={(e) => setDelegate(d.key, { me: e.target.checked })} />
-                                <span>{copy.delegates.me}</span>
-                              </label>
-                            )}
-                            {x.me ? (
-                              <p className="rt-ck__meis">{[`${values.firstName} ${values.lastName}`.trim(), values.email.trim()].filter(Boolean).join(", ") || "Your details above"}</p>
-                            ) : (
-                              <div className="rt-ck__fields">
-                                <div className="rt-contact__pair">
-                                  {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off" })}
-                                  {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off" })}
-                                </div>
-                                {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off" })}
-                              </div>
-                            )}
-                          </fieldset>
-                        );
-                      })}
+                      {delegateList.filter((d) => d.line === lineKey(item)).map((d) => (
+                        <fieldset key={d.key} className="rt-ck__delegate">
+                          {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS */}
+                          <legend>Delegate {d.n}<span className="rt-sr"> on {item.title}</span></legend>
+                          <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
+                            {copy.delegates.copy}<span className="rt-sr"> to delegate {d.n} on {item.title}</span>
+                          </button>
+                          <div className="rt-ck__fields">
+                            <div className="rt-contact__pair">
+                              {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off" })}
+                              {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off" })}
+                            </div>
+                            <div className="rt-contact__pair">
+                              {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off" })}
+                              {delegateField(d.key, "phone", "Phone number", { type: "tel", autoComplete: "off" })}
+                            </div>
+                          </div>
+                        </fieldset>
+                      ))}
                     </div>
                   ))}
                 </section>
@@ -343,38 +395,15 @@ function CheckoutForm() {
                       {useWallet && <p className="rt-acc__note" role="status">{payable === 0 ? copy.payment.walletAll : copy.payment.walletPart.replace("{used}", formatPrice(walletUse)).replace("{rest}", formatPrice(payable))}</p>}
                     </div>
                   )}
-                  {payable > 0 && (
-                  <fieldset className="rt-ck__fs">
-                    <legend className="rt-sr">How you want to pay</legend>
-                    <div className="rt-bk__opts">
-                      {copy.payment.methods.map((m) => (
-                        <label key={m.value} className={`rt-bk__opt${values.method === m.value ? " is-on" : ""}`}>
-                          <input type="radio" name="method" value={m.value} checked={values.method === m.value} onChange={set("method")} />
-                          <span><b>{m.label}</b><small>{m.note}</small></span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                  )}
-                  {method === "card" && (
-                    <div className="rt-ck__fields rt-ck__cardfields">
-                      {field("cardNumber", "Card number", { type: "text", inputMode: "numeric", autoComplete: "cc-number", spellCheck: false, format: cardFormat })}
-                      <div className="rt-contact__pair">
-                        {field("expiry", "Expiry date", { type: "text", inputMode: "numeric", autoComplete: "cc-exp", placeholder: "MM / YY", format: expiryFormat }, "As shown on the card, like 08 / 28.")}
-                        {field("cvc", "Security code", { type: "text", inputMode: "numeric", autoComplete: "cc-csc", format: (v) => digits(v).slice(0, 4) }, "3 digits on the back, 4 on the front for Amex.")}
-                      </div>
-                      {field("cardName", "Name on card", { type: "text", autoComplete: "cc-name" })}
-                    </div>
-                  )}
-                  <p className="rt-ck__terms">
-                    {copy.terms.text} <Link href={copy.terms.links[0].href}>{copy.terms.links[0].label}</Link>, our <Link href={copy.terms.links[1].href}>{copy.terms.links[1].label}</Link> {copy.terms.provider}
-                  </p>
-                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done"} aria-busy={status === "paying"}>
+                  {/* Stripe's own secure card fields: what is typed there never reaches our site */}
+                  {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} />}
+                  <TermsSentence lines={lines} lineOf={priced.lineOf} />
+                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying"}>
                     {status === "paying" || status === "done" ? copy.paying : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}
                   </button>
                 </section>
               </form>
-              <CheckoutSummary lines={lines} totals={totals} promo={promo} walletUse={walletUse} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
+              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry }} walletUse={walletUse} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
             </div>
           )}
         </div>

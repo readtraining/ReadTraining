@@ -2,8 +2,8 @@ import { CATALOGUE_HREF, CHECKOUT_HREF } from "@/lib/routes";
 import { TOPICS } from "@/data/courseTopics";
 // The course basket (/basket). The flow and the rules follow the client's current site (Select bundle >
 // Review basket > Pay securely, the package chosen with a date sold in packages, the first-aid rule for security courses, the
-// delegates counter and the promo code). Our own wording and layout. Draft until confirmed: the first-aid add-on price and the
-// demo promo code (there is no backend for either yet).
+// delegates counter and the promo code). Our own wording and layout. Draft until confirmed: the first-aid add-on price. A promo
+// code is any coupon an admin made (Admin › Coupons); the server checks it and gives its own message (API checkout.quote).
 
 export const basket = {
   title: "Your basket",
@@ -11,7 +11,7 @@ export const basket = {
   packageStep: "Choose your package", // the first step's name when a course in the booking comes in packages (lib/basket.js bookingSteps)
   continueLink: { label: "Continue browsing", href: CATALOGUE_HREF },
   checkout: { label: "Proceed to payment", href: CHECKOUT_HREF },
-  // what the customer can rely on today (instalments and free date changes come with online payment, Milestone 4)
+  // what the customer can rely on today (no promise of free date changes: each provider's own terms say what applies, M4-25)
   trust: ["No booking fee", "Approved providers only"],
   empty: { title: "Your basket is empty", text: "Find a course, choose a date and add it to your basket.", cta: { label: "Find courses", href: CATALOGUE_HREF } },
   recommended: { eyebrow: "More to consider", title: "You might also like" },
@@ -21,6 +21,12 @@ export const basket = {
   chooseDate: "Choose a date",
   edit: "Edit", // a line's pencil button: a menu of what it can change (components/basket/BasketLine.jsx)
   remove: "Remove", // a line's bin button
+  // the bin asks first (the brief: "Remove asks for confirmation"); the line under the title says which booking it is, as the same
+  // course can be in the basket on two dates
+  removeAsk: { title: "Remove {title} from your basket?", confirm: "Remove", done: "{title} removed from your basket." },
+  // the panel after Book now (components/basket/AddedPanel.jsx); a date already in the basket gets the new delegates on its line
+  added: { title: "Added to your basket", already: "Already in your basket", // `places` is the date's places LEFT (M4-19), so it is worded as the quote words it
+    capped: { many: "Only {n} places are left on this date, so your basket keeps {n} delegates.", one: "Only 1 place is left on this date, so your basket keeps 1 delegate." }, count: "Your basket: {n} course{s}", go: "Go to basket", more: "Continue shopping" },
   changeDate: "Change date",
   dateChanged: "Date changed to {date}, {place}.",
   // the tick boxes: pay for the ticked courses, keep the rest in the basket (as Amazon's basket does)
@@ -50,12 +56,27 @@ export const basket = {
   promo: {
     prompt: "Have a promo code?",
     apply: "Apply",
-    invalid: "That code is not valid.",
-    codes: { READ10: { percent: 10, label: "10% off" } }, // demo code until there is a backend
+    label: "Promo code",
   },
-  // Skill Saver (/skill-saver): the signed-in learner's level discount on Skill Saver courses, before any promo code
+  // the server's price quote (API checkout.quote) that every figure in the summary comes from
+  quote: {
+    working: "Working out your total…",
+    // a ticked line with a date the server doesn't recognise (an old saved line): choose its date again
+    notPriced: "Choose the date again: {title}",
+    // under the total: the offers (was-prices), Skill Saver and the coupon together, so it never reads as one more thing taken off
+    saved: "You save",
+    // more than 50 courses ticked: the rest can be booked in another booking
+    tooMany: "Book up to 50 courses at a time. Untick some to book this one: {title}",
+    failed: "We couldn’t work out your total.",
+    retry: "Try again",
+    vat: "Includes {v} VAT. ", // only when above £0: the VAT inside what is paid
+  },
+  // Skill Saver (/skill-saver): the signed-in learner's level discount on Skill Saver courses; never with a promo code on the same
+  // course (the server gives each line whichever takes more off)
   skillSaver: {
     line: "Skill Saver Level {level} · {percent}% off",
-    signIn: { link: "Log in", after: " to get your Skill Saver discount on courses with the badge.", href: "/login?next=/basket" },
+    // a signed-out visitor with a Skill Saver course ticked; `afterZero` when signing in alone gives nothing (Level 1 at 0%), so only
+    // learners who have reached a level get a discount
+    signIn: { link: "Log in", after: " to get your Skill Saver discount on courses with the badge.", afterZero: " if you have a Skill Saver level, to get its discount on courses with the badge.", href: "/login?next=/basket" },
   },
 };

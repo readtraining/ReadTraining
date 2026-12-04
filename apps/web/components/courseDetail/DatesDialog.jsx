@@ -6,7 +6,7 @@ import { formatDateRange, formatPrice } from "@/lib/format";
 import { Icon } from "./Icon";
 import CatalogueDropdown from "@/components/courses/CatalogueDropdown";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
-import { NO_DATES, modeLabel } from "@/lib/courseModes";
+import { NO_DATES, isOpen, modeLabel } from "@/lib/courseModes";
 import { EmptyState } from "@/components/states/States";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
 import { distanceLabel, nearestVenue } from "@/lib/catalogueFilters";
@@ -40,8 +40,10 @@ const tile = (iso) => {
   return { month: f({ month: "short" }), day: f({ day: "numeric" }), weekday: f({ weekday: "short" }) };
 };
 
-// One date: a calendar tile, the dates, how long and when, the days themselves when they aren't all in a row, what the provider
-// wrote about the date, the price and Skill Saver when only some dates are in it. With `onBook` (course page, course cards) the
+// One date: a calendar tile, the dates, how long and when, the days themselves when they aren't all in a row, who provides it
+// (the brief: the provider's name on each date, decided 3 Dec), what the provider wrote about the date, the price and Skill Saver
+// when only some dates are in it, and its places left. A full date (no places left) stays in the list, says "Full" and can't be
+// booked or chosen. With `onBook` (course page, course cards) the
 // date has its own delegates counter (up to the places left) and "Book now", which books that many; otherwise the whole
 // row picks it, with a tick once chosen (the basket's "Change date").
 function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
@@ -51,11 +53,14 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
   // sold in packages: the price is the cheapest package's, so it reads "From"
   const from = s.packages ? "From " : "";
   const meta = [s.days ? `${s.days} ${s.days === 1 ? "day" : "days"}` : "", s.mode === "ondemand" ? "Online" : s.time, !classroom && s.mode === "online" ? "Live online" : ""].filter(Boolean).join(" · ");
-  // the date with its own "Book now" (course page and course cards): the button books it and goes to the basket
+  const full = !isOpen(s);
+  // an open date's places left ("1 place left"); a full one says "Full" once, where Book now was; none for a self-paced place
+  const left = !full && s.mode !== "ondemand" && Number.isFinite(s.places) ? `${s.places} ${s.places === 1 ? "place" : "places"} left` : "";
+  // the date with its own "Book now" (course page and course cards): the button books it (then the "Added to your basket" panel, AddedPanel)
   if (onBook) {
     return (
       <li>
-        <div className="rt-dd__slot rt-dd__slot--book">
+        <div className={`rt-dd__slot rt-dd__slot--book${full ? " is-full" : ""}`}>
           {t && (
             <span className="rt-dd__tile" aria-hidden="true">
               <span className="rt-dd__tile-m">{t.month}</span>
@@ -67,6 +72,7 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
             <strong>{whenLabel(s)}</strong>
             {meta && <span>{meta}</span>}
             {s.schedule && <span>{s.schedule}</span>}
+            {s.provider && <span className="rt-dd__prov">Provided by {s.provider}</span>}
             {s.details && <span className="rt-dd__details">{s.details}</span>}
             {/* sold in packages: how many to choose from (Book now asks which) */}
             {s.packages?.length > 0 && <span className="rt-dd__pkgs">{s.packages.length} packages to choose from</span>}
@@ -77,8 +83,14 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
               {was && <s><span className="rt-cd__sr">was </span>{formatPrice(was)}</s>}
               <strong>{from}{formatPrice(s.price)}</strong>
             </span>
-            {qty > 1 ? <span className="rt-dd__total">{from}{formatPrice(s.price * qty)} for {qty}</span> : <span className="rt-dd__per">per delegate</span>}
+            {qty > 1 ? <span className="rt-dd__total">{from}{formatPrice(s.price * qty)} for {qty}, before discounts</span> : <span className="rt-dd__per">per delegate</span>}
+            {left && <span className="rt-dd__left">{left}</span>}
           </span>
+          {full ? (
+            <span className="rt-dd__actions">
+              <span className="rt-dd__full">Full</span>
+            </span>
+          ) : (
           <span className="rt-dd__actions">
             <span className="rt-dd__qty-label" aria-hidden="true">Delegates</span>
             <span className="rt-bk__qty" role="group" aria-label={`Delegates for ${whenLabel(s)}`}>
@@ -86,17 +98,18 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
               <output aria-live="polite"><span className="rt-cd__sr">Delegates: </span>{qty}</output>
               <button type="button" aria-label="Add one delegate" disabled={qty >= maxDelegates(s)} onClick={() => setQty((n) => Math.min(maxDelegates(s), n + 1))}>+</button>
             </span>
-            <button type="button" className="button -sm -purple-1 text-white rt-dd__book" onClick={() => onBook(s.id, qty)} aria-label={`Book now: ${qty} ${qty === 1 ? "delegate" : "delegates"}, ${whenLabel(s)}${classroom ? `, ${s.address}` : ""}, ${from.toLowerCase()}${formatPrice(s.price * qty)}${s.packages ? ", then choose a package" : ""}`}>
+            <button type="button" className="button -sm -purple-1 text-white rt-dd__book" onClick={() => onBook(s.id, qty)} aria-label={`Book now: ${qty} ${qty === 1 ? "delegate" : "delegates"}, ${whenLabel(s)}${s.provider ? `, ${s.provider}` : ""}${classroom ? `, ${s.address}` : ""}, ${from.toLowerCase()}${formatPrice(s.price * qty)}${s.packages ? ", then choose a package" : ""}`}>
               Book now
             </button>
           </span>
+          )}
         </div>
       </li>
     );
   }
   return (
     <li>
-      <button type="button" className={`rt-dd__slot${selected ? " is-selected" : ""}`} aria-pressed={selected} onClick={() => onSelect(s.id)}>
+      <button type="button" className={`rt-dd__slot${selected ? " is-selected" : ""}${full ? " is-full" : ""}`} aria-pressed={selected} disabled={full && !selected} onClick={() => onSelect(s.id)}>
         {t && (
           <span className="rt-dd__tile" aria-hidden="true">
             <span className="rt-dd__tile-m">{t.month}</span>
@@ -108,12 +121,14 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
           <strong>{whenLabel(s)}</strong>
           {meta && <span>{meta}</span>}
           {s.schedule && <span>{s.schedule}</span>}
+          {s.provider && <span className="rt-dd__prov">Provided by {s.provider}</span>}
           {s.details && <span className="rt-dd__details">{s.details}</span>}
         </span>
         <span className="rt-dd__slot-price">
           <strong>{from}{formatPrice(s.price)}</strong>
           {was && <s><span className="rt-cd__sr">was </span>{formatPrice(was)}</s>}
           {markSaver && s.skillSaver && <SaverBadge />}
+          {full ? <span className="rt-dd__left -none">Full</span> : left && <span className="rt-dd__left">{left}</span>}
         </span>
         <span className="rt-dd__tick" aria-hidden="true">{selected && <Icon name="check" />}</span>
         <span className="rt-cd__sr">{selected ? ", selected" : ""}{classroom ? `, ${s.address}` : ""}</span>
@@ -135,7 +150,7 @@ function VenueCard({ v, current, onSelect, onBook, open, onToggle, more, onMore,
   const folds = v.sessions.length > FOLD_AT;
   const shown = folds && !more ? v.sessions.slice(0, SHOWN) : v.sessions;
   const hidden = v.sessions.length - SHOWN;
-  const first = tile(v.sessions[0].date);
+  const first = tile(v.next);
   // opened (or shown more) by the visitor near the bottom of the list: scroll just enough to bring its dates into view, keeping
   // the venue's name on screen, so nobody has to scroll to find the Book now buttons
   const card = useRef(null);
@@ -166,7 +181,7 @@ function VenueCard({ v, current, onSelect, onBook, open, onToggle, more, onMore,
           </p>
           <p className="rt-dd__vnext">Next course: <strong>{first.weekday} {first.day} {first.month}</strong></p>
         </div>
-        <p className="rt-dd__vfrom">{v.sessions.length > 1 || v.sessions.some((x) => x.packages) ? "From " : ""}{formatPrice(v.from)}</p>
+        <p className={`rt-dd__vfrom${v.full ? " -full" : ""}`}>{v.full ? "Full" : <>{v.sessions.filter(isOpen).length > 1 || v.sessions.some((x) => x.packages) ? "From " : ""}{formatPrice(v.from)}</>}</p>
         <button type="button" className="rt-dd__vtoggle" aria-expanded={open} aria-controls={`${id}-dates`} onClick={() => { reveal.current = !open; onToggle(); }}>
           {open ? "Hide dates" : "Show dates"}<span className="rt-cd__sr"> at {v.venue || v.city}</span>
           <span className="rt-dd__vchev" aria-hidden="true"><Chevron /></span>
@@ -210,7 +225,9 @@ function Panel({ course, mode, modes, onMode, selectedId, onPick, onBook, onClos
     });
     return [...map.values()].map((v) => {
       const sessions = [...v.sessions].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-      return { ...v, sessions, from: Math.min(...sessions.map((x) => x.price)), next: sessions[0].date };
+      const open = sessions.filter(isOpen);
+      // a full date is listed but sets no price or next date; a venue whose every date is full sorts last and says so
+      return { ...v, sessions, full: !open.length, from: open.length ? Math.min(...open.map((x) => x.price)) : Infinity, next: (open[0] ?? sessions[0]).date };
     });
   }, [all, classroom]);
 
@@ -403,7 +420,7 @@ export function DatesPicker({ open: datesOpen, onClose: closeDates, course, mode
 }
 
 // The course page's pop-up for Classroom and Live online, on the page's booking state: every date has its own "Book now", which
-// books it and goes to the basket.
+// books it, then the "Added to your basket" panel shows (components/basket/AddedPanel.jsx).
 // When the course runs both, the pop-up's own tabs switch between their dates; the page follows only once a date is chosen.
 export default function DatesDialog() {
   const { course, modes, mode, session, selectSession, datesOpen, closeDates, book } = useBooking();

@@ -15,6 +15,7 @@ import {
   primaryKey,
   serial,
   text,
+  smallint,
   timestamp,
   uniqueIndex,
   uuid,
@@ -1149,6 +1150,22 @@ export const stripeCustomers = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('stripe_customers_customer_key').on(t.stripeCustomerId), apiOnly('stripe_customers')],
+).enableRLS()
+
+// ---- Skill Saver levels -----------------------------------------------------------------------------------------------------
+// The highest Skill Saver level a learner has reached (2 or 3; Level 1 is every signed-in learner and isn't stored). A level is
+// kept for life: the API raises it when a learner's completed courses reach a higher one, and before an admin changes the rules
+// it saves everyone's level under the old ones, so a rule change never moves anyone down. Goes with the login. API only.
+export const skillSaverLevels = pgTable(
+  'skill_saver_levels',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    level: smallint('level').notNull(),
+    reachedAt: timestamp('reached_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('skill_saver_levels_level', sql`${t.level} between 2 and 3`), apiOnly('skill_saver_levels')],
 ).enableRLS()
 
 // ---- account closure requests ------------------------------------------------------------------------------------------------

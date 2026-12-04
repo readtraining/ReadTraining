@@ -272,6 +272,15 @@ export const admin = {
       kind: "{v}",
       script: "Done with a set-up script",
       platformDefault: "Platform default",
+      // Skill Saver's settings: each value that changed (admin.skill_saver_changed)
+      saver: {
+        on: "Programme", newCourses: "New courses start in Skill Saver",
+        level1: "Level 1", level2: "Level 2", level3: "Level 3",
+        minPence: "Courses under this don't count",
+        level2Courses: "Level 2 courses", level3Courses: "Level 3 courses", level2Years: "Level 2 years", level3Years: "Level 3 years",
+        yes: { on: "on", newCourses: "yes" }, no: { on: "off", newCourses: "no" },
+        kept: "{v} learners kept their level",
+      },
       ended: { ended: "Finished by the admin", replaced: "Opened another provider", idle: "Unused for two hours" },
     },
     // words for codes an entry stores
@@ -298,6 +307,7 @@ export const admin = {
       "account.closure_requested": "Asked to close their account",
       "account.closure_withdrawn": "Withdrew their request to close their account",
       "account.password_set": "Added a password to their account",
+      "skill_saver.level_reached": "Reached a Skill Saver level",
       "email.password_added_sent": "\"Password added\" email sent",
       "email.closure_received_sent": "\"Closure request received\" email sent",
       "email.admins_told": "Admins were told by email",
@@ -460,6 +470,7 @@ export const admin = {
       "admin.balance_adjusted": "Adjusted a provider's balance",
       "admin.provider_charged": "Charged a provider",
       "admin.fees_changed": "Changed the booking fees",
+      "admin.skill_saver_changed": "Changed Skill Saver",
       "admin.email_test_sent": "Sent a test email",
       "system.test_content_removed": "Test providers and courses removed",
       "stripe.event_received": "Stripe event received",
@@ -633,8 +644,9 @@ export const admin = {
     title: "Orders and bookings",
     lead: "Every order across every provider: who booked, what, the payment and how the money splits.",
     search: "Search by reference, customer or course",
-    tabs: { all: "All", paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
-    statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
+    // pending: a checkout still being paid; failed: its payment failed. Neither took money, so neither is in "All" or any total.
+    tabs: { all: "All", paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled", pending: "Awaiting payment", failed: "Payment failed" },
+    statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled", pending: "Awaiting payment", failed: "Payment failed" },
     columns: { ref: "Reference", buyer: "Customer", course: "Course", provider: "Provider", total: "Total", payment: "Payment", state: "Status", when: "Booked" },
     methods: { card: "Card", bnpl: "Klarna", klarna: "Klarna", invoice: "Invoice", wallet: "Wallet", payment_link: "Payment link", free: "Free" },
     book: "Book for a customer",
@@ -673,7 +685,13 @@ export const admin = {
     detail: {
       split: "Where the money goes",
       splitNote: "Worked out when the order was booked: a {fee}% payment fee, then {commission}% commission on what is left.",
-      gross: "Customer paid",
+      gross: "Price",
+      discount: "Discount (paid by ReadTraining)",
+      paid: "Customer paid",
+      vat: "Includes VAT",
+      coupon: "Promo code",
+      package: "Package",
+      unpaid: "This booking was never paid, so nothing was charged and there is nothing to split, refund, dispute or cancel.",
       fee: "Payment fee",
       commission: "ReadTraining commission",
       provider: "Provider’s share",
@@ -823,6 +841,24 @@ export const admin = {
     bnpl: { label: "Klarna fee (%)", hint: "Buy now, pay later." },
     payoutDay: { label: "Payout day of the month", hint: "1 to 28 (or the next working day)." },
     saved: "Fees saved",
+  },
+
+  // Financial settings › Skill Saver (the Part B brief): the learner loyalty programme's levels, and whether a provider's new
+  // course starts in it. Read Training pays every Skill Saver discount.
+  skillSaver: {
+    title: "Skill Saver",
+    note: "The learner loyalty discount, paid for by Read Training. Every signed-in learner is Level 1; completing courses moves them up, and a level once reached is kept for life. Changes apply to new bookings; paid orders keep their discount.",
+    on: { label: "Skill Saver is on", hint: "Turned off, no discount is given and no course shows the badge. Learners keep their levels." },
+    newCourses: { label: "New courses start in Skill Saver", hint: "Ticked for a provider's new course; the provider can untick it." },
+    level: "Level {n}",
+    percent: { label: "Discount (%)", hint: "0 to 50. 0 means no discount at this level." },
+    signIn: "Every signed-in learner",
+    courses: { label: "Completed courses" },
+    years: { label: "Within (years)" },
+    minPrice: { label: "Courses under (£) don't count", hint: "Whole pounds. 0 counts every paid course; a higher figure stops cheap courses unlocking a level." },
+    costsMoney: "Above what Read Training keeps from a booking at the lowest commission any provider pays ({kept}% after the card fee): such bookings at this level lose money.",
+    rulesNote: "Changing the courses or years needed doesn't move anyone down: learners keep the level they have reached.",
+    saved: "Skill Saver saved",
   },
 
   changes: {
@@ -1201,7 +1237,8 @@ export const admin = {
   // Coupons (Part B, B3): real (API admin.coupons). Checkout applies them once payments are real.
   coupons: {
     title: "Coupons",
-    lead: "Discount codes for courses. Turn one off at any time; an unused one can be deleted.",
+    // plan D4: Read Training pays for every coupon discount out of its commission; the provider is paid on its full price
+    lead: "Discount codes for courses. ReadTraining pays the discount, so providers are still paid their full price. Turn one off at any time; an unused one can be deleted.",
     add: "Create coupon",
     search: "Search by code",
     tabs: { all: "All", live: "Live", scheduled: "Scheduled", ended: "Ended", off: "Turned off" },

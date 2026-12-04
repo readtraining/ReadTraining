@@ -5,14 +5,17 @@ import { usePathname } from "next/navigation";
 import { useContextElement } from "@/context/Context";
 import Toast from "@/components/courses/Toast";
 import { toItem, trackEvent } from "@/lib/analytics";
-import { defaultMode as defaultModeOf, firstSession, hasDates, offeredModes } from "@/lib/courseModes";
+import { allFull, defaultMode as defaultModeOf, firstSession, hasDates, isOpen, offeredModes } from "@/lib/courseModes";
 import { contactHref } from "@/lib/forms";
 import { formatShortDate } from "@/lib/format";
 import { firstAidFor, lineFor } from "@/lib/basket";
 import { TEAM } from "@/lib/teamTraining";
-import { BASKET_HREF, QUOTE_HREF } from "@/lib/routes";
-import { useRouter } from "next/navigation";
+import { QUOTE_HREF } from "@/lib/routes";
 import PackageDialog from "./PackageChooser";
+import AddedPanel from "@/components/basket/AddedPanel";
+
+// how long a booking pop-up takes to fade out (PopShell), before the "Added to your basket" panel opens
+const POPUP_FADE = 300;
 
 const BookingContext = createContext(null);
 export const useBooking = () => useContext(BookingContext);
@@ -57,6 +60,8 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   const isInHouse = mode === "inhouse";
   // the chosen option has no dates yet: nothing to book there, only Enquire
   const undated = Boolean(mode) && !hasDates(course, mode);
+  // every date of the chosen option is full: it says so, with Enquire (as an option with no dates)
+  const full = Boolean(mode) && mode !== "inhouse" && allFull(course, mode);
   // the date last chosen, kept while another option is looked at, so switching back restores it
   const chosen = course.sessions.find((s) => s.id === sessionId);
   const session = undated ? null : chosen || (mode ? firstOf(mode) : null) || course.sessions[0] || null;
@@ -164,10 +169,10 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   }, []);
 
   // ---- Book now: one shared flow for the date pop-up, the card and the mobile bar. It puts the date in the basket (never twice:
-  // the basket merges the same date and package) and goes straight to the basket. A date sold in
+  // the basket merges the same date and package) and shows the "Added to your basket" panel (AddedPanel). A date sold in
   // packages asks which one first: the dates pop-up has its own step for it; the card and the bar open the packages here ----
-  const router = useRouter();
   const [status, setStatus] = useState("idle"); // idle | loading | error
+  const [added, setAdded] = useState(null); // what the last Book now put in the basket, for the panel
   const [pkgFor, setPkgFor] = useState({ open: false, id: null, qty: 1 }); // the steps pop-up (its date stays set while closing)
   const needsAid = useCallback((s) => firstAidFor({ mode: s.mode, subject: course.subject, sub: course.sub, topic: course.topic }), [course]);
   const timers = useRef([]);
@@ -177,7 +182,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   const book = useCallback(
     (sessionId, quantity = 1, pkgKey = null, firstAid = null) => {
       const target = sessionId ? course.sessions.find((s) => s.id === sessionId) : session;
-      if (status === "loading" || !target || isInHouse) return;
+      if (status === "loading" || !target || isInHouse || !isOpen(target)) return; // a full date is never added
       const pkg = target.packages?.find((p) => p.key === pkgKey) ?? null;
       // the package, then the first aid requirement, before the basket
       if ((target.packages && !pkg) || (needsAid(target) && !firstAid && !pkg?.firstAid)) return setPkgFor({ open: true, id: target.id, qty: quantity });
@@ -186,16 +191,21 @@ export default function BookingProvider({ course, initialMode, initialSession, c
       setStatus("loading");
       try {
         const line = { ...lineFor(course, target, pkg?.key), quantity, ...(firstAid && firstAid !== "bundle" ? { firstAid } : {}) };
-        addCourseToCart(course.id, line);
+        const result = addCourseToCart(course.id, line);
         trackEvent("add_to_cart", { currency: "GBP", value: line.price * quantity, items: [{ ...toItem(course), item_variant: pkg ? `${target.id}:${pkg.key}` : target.id, price: line.price, quantity }] });
-        router.push(BASKET_HREF);
+        setStatus("idle");
+        // the dates or packages pop-up closes first, then the panel opens (never one pop-up over another), so focus comes back to
+        // the button that started the booking when it closes
+        const popup = datesOpen || pkgFor.open;
+        if (datesOpen) closeDates();
+        later(() => setAdded(result), popup ? POPUP_FADE : 0);
       } catch {
         setStatus("error");
         notify("We could not add that course. Please try again.");
         later(() => setStatus("idle"), 1500);
       }
     },
-    [status, session, isInHouse, addCourseToCart, course, notify, router, needsAid],
+    [status, session, isInHouse, addCourseToCart, course, notify, needsAid, datesOpen, pkgFor.open, closeDates],
   );
   const addToBasket = useCallback(() => book(), [book]);
   // Book now, wherever it is on the page (hero, card, mobile bar): nothing is chosen for the learner. A course with
@@ -205,7 +215,8 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   // next date, and the lowest price (with that date's was-price); "From" when there is more than one price or packages.
   const summaryFor = useCallback(
     (m) => {
-      const list = course.sessions.filter((s) => s.mode === m);
+      // the dates that can still be booked: a full one sets no price, next date or count
+      const list = course.sessions.filter((s) => s.mode === m && isOpen(s));
       if (!list.length) return null;
       const cheapest = list.reduce((a, b) => (b.price < a.price ? b : a));
       const next = list.reduce((a, b) => (b.date < a.date ? b : a));
@@ -249,7 +260,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   }, [course]);
 
   const value = {
-    course, modes, mode, isInHouse, undated, setMode, city, setCity, session, selectSession,
+    course, modes, mode, isInHouse, undated, full, setMode, city, setCity, session, selectSession,
     status, inBasket, addToBasket, book, notify, cardButtonRef, barOn, setBarOn, flash, defaultMode, datesOpen, openDates, closeDates,
     price, wasPrice, fromPrice, bookNow, summaryFor,
   };
@@ -259,6 +270,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
       {children}
       <PackageDialog open={pkgFor.open} onClose={closePackages} course={course} session={pkgSession} quantity={pkgFor.qty} needsAid={pkgSession ? needsAid(pkgSession) : false}
         onDone={(key, aid) => { closePackages(); book(pkgFor.id, pkgFor.qty, key, aid); }} />
+      <AddedPanel added={added} onClose={() => setAdded(null)} />
       <Toast toast={toast} onDone={() => setToast(null)} duration={2600} />
     </BookingContext.Provider>
   );

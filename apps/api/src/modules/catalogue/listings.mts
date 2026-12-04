@@ -8,6 +8,8 @@ import { mediaUrl } from '../../lib/media.mjs'
 import { loadProviderFaqs } from '../provider/faqs.mjs'
 import { includedCourses, includedIds, publicTiers } from '../provider/plans.mjs'
 import { formatPostcode, POSTCODE } from '../../lib/postcode.mjs'
+import { SAVER_ON } from '../../lib/skillSaver.mjs'
+import { placesBookedSql } from '../../lib/bookings.mjs'
 
 // The public catalogue (Milestone 2): what learners see on the search, category and course pages, read from the real courses.
 //
@@ -41,6 +43,7 @@ export type Listing = {
   prices: Price[]
   providers: number
   upcoming: number
+  full: boolean
   fromPence: number | null
   wasPence: number | null
   duration: string
@@ -68,15 +71,15 @@ const lengthText = (n: number) => (n ? `${n} ${n === 1 ? 'day' : 'days'}` : '')
 // offering's `methods` are the ones still taking bookings (the primary always is) and its dates are only theirs.
 async function offeringsAndDates(db: typeof Db, where = sql`true`, anyStatus = false) {
   const offers = await db.execute<{ id: number; parent_id: number | null; slug: string; title: string; method: string | null; methods: string[]; model: string; price_pence: number | null; skill_saver: boolean; is_public: boolean; listed: boolean; organisation_id: string; provider: string; provider_slug: string; logo_path: string | null; provider_city: string | null; plan_tiers: unknown }>(sql`
-    select c.id, c.parent_id, c.slug, c.title, c.method, array(select u.m from unnest(c.methods) with ordinality u(m, n) where u.m <> all(c.closed_methods) order by u.n) methods, c.model, c.skill_saver, c.is_public, c.listed, c.organisation_id,
+    select c.id, c.parent_id, c.slug, c.title, c.method, array(select u.m from unnest(c.methods) with ordinality u(m, n) where u.m <> all(c.closed_methods) order by u.n) methods, c.model, (c.skill_saver and ${SAVER_ON}) skill_saver, c.is_public, c.listed, c.organisation_id,
            c.price_pence, p.tiers plan_tiers,
            o.name provider, o.slug provider_slug, o.logo_path, o.city provider_city
     from public.courses c join public.organisations o on o.id = c.organisation_id left join public.price_plans p on p.id = c.plan_id
     where c.kind = 'provider' and ${anyStatus ? sql`true` : sql`c.status = 'live' and o.status = 'active'`} and ${where}`)
   const ids = offers.map((o) => o.id)
   const dates = ids.length
-    ? await db.execute<{ id: string; course_id: number; method: string; sessions: Session[]; starts_on: string; ends_on: string; price_pence: number; was_price_pence: number | null; capacity: number; details: string | null; join_url: string | null; venue_name: string | null; street: string | null; city: string | null; postcode: string | null; lat: number | null; lng: number | null; plan_tiers: unknown }>(sql`
-        select k.id, k.course_id, k.method, k.sessions, k.starts_on::text, k.ends_on::text, k.price_pence, k.was_price_pence, k.capacity, k.details, k.join_url,
+    ? await db.execute<{ id: string; course_id: number; method: string; sessions: Session[]; starts_on: string; ends_on: string; price_pence: number; was_price_pence: number | null; capacity: number; booked: number; details: string | null; join_url: string | null; venue_name: string | null; street: string | null; city: string | null; postcode: string | null; lat: number | null; lng: number | null; plan_tiers: unknown }>(sql`
+        select k.id, k.course_id, k.method, k.sessions, k.starts_on::text, k.ends_on::text, k.price_pence, k.was_price_pence, k.capacity, ${placesBookedSql(sql`k.id`)} booked, k.details, k.join_url,
                v.name venue_name, v.street, v.city, v.postcode, v.lat, v.lng, p.tiers plan_tiers
         from public.cohorts k join public.courses c on c.id = k.course_id left join public.venues v on v.id = k.venue_id left join public.price_plans p on p.id = k.plan_id
         where k.method <> all(c.closed_methods) and k.course_id in ${sql.raw(`(${ids.map((n) => Number(n)).filter(Number.isInteger).join(',')})`)} and k.cancelled_at is null and k.bookable and k.starts_on > (now() at time zone 'Europe/London')::date
@@ -84,6 +87,9 @@ async function offeringsAndDates(db: typeof Db, where = sql`true`, anyStatus = f
     : []
   return { offers, dates }
 }
+
+// a date's places left: its places less those booked (paid or part refunded), never below 0
+const placesLeft = (d: { capacity: number; booked: number }) => Math.max(0, d.capacity - d.booked)
 
 // an offering's learning options, its primary first
 const ways = (o: { method: string | null; methods: string[] }) => (o.method ? [o.method, ...o.methods.filter((m) => m !== o.method)] : o.methods)
@@ -111,7 +117,9 @@ export async function loadListings(db: typeof Db): Promise<Listing[]> {
     if (p.kind === 'provider' && !p.provider_active) continue
     const mine = p.kind === 'shared' ? offers.filter((o) => o.parent_id === p.id) : offers.filter((o) => o.id === p.id)
     if (!mine.length) continue
-    const ds = mine.flatMap((o) => datesOf.get(o.id) ?? [])
+    const all = mine.flatMap((o) => datesOf.get(o.id) ?? [])
+    // the dates with places left: a full one is still shown on the course page ("Full"), but never sets a price or a date here
+    const ds = all.filter((d) => placesLeft(d) > 0)
     const selfPaced = mine.filter(selfPacedOn)
     const prices = [...ds.map((d) => ({ p: d.price_pence, was: d.was_price_pence })), ...selfPaced.map((o) => ({ p: o.price_pence as number, was: null }))]
     const cheapest = prices.sort((a, b) => a.p - b.p)[0]
@@ -127,7 +135,7 @@ export async function loadListings(db: typeof Db): Promise<Listing[]> {
       const had = priceList.get(key)
       if (!had || x.pence < had.pence) priceList.set(key, x)
     }
-    const first = ds[0]
+    const first = ds[0] ?? all[0]
     const methods = [...new Set(mine.flatMap(ways))]
     const primaries = [...new Set(mine.map((o) => o.method).filter(Boolean))]
     const providers = new Set(mine.map((o) => o.organisation_id)).size
@@ -148,6 +156,8 @@ export async function loadListings(db: typeof Db): Promise<Listing[]> {
       prices: [...priceList.values()],
       providers,
       upcoming: ds.length,
+      // every date full (and no self-paced place to buy): the card says so instead of a price
+      full: all.length > 0 && !ds.length && !selfPaced.length,
       fromPence: cheapest?.p ?? null,
       wasPence: cheapest?.was ?? null,
       duration: first ? lengthText(runLength(first.sessions)) : methods.length === 1 && methods[0] === 'self-paced' ? 'Self-paced' : '',
@@ -156,7 +166,7 @@ export async function loadListings(db: typeof Db): Promise<Listing[]> {
       // what the cover shows, as the provider described it (ALT text), or the course's name
       imageAlt: p.cover_alt || p.title,
       skillSaver: mine.some((o) => o.skill_saver),
-      nextDate: first ? { method: first.method, date: first.starts_on, city: first.city } : null,
+      nextDate: ds[0] ? { method: ds[0].method, date: ds[0].starts_on, city: ds[0].city } : null,
       popularity: providers * 100 + ds.length,
     })
   }
@@ -178,7 +188,7 @@ export async function loadCoursePage(db: typeof Db, slug: string, preview: Cours
   const id = /^\d{1,9}$/.test(slug) ? Number(slug) : null
   const [c] = await db.execute<Row & { id: number; kind: 'shared' | 'provider'; parent_id: number | null; organisation_id: string | null; method: string | null; price_pence: number | null }>(sql`
     select c.id, c.kind, c.slug, c.title, c.summary, c.description, c.audience, c.entry_requirements, c.syllabus_intro, c.exams_intro, c.outcomes, c.features, c.level, c.compliance, c.method, c.model,
-           c.price_pence, c.skill_saver, c.video_url, c.seo_title, c.seo_description, c.seo_keywords, c.published_at, c.updated_at, c.parent_id, c.organisation_id, c.is_public, c.listed,
+           c.price_pence, (c.skill_saver and ${SAVER_ON}) skill_saver, c.video_url, c.seo_title, c.seo_description, c.seo_keywords, c.published_at, c.updated_at, c.parent_id, c.organisation_id, c.is_public, c.listed,
            (select slug from public.categories where id = c.category_id) category,
            (select slug from public.subcategories where id = c.subcategory_id) subcategory,
            (select slug from public.topics where id = c.topic_id) topic
@@ -264,6 +274,7 @@ export async function loadCoursePage(db: typeof Db, slug: string, preview: Cours
           pricePence: d.price_pence,
           wasPricePence: d.was_price_pence,
           capacity: d.capacity,
+          placesLeft: placesLeft(d), // its places less those booked (0: full, shown as "Full" with no Book now)
           plan: publicTiers(d.plan_tiers, included), // the packages to choose between (Tiered pricing), or null (Flat)
           details: d.details ?? '',
           venue: d.city ? { name: d.venue_name ?? '', street: d.street ?? '', city: d.city, postcode: d.postcode, lat: d.lat, lng: d.lng } : null,
@@ -348,7 +359,7 @@ export async function locate(q: string) {
 
 // ---- providers' public pages ------------------------------------------------------------------------------------------------
 
-export type ProviderCourse = { slug: string; title: string; imageUrl: string | null; duration: string; category: string | null; methods: string[]; cities: string[]; fromPence: number | null; wasPence: number | null }
+export type ProviderCourse = { slug: string; title: string; imageUrl: string | null; duration: string; category: string | null; methods: string[]; cities: string[]; full: boolean; fromPence: number | null; wasPence: number | null }
 
 // A provider's live, public and listed courses, A to Z, each with its length, how it runs, its venue towns and its lowest upcoming
 // price. A course on a live shared page is shown as that page (its address, name and cover: the provider's own words show only
@@ -363,7 +374,10 @@ export async function loadProviderCourses(db: typeof Db, organisationId: string)
   const cards = offers
     .map((o) => {
       const ds = dates.filter((d) => d.course_id === o.id)
-      const prices = [...ds.map((d) => ({ p: d.price_pence, was: d.was_price_pence })), ...(selfPacedOn(o) ? [{ p: o.price_pence as number, was: null }] : [])].sort((a, b) => a.p - b.p)
+      // a full date sets no "From" price (as the search's listings); every date full (and no self-paced place) says so
+      const open = ds.filter((d) => placesLeft(d) > 0)
+      const full = ds.length > 0 && !open.length && !selfPacedOn(o)
+      const prices = [...open.map((d) => ({ p: d.price_pence, was: d.was_price_pence })), ...(selfPacedOn(o) ? [{ p: o.price_pence as number, was: null }] : [])].sort((a, b) => a.p - b.p)
       const x = extra.find((e) => e.id === o.id)
       return {
         slug: x?.page_slug ?? o.slug,
@@ -373,6 +387,7 @@ export async function loadProviderCourses(db: typeof Db, organisationId: string)
         category: x?.category ?? null,
         methods: ways(o),
         cities: [...new Set(ds.map((d) => d.city).filter((c): c is string => Boolean(c)))].sort(),
+        full,
         fromPence: prices[0]?.p ?? null,
         wasPence: prices[0]?.was ?? null,
       }
@@ -383,7 +398,7 @@ export async function loadProviderCourses(db: typeof Db, organisationId: string)
     const had = bySlug.get(c.slug)
     if (!had) { bySlug.set(c.slug, c); continue }
     const cheaper = had.fromPence === null || (c.fromPence !== null && c.fromPence < had.fromPence) ? c : had
-    bySlug.set(c.slug, { ...had, methods: [...new Set([...had.methods, ...c.methods])], cities: [...new Set([...had.cities, ...c.cities])].sort(), fromPence: cheaper.fromPence, wasPence: cheaper.wasPence })
+    bySlug.set(c.slug, { ...had, methods: [...new Set([...had.methods, ...c.methods])], cities: [...new Set([...had.cities, ...c.cities])].sort(), full: had.full && c.full, fromPence: cheaper.fromPence, wasPence: cheaper.wasPence })
   }
   return [...bySlug.values()].sort((a, b) => a.title.localeCompare(b.title))
 }

@@ -1,10 +1,13 @@
 import { basket as copy } from "@/data/basket";
 import { TOPICS, courseSearch } from "@/data/courseTopics";
 import { matchesPick } from "@/lib/catalogueData";
+import { formatDateRange } from "@/lib/format";
+import { modeLabel } from "@/lib/courseModes";
 
 // The basket's rules and sums, in one place: the basket page, the checkout and the header all read these. A line is a course
 // on one date (`sessionId`); `quantity` is its delegates; `selected` false leaves it out of this booking. Every way in adds a date;
-// an older saved line without one asks for it in the basket's date pop-up. Swap the promo lookup for an API call later.
+// an older saved line without one asks for it in the basket's date pop-up. Prices, codes and totals are the server's
+// (lib/useQuote.js, API checkout.quote): the helpers here only describe a line as the browser holds it.
 
 // the package chosen on a date sold in packages (`bundle`: a provider's price plan's, or the client's own on a course page,
 // lib/courseGuide.js) is part of the line: the same date with another package is another line
@@ -55,7 +58,20 @@ export function mergeLines(list) {
   }
   return out;
 }
-export { modeLabel } from "@/lib/courseModes";
+// Signing in (M4-20): this browser's basket and the account's saved one become one. A line in both is kept once, with the larger
+// delegate count (never added: the same basket seen twice, as after a session ran out, must not double) and this browser's copy of
+// it (the fresher); the browser's lines come first, then the account's others. mergeLines then lets a dated line replace the course's
+// undated one.
+export function mergeAccount(local, saved) {
+  const out = local.map((l) => ({ ...l }));
+  for (const s of saved) {
+    const i = out.findIndex((o) => lineKey(o) === lineKey(s));
+    if (i === -1) out.push({ ...s });
+    else out[i].quantity = Math.min(maxDelegates(out[i]), Math.max(Number(out[i].quantity) || 1, Number(s.quantity) || 1));
+  }
+  return mergeLines(out);
+}
+export { modeLabel };
 export const hasDate = (item) => Boolean(item.sessionId && item.date);
 
 const basePrice = (item) => Number(item.price ?? item.discountedPrice) || 0;
@@ -106,7 +122,8 @@ export const firstAidInBundle = (item) => item.firstAid === "bundle";
 // a line on a date sold in packages with none chosen yet (its date was changed in the basket to one on another plan)
 export const needsPackage = (item) => Boolean(item.packages?.length) && !item.packages.some((p) => p.key === item.bundle?.key);
 
-// What one delegate pays and what it would have been without offers, then the line's totals.
+// A line as the browser holds it: its places (within what the date allows) and the price it was added at. Only the places are
+// sent for pricing; the price is shown only on an unticked line, which isn't being booked (every other figure is the server's).
 export function lineParts(item) {
   const unit = basePrice(item);
   const unitWas = wasBase(item);
@@ -123,30 +140,22 @@ export function lineIssues(item) {
   return issues;
 }
 
-export const promoFor = (code) => {
-  const key = String(code || "").trim().toUpperCase();
-  const found = copy.promo.codes[key];
-  return found ? { code: key, ...found } : null;
+// Everything that stops the basket going to payment, one sentence each, naming the course.
+// which booking a line is: its date, where, the delegates and the package ("Sun, 10 Jan 2027 · London · 2 delegates · Course only"),
+// as the line shows them (the remove question, the "Added to your basket" panel)
+export const bookingOf = (item) => {
+  const quantity = lineParts(item).quantity;
+  const bundle = !needsPackage(item) && bundleOf(item);
+  return [
+    hasDate(item) && (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)),
+    hasDate(item) && item.mode !== "ondemand" && (item.city || item.venue || modeLabel(item.mode)),
+    `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`,
+    bundle?.name,
+  ].filter(Boolean).join(" · ");
 };
 
-const round2 = (n) => Math.round(n * 100) / 100;
-
-// The sums for some lines. `saver` is the signed-in learner's Skill Saver level (lib/useSkillSaver.js), or null: its discount
-// comes off each Skill Saver course's line total, then a promo code applies to what is left. `saverEligible` says whether any
-// line is a Skill Saver course (the basket asks signed-out visitors to log in for it). DEMO: once there is a backend the server
-// works out the Skill Saver discount and the price charged; the browser only shows them.
-export function basketTotals(items, promo = null, saver = null) {
-  const parts = items.map(lineParts);
-  const subtotal = parts.reduce((sum, p) => sum + p.total, 0);
-  const saving = parts.reduce((sum, p) => sum + (p.was ? p.was - p.total : 0), 0);
-  const saverEligible = items.some((item) => item.skillSaver);
-  const saverAmount = saver ? round2(items.reduce((sum, item, i) => sum + (item.skillSaver ? (parts[i].total * saver.discount) / 100 : 0), 0)) : 0;
-  const skillSaver = saverAmount > 0 ? { level: saver.level, percent: saver.discount, amount: saverAmount } : null;
-  const afterSaver = round2(subtotal - saverAmount);
-  const discount = promo ? Math.round(afterSaver * promo.percent) / 100 : 0;
-  const delegates = parts.reduce((sum, p) => sum + p.quantity, 0);
-  return { subtotal, saving, skillSaver, saverEligible, discount, total: round2(afterSaver - discount), delegates };
-}
-
-// Everything that stops the basket going to payment, one sentence each, naming the course.
-export const basketIssues = (items) => items.flatMap((item) => lineIssues(item).map((issue) => `${issue}: ${item.title}`));
+// a line's name in the list of things to finish: its title, with its date when the same course is in the list more than once, so two
+// dates of one course never read the same ("No places left: Door Supervisor on Wed, 10 Feb 2027")
+export const lineName = (item, items) =>
+  hasDate(item) && items.filter((i) => i.title === item.title).length > 1 ? `${item.title} on ${formatDateRange(item.date, item.endDate)}` : item.title;
+export const basketIssues = (items) => items.flatMap((item) => lineIssues(item).map((issue) => `${issue}: ${lineName(item, items)}`));

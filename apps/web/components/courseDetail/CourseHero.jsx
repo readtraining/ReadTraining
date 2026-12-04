@@ -8,6 +8,7 @@ import { CATALOGUE_HREF, QUOTE_HREF, coursePath } from "@/lib/routes";
 import { trustFigures } from "@/lib/siteContent";
 import { TEAM } from "@/lib/teamTraining";
 import RatingStars from "./RatingStars";
+import { ALL_FULL, isOpen } from "@/lib/courseModes";
 
 const CATALOGUE = CATALOGUE_HREF;
 
@@ -20,7 +21,9 @@ const CATALOGUE = CATALOGUE_HREF;
 export default function CourseHero({ course, hasReviews = false, heroTitle = null, trust: strip = null }) {
   const subject = getSubjectLabel(course);
   const sub = getSubLabel(course);
-  const lowest = course.sessions.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
+  // the lowest price that can be booked: a full date (no places left) sets none; every date full says so
+  const lowest = course.sessions.filter(isOpen).reduce((best, s) => (!best || s.price < best.price ? s : best), null);
+  const full = !lowest && course.sessions.length > 0;
   const pct = lowest ? savePercent(lowest.price, lowest.wasPrice) : 0;
   const trust = trustFigures();
 
@@ -55,7 +58,7 @@ export default function CourseHero({ course, hasReviews = false, heroTitle = nul
               {pct > 0 && <span className="rt-cd__hprice-off">{pct}% off</span>}
             </p>
           ) : (
-            <p className="rt-cd__hprice"><strong className="rt-cd__hprice-soon">New dates coming soon</strong></p>
+            <p className="rt-cd__hprice"><strong className="rt-cd__hprice-soon">{full ? ALL_FULL : "New dates coming soon"}</strong></p>
           )}
           <div className="rt-cd__hctas">
             <BookNow />

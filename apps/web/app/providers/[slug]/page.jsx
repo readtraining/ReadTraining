@@ -70,11 +70,6 @@ export default async function ProviderPage(props) {
   ];
   const crumbs = [{ label: "Home", href: "/" }, { label: "Listed training providers", href: PROVIDERS_HREF }, { label: p.name }];
   const orgLd = { "@context": "https://schema.org", "@type": "EducationalOrganization", name: p.name, url: abs(p.href), description: plainText(p.about) || lead, areaServed: "GB", ...(p.socials.length ? { sameAs: p.socials.map((s) => s.url) } : {}), ...(p.city ? { address: { "@type": "PostalAddress", addressLocality: p.city, addressCountry: "GB" } } : {}), ...(p.logoUrl ? { logo: p.logoUrl } : {}) };
-  // the provider's own booking terms first (as it typed them, with its bold words and bullet lists, never links), then the policies every provider follows
-  const terms = [
-    p.cancellationPolicy && { q: "Cancellation and refund policy", a: p.cancellationPolicy, formatted: true },
-    p.bookingTerms && { q: "Booking terms", a: p.bookingTerms, formatted: true },
-  ].filter(Boolean);
 
   return (
     <div className="main-content rt-home fb-page rt-tpage rt-prov-page">
@@ -110,7 +105,8 @@ export default async function ProviderPage(props) {
             eyebrow={d.policies.eyebrow}
             title={d.policies.title}
             text={fillName(d.policies.text, p.name)}
-            groups={[{ title: fillName(d.policies.own, p.name), items: terms, long: true }, { title: d.policies.shared, items: d.policies.items }]}
+            groups={termsGroups(d, p)}
+            id="terms"
           />
         </main>
         <HomeHelp />
@@ -148,7 +144,7 @@ function NewProviderPage({ provider }) {
             <EmptyState title={fillName(n.about.title, provider.name)} text={fillName(n.about.text, provider.name)} />
             <EmptyState title={n.courses.title} text={fillName(n.courses.text, provider.name)} action={n.courses.action} />
           </div>
-          <NotesSection compact eyebrow={d.policies.eyebrow} title={d.policies.title} text={fillName(d.policies.text, provider.name)} groups={[{ title: d.policies.shared, items: d.policies.items }]} />
+          <NotesSection compact eyebrow={d.policies.eyebrow} title={d.policies.title} text={fillName(d.policies.text, provider.name)} groups={termsGroups(d, provider)} id="terms" />
         </main>
         <HomeHelp />
         <HomeFooter />
@@ -156,4 +152,16 @@ function NewProviderPage({ provider }) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbLd(crumbs, href)) }} />
     </div>
   );
+}
+
+// "Terms and policies" (#terms, where the checkout's terms sentence links, M4-25): the provider's own terms first (as it typed them,
+// with its bold words and bullet lists, never links), then ReadTraining's policies for every booking. A provider with no terms of
+// its own says plainly that ReadTraining's terms apply to bookings with it; once it saves its own, those show here instead.
+function termsGroups(d, p) {
+  const own = [
+    p.cancellationPolicy?.trim() && { q: "Cancellation and refund policy", a: p.cancellationPolicy, formatted: true },
+    p.bookingTerms?.trim() && { q: "Booking terms", a: p.bookingTerms, formatted: true },
+  ].filter(Boolean);
+  const theirs = own.length ? own : [{ q: d.policies.noOwn.q, a: fillName(d.policies.noOwn.a, p.name) }];
+  return [{ title: fillName(d.policies.own, p.name), items: theirs, long: own.length > 0 }, { title: d.policies.shared, items: d.policies.items }];
 }

@@ -61,6 +61,13 @@ export function entrySummary(e) {
   // Stripe's own name for the event (payment_intent.succeeded), as its dashboard shows it, to find it there
   if (a === "stripe.event_received" && m.type) add(m.type);
   if (a.startsWith("admin.coupon_") && m.value !== undefined && s.coupon[m.kind]) add(fill(s.coupon[m.kind], { v: m.value }));
+  // Skill Saver's settings: each value that changed, before → after ("Level 1: 10% → 0%", "Programme: on → off")
+  if (a === "admin.skill_saver_changed" && Array.isArray(m.changes)) {
+    const v = (what, x) => (typeof x === "boolean" ? (x ? s.saver.yes : s.saver.no)[what] : /^level\d$/.test(what) ? `${x}%` : what === "minPence" ? `£${x / 100}` : x);
+    m.changes.forEach((c) => add(fill(s.change, { from: `${s.saver[c.what] ?? c.what}: ${v(c.what, c.from)}`, to: v(c.what, c.to) })));
+    if (m.levelsKept) add(fill(s.saver.kept, { v: m.levelsKept }));
+  }
+  if (a === "skill_saver.level_reached" && m.level) add(fill(s.change, { from: `Level ${m.from ?? 1}`, to: `Level ${m.level}` }));
   if (m.pounds !== undefined) add(pounds(m.pounds));
   if (m.sent !== undefined && m.of !== undefined) add(fill(s.sent, { sent: m.sent, of: m.of }));
   if (a === "admin.staff_access_ended" && s.ended[m.how]) add(s.ended[m.how]);

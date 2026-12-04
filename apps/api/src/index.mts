@@ -25,12 +25,15 @@ app.use(cors({ origin: WEB_ORIGIN }))
 // The same security headers as the website's pages (apps/web/next.config.ts), for the API's answers: they are data, never a page,
 // so nothing may run or be framed from them. Express's own "X-Powered-By" is dropped (it only tells attackers what we run).
 app.disable('x-powered-by')
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
   res.setHeader('Strict-Transport-Security', 'max-age=31536000')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('X-Frame-Options', 'DENY')
+  // An answer to a signed-in request is that person's own (their Skill Saver price, their account), so it is never kept by a
+  // browser or anything in between. Signed-out answers (the public catalogue the website's server reads) are left as they are.
+  if (req.headers.authorization) res.setHeader('Cache-Control', 'private, no-store')
   next()
 })
 

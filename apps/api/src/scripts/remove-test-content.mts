@@ -160,7 +160,12 @@ await db.transaction(async (tx) => {
     // its price plans (its courses and dates on them are gone above; a plan holds the provider back otherwise)
     await tx.execute(sql`delete from public.price_plans where organisation_id = ${o.id}::uuid`)
     // a failed or abandoned checkout on a test provider booked nothing and moved no money: it goes with the provider (its row
-    // points at the provider, so it would otherwise hold the delete back); its payment row stays
+    // points at the provider, so it would otherwise hold the delete back). Its payment row stays, so a payment that still succeeds
+    // later is refunded whole (M4-28). One with a refund or dispute attached is never removed: it is refused here, by name.
+    const [held] = await tx.execute<{ n: number }>(sql`
+      select count(*)::int n from public.orders r where r.provider_id = ${o.id}::uuid and ${deadOrderOf('r')}
+        and (exists (select 1 from public.refunds f where f.order_id = r.id) or exists (select 1 from public.disputes d where d.order_id = r.id))`)
+    if (held.n) throw new Error(`${o.name} has ${held.n} unpaid checkout${held.n === 1 ? '' : 's'} with a refund or dispute recorded. Sort those out in the admin first; nothing was removed.`)
     await tx.execute(sql`delete from public.orders r where r.provider_id = ${o.id}::uuid and ${deadOrderOf('r')}`)
     await tx.execute(sql`delete from public.organisations where id = ${o.id}::uuid`) // its team rows go with it (cascade)
     await logActivity(tx, { actorIdentity: 'system', organisationId: o.id, action: 'system.test_content_removed', targetType: 'organisation', targetId: o.id, metadata: { name: o.name, slug: o.slug, by: 'remove:test-content' } })

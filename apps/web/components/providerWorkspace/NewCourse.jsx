@@ -85,7 +85,8 @@ const sharedPageFor = (pages) => (pages.length === 1 ? pages[0] : null);
 const WAY_TEXT = { classroom: "At a venue, on your dates", "live-online": "By video, on your dates", "self-paced": "Any time, at their own pace" };
 // and its icon from the site's own line icons (the header's set): a building, a screen, a clock
 
-const BLANK = { title: "", method: "classroom", category: "", subcategory: "", compliance: "", model: "bookings", skillSaver: false };
+// skillSaver null: not touched, so the admin's default for new courses (Financial settings › Skill Saver) applies
+const BLANK = { title: "", method: "classroom", category: "", subcategory: "", compliance: "", model: "bookings", skillSaver: null };
 
 // anything typed or chosen: closing (×, Esc, the backdrop, Cancel), a link or closing the tab asks first; none once it is created
 export function NewCourseSheet({ open, onClose }) {
@@ -116,6 +117,8 @@ function NewCourseForm({ onCancel, onDirty }) {
   const { organisationId, can, status } = useProviderAccess();
   const link = useFromLink();
   const [f, setF] = useState(BLANK);
+  const saverDefault = api.content.skillSaver.useQuery(undefined, { staleTime: 60_000 }).data?.newCourses ?? false;
+  const inSaver = f.skillSaver ?? saverDefault;
   const [errors, setErrors] = useState({});
   const [failed, setFailed] = useState("");
   const create = api.provider.courses.create.useMutation();
@@ -177,7 +180,7 @@ function NewCourseForm({ onCancel, onDirty }) {
     if (Object.keys(e).length) return focusFirstError(ref.current);
     setFailed("");
     create.mutate(
-      { organisationId, title: t, category: f.category, subcategory: f.subcategory, compliance: f.compliance === "yes", method: f.method, model: f.model, skillSaver: f.skillSaver },
+      { organisationId, title: t, category: f.category, subcategory: f.subcategory, compliance: f.compliance === "yes", method: f.method, model: f.model, skillSaver: inSaver },
       {
         onSuccess: ({ id }) => {
           onDirty(false);
@@ -264,7 +267,7 @@ function NewCourseForm({ onCancel, onDirty }) {
           options={Object.entries(pw.models).map(([value, m]) => ({ value, label: m.label, text: m.text, tag: m.soon, disabled: Boolean(m.soon) }))} />
         <p className="rt-pws-nc__hint">{pw.modelQuestion.hint}</p>
         <div className="rt-pws-nc__check">
-          <input id="rt-pws-nc-saver" name="skillSaver" type="checkbox" className="rt-fp__check" checked={f.skillSaver} onChange={(e) => set({ skillSaver: e.target.checked })} aria-describedby="rt-pws-nc-saver-h" />
+          <input id="rt-pws-nc-saver" name="skillSaver" type="checkbox" className="rt-fp__check" checked={inSaver} onChange={(e) => set({ skillSaver: e.target.checked })} aria-describedby="rt-pws-nc-saver-h" />
           <div>
             <label htmlFor="rt-pws-nc-saver">Include in Skill Saver</label>
             <p id="rt-pws-nc-saver-h">Learners get money off their next course, and yours shows the badge. <Link href="/skill-saver" className="rt-cd__link" target="_blank" rel="noopener noreferrer">Learn more</Link></p>

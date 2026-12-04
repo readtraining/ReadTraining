@@ -15,8 +15,8 @@ import TextArea from "@/components/forms/TextArea";
 
 const copy = account.cancel;
 
-// The cancellation request, as the large booking sites and airlines do it: first the alternative (a free date change up to 7 days
-// before), then which courses and why, the refund policy in plain words before anything is sent, an "I understand" box and the
+// The cancellation request, as the large booking sites and airlines do it: first the alternative (asking to move to another date, on
+// the provider's terms), then which courses and why, the refund policy in plain words before anything is sent, an "I understand" box and the
 // request button. It is a request, not an instant refund: each training provider sets its own refund policy (our terms), so the
 // booking shows "Cancellation requested" until the provider decides. The GOV.UK form patterns as the rest of the site.
 export default function CancelRequest({ reference }) {

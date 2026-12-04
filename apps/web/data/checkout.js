@@ -13,34 +13,53 @@ export const checkout = {
 
   details: {
     title: "Your details",
-    types: [
-      { value: "individual", label: "I'm booking for myself or someone else", note: "For individuals paying for their own training." },
-      { value: "business", label: "I'm booking for a business", note: "Add your company so the invoice and receipt show it." },
-    ],
+    // the brief's tick box: only then the company's name, the booker's role and the company's size (plan B3)
+    company: {
+      tick: "I am booking for a company",
+      name: "Company name",
+      role: "Your role",
+      roleHint: "Your job title at the company, like Office manager.",
+      size: "Company size",
+      sizePick: "Choose a size",
+      sizes: [
+        { value: "1-9", label: "1 to 9 people" },
+        { value: "10-49", label: "10 to 49 people" },
+        { value: "50-249", label: "50 to 249 people" },
+        { value: "250+", label: "250 or more people" },
+      ],
+    },
+    // signed out: the details can come from an account (back to the checkout after logging in, the basket kept)
+    signIn: { before: "Have an account?", link: "Log in", after: "and we'll fill this in." },
+    // signed in: the email is the account's own (the booking belongs to it)
+    accountEmail: "This is your account's email. You can change it in Account settings.",
   },
-  address: { title: "Billing address", country: "United Kingdom" },
+  address: { title: "Billing address", country: "United Kingdom", streetHint: "Include a flat or unit number, like Flat 2, 10 High Street." },
   delegates: {
     title: "Who is attending",
-    text: "The training provider sends joining instructions to each delegate before the course.",
-    me: "This delegate is me",
+    text: "Enter each person who will attend. The training provider sends joining instructions to each of them, and their certificate is in their name.",
+    // the brief's "Copy From Billing Details": the billing name, email and phone into one block
+    copy: "Copy from billing details",
   },
   payment: {
     title: "Payment",
-    methods: [
-      { value: "card", label: "Credit or debit card", note: "Visa, Mastercard and American Express." },
-      { value: "klarna", label: "Pay in 3 with Klarna", note: "Three interest-free payments. You finish on Klarna after pressing Pay." },
-    ],
+    // the card form (components/checkout/CardPayment.jsx: Stripe's own secure fields); Klarna joins it with M4-52
+    card: {
+      failed: "Card payment couldn't load. Check your connection, or turn off anything blocking it, then try again.",
+      retry: "Try again",
+      notSetUp: "Card payments aren't set up on this copy of the site yet.",
+    },
     wallet: "Use my wallet balance ({amount})",
     walletAll: "Your wallet covers the whole order. Nothing else to pay.",
     walletPart: "{used} from your wallet. Pay the remaining {rest} below.",
-    declined: "Your card was declined. Check the details, try another card or pay with Klarna.",
+    declined: "Your card was declined. Check the details or try another card.",
     failed: "We could not take your payment. Nothing has been charged. Please try again, or call us.",
   },
-  terms: { text: "By paying you agree to our", links: [{ label: "Terms and Conditions", href: "/terms-and-conditions" }, { label: "Privacy Policy", href: "/privacy-policy" }], provider: "and the training provider's booking terms." },
+  // the brief's one sentence before paying (components/checkout/TermsSentence.jsx): ReadTraining's terms, then each provider's
+  terms: { before: "By booking you accept", ours: { label: "ReadTraining's terms", href: "/terms-and-conditions" }, and: "and", theirs: "{name}'s terms", termsOf: "the terms of", newTab: "(opens in a new tab)" },
   pay: "Pay",
   complete: "Complete booking", // when the wallet covers the whole order
   paying: "Paying",
-  trust: ["No booking fee", "Approved providers only", "Move to another date free of charge up to 7 days before"],
+  trust: ["No booking fee", "Approved providers only"],
 
   // nothing ready to pay for: arrived without a basket, or with something still to finish there
   empty: { title: "There is nothing to pay for yet", text: "Choose your courses and dates in your basket first.", cta: { label: "Go to your basket", href: BASKET_HREF } },
@@ -55,7 +74,7 @@ export const checkout = {
       steps: [
         "The training provider emails each delegate their joining instructions before the course.",
         "Bring photo ID on the day, plus anything the joining instructions ask for.",
-        "You can move to another date free of charge up to 7 days before the course.",
+        "To move to another date or cancel, the training provider’s terms apply: they are linked from your booking.",
       ],
     },
     actions: [

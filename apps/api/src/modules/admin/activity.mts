@@ -20,7 +20,7 @@ import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
 const ROUTINE = [
   // signing in and looking after one's own account (the Sign-ins and Accounts tabs)
   'auth.signup', 'auth.email_confirmed', 'auth.login', 'auth.logout', 'auth.two_step_verified', 'admin.login',
-  'auth.password_reset_requested', 'auth.password_changed', 'auth.email_change_requested', 'auth.email_changed', 'account.password_set',
+  'auth.password_reset_requested', 'auth.password_changed', 'auth.email_change_requested', 'auth.email_changed', 'account.password_set', 'skill_saver.level_reached',
   'profile.basic_updated', 'profile.address_updated', 'profile.photo_updated', 'profile.photo_removed',
   'consent.marketing_given', 'consent.marketing_withdrawn', 'identity.switched',
   // the auth trigger's copy of an admin's block, unblock or account closure (each logged as the admin's own action)
@@ -82,7 +82,7 @@ const AREAS: [AdminPermission[], SQL][] = [
   [['catalogue'], actions('admin.catalogue_%', 'admin.shared_course_%', 'email.shared_page_paused_sent')],
   [['content', 'platform.settings'], actions('admin.content_%', 'admin.review_%', 'admin.email_test_sent')],
   [['coupons'], actions('admin.coupon_%')],
-  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'stripe.%')],
+  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%')],
   [['export'], actions('admin.data_exported')],
 ]
 function seenBy(userId: string, held: AdminPermission[]) {
