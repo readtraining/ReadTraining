@@ -44,15 +44,20 @@ const SAVE_AFTER_MS = 600
     }, [])
 
     // ---- the basket kept for a signed-in learner (M4-20: the brief's "kept for logged-in users between visits") ----
-    // Once signed in, the account's saved basket is fetched and merged with this browser's (lib/basket.js mergeAccount): a guest
-    // basket goes into the account, another person's leftover one doesn't. From then on every change is saved to the account, 0.6 s
-    // after the last one, and only once the account's basket has loaded, so an API outage never overwrites it with an empty one.
-    // Signing out empties this browser's basket (it stays on the account), so a shared computer doesn't show it to the next person.
+    // Once signed in, the account's saved basket is fetched. The account is the truth: only a GUEST basket in this browser (lines
+    // added before signing in, no owner) is merged into it (lib/basket.js mergeAccount); a browser whose copy is already this
+    // learner's takes the account's as it is, so a line removed in another browser never comes back from this one's old copy, and
+    // another person's leftover basket is never merged. A tab coming back into view reads the account's basket again, so two open
+    // devices don't overwrite each other with an old copy. Every change is saved to the account, 0.6 s after the last one, and only
+    // once the account's basket has loaded, so an API outage never overwrites it with an empty one. Signing out empties this
+    // browser's basket (it stays on the account), so a shared computer doesn't show it to the next person.
     const person = useAuthUser() // undefined while it is checked, null when signed out
     const utils = api.useUtils()
     const saveBasket = api.me.basket.save.useMutation()
     const account = useRef({ id: null, ready: false })
     const saveTimer = useRef(null)
+    const savePending = useRef(false) // a change not yet saved: this browser's copy is the newer one
+    const fromAccount = useRef(false) // the basket was just set from the account: nothing to save back
     useEffect(() => {
         if (person === undefined || !cartLoaded.current) return
         if (!person) {
@@ -73,12 +78,34 @@ const SAVE_AFTER_MS = 600
             .fetch(undefined, { staleTime: 0 })
             .then(({ items }) => {
                 if (account.current.id !== person.id) return
-                const theirs = owner.current === null || owner.current === person.id
+                const guest = owner.current === null
                 owner.current = person.id
                 account.current.ready = true
-                setCartCourses((here) => mergeAccount(theirs ? here : [], cleanLines(items)))
+                const saved = cleanLines(items)
+                if (guest) setCartCourses((here) => (here.length ? mergeAccount(here, saved) : (fromAccount.current = true, saved)))
+                else {
+                    fromAccount.current = true
+                    setCartCourses(saved)
+                }
             })
             .catch(() => {}) // not reachable: this browser's basket keeps working, and nothing is saved to the account this visit
+    }, [person, utils])
+    // a tab coming back into view: the account's basket again (unless this tab has a change still to save)
+    useEffect(() => {
+        if (!person) return
+        const onShow = () => {
+            if (document.visibilityState !== "visible" || !account.current.ready || account.current.id !== person.id || savePending.current) return
+            utils.me.basket.get
+                .fetch(undefined, { staleTime: 0 })
+                .then(({ items }) => {
+                    if (account.current.id !== person.id || savePending.current) return
+                    fromAccount.current = true
+                    setCartCourses(cleanLines(items))
+                })
+                .catch(() => {})
+        }
+        document.addEventListener("visibilitychange", onShow)
+        return () => document.removeEventListener("visibilitychange", onShow)
     }, [person, utils])
 
     useEffect(() => {
@@ -87,9 +114,17 @@ const SAVE_AFTER_MS = 600
             window.localStorage.setItem(CART_KEY, JSON.stringify({ owner: owner.current, courses: cartCourses }))
         } catch {}
         if (!account.current.ready) return
+        // the basket was just set from the account: it already holds this, so nothing is sent back
+        if (fromAccount.current) {
+            fromAccount.current = false
+            return
+        }
         clearTimeout(saveTimer.current)
         const items = cartCourses.slice(0, BASKET_LINES)
-        saveTimer.current = setTimeout(() => saveBasket.mutate({ items }), SAVE_AFTER_MS)
+        savePending.current = true
+        saveTimer.current = setTimeout(() => {
+            saveBasket.mutate({ items }, { onSettled: () => { savePending.current = false } })
+        }, SAVE_AFTER_MS)
     }, [cartCourses]) // eslint-disable-line react-hooks/exhaustive-deps -- saveBasket.mutate is stable
     useEffect(() => () => clearTimeout(saveTimer.current), [])
     // A basket line is a course on one date (lib/basket.js lineKey): the same course can be added on two dates, never twice on one,

@@ -195,10 +195,12 @@ export function toCourseDetail(page, related = []) {
   const guide = guideOf(page);
   sessions.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.price - b.price));
 
-  const dated = sessions.filter((s) => s.mode !== "ondemand");
+  // the dates that can still be booked: a full one (no places left) is listed as "Full" but sets no price or count
+  const open = sessions.filter((s) => !s.full);
+  const dated = open.filter((s) => s.mode !== "ondemand");
   const countBy = (m) => sessions.filter((s) => s.mode === m).length;
   const popularMode = ["classroom", "online", "ondemand"].sort((a, b) => countBy(b) - countBy(a))[0];
-  const cheapest = sessions.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
+  const cheapest = open.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
   // every learning option offered (each course's primary first), and the primary way when the course's offerings share one
   const methods = [...new Set(page.offerings.flatMap((o) => o.methods ?? [o.method]).filter(Boolean))];
   const primaries = [...new Set(page.offerings.map((o) => o.method).filter(Boolean))];

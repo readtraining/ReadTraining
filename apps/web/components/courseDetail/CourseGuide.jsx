@@ -146,7 +146,9 @@ export function costTotal({ prices, aid = 0, fee = 0 }) {
 export function LicenceSection({ licence, costs, careers, course }) {
   const fee = costs?.licenceFee?.amount ?? 0;
   const aid = costs?.firstAid?.from ?? 0;
-  const { low, total } = costTotal({ prices: course.sessions.map((s) => s.price), aid, fee });
+  // the course row: the lowest price that can be booked (a full date sets none; with every date full, the lowest listed)
+  const open = course.sessions.filter((s) => !s.full);
+  const { low, total } = costTotal({ prices: (open.length ? open : course.sessions).map((s) => s.price), aid, fee });
   return (
     <>
       {licence?.steps?.length > 0 && (
