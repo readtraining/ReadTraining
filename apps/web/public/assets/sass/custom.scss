@@ -1037,6 +1037,8 @@ body:has(.header-menu.-is-el-visible) .rt-utility { z-index: auto; }
 .rt-notes__list li + li { margin-top: 4px; }
 /* Show more (LongBody) right under the fading text: the card's gap less the fade's own space, and only as wide as its words */
 .rt-notes__card > .rt-clamp__btn { justify-self: start; margin-top: -8px; }
+/* a link in our own notes (never in a provider's terms, which hold none): the site's link look in running text */
+.rt-notes__item a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
 @media (max-width: 575px) { .rt-notes__card { padding: 16px; } }
 
 /* CTA band, horizontal */
@@ -3987,6 +3989,10 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__payerr p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
 .rt-ck__terms { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__terms a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
+/* the same sentence in the order summary, above its Pay button (M4-25) */
+.rt-ck__terms.-summary { margin: 16px 0 12px; }
+/* a provider profile's Terms and policies, where the checkout links (#terms): clear of the sticky header */
+.rt-prov-page #terms { scroll-margin-top: calc(72px + 24px); }
 .rt-ck__paybtn { width: 100%; }
 /* phones and tablets: the order summary folded at the top of the form */
 .rt-ck__mini { border: 1px solid var(--color-light-5); border-radius: 16px; background: #fff; }

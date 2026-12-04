@@ -6,6 +6,7 @@ import { linePrice } from "@/lib/quoteLines";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import { IconCheck } from "@/components/marketing/parts";
 import { SaverLine } from "@/components/basket/BasketSummary";
+import TermsSentence from "./TermsSentence";
 
 // Every figure here is the server's (API checkout.quote, lib/useQuote.js): `sums` (lib/quoteLines.js summaryOf, null before the first
 // answer), `lineOf` each line's own answer. Nothing is worked out in the browser.
@@ -76,6 +77,7 @@ export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse 
           <p className="rt-bk__allinc">{sums.vatPaid > 0 ? basketCopy.quote.vat.replace("{v}", formatPrice(sums.vatPaid)) : ""}All-inclusive prices. No booking fee.</p>
         </>
       )}
+      <TermsSentence lines={lines} lineOf={lineOf} className="rt-ck__terms -summary" />
       <button type="submit" form={formId} className="button -md -purple-1 text-white rt-bk__go rt-ck__paybtn" disabled={paying || waiting} aria-busy={paying}>
         {paying ? copy.paying : due === 0 ? copy.complete : `${copy.pay} ${formatPrice(due)}`}
       </button>

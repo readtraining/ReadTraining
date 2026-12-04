@@ -40,10 +40,12 @@ export const providerPages = {
       text: "These apply to courses booked with {name} through ReadTraining.",
       // the two groups: the provider's own terms, as it wrote them, then ReadTraining's policies for every booking
       own: "Terms from {name}",
+      // a provider with no terms of its own: ReadTraining's terms apply to bookings with it until it adds its own (then those show)
+      noOwn: { q: "Booking terms", a: "{name} hasn't added booking terms of its own, so [ReadTraining's terms](/terms-and-conditions) apply to bookings with them." },
       shared: "ReadTraining policies",
       items: [
         { q: "Booking and payment", a: "Online booking is coming soon. Until then, call or email us and we'll book your place for you. The price shown for a date is the price you pay." },
-        { q: "Rescheduling and cancellation", a: "Date changes and cancellations follow the provider's own cancellation and refund policy, shown above when they have added one. If it isn't shown, ask us before you book and we'll tell you what it is." },
+        { q: "Rescheduling and cancellation", a: "Date changes and cancellations follow the provider's own cancellation and refund policy, shown above. A provider that hasn't added one follows ReadTraining's terms until it does." },
         { q: "Results and certificates", a: "Your certificate is issued once you have completed the course and passed any assessment. Results from an awarding body can take up to 14 working days." },
         { q: "Conduct", a: "Learners are expected to follow the venue's rules and treat others with respect. A provider can ask someone to leave a course if their behaviour affects other learners." },
       ],

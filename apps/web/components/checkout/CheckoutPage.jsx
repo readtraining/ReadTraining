@@ -10,6 +10,7 @@ import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel }
 import { getWallet, saveBooking, spendWallet } from "@/lib/account";
 import { ORDER_KEY, PAY_FAILED_KEY, validPostcode } from "@/lib/checkout";
 import CardPayment, { cardPaymentReady } from "./CardPayment";
+import TermsSentence from "./TermsSentence";
 import { sendForm } from "@/lib/forms";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import BasketSteps from "@/components/basket/BasketSteps";
@@ -396,9 +397,7 @@ function CheckoutForm() {
                   )}
                   {/* Stripe's own secure card fields: what is typed there never reaches our site */}
                   {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} />}
-                  <p className="rt-ck__terms">
-                    {copy.terms.text} <Link href={copy.terms.links[0].href}>{copy.terms.links[0].label}</Link>, our <Link href={copy.terms.links[1].href}>{copy.terms.links[1].label}</Link> {copy.terms.provider}
-                  </p>
+                  <TermsSentence lines={lines} lineOf={priced.lineOf} />
                   <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying"}>
                     {status === "paying" || status === "done" ? copy.paying : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}
                   </button>

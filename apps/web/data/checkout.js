@@ -54,11 +54,12 @@ export const checkout = {
     declined: "Your card was declined. Check the details or try another card.",
     failed: "We could not take your payment. Nothing has been charged. Please try again, or call us.",
   },
-  terms: { text: "By paying you agree to our", links: [{ label: "Terms and Conditions", href: "/terms-and-conditions" }, { label: "Privacy Policy", href: "/privacy-policy" }], provider: "and the training provider's booking terms." },
+  // the brief's one sentence before paying (components/checkout/TermsSentence.jsx): ReadTraining's terms, then each provider's
+  terms: { before: "By booking you accept", ours: { label: "ReadTraining's terms", href: "/terms-and-conditions" }, and: "and", theirs: "{name}'s terms", termsOf: "the terms of", newTab: "(opens in a new tab)" },
   pay: "Pay",
   complete: "Complete booking", // when the wallet covers the whole order
   paying: "Paying",
-  trust: ["No booking fee", "Approved providers only", "Move to another date free of charge up to 7 days before"],
+  trust: ["No booking fee", "Approved providers only"],
 
   // nothing ready to pay for: arrived without a basket, or with something still to finish there
   empty: { title: "There is nothing to pay for yet", text: "Choose your courses and dates in your basket first.", cta: { label: "Go to your basket", href: BASKET_HREF } },

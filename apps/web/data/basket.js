@@ -11,7 +11,7 @@ export const basket = {
   packageStep: "Choose your package", // the first step's name when a course in the booking comes in packages (lib/basket.js bookingSteps)
   continueLink: { label: "Continue browsing", href: CATALOGUE_HREF },
   checkout: { label: "Proceed to payment", href: CHECKOUT_HREF },
-  // what the customer can rely on today (instalments and free date changes come with online payment, Milestone 4)
+  // what the customer can rely on today (no promise of free date changes: each provider's own terms say what applies, M4-25)
   trust: ["No booking fee", "Approved providers only"],
   empty: { title: "Your basket is empty", text: "Find a course, choose a date and add it to your basket.", cta: { label: "Find courses", href: CATALOGUE_HREF } },
   recommended: { eyebrow: "More to consider", title: "You might also like" },
