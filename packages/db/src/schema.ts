@@ -812,12 +812,17 @@ export const paymentMethod = pgEnum('payment_method', ['card', 'bnpl', 'invoice'
 // pending: an online checkout waiting for its payment; failed: its payment failed (holds no places, books nothing).
 // Staff bookings and the seeded orders are saved straight away as paid.
 export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'refunded', 'cancelled', 'pending', 'failed'])
-export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed'])
+// refunded: the whole payment given back (M15, the last place lost after paying); cancelled: never paid and its hold ended (M4-31).
+// Added in a migration of their own (0063) and used by no migration in the same release: the migrations run in one transaction,
+// and Postgres can't use an enum value in the transaction that added it.
+export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'cancelled'])
 export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined'])
 export const disputeStatus = pgEnum('dispute_status', ['open', 'won', 'lost'])
 export const payoutStatus = pgEnum('payout_status', ['draft', 'approved', 'held', 'sent'])
 // seven transaction types
 export const ledgerType = pgEnum('ledger_type', ['purchase', 'refund', 'cancel', 'dispute', 'charge', 'adjust', 'payout'])
+// a wallet entry: credit (an admin's goodwill), spend (a payment) or return (a payment's spend given back)
+export const walletKind = pgEnum('wallet_kind', ['credit', 'spend', 'return'])
 
 // One online checkout, paid with one Stripe payment. A basket can hold courses from several providers; each line is its own
 // order (its own provider, date and money split), and every order of the basket points here. So the Stripe payment ID is
@@ -837,16 +842,50 @@ export const payments = pgTable(
     walletPence: integer('wallet_pence').notNull().default(0),
     status: paymentStatus('status').notNull().default('pending'),
     holdExpiresAt: timestamp('hold_expires_at', { withTimezone: true }),
+    // M4-53, written by the checkout (M4-26) and its payment results (M4-28 to M4-31): the buyer's email (a guest has no account),
+    // the key that makes Pay pressed twice one payment, Stripe's charge (refunds and disputes name it), when it was paid, and
+    // whether Stripe took it in live or test mode (null: a £0 checkout, no Stripe payment)
+    buyerEmail: text('buyer_email'),
+    idempotencyKey: text('idempotency_key'),
+    stripeChargeId: text('stripe_charge_id'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    livemode: boolean('livemode'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('payments_ref_key').on(t.ref),
     uniqueIndex('payments_intent_key').on(t.stripePaymentIntentId),
+    uniqueIndex('payments_idempotency_key').on(t.idempotencyKey),
+    uniqueIndex('payments_charge_key').on(t.stripeChargeId),
     index('payments_buyer_idx').on(t.buyerUserId),
+    // the holds still running, oldest first: what the tidy-up of expired holds reads (M4-31)
+    index('payments_pending_hold_idx').on(t.holdExpiresAt).where(sql`${t.status} = 'pending'`),
     check('payments_amounts', sql`${t.amountPence} >= 0 and ${t.discountPence} >= 0 and ${t.walletPence} >= 0`),
     check('payments_pending_hold', sql`${t.status} <> 'pending' or ${t.holdExpiresAt} is not null`),
     apiOnly('payments'),
+  ],
+).enableRLS()
+
+// A provider's terms as they stood when a booking was made (M4-53, the receipt's snapshot, plan R1): its cancellation and refund
+// policy and booking terms, kept once per wording (`hash`, of both texts) and never changed afterwards (0065's trigger). An order
+// points to the version its buyer accepted; a provider with no terms of its own has none (ReadTraining's terms applied).
+export const providerTerms = pgTable(
+  'provider_terms',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    hash: text('hash').notNull(),
+    cancellationPolicy: text('cancellation_policy'),
+    bookingTerms: text('booking_terms'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('provider_terms_version_key').on(t.organisationId, t.hash),
+    check('provider_terms_some', sql`coalesce(btrim(${t.cancellationPolicy}), '') <> '' or coalesce(btrim(${t.bookingTerms}), '') <> ''`),
+    apiOnly('provider_terms'),
   ],
 ).enableRLS()
 
@@ -894,6 +933,18 @@ export const orders = pgTable(
     billingPostcode: text('billing_postcode'),
     companyRole: text('company_role'),
     companySize: text('company_size'),
+    // M4-53. discount_pence is ALL the discount Read Training paid on the line (plan D4: the coupon and Skill Saver; never both on
+    // one line, D5); saver_pence is the Skill Saver part of it, so the coupon's is the rest. The buyer paid gross − discount, of
+    // which wallet_pence came from their wallet credit (W2: it pays the provider in full, as a card would).
+    saverPence: integer('saver_pence').notNull().default(0),
+    walletPence: integer('wallet_pence').notNull().default(0),
+    // The seller as it stood on the day, for the receipt (plan R1, M9: the provider is the seller): its name, VAT number when
+    // registered, and town, and its terms (a saved version, provider_terms). seller_name set and provider_terms_id null: the
+    // provider had no terms of its own, so ReadTraining's terms applied. seller_name null: not recorded (staff bookings, older orders).
+    sellerName: text('seller_name'),
+    sellerVatNumber: text('seller_vat_number'),
+    sellerCity: text('seller_city'),
+    providerTermsId: uuid('provider_terms_id').references(() => providerTerms.id, { onDelete: 'restrict' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -906,10 +957,12 @@ export const orders = pgTable(
     index('orders_buyer_idx').on(t.buyerUserId),
     index('orders_booked_by_idx').on(t.bookedBy),
     index('orders_cohort_idx').on(t.cohortId),
+    index('orders_provider_terms_idx').on(t.providerTermsId),
     check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity}`),
     check('orders_free_is_zero', sql`(${t.method} = 'free') = (${t.grossPence} = 0)`),
     check('orders_rates', sql`${t.feeBps} between 0 and 2000 and ${t.commissionBps} between 0 and 6000`),
     check('orders_discount_vat', sql`${t.discountPence} between 0 and ${t.grossPence} and ${t.vatPence} >= 0`),
+    check('orders_saver_wallet', sql`${t.saverPence} between 0 and ${t.discountPence} and ${t.walletPence} between 0 and ${t.grossPence} - ${t.discountPence}`),
     apiOnly('orders'),
   ],
 ).enableRLS()
@@ -1043,6 +1096,9 @@ export const ledgerEntries = pgTable(
     feePence: integer('fee_pence').notNull().default(0),
     commissionPence: integer('commission_pence').notNull().default(0),
     providerPence: integer('provider_pence').notNull(),
+    // M4-53: the part of gross Read Training paid as a discount (plan D4), with the same sign as gross. The provider's split is on
+    // the full price (gross); the money that moved is gross − discount (a purchase: what the buyer paid; a refund: what they got back).
+    discountPence: integer('discount_pence').notNull().default(0),
     note: text('note'),
     createdBy: uuid('created_by'),
   },
@@ -1052,6 +1108,7 @@ export const ledgerEntries = pgTable(
     index('ledger_payout_idx').on(t.payoutId),
     index('ledger_at_idx').on(t.at.desc()),
     check('ledger_split_adds_up', sql`${t.grossPence} = ${t.feePence} + ${t.commissionPence} + ${t.providerPence} or ${t.type} in ('charge', 'adjust', 'payout')`),
+    check('ledger_discount', sql`${t.discountPence} = 0 or (${t.type} in ('purchase', 'refund', 'cancel', 'dispute') and (${t.discountPence} between 0 and ${t.grossPence} or ${t.discountPence} between ${t.grossPence} and 0))`),
     apiOnly('ledger_entries'),
   ],
 ).enableRLS()
@@ -1067,6 +1124,9 @@ export const walletEntries = pgTable(
     at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
     userId: uuid('user_id').notNull(),
     amountPence: integer('amount_pence').notNull(),
+    // M4-53: credit (an admin's goodwill, W1), spend (taken when a payment starts, W6) or return (a spend given back when its
+    // payment fails or its hold runs out, W6)
+    kind: walletKind('kind').notNull(),
     orderId: uuid('order_id'),
     paymentId: uuid('payment_id'),
     note: text('note'),
@@ -1076,6 +1136,11 @@ export const walletEntries = pgTable(
     index('wallet_user_idx').on(t.userId, t.at.desc()),
     index('wallet_payment_idx').on(t.paymentId),
     check('wallet_amount_not_zero', sql`${t.amountPence} <> 0`),
+    // a spend takes money out, a credit or return puts it in; a spend and a return belong to a payment
+    check('wallet_kind_sign', sql`(${t.kind} = 'spend') = (${t.amountPence} < 0) and (${t.kind} = 'credit' or ${t.paymentId} is not null)`),
+    // a payment spends from the wallet once, and its whole spend is given back once (two webhooks or tidy-ups at once can't double it)
+    uniqueIndex('wallet_payment_spend_key').on(t.paymentId).where(sql`${t.kind} = 'spend'`),
+    uniqueIndex('wallet_payment_return_key').on(t.paymentId).where(sql`${t.kind} = 'return' and ${t.orderId} is null`),
     apiOnly('wallet_entries'),
   ],
 ).enableRLS()
@@ -1108,7 +1173,12 @@ export const notifications = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('notifications_user_idx').on(t.userId, t.createdAt.desc()), apiOnly('notifications')],
+  (t) => [
+    index('notifications_user_idx').on(t.userId, t.createdAt.desc()),
+    // a page of our own site: starts with one "/", never "//" or a backslash (lib/safeNext.js's rule)
+    check('notifications_link_own_site', sql`${t.link} is null or (${t.link} ~ '^/' and ${t.link} !~ '^//' and position(E'\\\\' in ${t.link}) = 0)`),
+    apiOnly('notifications'),
+  ],
 ).enableRLS()
 
 // Every Stripe webhook event handled, by its ID: the webhook writes it first, so an event Stripe sends again is never handled twice.

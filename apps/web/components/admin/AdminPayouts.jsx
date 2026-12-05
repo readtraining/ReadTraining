@@ -210,6 +210,7 @@ export function AdminTransactions() {
           label={L.totals}
           items={[
             { icon: "nav:orders", value: formatPrice(totals.gross), label: L.columns.gross },
+            ...(totals.discount ? [{ icon: "nav:coupons", value: formatPrice(totals.discount), label: L.columns.discount }] : []),
             { icon: "nav:ledger", value: formatPrice(totals.fee), label: L.columns.fee },
             { icon: "nav:settings", value: formatPrice(totals.commission), label: L.columns.commission },
             { icon: "nav:providers", value: formatPrice(totals.provider), label: L.columns.share },

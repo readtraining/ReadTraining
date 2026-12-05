@@ -57,7 +57,7 @@ for (let i = 0; i < 20; i++) {
 // an approved part refund, a waiting refund, an open dispute
 const part = made[2]
 const [r1] = await db.insert(refunds).values({ orderId: part.id, amountPence: 5000, reason: 'Could only attend the first day', status: 'approved', decidedAt: new Date(), decisionNote: 'Agreed with the provider', createdAt: new Date(part.at.getTime() + 3 * DAY) }).returning({ id: refunds.id })
-await db.insert(ledgerEntries).values({ type: 'refund', providerId: part.providerId, orderId: part.id, refundId: r1.id, ...reversalOf(splitOf(part.gross, part.feeBps, 3000), 5000), note: 'Test data' })
+await db.insert(ledgerEntries).values({ type: 'refund', providerId: part.providerId, orderId: part.id, refundId: r1.id, ...reversalOf({ ...splitOf(part.gross, part.feeBps, 3000), discountPence: 0 }, 5000), note: 'Test data' })
 await db.execute(sql`update ${orders} set status = 'part_refunded' where id = ${part.id}::uuid`)
 await db.insert(refunds).values({ orderId: made[15].id, amountPence: made[15].gross, reason: 'Booked the wrong date and the provider has no other date this month' })
 await db.insert(disputes).values({ orderId: made[18].id, amountPence: made[18].gross, reason: 'Card holder says they did not make this payment', evidenceDue: new Date(Date.now() + 5 * DAY).toISOString().slice(0, 10) })

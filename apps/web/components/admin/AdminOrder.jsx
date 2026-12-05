@@ -155,14 +155,17 @@ export default function AdminOrder({ reference }) {
   );
 }
 
-// a ledger's rows (the order page and Transactions): signed amounts, from the provider's side; `sorter` makes the date sortable
+// a ledger's rows (the order page and Transactions): signed amounts, from the provider's side; `sorter` makes the date sortable.
+// Discount: the part of the gross ReadTraining paid (a coupon or Skill Saver; the money that moved is the gross less it), shown
+// only when a line has one.
 export function LedgerTable({ entries, showOrder = false, sorter = null }) {
   const link = useFromLink();
   const c = L.columns;
+  const discounts = entries.some((e) => e.discount);
   const sign = (n) => (n < 0 ? `−${formatPrice(-n)}` : formatPrice(n));
   return (
     <table className="rt-biz__table rt-adm-table rt-adm-ledger">
-      <thead><tr>{sorter ? <SortTh label={c.when} col="when" sorter={sorter} numeric /> : <th scope="col">{c.when}</th>}<th scope="col">{c.type}</th>{showOrder && <th scope="col">{c.what}</th>}<th scope="col" className="rt-adm-num">{c.gross}</th><th scope="col" className="rt-adm-num">{c.fee}</th><th scope="col" className="rt-adm-num">{c.commission}</th><th scope="col" className="rt-adm-num">{c.share}</th></tr></thead>
+      <thead><tr>{sorter ? <SortTh label={c.when} col="when" sorter={sorter} numeric /> : <th scope="col">{c.when}</th>}<th scope="col">{c.type}</th>{showOrder && <th scope="col">{c.what}</th>}<th scope="col" className="rt-adm-num">{c.gross}</th>{discounts && <th scope="col" className="rt-adm-num">{c.discount}</th>}<th scope="col" className="rt-adm-num">{c.fee}</th><th scope="col" className="rt-adm-num">{c.commission}</th><th scope="col" className="rt-adm-num">{c.share}</th></tr></thead>
       <tbody>
         {entries.map((e) => (
           <tr key={e.id}>
@@ -170,6 +173,7 @@ export function LedgerTable({ entries, showOrder = false, sorter = null }) {
             <td data-label={c.type}><AdminTag>{L.types[e.type]}</AdminTag>{e.note && <small>{e.note}</small>}</td>
             {showOrder && <td data-label={c.what}>{e.orderRef ? <Link href={link(`/admin/orders/${e.orderRef}`)} className="rt-adm-strong">{e.orderRef}</Link> : e.payoutRef ? <span className="rt-adm-strong">{e.payoutRef}</span> : <span className="rt-adm-muted">–</span>}<small>{e.providerName}</small></td>}
             <td data-label={c.gross} className="rt-adm-num-cell">{e.gross ? sign(e.gross) : "–"}</td>
+            {discounts && <td data-label={c.discount} className="rt-adm-num-cell">{e.discount ? sign(e.discount) : "–"}</td>}
             <td data-label={c.fee} className="rt-adm-num-cell">{e.fee ? sign(e.fee) : "–"}</td>
             <td data-label={c.commission} className="rt-adm-num-cell">{e.commission ? sign(e.commission) : "–"}</td>
             <td data-label={c.share} className={`rt-adm-num-cell${e.provider < 0 ? " -minus" : ""}`}><strong>{sign(e.provider)}</strong></td>

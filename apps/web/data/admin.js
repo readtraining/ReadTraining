@@ -796,7 +796,8 @@ export const admin = {
     all: "All types",
     provider: "Provider",
     allProviders: "All providers",
-    columns: { when: "When", type: "Type", what: "For", provider: "Provider", gross: "Gross", fee: "Fee", commission: "Commission", share: "Provider" },
+    // discount: the part of the gross ReadTraining paid (a coupon or Skill Saver); the money that moved is gross less discount
+    columns: { when: "When", type: "Type", what: "For", provider: "Provider", gross: "Gross", discount: "Discount (ReadTraining)", fee: "Fee", commission: "Commission", share: "Provider" },
     totals: "Totals for what is shown",
     empty: "No transactions yet",
     adjust: "Adjust a balance",

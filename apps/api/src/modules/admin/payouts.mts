@@ -26,8 +26,10 @@ const p = (n: number) => n / 100
 
 // every provider with money in the ledger: balance up to the day, held back, already waiting in unsent payouts, and payable now
 // the provider's share of open amounts on their orders (what they would lose if each went against them): open refund
-// requests, or open disputes. Each order's own split is used, so a Klarna order's 6% fee and a card order's 3% both count.
-const heldFrom = (open: SQL) => sql`(select coalesce(sum(round(x.amount_pence::numeric * lp.provider_pence / nullif(lp.gross_pence, 0))), 0)
+// requests, or open disputes. As lib/money.mts providerShareOf: the amount is part of what the buyer paid (the price less any
+// discount Read Training paid), and the provider gives back that share of their full-price split, fee included (plan M13), using
+// each order's own split.
+const heldFrom = (open: SQL) => sql`(select coalesce(sum(round(x.amount_pence::numeric * (lp.gross_pence - lp.commission_pence) / nullif(o.gross_pence - o.discount_pence, 0))), 0)
   from (${open}) x
   join public.orders o on o.id = x.order_id
   join ${ledgerEntries} lp on lp.order_id = o.id and lp.type = 'purchase'
@@ -98,11 +100,11 @@ export const payoutsRouter = createTRPCRouter({
         select w.id, w.ref, w.provider_id, to_char(w.period_end, 'YYYY-MM-DD') period_end, w.amount_pence, w.status, g.name provider from ${payouts} w join ${organisations} g on g.id = w.provider_id where w.id = ${input.id}::uuid`)
       if (!w) throw new TRPCError({ code: 'NOT_FOUND', message: 'That payout no longer exists.' })
       const [prev] = await ctx.db.execute<{ period_end: string }>(sql`select to_char(max(period_end), 'YYYY-MM-DD') period_end from ${payouts} where provider_id = ${w.provider_id}::uuid and status = 'sent' and id <> ${w.id}::uuid and period_end < ${w.period_end}::date`)
-      const entries = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; provider_pence: number; note: string | null; ref: string | null }>(sql`
-        select l.id, l.at, l.type, l.gross_pence, l.provider_pence, l.note, o.ref from ${ledgerEntries} l left join public.orders o on o.id = l.order_id
+      const entries = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; provider_pence: number; note: string | null; ref: string | null }>(sql`
+        select l.id, l.at, l.type, l.gross_pence, l.discount_pence, l.provider_pence, l.note, o.ref from ${ledgerEntries} l left join public.orders o on o.id = l.order_id
         where l.provider_id = ${w.provider_id}::uuid and l.type <> 'payout' and l.at < ${endOf(w.period_end)} ${prev?.period_end ? sql`and l.at >= ${endOf(prev.period_end)}` : sql``}
         order by l.at, l.id`)
-      return { id: w.id, ref: w.ref, provider: w.provider, periodEnd: w.period_end, amount: p(w.amount_pence), status: w.status, entries: entries.map((e) => ({ id: Number(e.id), at: new Date(e.at).toISOString(), type: e.type, gross: p(e.gross_pence), provider: p(e.provider_pence), note: e.note, ref: e.ref })) }
+      return { id: w.id, ref: w.ref, provider: w.provider, periodEnd: w.period_end, amount: p(w.amount_pence), status: w.status, entries: entries.map((e) => ({ id: Number(e.id), at: new Date(e.at).toISOString(), type: e.type, gross: p(e.gross_pence), discount: p(e.discount_pence), provider: p(e.provider_pence), note: e.note, ref: e.ref })) }
     }),
 
   // Draft payouts for every provider with something payable up to the day (none twice: what is already waiting is subtracted).
@@ -192,12 +194,12 @@ export const ledgerRouter = createTRPCRouter({
       if (input.providerId) where.push(sql`l.provider_id = ${input.providerId}::uuid`)
       if (input.type) where.push(sql`l.type = ${input.type}`)
       const totalsWhere = sql.join(where, sql` and `)
-      const rows = await ctx.db.execute<{ id: number; total: number; at: string; type: string; gross_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; ref: string | null; payout_ref: string | null; provider: string | null; by: string | null }>(sql`
-        select l.id, ${total} total, l.at, l.type, l.gross_pence, l.fee_pence, l.commission_pence, l.provider_pence, l.note, o.ref, w.ref payout_ref, g.name provider, ${who('l.created_by')} as "by"
+      const rows = await ctx.db.execute<{ id: number; total: number; at: string; type: string; gross_pence: number; discount_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; ref: string | null; payout_ref: string | null; provider: string | null; by: string | null }>(sql`
+        select l.id, ${total} total, l.at, l.type, l.gross_pence, l.discount_pence, l.fee_pence, l.commission_pence, l.provider_pence, l.note, o.ref, w.ref payout_ref, g.name provider, ${who('l.created_by')} as "by"
         from ${ledgerEntries} l left join public.orders o on o.id = l.order_id left join ${payouts} w on w.id = l.payout_id left join ${organisations} g on g.id = l.provider_id
         where ${sql.join(where, sql` and `)} order by ${orderBy(sql`l.at`, input.dir, sql`l.id`)} ${window(input.page, input.limit)}`)
-      const [t] = await ctx.db.execute<{ gross: number; fee: number; commission: number; provider: number }>(sql`
-        select coalesce(sum(gross_pence), 0)::int gross, coalesce(sum(fee_pence), 0)::int fee, coalesce(sum(commission_pence), 0)::int commission, coalesce(sum(provider_pence), 0)::int provider
+      const [t] = await ctx.db.execute<{ gross: number; discount: number; fee: number; commission: number; provider: number }>(sql`
+        select coalesce(sum(gross_pence), 0)::int gross, coalesce(sum(discount_pence), 0)::int discount, coalesce(sum(fee_pence), 0)::int fee, coalesce(sum(commission_pence), 0)::int commission, coalesce(sum(provider_pence), 0)::int provider
         from ${ledgerEntries} l where ${totalsWhere}`)
       const byType = await ctx.db.execute<{ type: (typeof TYPES)[number]; n: number }>(sql`
         select l.type, count(*)::int n from ${ledgerEntries} l where ${input.providerId ? sql`l.provider_id = ${input.providerId}::uuid` : sql`true`} group by l.type`)
@@ -206,8 +208,8 @@ export const ledgerRouter = createTRPCRouter({
       return {
         counts,
         total: rows[0]?.total ?? 0,
-        totals: { gross: p(t.gross), fee: p(t.fee), commission: p(t.commission), provider: p(t.provider) },
-        entries: rows.map((e) => ({ id: Number(e.id), at: new Date(e.at).toISOString(), type: e.type, gross: p(e.gross_pence), fee: p(e.fee_pence), commission: p(e.commission_pence), provider: p(e.provider_pence), note: e.note, orderRef: e.ref, payoutRef: e.payout_ref, providerName: e.provider, by: e.by })),
+        totals: { gross: p(t.gross), discount: p(t.discount), fee: p(t.fee), commission: p(t.commission), provider: p(t.provider) },
+        entries: rows.map((e) => ({ id: Number(e.id), at: new Date(e.at).toISOString(), type: e.type, gross: p(e.gross_pence), discount: p(e.discount_pence), fee: p(e.fee_pence), commission: p(e.commission_pence), provider: p(e.provider_pence), note: e.note, orderRef: e.ref, payoutRef: e.payout_ref, providerName: e.provider, by: e.by })),
       }
     }),
 
