@@ -46,13 +46,14 @@ export async function fees(db: Writer) {
   const [row] = await db.execute<{ value: typeof DEFAULT_FEES; updated_at: string }>(sql`select value, updated_at from ${platformSettings} where key = ${FEES_KEY}`)
   return { ...DEFAULT_FEES, ...(row?.value ?? {}), changedAt: row ? new Date(row.updated_at).toISOString() : null }
 }
-const feeFor = (method: string, f: typeof DEFAULT_FEES) => (method === 'card' || method === 'payment_link' ? f.cardBps : method === 'bnpl' ? f.bnplBps : 0)
+export const feeFor = (method: string, f: typeof DEFAULT_FEES) => (method === 'card' || method === 'payment_link' ? f.cardBps : method === 'bnpl' ? f.bnplBps : 0)
 
-// a new reference no order or payout has: RT-2026-123456 / PO-2026-1234
-export async function newRef(db: Writer, prefix: 'RT' | 'PO') {
+// a new reference no order, booking or payout has: RT-2026-123456 (an order), BK-2026-123456 (a learner's booking: one checkout,
+// its payment), PO-2026-1234 (a payout)
+export async function newRef(db: Writer, prefix: 'RT' | 'BK' | 'PO') {
   for (;;) {
-    const ref = `${prefix}-${new Date().getUTCFullYear()}-${prefix === 'RT' ? randomInt(100000, 999999) : randomInt(1000, 9999)}`
-    const table = prefix === 'RT' ? sql`public.orders` : sql`public.payouts`
+    const ref = `${prefix}-${new Date().getUTCFullYear()}-${prefix === 'PO' ? randomInt(1000, 9999) : randomInt(100000, 999999)}`
+    const table = prefix === 'RT' ? sql`public.orders` : prefix === 'BK' ? sql`public.payments` : sql`public.payouts`
     const [hit] = await db.execute(sql`select 1 from ${table} where ref = ${ref}`)
     if (!hit) return ref
   }

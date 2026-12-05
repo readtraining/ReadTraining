@@ -78,6 +78,16 @@ export const publicFormProcedure = base
     return next()
   })
 
+// The checkout's start (checkout.start, M4-26): a public form like the others (Turnstile's one-use token, lib/humanCheck.mts, so
+// it MUST stay on this check), counted against its own limit (checkoutStart) instead of the public forms' shared 5.
+export const checkoutProcedure = base
+  .input(z.object({ humanCheck: z.string().min(1).max(2048) }))
+  .use(async ({ ctx, input, next }) => {
+    await limit(ctx, 'checkoutStart', 'ip')
+    if (!(await isHuman(input.humanCheck, ctx.ip))) throw new TRPCError({ code: 'FORBIDDEN', message: 'We couldn’t confirm you are a person. Please try again.' })
+    return next()
+  })
+
 /**
  * Signed in with a live session (not signed out, banned or deleted since the token was issued), and `ctx.actor` loaded
  * (memberships and admin switches, read fresh).

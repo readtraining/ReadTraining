@@ -9,12 +9,14 @@ type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
 // places, and whether it can be deleted, moved or retimed, reads that link: never the course and start day, which two dates of a
 // course can share (two venues on one day) and which an edit can change.
 
-/** The order statuses that hold places: paid and part refunded (a refunded or cancelled order has given its places back). */
-const HOLDING = sql`('paid', 'part_refunded')`
+/** The orders that take a date's places: paid and part refunded (a refunded or cancelled order has given its places back), and a
+ *  checkout still being paid while its payment's 15-minute hold runs (plan B4–B5, the brief's rule 11: a held place counts as
+ *  taken, and an expired hold frees itself with no tidy-up needed). `o` is the orders alias. */
+const takesPlaces = sql`(o.status in ('paid', 'part_refunded') or (o.status = 'pending' and exists (select 1 from public.payments p where p.id = o.payment_id and p.hold_expires_at > now())))`
 
-/** Places booked on a date, as SQL: `cohortId` is a column (cohorts.id in a list) or a value. */
+/** Places booked on a date, as SQL (held places included): `cohortId` is a column (cohorts.id in a list) or a value. */
 export const placesBookedSql = (cohortId: SQL | string) =>
-  sql<number>`(select coalesce(sum(o.quantity), 0)::int from public.orders o where o.cohort_id = ${cohortId} and o.status in ${HOLDING})`
+  sql<number>`(select coalesce(sum(o.quantity), 0)::int from public.orders o where o.cohort_id = ${cohortId} and ${takesPlaces})`
 
 /** Places booked on a date: what its places can't go below, and what makes its days, times and venue fixed. */
 export async function placesBooked(db: Writer, cohortId: string): Promise<number> {

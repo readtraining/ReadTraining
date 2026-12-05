@@ -1,0 +1,352 @@
+import { createHash } from 'node:crypto'
+
+import { TRPCError } from '@trpc/server'
+import type Stripe from 'stripe'
+import { z } from 'zod'
+
+import { ledgerEntries, orderDelegates, orders, payments, providerTerms, sql, walletEntries } from '@readtraining/db'
+
+import { logActivity } from '../../lib/activity.mjs'
+import type { db as Db } from '../../lib/db.mjs'
+import { splitOf } from '../../lib/money.mjs'
+import { requireStripe, stripe } from '../../lib/stripe.mjs'
+import { defaultCommission } from '../admin/commission.mjs'
+import { feeFor, fees, newRef } from '../admin/money.mjs'
+import { couponCode, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
+
+// Starting a payment (M4-26, the brief's steps 4–6): the learner pressed Pay. The browser sends what it is booking (each line's date
+// or self-paced course, package and places: never a price), the code applied, the billing details, the company, one learner per
+// place, whether to use their wallet, the total it showed and a key for this attempt. In ONE transaction the server:
+//   1. locks what it books, always in the same order so two checkouts can't deadlock: the courses (for share, as a staff booking
+//      does), then the dates (for update), each list by id, then the coupon, then the learner's wallet;
+//   2. works the quote out again from the database (lib quote.mts), now that nothing it reads can change: a date that can't be sold,
+//      too few places (other people's held places count, lib/bookings.mts) or a coupon whose last use is being paid for stops it,
+//      and a total different from the one shown says "The price has changed";
+//   3. checks the learners (one per place, each with their own name, email and phone; no email twice on one date) and the company;
+//   4. saves one payment and one order per line, pending, each with its price, both discounts (all of it Read Training's, plan D4),
+//      its share of the wallet, the VAT, the frozen fee and commission rates (M6), the package, the buyer, billing address, company,
+//      learners and the seller as it stood (name, VAT number, town, its terms: the receipt, R1); the places are held 15 minutes
+//      (payments.hold_expires_at, B4–B5) and the wallet credit used is taken now (W6);
+//   5. logs it.
+// After the commit, Stripe's payment is created for what the card pays (never inside the transaction: a slow Stripe never holds a
+// date's lock), with our payment's id on it; the webhook marks it paid (M4-28, the brief's rule 8), never the browser.
+// Nothing to charge (a 100% coupon, or wallet credit covering it all) is booked at once with no Stripe, and 1p–29p, which Stripe
+// can't charge, is booked free with Read Training covering the pennies (M16): markPaid, the same step the webhook takes.
+// Pressing Pay twice: the attempt's key (payments.idempotency_key, unique) answers with the payment it already made, and Stripe's
+// own idempotency key makes its payment once. Starting again after changing the basket cancels the earlier attempt (its key,
+// which only that browser has, is the proof), so its held places come back at once.
+
+type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
+const HOLD_MINUTES = 15
+const STRIPE_MINIMUM_PENCE = 30 // Stripe can't charge less than 30p (M16)
+
+const fieldError = (field: string, message: string) => new TRPCError({ code: 'BAD_REQUEST', message, cause: Object.assign(new Error(message), { field }) })
+const refused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
+const digits = (v: string) => v.replace(/\D/g, '')
+const text = (max: number, what: string) => z.string().trim().min(1, `Enter ${what}.`).max(max, `Keep ${what} to ${max} characters or fewer.`)
+const email = z.string().trim().toLowerCase().max(254).email('Enter an email address in the correct format, like name@example.com.')
+const phone = z.string().trim().max(30).refine((v) => digits(v).length >= 10, 'Enter a phone number, like 07700 900 982.')
+// the checkout's own postcode rule (apps/web/lib/checkout.js validPostcode)
+const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i
+
+export const COMPANY_SIZES = ['1-9', '10-49', '50-249', '250+'] as const
+export const startInput = quoteInput.extend({
+  key: z.string().uuid(), // this attempt (the browser keeps it while the basket stays the same)
+  replaces: z.string().uuid().nullish(), // the browser's earlier attempt, when the basket changed since
+  seenTotalPence: z.number().int().min(0), // the total the checkout showed (before any wallet credit)
+  useWallet: z.boolean().default(false),
+  buyer: z.object({
+    firstName: text(80, 'your first name'),
+    lastName: text(80, 'your last name'),
+    email,
+    phone,
+    street: text(200, 'your street address'),
+    city: text(100, 'your town or city'),
+    postcode: z.string().trim().max(10).regex(POSTCODE, 'Enter a real postcode, like SW1A 1AA.'),
+  }),
+  company: z.object({ name: text(120, 'your company name'), role: text(80, 'your role at the company'), size: z.enum(COMPANY_SIZES) }).nullish(),
+  // one per place: `line` is the line's position in `lines`
+  learners: z
+    .array(z.object({ line: z.number().int().min(0).max(MAX_LINES - 1), firstName: text(80, 'the learner’s first name'), lastName: text(80, 'the learner’s last name'), email, phone }))
+    .max(5000),
+})
+export type StartInput = z.infer<typeof startInput>
+export type StartResult = { ref: string; paid: boolean; clientSecret: string | null; chargePence: number; holdExpiresAt: string | null }
+
+type PaymentRow = { id: string; ref: string; status: string; amount_pence: number; wallet_pence: number; stripe_payment_intent_id: string | null; hold_expires_at: string | null; held: boolean }
+const PAYMENT = sql`id, ref, status::text status, amount_pence, wallet_pence, stripe_payment_intent_id, hold_expires_at, (hold_expires_at > now()) held`
+
+// ---- the step a payment takes when it is paid: at once for nothing to charge, and from Stripe's webhook (M4-28) ----------------
+/**
+ * Marks a pending payment paid with all its orders: each order's purchase goes into the ledger (its full-price split, with the
+ * discount Read Training paid), each coupon that took something off counts one use, the wallet credit taken stays spent, and it is
+ * logged. Under the payment's row lock; a payment already paid is left as it is (false), so Stripe sending its event twice, or a
+ * £0 booking and a retry, change nothing.
+ */
+export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId?: string | null } = {}): Promise<boolean> {
+  const [p] = await tx.execute<PaymentRow & { buyer_user_id: string | null }>(sql`select ${PAYMENT}, buyer_user_id from public.payments where id = ${paymentId}::uuid for update`)
+  if (!p || p.status !== 'pending') return false
+  await tx.execute(sql`update public.payments set status = 'paid', paid_at = now(), stripe_charge_id = coalesce(${stripePaid.chargeId ?? null}, stripe_charge_id), updated_at = now() where id = ${p.id}::uuid`)
+  const paid = await tx.execute<{ id: string; ref: string; provider_id: string; gross_pence: number; discount_pence: number; fee_bps: number; commission_bps: number; coupon_id: string | null }>(sql`
+    update public.orders set status = 'paid', updated_at = now() where payment_id = ${p.id}::uuid and status = 'pending'
+    returning id, ref, provider_id, gross_pence, discount_pence, fee_bps, commission_bps, coupon_id`)
+  for (const o of paid) {
+    await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: o.provider_id, orderId: o.id, ...splitOf(o.gross_pence, o.fee_bps, o.commission_bps), discountPence: o.discount_pence, note: `Booking ${p.ref}` })
+  }
+  // a coupon counts once per booking, and only where it took something off (an order keeps the coupon only then)
+  const used = [...new Set(paid.flatMap((o) => (o.coupon_id ? [o.coupon_id] : [])))]
+  for (const id of used) await tx.execute(sql`update public.coupons set used = used + 1, updated_at = now() where id = ${id}::uuid`)
+  await logActivity(tx, { actorUserId: p.buyer_user_id, actorIdentity: p.buyer_user_id ? 'student' : 'system', action: 'checkout.paid', targetType: 'payment', targetId: p.ref, metadata: { pounds: (p.amount_pence / 100).toFixed(2), orders: paid.length } })
+  return true
+}
+
+// ---- an earlier attempt, given up ---------------------------------------------------------------------------------------------------
+// A pending payment the browser has replaced (its basket changed): cancelled, its orders failed, its places free at once, its
+// wallet credit given back. Its Stripe payment is cancelled after the commit (cancelStripe). One already paid is left alone.
+async function giveUp(tx: Tx, p: PaymentRow, actor: string | null) {
+  await tx.execute(sql`update public.payments set status = 'cancelled', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
+  await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status = 'pending'`)
+  const [spent] = await tx.execute<{ user_id: string; amount: number }>(sql`select user_id, -amount_pence amount from public.wallet_entries where payment_id = ${p.id}::uuid and kind = 'spend'`)
+  if (spent) await tx.insert(walletEntries).values({ userId: spent.user_id, amountPence: spent.amount, kind: 'return', paymentId: p.id, note: `Booking ${p.ref} not paid` }).onConflictDoNothing()
+  await logActivity(tx, { actorUserId: actor, actorIdentity: actor ? 'student' : 'system', action: 'checkout.replaced', targetType: 'payment', targetId: p.ref, metadata: {} })
+}
+async function cancelStripe(intentId: string | null) {
+  if (!intentId || !stripe) return
+  await stripe.paymentIntents.cancel(intentId).catch(() => {}) // already cancelled, or Stripe out of reach: it expires on its own
+}
+
+// Stripe's payment for a pending booking: made once (Stripe's idempotency key is the payment's id), for what the card pays, with
+// our ids on it so the webhook finds the booking (M4-28). Its id and mode are kept on the payment.
+async function stripeFor(db: typeof Db, p: { id: string; ref: string; amount_pence: number; stripe_payment_intent_id: string | null }): Promise<string> {
+  const s = requireStripe()
+  const intent = p.stripe_payment_intent_id
+    ? await s.paymentIntents.retrieve(p.stripe_payment_intent_id)
+    : await s.paymentIntents.create(
+        // the same ways to pay as the card form allows (components/checkout/CardPayment.jsx allowedPaymentMethodTypes): Stripe confirms
+        // a payment only when the two lists match (card for now, Apple Pay and Google Pay riding on it; Klarna joins both with M4-52)
+        { amount: p.amount_pence, currency: 'gbp', allowed_payment_method_types: ['card'], description: `ReadTraining booking ${p.ref}`, metadata: { payment_id: p.id, ref: p.ref } },
+        { idempotencyKey: `checkout-${p.id}` },
+      )
+  if (!p.stripe_payment_intent_id) {
+    await db.execute(sql`update public.payments set stripe_payment_intent_id = ${intent.id}, livemode = ${intent.livemode}, updated_at = now() where id = ${p.id}::uuid and stripe_payment_intent_id is null`)
+  }
+  if (!intent.client_secret) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t start the card payment. Please try again.' })
+  return intent.client_secret
+}
+const stripeOrSay = async (db: typeof Db, p: Parameters<typeof stripeFor>[1]) => {
+  try {
+    return await stripeFor(db, p)
+  } catch (e) {
+    if (e instanceof TRPCError) throw e
+    // Stripe out of reach: the booking stays pending (its places held) and Pay again tries again, with the same key
+    console.error(`checkout.start: Stripe for ${p.ref}: ${(e as Stripe.errors.StripeError)?.type ?? 'error'}`)
+    throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t reach the card payment service. Your places are held for 15 minutes: please press Pay again.' })
+  }
+}
+const answer = (p: PaymentRow, clientSecret: string | null): StartResult => ({
+  ref: p.ref,
+  paid: p.status === 'paid',
+  clientSecret,
+  chargePence: p.amount_pence,
+  holdExpiresAt: p.hold_expires_at ? new Date(p.hold_expires_at).toISOString() : null,
+})
+
+// ---- the seller as it stood: its terms kept once per wording (provider_terms, never changed) ----------------------------------------
+async function termsVersion(tx: Tx, organisationId: string, cancellation: string | null, booking: string | null): Promise<string | null> {
+  const c = cancellation?.trim() || null
+  const b = booking?.trim() || null
+  if (!c && !b) return null // none of its own: ReadTraining's terms applied
+  const hash = createHash('sha256').update(`${c ?? ''}\u0000${b ?? ''}`).digest('hex')
+  const [added] = await tx.insert(providerTerms).values({ organisationId, hash, cancellationPolicy: c, bookingTerms: b }).onConflictDoNothing().returning({ id: providerTerms.id })
+  if (added) return added.id
+  const [had] = await tx.execute<{ id: string }>(sql`select id from public.provider_terms where organisation_id = ${organisationId}::uuid and hash = ${hash}`)
+  return had.id
+}
+
+// ---- checkout.start ------------------------------------------------------------------------------------------------------------
+export async function startCheckout(db: typeof Db, input: StartInput, who: { userId: string | null; email: string | null; ip: string | null }): Promise<StartResult> {
+  // the same attempt again (Pay pressed twice, a retry after Stripe was out of reach): its payment as it is
+  const [again] = await db.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where idempotency_key = ${input.key}`)
+  if (again) return resume(db, again)
+
+  // a signed-in learner's booking is theirs: their account's email (plan B2); a guest's is the email typed
+  const buyerEmail = who.userId && who.email ? who.email.toLowerCase() : input.buyer.email
+  const code = couponCode(input.coupon)
+  const lines = input.lines
+  if (!lines.length) throw refused('Choose at least one course to book.')
+  checkLearners(input)
+
+  // an earlier attempt the browser replaces: its Stripe payment is checked first, so one that has just been paid is never cancelled
+  let replaced: PaymentRow | null = null
+  if (input.replaces && input.replaces !== input.key) {
+    const [old] = await db.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where idempotency_key = ${input.replaces}`)
+    if (old?.status === 'pending') {
+      const intent = old.stripe_payment_intent_id && stripe ? await stripe.paymentIntents.retrieve(old.stripe_payment_intent_id).catch(() => null) : null
+      if (intent && ['succeeded', 'processing', 'requires_capture'].includes(intent.status)) {
+        throw refused('Your earlier payment for this basket has gone through. Check your email for its confirmation before paying again.')
+      }
+      replaced = old
+    }
+  }
+
+  const settings = await fees(db)
+  const fallbackCommission = (await defaultCommission(db)).bps
+  const ref = await newRef(db, 'BK')
+
+  let result: { payment: PaymentRow; paidNow: boolean }
+  try {
+    result = await db.transaction(async (tx) => {
+      if (replaced) {
+        const [still] = await tx.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where id = ${replaced.id}::uuid for update`)
+        if (still?.status === 'pending') await giveUp(tx, still, who.userId)
+      }
+      // 1. the locks, in one order
+      const cohortIds = [...new Set(lines.flatMap((l) => (l.cohortId ? [l.cohortId] : [])))].sort()
+      const dated = cohortIds.length
+        ? await tx.execute<{ id: string; course_id: number }>(sql`select id, course_id from public.cohorts where id in (${sql.join(cohortIds.map((id) => sql`${id}::uuid`), sql`, `)})`)
+        : []
+      const courseIds = [...new Set([...dated.map((d) => d.course_id), ...lines.flatMap((l) => (l.courseId ? [l.courseId] : []))])].sort((a, b) => a - b)
+      if (courseIds.length) await tx.execute(sql`select 1 from public.courses where id in (${sql.join(courseIds.map((id) => sql`${id}`), sql`, `)}) order by id for share`)
+      if (cohortIds.length) await tx.execute(sql`select 1 from public.cohorts where id in (${sql.join(cohortIds.map((id) => sql`${id}::uuid`), sql`, `)}) order by id for update`)
+      const [coupon] = code ? await tx.execute<{ id: string; code: string }>(sql`select id, code from public.coupons where code = ${code} for update`) : []
+      if (who.userId) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`wallet:${who.userId}`}))`)
+
+      // 2. the quote again, under the locks (places are read after them, lib/bookings.mts placesBookedOn)
+      const q = priceQuote(lines, await loadQuote(tx, lines, code, who.userId), code)
+      const stuck = q.lines.find((l) => l.problem)
+      if (stuck) throw refused(`${stuck.problem!.replace(/\.$/, '')}: ${stuck.title ?? 'a course in your basket'}. Go back to your basket to change it.`)
+      if (q.totalPence !== input.seenTotalPence) {
+        throw new TRPCError({ code: 'CONFLICT', message: `The price has changed since you opened the checkout: the total is now £${(q.totalPence / 100).toFixed(2)}. Check it, then press Pay again.` })
+      }
+
+      // 3. the wallet (only what the learner's own wallet holds, W1–W6; never the browser's figure), then what the card pays
+      let walletPence = 0
+      if (input.useWallet && who.userId && q.totalPence > 0) {
+        const [w] = await tx.execute<{ balance: number }>(sql`select coalesce(sum(amount_pence), 0)::int balance from public.wallet_entries where user_id = ${who.userId}::uuid`)
+        walletPence = Math.max(0, Math.min(w.balance, q.totalPence))
+      }
+      let charge = q.totalPence - walletPence
+      // 1p–29p: Stripe can't charge it, so it is booked free and Read Training covers the pennies (M16), as part of its discount
+      const pennies = charge > 0 && charge < STRIPE_MINIMUM_PENCE ? charge : 0
+      charge -= pennies
+
+      // each line's money: discount = the coupon's and Skill Saver's (and any pennies covered), all Read Training's (D4)
+      const paidOf = q.lines.map((l) => l.totalPence! - l.discountPence - l.saverPence)
+      const penniesOff = pennies ? shareOut(pennies, paidOf.map((p, i) => p - shareOut(walletPence, paidOf)[i])) : paidOf.map(() => 0)
+      const walletOff = shareOut(walletPence, paidOf)
+
+      // the sellers as they stand (one query for the basket)
+      const sellers = new Map(
+        (
+          await tx.execute<{ course_id: number; organisation_id: string; name: string; vat_registered: boolean; vat_number: string | null; city: string | null; commission_bps: number | null; cancellation_policy: string | null; booking_terms: string | null }>(sql`
+            select c.id course_id, o.id organisation_id, o.name, o.vat_registered, o.vat_number, o.city, o.commission_bps, o.cancellation_policy, o.booking_terms
+            from public.courses c join public.organisations o on o.id = c.organisation_id
+            where c.id in (${sql.join([...new Set(q.lines.map((l) => l.courseId!))].map((id) => sql`${id}`), sql`, `)})`)
+        ).map((r) => [r.course_id, r]),
+      )
+      const termsOf = new Map<string, string | null>()
+      for (const s of sellers.values()) if (!termsOf.has(s.organisation_id)) termsOf.set(s.organisation_id, await termsVersion(tx, s.organisation_id, s.cancellation_policy, s.booking_terms))
+
+      // 4. the payment and its orders
+      const discountTotal = q.lines.reduce((n, l) => n + l.discountPence + l.saverPence, 0) + pennies
+      const [payment] = await tx
+        .insert(payments)
+        .values({ ref, buyerUserId: who.userId, buyerEmail, idempotencyKey: input.key, amountPence: charge, discountPence: discountTotal, walletPence, status: 'pending', holdExpiresAt: sql`now() + make_interval(mins => ${HOLD_MINUTES})` as unknown as Date })
+        .returning({ id: payments.id })
+      for (const [i, l] of q.lines.entries()) {
+        const s = sellers.get(l.courseId!)!
+        const method = l.totalPence === 0 ? 'free' : charge > 0 ? 'card' : 'wallet'
+        const [order] = await tx
+          .insert(orders)
+          .values({
+            ref: await newRef(tx, 'RT'),
+            paymentId: payment.id,
+            buyerUserId: who.userId,
+            buyerName: `${input.buyer.firstName} ${input.buyer.lastName}`,
+            buyerEmail,
+            buyerPhone: input.buyer.phone,
+            billingLine1: input.buyer.street,
+            billingCity: input.buyer.city,
+            billingPostcode: input.buyer.postcode.toUpperCase(),
+            buyerCompany: input.company?.name ?? null,
+            companyRole: input.company?.role ?? null,
+            companySize: input.company?.size ?? null,
+            providerId: s.organisation_id,
+            courseId: l.courseId!,
+            courseTitle: l.title!,
+            cohortId: l.cohortId,
+            startsOn: l.startsOn,
+            quantity: l.quantity,
+            unitPence: l.unitPence!,
+            grossPence: l.totalPence!,
+            discountPence: l.discountPence + l.saverPence + penniesOff[i],
+            saverPence: l.saverPence,
+            walletPence: walletOff[i],
+            vatPence: l.vatPence,
+            couponId: l.discountPence > 0 && coupon ? coupon.id : null,
+            couponCode: l.discountPence > 0 && coupon ? coupon.code : null,
+            packageName: l.packageName,
+            method,
+            status: 'pending',
+            feeBps: feeFor(method, settings),
+            commissionBps: s.commission_bps ?? fallbackCommission,
+            sellerName: s.name,
+            sellerVatNumber: s.vat_registered ? s.vat_number : null,
+            sellerCity: s.city,
+            providerTermsId: termsOf.get(s.organisation_id) ?? null,
+          })
+          .returning({ id: orders.id })
+        const mine = input.learners.filter((x) => x.line === i)
+        await tx.insert(orderDelegates).values(mine.map((x) => ({ orderId: order.id, firstName: x.firstName, lastName: x.lastName, email: x.email, phone: x.phone })))
+      }
+      // the wallet credit used is taken now (W6), and given back if the payment fails or its hold runs out (M4-29, M4-31)
+      if (walletPence > 0) await tx.insert(walletEntries).values({ userId: who.userId!, amountPence: -walletPence, kind: 'spend', paymentId: payment.id, note: `Booking ${ref}` })
+
+      // 5. logged
+      await logActivity(tx, {
+        actorUserId: who.userId,
+        actorIdentity: who.userId ? 'student' : 'system',
+        action: 'checkout.started',
+        targetType: 'payment',
+        targetId: ref,
+        metadata: { pounds: (q.totalPence / 100).toFixed(2), card: (charge / 100).toFixed(2), ...(walletPence ? { wallet: (walletPence / 100).toFixed(2) } : {}), ...(pennies ? { covered: (pennies / 100).toFixed(2) } : {}), lines: q.lines.length },
+        ip: who.ip,
+      })
+      // nothing for the card to charge: booked now
+      const paidNow = charge === 0 && (await markPaid(tx, payment.id))
+      const [row] = await tx.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where id = ${payment.id}::uuid`)
+      return { payment: row, paidNow }
+    })
+  } catch (e) {
+    // the same key sent twice at the same moment: the other request saved it; answer with that one
+    if ((e as { cause?: { code?: string; constraint_name?: string } })?.cause?.code === '23505' && /idempotency/.test(String((e as { cause?: { constraint_name?: string } }).cause?.constraint_name))) {
+      const [same] = await db.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where idempotency_key = ${input.key}`)
+      if (same) return resume(db, same)
+    }
+    throw e
+  }
+  if (replaced) await cancelStripe(replaced.stripe_payment_intent_id)
+  if (result.paidNow || result.payment.amount_pence === 0) return answer(result.payment, null)
+  return answer(result.payment, await stripeOrSay(db, result.payment))
+}
+
+// the attempt's payment as it is now: paid (the confirmation), still held (Stripe's payment for it), or ended (start again)
+async function resume(db: typeof Db, p: PaymentRow): Promise<StartResult> {
+  if (p.status === 'paid') return answer(p, null)
+  // PRECONDITION_FAILED: the browser drops this attempt's key, so its next Pay starts a new one
+  if (p.status !== 'pending' || !p.held) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This payment attempt has ended. Your basket is as it was: press Pay to start again.' })
+  return answer(p, p.amount_pence > 0 ? await stripeOrSay(db, p) : null)
+}
+
+// one learner per place on each line, each with their own email on that date (the checkout's own rules, M4-24)
+function checkLearners(input: StartInput) {
+  input.lines.forEach((l, i) => {
+    const mine = input.learners.filter((x) => x.line === i)
+    if (mine.length !== l.quantity) throw fieldError('learners', `Enter one learner for each place: ${l.quantity} ${l.quantity === 1 ? 'place needs' : 'places need'} ${l.quantity} ${l.quantity === 1 ? 'learner' : 'learners'}.`)
+    const emails = new Set(mine.map((x) => x.email))
+    if (emails.size !== mine.length) throw fieldError('learners', 'Each place on a date needs a different person: two learners have the same email.')
+  })
+  if (input.learners.some((x) => x.line >= input.lines.length)) throw fieldError('learners', 'A learner is for a course that isn’t in this booking.')
+}
+
+export type { QuoteLine }

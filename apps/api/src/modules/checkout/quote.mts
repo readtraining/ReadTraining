@@ -117,7 +117,9 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
       ? db.execute<{ code: string; kind: 'percent' | 'amount'; value: number; scope: 'all' | 'categories' | 'courses'; categories: string[]; courses: number[]; active: boolean; started: boolean; ended: boolean; used_up: boolean }>(sql`
           select code, kind, value, scope, categories, courses, active,
                  (starts_at is null or starts_at <= now()) started, (ends_at is not null and ends_at <= now()) ended,
-                 (usage_limit is not null and used >= usage_limit) used_up
+                 (usage_limit is not null and used + (
+                   select count(distinct p.id) from public.payments p join public.orders o on o.payment_id = p.id
+                   where o.coupon_id = coupons.id and p.status = 'pending' and p.hold_expires_at > now()) >= usage_limit) used_up
           from public.coupons where code = ${code}`)
       : [],
   ])

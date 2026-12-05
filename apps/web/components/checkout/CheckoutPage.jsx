@@ -7,7 +7,6 @@ import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
-import { getWallet, saveBooking, spendWallet } from "@/lib/account";
 import { ORDER_KEY, PAY_FAILED_KEY, validPostcode } from "@/lib/checkout";
 import CardPayment, { cardPaymentReady } from "./CardPayment";
 import TermsSentence from "./TermsSentence";
@@ -15,7 +14,7 @@ import { sendForm } from "@/lib/forms";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import BasketSteps from "@/components/basket/BasketSteps";
 import CheckoutSummary, { CheckoutMiniSummary } from "./CheckoutSummary";
-import { linePrice, summaryOf } from "@/lib/quoteLines";
+import { couponInput, linePrice, quoteLineOf, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { EmptyState } from "@/components/states/States";
@@ -77,8 +76,31 @@ function validate(v, delegateList, delegates) {
 // for sends people back to the basket. The GOV.UK form patterns, as the contact form: labels above the fields, "(optional)",
 // checked on submit, a message under each field (the first field with one gets the focus) and
 // "Error: " in the page title. Every figure is the server's price quote (lib/useQuote.js), with the promo code applied in the basket.
-// Paid through lib/checkout.js (simulated until M4-27; the page shows "coming soon" until then); a declined card keeps everything entered. On success the
-// order is kept for the confirmation page, the booked courses leave the basket and the confirmation opens.
+// Pay (M4-26): the server starts the payment (lib/checkout.js startCheckout, through the form's switch in lib/forms.js, "coming soon"
+// until M4-27): it saves the booking, holds its places and makes Stripe's payment, which the card form then confirms. A declined
+// card keeps everything entered and the same payment (Pay again tries again); a basket changed since starts a new one in place of
+// the old. On success the booking's reference is kept for the confirmation page, the booked courses leave the basket and the
+// confirmation opens. Wallet credit comes with the real wallet (M4-44); the demo wallet is gone (QA W1).
+const ATTEMPT_KEY = "rt-ck-attempt";
+// this basket's payment attempt: the same key while the basket, code and total stay the same (Pay twice is one payment), a new one
+// in place of the last when they change (the server lets the last one's places go)
+const attemptFor = (print) => {
+  let last = null;
+  try {
+    last = JSON.parse(window.sessionStorage.getItem(ATTEMPT_KEY) || "null");
+  } catch {}
+  if (last?.print === print) return { key: last.key, replaces: null };
+  const key = window.crypto.randomUUID();
+  try {
+    window.sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify({ key, print }));
+  } catch {}
+  return { key, replaces: last?.key ?? null };
+};
+const forgetAttempt = () => {
+  try {
+    window.sessionStorage.removeItem(ATTEMPT_KEY);
+  } catch {}
+};
 function CheckoutForm() {
   const router = useRouter();
   const { cartCourses, setCartCourses } = useContextElement();
@@ -88,8 +110,7 @@ function CheckoutForm() {
   const [delegates, setDelegates] = useState({});
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState("idle"); // idle | paying | declined | failed | done
-  const [walletBalance, setWalletBalance] = useState(0);
-  const [useWallet, setUseWallet] = useState(false);
+  const [payMessage, setPayMessage] = useState(""); // the server's or Stripe's reason, when it gave one
   const formRef = useRef(null);
   const payErrorRef = useRef(null);
   const baseTitle = useRef("");
@@ -98,7 +119,6 @@ function CheckoutForm() {
     try {
       setPromo(window.sessionStorage.getItem("rt-promo") || null);
     } catch {}
-    setWalletBalance(getWallet().balance);
     setReady(true);
   }, []);
   useEffect(() => {
@@ -132,10 +152,8 @@ function CheckoutForm() {
   const priced = useQuote(cartCourses, promo);
   const sums = summaryOf(priced.quote);
   const total = sums?.total ?? 0;
-  // wallet credit (the account's Wallet), if ticked: it pays for all or part of the order; the rest is paid by card or Klarna
-  const walletUse = useWallet ? Math.min(walletBalance, total) : 0;
-  const payable = Math.round((total - walletUse) * 100) / 100;
-  // the card (Stripe's Payment Element: card, Apple Pay, Google Pay), or the wallet alone when it covers everything
+  const payable = total;
+  // the card (Stripe's Payment Element: card, Apple Pay, Google Pay); nothing to pay (a 100% discount) is booked without it
   const method = payable === 0 ? "wallet" : "card";
   const cardRef = useRef(null);
   // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
@@ -177,27 +195,47 @@ function CheckoutForm() {
       return;
     }
     setStatus("paying");
-    // the learners, one per place, each with their own details (the email as the database keeps it: trimmed, small letters)
+    setPayMessage("");
+    // what is booked, as the quote priced it (each line's date or course, package and places: never a price), and one learner per
+    // place by the line's position (the email as the database keeps it: trimmed, small letters)
+    const booked = lines.map((item) => quoteLineOf(item, placesOf(item)));
+    const at = new Map(lines.map((item, i) => [lineKey(item), i]));
     const learners = delegateList.map((d) => {
       const x = { ...NO_DELEGATE, ...delegates[d.key] };
-      return { line: d.line, firstName: x.firstName.trim(), lastName: x.lastName.trim(), email: x.email.trim().toLowerCase(), phone: x.phone.trim() };
+      return { line: at.get(d.line), key: d.line, firstName: x.firstName.trim(), lastName: x.lastName.trim(), email: x.email.trim().toLowerCase(), phone: x.phone.trim() };
     });
-    const namesFor = (item) => learners.filter((l) => l.line === lineKey(item)).map((l) => `${l.firstName} ${l.lastName}`);
+    const namesFor = (item) => learners.filter((l) => l.key === lineKey(item)).map((l) => `${l.firstName} ${l.lastName}`);
+    const coupon = couponInput(promo);
+    const seenTotalPence = Math.round(total * 100);
+    const { key, replaces } = attemptFor(JSON.stringify({ booked, coupon, seenTotalPence }));
+    const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim() };
     try {
-      // no card details here, ever: they stay in Stripe's fields (the payment itself is made with M4-26)
-      // the company's details only when the tick box is ticked (unticked, none is sent, whatever was typed)
-      const { company, companyName, companyRole, companySize, ...details } = values;
-      const business = company ? { company: { name: companyName.trim(), role: companyRole.trim(), size: companySize } } : {};
-      const { reference } = await sendForm("checkout", { ...details, ...business, payment: { method, wallet: walletUse }, lines, learners });
-      const walletUsed = spendWallet(walletUse, reference);
+      // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
+      const company = values.company ? { name: values.companyName.trim(), role: values.companyRole.trim(), size: values.companySize } : null;
+      const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: false, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
+      if (!started.paid && started.clientSecret) {
+        const confirmed = await cardRef.current?.confirm(started.clientSecret, {
+          billing: { name: `${buyer.firstName} ${buyer.lastName}`, email: buyer.email, phone: buyer.phone, address: { line1: buyer.street, city: buyer.city, postal_code: buyer.postcode, country: "GB" } },
+          returnUrl: `${window.location.origin}/checkout/confirmation?booking=${encodeURIComponent(started.ref)}`,
+        });
+        if (!confirmed || confirmed.error) {
+          const e = confirmed?.error;
+          setPayMessage(e?.message || "");
+          setStatus(e?.type === "card_error" ? "declined" : "failed");
+          requestAnimationFrame(() => payErrorRef.current?.focus());
+          return;
+        }
+      }
+      forgetAttempt();
+      const reference = started.ref;
       const order = {
         paid: true,
         at: Date.now(),
         reference,
-        email: values.email.trim(),
+        email: buyer.email,
         company: values.company ? values.companyName.trim() : "",
         method,
-        walletUsed,
+        walletUsed: 0,
         skillSaver: sums.saver,
         total: sums.total,
         lines: lines.map((item) => ({
@@ -210,20 +248,6 @@ function CheckoutForm() {
           delegates: namesFor(item),
         })),
       };
-      // the booking, for the customer account (My bookings)
-      saveBooking({
-        reference,
-        bookedAt: new Date().toISOString().slice(0, 10),
-        method,
-        walletUsed,
-        status: "confirmed",
-        total: sums.total,
-        company: order.company,
-        lines: lines.map((item) => {
-          const { unit = 0, total = 0, quantity = placesOf(item) } = linePrice(priced.lineOf(item)) ?? {};
-          return { courseId: item.id, title: item.title, package: item.bundle?.name ?? null, slug: item.slug, imageSrc: item.imageSrc, mode: item.mode, date: item.date, endDate: item.endDate, time: item.time, venue: item.venue, city: item.city, postcode: item.postcode, provider: item.provider, quantity, unit, total, delegates: namesFor(item) };
-        }),
-      });
       try {
         window.sessionStorage.setItem(ORDER_KEY, JSON.stringify(order));
         window.sessionStorage.removeItem(PAY_FAILED_KEY);
@@ -233,10 +257,16 @@ function CheckoutForm() {
       setCartCourses((list) => list.filter((i) => !isSelected(i))); // what was not ticked stays in the basket
       router.push("/checkout/confirmation");
     } catch (err) {
+      // the server's reason (a date now full, the price changed, too many tries…): shown as it says it. An attempt that has ended
+      // starts afresh next time; a changed price is asked for again, so the page shows the new total
+      const code = err?.data?.code;
+      if (code === "PRECONDITION_FAILED") forgetAttempt();
+      if (code === "CONFLICT") priced.retry();
+      setPayMessage(err?.message || "");
       try {
-        window.sessionStorage.setItem(PAY_FAILED_KEY, JSON.stringify({ reason: err?.code || "failed", at: Date.now() }));
+        window.sessionStorage.setItem(PAY_FAILED_KEY, JSON.stringify({ reason: code || "failed", at: Date.now() }));
       } catch {}
-      setStatus(err?.code === "card_declined" ? "declined" : "failed");
+      setStatus("failed");
       requestAnimationFrame(() => payErrorRef.current?.focus());
     }
   };
@@ -385,16 +415,7 @@ function CheckoutForm() {
                   {(status === "declined" || status === "failed") && (
                     <div className="rt-ck__payerr" role="alert" tabIndex={-1} ref={payErrorRef}>
                       <h3>{status === "declined" ? "Payment declined" : "Payment not taken"}</h3>
-                      <p>{status === "declined" ? copy.payment.declined : copy.payment.failed}</p>
-                    </div>
-                  )}
-                  {walletBalance > 0 && (
-                    <div className="rt-ck__wallet">
-                      <label className="rt-bk__check" htmlFor="rt-ck-wallet">
-                        <input id="rt-ck-wallet" type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} />
-                        <span>{copy.payment.wallet.replace("{amount}", formatPrice(walletBalance))}</span>
-                      </label>
-                      {useWallet && <p className="rt-acc__note" role="status">{payable === 0 ? copy.payment.walletAll : copy.payment.walletPart.replace("{used}", formatPrice(walletUse)).replace("{rest}", formatPrice(payable))}</p>}
+                      <p>{payMessage || (status === "declined" ? copy.payment.declined : copy.payment.failed)}</p>
                     </div>
                   )}
                   {/* Stripe's own secure card fields: what is typed there never reaches our site */}
@@ -405,7 +426,7 @@ function CheckoutForm() {
                   </button>
                 </section>
               </form>
-              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry }} walletUse={walletUse} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
+              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry }} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
             </div>
           )}
         </div>

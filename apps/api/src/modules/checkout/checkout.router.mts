@@ -1,6 +1,7 @@
 import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.mjs'
-import { createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
+import { checkoutProcedure, createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
+import { startCheckout, startInput } from './start.mjs'
 
 // Checkout (Milestone 4). `quote`: what the basket's lines cost now, with the coupon code typed, worked out on the server
 // (quote.mts). Anyone may ask, signed in or not (a basket needs no account); it reads prices (only a signed-in learner's Skill Saver
@@ -24,5 +25,13 @@ export const checkoutRouter = createTRPCRouter({
       await markAnswered('couponTries', ctx.ip, code)
     }
     return priceQuote(input.lines, await loadQuote(ctx.db, input.lines, code, learner), code)
+  }),
+
+  // Pay pressed (M4-26, start.mts): the booking saved, its places held 15 minutes, and Stripe's payment for what the card pays (its
+  // client secret, for the browser to confirm). Anyone may book, signed in or not (plan B2); a signed-in learner with a live session
+  // books as themselves (their Skill Saver level, wallet and account email). The bot check and its own limit (checkoutProcedure).
+  start: checkoutProcedure.input(startInput).mutation(async ({ ctx, input }) => {
+    const learner = ctx.user && (await ctx.loadIdentity()).live ? ctx.user : null
+    return startCheckout(ctx.db, input, { userId: learner?.id ?? null, email: learner?.email ?? null, ip: ctx.ip })
   }),
 })

@@ -2,7 +2,7 @@
 
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { loadStripe } from "@stripe/stripe-js";
-import { Elements, PaymentElement, useElements } from "@stripe/react-stripe-js";
+import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { checkout as copy } from "@/data/checkout";
 
 // The card payment (M4-21): Stripe's Payment Element, Stripe's own secure fields in Stripe's frame, so card details never reach
@@ -71,6 +71,7 @@ const fontsOf = () => (typeof window === "undefined" || window.location.protocol
 // inside <Elements>: what the checkout's Pay asks for
 const Fields = forwardRef(function Fields({ onLoadError, onReady }, ref) {
   const elements = useElements();
+  const stripe = useStripe();
   useImperativeHandle(ref, () => ({
     // check the card fields (Stripe shows its own message under each) before anything is paid
     async submit() {
@@ -78,8 +79,16 @@ const Fields = forwardRef(function Fields({ onLoadError, onReady }, ref) {
       const { error } = await elements.submit();
       return { ok: !error, error };
     },
+    // confirm the payment our server made (M4-26), with the checkout's own billing details (the form asks for no country, so it
+    // goes here: GB). A card needing its bank's check shows it in place; only a payment way that leaves the site would go to
+    // `returnUrl`. Resolves { error, status } (status: Stripe's for the payment, "succeeded" when the card was charged).
+    async confirm(clientSecret, { billing, returnUrl }) {
+      if (!stripe || !elements) return { error: { type: "api_connection_error" } };
+      const { error, paymentIntent } = await stripe.confirmPayment({ elements, clientSecret, confirmParams: { return_url: returnUrl, payment_method_data: { billing_details: billing } }, redirect: "if_required" });
+      return { error: error ?? null, status: paymentIntent?.status ?? null };
+    },
     elements,
-  }), [elements]);
+  }), [elements, stripe]);
   return (
     <PaymentElement
       id="rt-ck-card"
