@@ -1,7 +1,7 @@
 'use client'
 
 import React from "react";
-import { lineKey, maxDelegates, mergeAccount, mergeLines } from "@/lib/basket";
+import { lineKey, maxDelegates, mergeAccount, mergeLines, BASKET_LINES } from "@/lib/basket";
 import { isDay } from "@/lib/format";
 import { useAuthUser } from "@/lib/auth/authClient";
 import { api } from "@/lib/trpc/react";
@@ -20,7 +20,7 @@ const cleanLines = (list) => {
     return Array.isArray(list) ? mergeLines(list.filter((c) => c && typeof c === "object" && Number(c.id) >= 1000 && c.slug && (c.date == null || isDay(c.date))).map(fresh)) : []
 }
 // what the account keeps (API me.basket.save): at most 100 lines
-const BASKET_LINES = 100
+// BASKET_LINES (lib/basket.js): what the account keeps (API me.basket)
 const SAVE_AFTER_MS = 600
 // a save that failed (no connection, the API down) is tried again after these waits, and when the browser is back online
 const RETRY_MS = [5000, 15000, 30000, 60000]
@@ -37,12 +37,16 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
     const cartLoaded = useRef(false)
     const owner = useRef(null)
     const unsavedAtLoad = useRef(false)
+    // the saved basket was just read: the save below runs once before it is on screen (the state is still empty then), and must not
+    // write that empty basket over it (a page left at that moment would lose the basket)
+    const justRead = useRef(false)
     useEffect(() => {
         try {
             const saved = JSON.parse(window.localStorage.getItem(CART_KEY) || "null")
             if (saved) {
                 owner.current = typeof saved.owner === "string" ? saved.owner : null
                 unsavedAtLoad.current = saved.unsaved === true
+                justRead.current = Array.isArray(saved.courses) && saved.courses.length > 0
                 setCartCourses(cleanLines(saved.courses))
             }
         } catch {}
@@ -169,6 +173,10 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
 
     useEffect(() => {
         if (!cartLoaded.current) return
+        if (justRead.current) {
+            justRead.current = false
+            if (!cartCourses.length) return
+        }
         latest.current = cartCourses
         persist()
         if (!account.current.ready) return
@@ -203,6 +211,8 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
         // panel (components/basket/AddedPanel.jsx): { line, merged, quantity, capped, places } (quantity: the line's delegates now;
         // capped: not every place asked for fitted, as the date has only `places`)
         const existing = cartCourses.find((elm)=>lineKey(elm) === lineKey(item))
+        // a new line in a basket already holding BASKET_LINES: nothing is added, and the panel says so (never kept only here)
+        if (!existing && cartCourses.length >= BASKET_LINES) return { line: item, full: true, merged: false, quantity, capped: false, places: maxDelegates(found) }
         const had = existing ? (Number(existing.quantity) || 1) : 0
         const places = maxDelegates(existing ?? found)
         const total = Math.min(places, had + wanted)

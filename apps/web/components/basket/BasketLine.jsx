@@ -4,7 +4,7 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { basket as copy } from "@/data/basket";
-import { MAX_DELEGATES, maxDelegates, bundleOf, firstAidAnswer, firstAidCourseHref, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage } from "@/lib/basket";
+import { MAX_DELEGATES, maxDelegates, bundleOf, firstAidAnswer, firstAidCourseHref, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage, whenWhere } from "@/lib/basket";
 import { useNav } from "@/lib/navContext";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
@@ -92,6 +92,15 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
                       {fix === "package" ? copy.package.choose : copy.changeDate}<span className="rt-sr"> for {item.title}</span>
                     </button>
                   )}
+                </div>
+              )}
+              {item.changed && !blocked && (
+                <div className="rt-bk__nodate" role="status">
+                  <p><strong>{copy.changed.title}</strong> {copy.changed.now.replace("{when}", whenWhere(item))} {copy.changed.was.replace("{was}", item.changed.was)}</p>
+                  <div className="rt-bk__nodatebtns">
+                    <button type="button" className="button -sm -purple-1 text-white" onClick={() => onChange({ changed: undefined })}>{copy.changed.keep}<span className="rt-sr"> for {item.title}</span></button>
+                    <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" onClick={onDates}>{copy.changeDate}<span className="rt-sr"> for {item.title}</span></button>
+                  </div>
                 </div>
               )}
               {pickPackage && (

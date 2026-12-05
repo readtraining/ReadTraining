@@ -1,3 +1,6 @@
+import { whenWhere } from "@/lib/basket";
+import { timetable } from "@/lib/catalogueData";
+
 // What the server needs to price one basket line (API checkout.quote): its date, or its self-paced course, the package chosen and
 // the places. Never a price: the server works every price out itself. Kept free of other imports so it can be checked on its own.
 
@@ -67,4 +70,35 @@ export function linePrice(quoted) {
   if (!quoted || quoted.problem || quoted.totalPence === null) return null;
   const was = quoted.wasPence && quoted.wasPence > quoted.unitPence ? (quoted.wasPence * quoted.quantity) / 100 : 0;
   return { unit: quoted.unitPence / 100, total: quoted.totalPence / 100, was, quantity: quoted.quantity };
+}
+
+// ---- the date as the server has it now (QA M4-16 #4) ----
+// A provider may change the days, times or venue of a date nobody has booked. The quote sends each date's details as they are now;
+// a saved line that differs is brought up to date everywhere it shows (the basket, the checkout, the remove question, the "Added"
+// panel, the account's copy). When a detail the learner saw changed, the line also gets `changed` (what they added it for), and
+// the basket asks them to keep the new date or change it before paying (lib/basket.js lineIssues). A detail an older line never
+// kept (no time, say) is filled in quietly; a date the server can't sell (cancelled, full…) shows that reason instead.
+const DATE_FACTS = ["mode", "date", "endDate", "time", "venue", "city", "postcode"];
+// a quote line's date in the basket line's own words (as lib/basket.js lineFor builds them from the course page), or null
+export function serverDateOf(q) {
+  if (!q || !q.cohortId || !q.startsOn || !q.method || q.method === "self-paced") return null;
+  const v = q.venue;
+  return {
+    mode: q.method === "classroom" ? "classroom" : "online",
+    date: q.startsOn,
+    endDate: q.endsOn,
+    time: timetable(q.sessions || []).time,
+    venue: v ? [v.name, v.street].filter(Boolean).join(", ") : "",
+    city: v?.city || "",
+    postcode: v?.postcode || "",
+  };
+}
+// what to change on a saved line to match the server, or null when it already does
+export function dateUpdate(item, q) {
+  const now = serverDateOf(q);
+  if (!now || q.stale || item.sessionId !== q.cohortId) return null;
+  const differs = DATE_FACTS.filter((k) => (item[k] ?? "") !== now[k]);
+  if (!differs.length) return null;
+  const seen = differs.some((k) => (item[k] ?? "") !== "");
+  return { ...now, ...(seen && !q.problem && !item.changed ? { changed: { was: whenWhere(item) } } : {}) };
 }

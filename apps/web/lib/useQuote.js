@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useMemo, useRef } from "react";
 import { useAuthUser } from "@/lib/auth/authClient";
+import { useContextElement } from "@/context/Context";
 import { isSelected, lineKey, lineParts } from "@/lib/basket";
-import { couponInput, quoteLineOf } from "@/lib/quoteLines";
+import { couponInput, dateUpdate, quoteLineOf } from "@/lib/quoteLines";
 import { api } from "@/lib/trpc/react";
 
 const MAX_LINES = 50; // the quote reads up to 50 lines (API MAX_LINES); a basket is a handful
@@ -77,6 +78,18 @@ export function useQuote(items, typedCode = null, { unticked = false } = {}) {
   useEffect(() => {
     for (const [k, l] of byKey) last.current.set(k, l);
   }, [byKey]);
+  // a date the provider changed since it was added: the saved line takes the server's days, times and venue (lib/quoteLines.js
+  // dateUpdate); nothing is written when every line already matches, so this settles at once
+  const { setCartCourses } = useContextElement();
+  useEffect(() => {
+    if (!byKey.size) return;
+    const patches = new Map();
+    for (const item of items) {
+      const p = byKey.has(lineKey(item)) ? dateUpdate(item, byKey.get(lineKey(item))) : null;
+      if (p) patches.set(lineKey(item), p);
+    }
+    if (patches.size) setCartCourses((list) => list.map((i) => (patches.has(lineKey(i)) ? { ...i, ...patches.get(lineKey(i)) } : i)));
+  }, [byKey]); // eslint-disable-line react-hooks/exhaustive-deps -- items are read as they are when the answer arrives
   const askedKeys = useMemo(() => new Set([...asked, ...shownOnly].map((x) => x.key)), [asked, shownOnly]);
   const tickedKeys = useMemo(() => new Set(asked.map((x) => x.key)), [asked]);
   return {

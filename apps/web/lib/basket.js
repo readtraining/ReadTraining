@@ -132,9 +132,19 @@ export function lineParts(item) {
 }
 
 // What stops a line from going to payment (shown on the line, and listed under the Proceed button).
+// a basket holds up to 100 lines (what the account keeps, API me.basket); a ticked line past the 50 one quote prices says so
+// (data/basket.js quote.tooMany)
+export const BASKET_LINES = 100;
+
+// a dated line's day, times and place as one line ("Fri, 5 Feb 2027 · 09:00 to 17:00 · London"): the changed-date notice
+export const whenWhere = (item) =>
+  [formatDateRange(item.date, item.endDate), item.time, item.city || item.venue || modeLabel(item.mode)].filter(Boolean).join(" · ");
+
 export function lineIssues(item) {
   const issues = [];
   if (!hasDate(item)) issues.push("Choose a date");
+  // the provider changed the date after it was added (QA M4-16 #4): the learner sees the new one and keeps it, or changes date
+  else if (item.changed) issues.push(copy.changed.issue);
   else if (needsPackage(item)) issues.push("Choose a package");
   else if (needsFirstAid(item) && !item.firstAid) issues.push("Confirm your first aid qualification");
   return issues;

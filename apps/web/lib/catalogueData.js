@@ -116,7 +116,9 @@ function daysText(days) {
     })
     .join(", ");
 }
-function timetable(list = []) {
+// a date's times from its sessions, as the course page words them ("09:00 to 17:00", or "Times vary by day" with each day's): the
+// basket uses it too (lib/quoteLines.js serverDateOf), so a date reads the same everywhere
+export function timetable(list = []) {
   if (!list.length) return { time: "", schedule: "" };
   const sorted = [...list].sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
   const sameTimes = sorted.every((s) => s.from === sorted[0].from && s.to === sorted[0].to);

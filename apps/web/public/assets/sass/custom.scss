@@ -3826,6 +3826,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; }
 .rt-bk__nodate { margin-top: 12px; padding: 14px 16px; border: 1px dashed var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-bk__nodate p { margin: 0 0 10px; font-size: 14px; color: var(--color-dark-1); }
+/* a date the provider changed: keep it, or change date (M4-16 #4) */
+.rt-bk__nodatebtns { display: flex; flex-wrap: wrap; gap: 8px; }
 /* choosing what to pay for (as Amazon's basket): a tick box beside each title, "Select all" above the lines; an unticked line
    keeps its place on the page tint with a note, and is left out of the sums */
 .rt-bk__select { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 20px; border: 1px solid var(--color-light-5); border-radius: 16px; background: #fff; }

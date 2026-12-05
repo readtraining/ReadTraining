@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
@@ -25,7 +25,7 @@ const PROMO_KEY = "rt-promo";
 // The course basket: the title and the booking steps, then the lines (one per course and date) beside a sticky order summary, then
 // a few more courses. Everything is kept in the shared basket (context, saved in this browser): changing the delegates, the package
 // or the first aid choice updates the line at once. Removing a line asks first (its bin opens a confirmation). Courses already in the basket
-// are left out of "You might also like" (`recommended` arrives from the server as home's course cards).
+// are left out of "You might also like" (`recommended` is the server's promise of home's course cards, read when it arrives).
 // Only the ticked lines are paid for (the summary, Proceed and what blocks it count those); "Select all" ticks or clears them all.
 // A date is chosen or changed in the date pop-up on this page; the line takes the new date (merging with a line already on it).
 // Every price, discount and total is the server's (API checkout.quote through lib/useQuote.js): the browser sends only the ticked
@@ -126,7 +126,6 @@ export default function BasketPage({ recommended }) {
     if (allRef.current) allRef.current.indeterminate = chosen.length > 0 && !allOn;
   });
   const empty = ready && cartCourses.length === 0;
-  const more = recommended.filter((c) => !cartCourses.some((i) => i.id === c.id)).slice(0, 4);
 
   return (
     <>
@@ -172,16 +171,10 @@ export default function BasketPage({ recommended }) {
         </div>
       </section>
 
-      {ready && more.length > 0 && (
-        <section className="rt-bk__more layout-pt-lg layout-pb-lg" aria-labelledby="rt-bk-more-h">
-          <div className="container">
-            <div className="rt-eyebrow rt-eyebrow--pill"><span className="rt-eyebrow__dot"></span>{copy.recommended.eyebrow}</div>
-            <h2 className="rt-bk__moreh" id="rt-bk-more-h">{copy.recommended.title}</h2>
-            <div className="row y-gap-30 mt-30">
-              {more.map((c) => <HomeCourseCard key={c.id} data={c} />)}
-            </div>
-          </div>
-        </section>
+      {ready && (
+        <Suspense fallback={null}>
+          <MoreCourses recommended={recommended} cartCourses={cartCourses} />
+        </Suspense>
       )}
 
       {ready && cartCourses.length > 0 && <BasketBar sums={sums} issues={issues} blocked={waitingForTotal} />}
@@ -210,5 +203,23 @@ export default function BasketPage({ recommended }) {
         onPick={pickDate}
       />
     </>
+  );
+}
+
+// "You might also like": the most popular live courses not already in the basket, four of them. `recommended` is the server's promise
+// (app/basket/page.jsx), read when it arrives, so the basket above never waits for it.
+function MoreCourses({ recommended, cartCourses }) {
+  const more = use(recommended).filter((c) => !cartCourses.some((i) => i.id === c.id)).slice(0, 4);
+  if (!more.length) return null;
+  return (
+    <section className="rt-bk__more layout-pt-lg layout-pb-lg" aria-labelledby="rt-bk-more-h">
+      <div className="container">
+        <div className="rt-eyebrow rt-eyebrow--pill"><span className="rt-eyebrow__dot"></span>{copy.recommended.eyebrow}</div>
+        <h2 className="rt-bk__moreh" id="rt-bk-more-h">{copy.recommended.title}</h2>
+        <div className="row y-gap-30 mt-30">
+          {more.map((c) => <HomeCourseCard key={c.id} data={c} />)}
+        </div>
+      </div>
+    </section>
   );
 }

@@ -57,7 +57,11 @@ const CODE_FORMAT = /^[A-Z0-9][A-Z0-9-]{2,29}$/
 // category each is filed under (a coupon may name either, an admin picking from the catalogue); for VAT, whether its provider
 // is VAT registered
 type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean; skillSaver: boolean }
-export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number }
+// a date's days and times (cohorts.sessions) and its venue, as the course page shows them: the basket shows the date as it is now
+// (QA M4-16 #4: a provider may change a date nobody has booked)
+export type DateSession = { date: string; end: string; from: string; to: string }
+export type DateVenue = { name: string; street: string | null; city: string | null; postcode: string | null }
+export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number; sessions?: DateSession[]; venue?: DateVenue | null }
 export type QuoteSelfPaced = Course & { id: number; open: boolean; offered: boolean; closed: boolean; methodName: string | null; pricePence: number | null; tiers: Tier[] | null }
 export type QuoteCoupon = {
   code: string
@@ -95,9 +99,9 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
   const courseIds = [...new Set(lines.flatMap((l) => (l.courseId ? [l.courseId] : [])))]
   const [dateRows, courseRows, booked, couponRows] = await Promise.all([
     cohortIds.length
-      ? db.execute<DateState & CourseRow & { price_pence: number; was_price_pence: number | null; tiers: Tier[] | null }>(sql`
-          select ${DATE_STATE}, ${COURSE}, k.price_pence, k.was_price_pence, p.tiers
-          from ${DATE_FROM} left join public.price_plans p on p.id = k.plan_id
+      ? db.execute<DateState & CourseRow & { price_pence: number; was_price_pence: number | null; tiers: Tier[] | null; sessions: DateSession[]; venue_name: string | null; venue_street: string | null; venue_city: string | null; venue_postcode: string | null }>(sql`
+          select ${DATE_STATE}, ${COURSE}, k.price_pence, k.was_price_pence, p.tiers, k.sessions, v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode
+          from ${DATE_FROM} left join public.price_plans p on p.id = k.plan_id left join public.venues v on v.id = k.venue_id
           where k.id in (${sql.join(cohortIds.map((id) => sql`${id}::uuid`), sql`, `)})`)
       : [],
     courseIds.length
@@ -128,7 +132,7 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
     saverStart: settings.levels[0].percent,
     saver: status ? { level: status.level, percent: status.percent } : null,
     dates: new Map(
-      dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: booked.get(d.id) ?? 0 }]),
+      dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: booked.get(d.id) ?? 0, venue: d.venue_name ? { name: d.venue_name, street: d.venue_street, city: d.venue_city, postcode: d.venue_postcode } : null }]),
     ),
     selfPaced: new Map(
       courseRows.map((r) => [r.id, { ...course(r), id: r.id, open: r.open, offered: r.offered, closed: r.closed, methodName: r.method_name, pricePence: r.price_pence, tiers: r.tiers }]),
@@ -148,6 +152,8 @@ export type QuoteLine = {
   method: string | null // classroom, live-online or self-paced
   startsOn: string | null
   endsOn: string | null
+  sessions: DateSession[] | null // a date's days and times now (null: self-paced, or a course not on sale)
+  venue: DateVenue | null // a classroom date's venue now
   packageName: string | null // the package as its plan names it
   quantity: number
   unitPence: number | null // what one place costs (null when the line can't say: not found, or a package to choose)
@@ -254,7 +260,7 @@ export function shareOut(amount: number, totals: number[]): number[] {
 export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
-    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
+    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
     // a course that isn't on sale (a draft, one in review or paused, or its provider not active) gives its reason and nothing else:
     // never its title, provider or dates, which anyone could otherwise read by trying course numbers one by one
     if (l.cohortId) {
@@ -262,7 +268,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       courses.push(d?.course_open ? { ...d, id: d.course_id } : null)
       if (!d) return { ...base, problem: 'This date is no longer available.' }
       if (!d.course_open) return { ...base, problem: DATE_WORDS.course_closed('') }
-      const known = { ...base, courseId: d.course_id, title: d.title, provider: d.provider, providerSlug: d.providerSlug, method: d.method, startsOn: d.starts_on, endsOn: d.ends_on, skillSaver: data.saverOn && d.skillSaver, placesLeft: Math.max(0, d.capacity - d.booked) }
+      const known = { ...base, courseId: d.course_id, title: d.title, provider: d.provider, providerSlug: d.providerSlug, method: d.method, startsOn: d.starts_on, endsOn: d.ends_on, sessions: d.sessions ?? null, venue: d.venue ?? null, skillSaver: data.saverOn && d.skillSaver, placesLeft: Math.max(0, d.capacity - d.booked) }
       const problem = dateProblem(d, data.today)
       if (problem) return { ...known, problem: DATE_WORDS[problem](d.method_name ?? d.method) }
       const price = priceOf(d.tiers, d, l.package, data.included)

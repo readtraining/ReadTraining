@@ -6,7 +6,7 @@ import Link from "next/link";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import { useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { bookingOf } from "@/lib/basket";
+import { BASKET_LINES, bookingOf } from "@/lib/basket";
 import { BASKET_HREF } from "@/lib/routes";
 
 // "Added to your basket" (the brief: after Book now or a package, a panel with "Continue shopping" and "Go to basket"): what went in
@@ -15,7 +15,8 @@ import { BASKET_HREF } from "@/lib/routes";
 // for (its places are all in the basket), it says so instead of a success tick. No price: the basket shows the server's,
 // with the learner's own discounts (M4-16), so the panel never shows a second figure. Continue shopping, × and Esc close it and
 // focus goes back to the button that booked; Go to basket opens the basket. One panel for the course page and the course cards.
-// `added`: { line, merged, quantity, capped, places } from addCourseToCart (context/Context.js), or null when closed.
+// `added`: { line, merged, quantity, capped, places, full } from addCourseToCart (context/Context.js), or null when closed; `full`:
+// the basket already holds its BASKET_LINES, so nothing went in.
 export default function AddedPanel({ added, onClose }) {
   const { cartCourses } = useContextElement();
   // it keeps what it showed while it fades out
@@ -30,7 +31,7 @@ export default function AddedPanel({ added, onClose }) {
     <Sheet
       open={Boolean(added)}
       onClose={onClose}
-      title={<><span className={`rt-added__tick${a.capped ? " -capped" : ""}`} aria-hidden="true">{a.capped ? "!" : <i className="icon-check"></i>}</span>{a.merged ? w.already : w.title}</>}
+      title={<><span className={`rt-added__tick${a.capped || a.full ? " -capped" : ""}`} aria-hidden="true">{a.capped || a.full ? "!" : <i className="icon-check"></i>}</span>{a.full ? w.full.title : a.merged ? w.already : w.title}</>}
       closeLabel={w.more}
       className="rt-pws-set__confirm rt-added"
     >
@@ -40,6 +41,7 @@ export default function AddedPanel({ added, onClose }) {
           <div className="rt-added__text">
             <p className="rt-added__title">{line.title}</p>
             <p className="rt-added__facts">{bookingOf(line)}</p>
+            {a.full && <p className="rt-added__capped">{w.full.text.replace("{n}", BASKET_LINES)}</p>}
             {a.capped && <p className="rt-added__capped">{a.places === 1 ? w.capped.one : w.capped.many.replaceAll("{n}", a.places)}</p>}
           </div>
         </div>

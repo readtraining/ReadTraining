@@ -63,7 +63,7 @@ export const checkout = {
 
   // nothing ready to pay for: arrived without a basket, or with something still to finish there
   empty: { title: "There is nothing to pay for yet", text: "Choose your courses and dates in your basket first.", cta: { label: "Go to your basket", href: BASKET_HREF } },
-  unfinished: { title: "Finish your basket first", text: "Some of the courses you ticked still need a date or a choice. Your basket shows what is left.", cta: { label: "Back to basket", href: BASKET_HREF } },
+  unfinished: { title: "Finish your basket first", text: "Some of the courses you ticked still need a date or a choice, or have a date the provider changed. Your basket shows what is left.", cta: { label: "Back to basket", href: BASKET_HREF } },
 
   confirmation: {
     title: "Booking confirmed",

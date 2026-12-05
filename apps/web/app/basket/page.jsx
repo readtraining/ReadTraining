@@ -26,9 +26,9 @@ const optional = (load, empty) =>
   });
 
 export default async function CourseCartPage() {
-  const [, courses] = await Promise.all([optional(loadTaxonomy, null), optional(loadCatalogue, [])]); // catalogue names, and the live courses
-  // the most popular live courses (they come most popular first); the page leaves out any already in the basket
-  const recommended = courses.slice(0, 8).map(toCourseCard);
+  // the most popular live courses (they come most popular first), with the catalogue's names; the page leaves out any already in the
+  // basket. Not awaited: the basket shows at once, and the suggestions follow when they arrive (a slow API never holds it up)
+  const recommended = Promise.all([optional(loadTaxonomy, null), optional(loadCatalogue, [])]).then(([, courses]) => courses.slice(0, 8).map(toCourseCard));
   return (
     <div className="main-content rt-home fb-page rt-bk-page">
       <a href="#rt-bk-main" className="rt-skip">Skip to main content</a>
