@@ -584,6 +584,8 @@ export const admin = {
       vatNot: "Not registered",
       // a notice address the provider hasn't set yet: their notices go to the owner's email until they do
       noticeOwner: "(the owner's, not set yet)",
+      // the provider's payout account (M4-46, Stripe Connect): set up by its owner in Settings › Payouts; its details are Stripe's
+      payouts: { label: "Payout account", none: "Not set up yet", started: "Set up started: Stripe still needs details", enabled: "Ready to be paid (Stripe)" },
       termsAccepted: "Accepted the {v} version on {date}",
       termsMissing: "Not accepted",
       profile: {
