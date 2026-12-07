@@ -7,7 +7,7 @@ import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
-import { ORDER_KEY, PAY_FAILED_KEY, validPostcode } from "@/lib/checkout";
+import { confirmationHref, validPostcode } from "@/lib/checkout";
 import { attemptFor, forgetAttempt } from "@/lib/checkoutAttempt";
 import CardPayment, { cardPaymentReady } from "./CardPayment";
 import TermsSentence from "./TermsSentence";
@@ -212,10 +212,9 @@ function CheckoutForm() {
       const x = { ...NO_DELEGATE, ...delegates[d.key] };
       return { line: at.get(d.line), key: d.line, firstName: x.firstName.trim(), lastName: x.lastName.trim(), email: x.email.trim().toLowerCase(), phone: x.phone.trim() };
     });
-    const namesFor = (item) => learners.filter((l) => l.key === lineKey(item)).map((l) => `${l.firstName} ${l.lastName}`);
     const coupon = couponInput(promo);
     const seenTotalPence = Math.round(total * 100);
-    const { key, replaces } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence }));
+    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence }));
     const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim().replace(/\s+/g, " ").toUpperCase() };
     try {
       // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
@@ -224,7 +223,7 @@ function CheckoutForm() {
       if (!started.paid && started.clientSecret) {
         const confirmed = await cardRef.current?.confirm(started.clientSecret, {
           billing: { name: `${buyer.firstName} ${buyer.lastName}`, email: buyer.email, phone: buyer.phone, address: { line1: buyer.street, city: buyer.city, postal_code: buyer.postcode, country: "GB" } },
-          returnUrl: `${window.location.origin}/checkout/confirmation?booking=${encodeURIComponent(started.ref)}`,
+          returnUrl: `${window.location.origin}${confirmationHref(started.ref, view)}`, // a bank's check that leaves the page comes back here
         });
         if (!confirmed || confirmed.error) {
           const e = confirmed?.error;
@@ -243,36 +242,15 @@ function CheckoutForm() {
           return;
         }
       }
+      // paid (or Stripe has taken the card): the booking's own page from the server (M4-33), which says "Confirming your payment…"
+      // until Stripe's word arrives; the booked courses leave the basket, what was not ticked stays
       forgetAttempt();
-      const reference = started.ref;
-      const order = {
-        paid: true,
-        at: Date.now(),
-        reference,
-        email: buyer.email,
-        company: values.company ? values.companyName.trim() : "",
-        method,
-        walletUsed: 0,
-        skillSaver: sums.saver,
-        total: sums.total,
-        lines: lines.map((item) => ({
-          title: item.title,
-          ...(item.bundle?.name ? { package: item.bundle.name } : {}),
-          when: when(item),
-          where: where(item),
-          provider: item.provider,
-          total: linePrice(priced.lineOf(item))?.total ?? 0,
-          delegates: namesFor(item),
-        })),
-      };
       try {
-        window.sessionStorage.setItem(ORDER_KEY, JSON.stringify(order));
-        window.sessionStorage.removeItem(PAY_FAILED_KEY);
         window.sessionStorage.removeItem("rt-promo");
       } catch {}
       setStatus("done");
-      setCartCourses((list) => list.filter((i) => !isSelected(i))); // what was not ticked stays in the basket
-      router.push("/checkout/confirmation");
+      setCartCourses((list) => list.filter((i) => !isSelected(i)));
+      router.push(confirmationHref(started.ref, view));
     } catch (err) {
       // the server's reason (a date now full, the price changed, too many tries…): shown as it says it. An attempt that has ended
       // starts afresh next time; a changed price is asked for again, so the page shows the new total
@@ -281,9 +259,6 @@ function CheckoutForm() {
       // and the lines are asked about again, so one that can't be booked any more (its last place gone) says so with its fix (M4-32)
       priced.retry();
       setPayMessage(plainReason(err));
-      try {
-        window.sessionStorage.setItem(PAY_FAILED_KEY, JSON.stringify({ reason: code || "failed", at: Date.now() }));
-      } catch {}
       setStatus("failed");
       requestAnimationFrame(() => payErrorRef.current?.focus());
     }

@@ -28,17 +28,30 @@ const sha256 = async (text) => {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 };
 
-/** The attempt for this basket (`print`: what is being paid for): { key, replaces } for checkout.start. */
+/** The view code of a booking's page for an attempt key: what checkout.booking checks (the SHA-256 of "view:" and the key). */
+const viewOf = (key) => sha256(`view:${key}`);
+
+/**
+ * The attempt for this basket (`print`: what is being paid for): { key, replaces } for checkout.start, and `view`, the code that
+ * opens its booking's page (M4-33; it shows the booking only, it can't pay for or change it).
+ */
 export async function attemptFor(print) {
   const last = read();
   if (last?.print === print) {
-    if (!last.own) keep({ ...last, own: await sha256(last.key) }); // kept before M4-32
-    return { key: last.key, replaces: null };
+    if (!last.own || !last.view) keep({ ...last, own: await sha256(last.key), view: await viewOf(last.key) }); // kept before M4-32/33
+    return { key: last.key, replaces: null, view: read()?.view ?? (await viewOf(last.key)) };
   }
   const key = window.crypto.randomUUID();
-  keep({ key, print, own: await sha256(key) });
-  return { key, replaces: last?.key ?? null };
+  const view = await viewOf(key);
+  keep({ key, print, own: await sha256(key), view });
+  return { key, replaces: last?.key ?? null, view };
 }
+
+/** This tab's attempt still open (Pay pressed, not yet seen paid here): { key, view }, or null. */
+export const openAttempt = () => {
+  const a = read();
+  return a?.key ? { key: a.key, view: a.view ?? null } : null;
+};
 
 /** The attempt has ended (paid, or ended on the server): the next Pay starts a new one. */
 export const forgetAttempt = () => keep(null);

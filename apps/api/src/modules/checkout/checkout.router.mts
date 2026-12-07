@@ -1,6 +1,7 @@
 import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.mjs'
 import { checkoutProcedure, createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
+import { bookingInput, loadBooking } from './booking.mjs'
 import { startCheckout, startInput } from './start.mjs'
 
 // Checkout (Milestone 4). `quote`: what the basket's lines cost now, with the coupon code typed, worked out on the server
@@ -33,5 +34,13 @@ export const checkoutRouter = createTRPCRouter({
   start: checkoutProcedure.input(startInput).mutation(async ({ ctx, input }) => {
     const learner = ctx.user && (await ctx.loadIdentity()).live ? ctx.user : null
     return startCheckout(ctx.db, input, { userId: learner?.id ?? null, email: learner?.email ?? null, ip: ctx.ip })
+  }),
+
+  // A booking for its confirmation page (M4-33/34, booking.mts): its state (confirming, confirmed, not completed, refunded), courses,
+  // learners and totals, for the signed-in buyer or whoever holds its view code; anyone else is told it isn't found. Never cached
+  // (index.mts marks it private, no-store, signed in or not).
+  booking: publicProcedure.input(bookingInput).query(async ({ ctx, input }) => {
+    const buyer = ctx.user && (await ctx.loadIdentity()).live ? ctx.user.id : null
+    return loadBooking(ctx.db, input, buyer)
   }),
 })

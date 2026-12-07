@@ -4023,6 +4023,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__ref { margin: 10px 0 4px; font-size: 16px; color: var(--color-dark-1); }
 /* payment not completed: the same card, the theme's error red instead of the green tick, the actions centred */
 .rt-ck__tick.-failed { background: color-mix(in srgb, var(--color-red-3) 12%, var(--color-white)); color: var(--color-red-3); }
+/* still confirming: Stripe has taken the card, its word not here yet (M4-33) */
+.rt-ck__tick.-waiting { background: color-mix(in srgb, var(--color-purple-1) 10%, var(--color-white)); color: var(--color-purple-1); }
 .rt-ck__failtext { max-width: 52ch; margin: 10px auto 20px !important; }
 .rt-ck__actions.-center { justify-content: center; }
 .rt-ck__donehead .rt-ck__lead { margin: 0; }

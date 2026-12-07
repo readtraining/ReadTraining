@@ -2,8 +2,9 @@
 // (components/checkout/CardPayment.jsx), so card details never touch our site or servers; an error with `code: "card_declined"`
 // shows the declined message, anything else the general one.
 
-export const ORDER_KEY = "rt-order"; // the last paid order, for the confirmation page (this browser tab only)
-export const PAY_FAILED_KEY = "rt-pay-failed"; // the last payment that did not go through, until one succeeds
+// The booking's own page (M4-33, components/checkout/Confirmation.jsx): its reference and view code (lib/checkoutAttempt.js), read
+// from the server, so a reload, a bank's check returning or a link opened later shows the same booking.
+export const confirmationHref = (ref, view) => `/checkout/confirmation?payment=${encodeURIComponent(ref)}${view ? `&v=${view}` : ""}`;
 // UK postcodes: the outward and inward parts, the space optional.
 // Pay pressed (M4-26): the server saves the booking, holds its places 15 minutes and creates Stripe's payment (API checkout.start).
 // It answers { ref, paid, clientSecret, chargePence, holdExpiresAt }: paid already (nothing for the card to pay), or Stripe's client

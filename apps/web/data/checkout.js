@@ -69,8 +69,17 @@ export const checkout = {
 
   confirmation: {
     title: "Booking confirmed",
+    checking: "Checking your booking…",
     reference: "Your booking reference",
-    sent: "We have sent a confirmation to {email}.",
+    // until the booking email exists (M4-37), the page doesn't say one was sent
+    keep: "Keep this reference: you'll need it if you contact us or the training provider about this booking.",
+    paid: { card: "Paid by card", nothing: "Nothing to pay" },
+    // Stripe has taken the card but its word (the webhook) isn't here yet
+    confirming: {
+      title: "Confirming your payment…",
+      text: "This usually takes a few seconds. Please keep this page open.",
+      slow: "This is taking longer than usual. You don't need to pay again: if your payment went through, your booking is confirmed or refunded in full. You can close this page and contact us with your reference.",
+    },
     next: {
       title: "What happens next",
       steps: [
@@ -79,21 +88,32 @@ export const checkout = {
         "To move to another date or cancel, the training provider’s terms apply: they are linked from your booking.",
       ],
     },
+    // `yours`: only for the signed-in buyer (a guest opening the page has no account to go to)
     actions: [
-      { label: "View in my account", href: "/account/bookings/{ref}", primary: true },
+      { label: "View in my account", href: "/account/bookings/{ref}", primary: true, yours: true },
       { label: "Find more courses", href: CATALOGUE_HREF },
       { label: "Visit the Help Centre", href: "/help-centre" },
     ],
-    // the same return page when the payment did not go through (a declined card, Klarna not approved, the bank's check failed)
+    // the payment didn't go through (a bank's check failed and Stripe sent the learner back, or the booking ended): M4-34
     failed: {
       title: "Payment not completed",
-      text: "Nothing has been charged and your booking has not been made. Your basket is saved, so you can try again or pay another way.",
+      text: "Your payment didn't go through. Nothing was booked and nothing has been charged. Your basket is saved, so you can try again.",
       actions: [
         { label: "Try again", href: CHECKOUT_HREF, primary: true },
         { label: "Back to basket", href: BASKET_HREF },
         { label: "Contact us", href: "/contact-us" },
       ],
     },
-    none: { title: "No recent booking to show", text: "Your confirmation email has the details of your booking.", cta: { label: "Find courses", href: CATALOGUE_HREF } },
+    // paid after the last place had gone (plan M15): refunded in full at once
+    refunded: {
+      title: "Payment refunded",
+      text: "The last place went before your payment came through, so nothing was booked and we refunded the full amount to your card. Refunds usually show within 5 to 10 working days.",
+      actions: [
+        { label: "Choose another date", href: BASKET_HREF, primary: true },
+        { label: "Contact us", href: "/contact-us" },
+      ],
+    },
+    none: { title: "No booking to show", text: "Open the link from your booking, or sign in to the account you booked with.", cta: { label: "Find courses", href: CATALOGUE_HREF } },
+    notFound: { title: "We can’t find this booking", text: "Check the link, or sign in to the account you booked with.", failed: "We couldn’t load your booking just now. Check your connection, then reload this page.", cta: { label: "Find courses", href: CATALOGUE_HREF } },
   },
 };
