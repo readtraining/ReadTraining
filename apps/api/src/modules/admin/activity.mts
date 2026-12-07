@@ -29,6 +29,9 @@ const ROUTINE = [
   'admin.staff_access_ended', 'admin.invite_resent', 'admin.email_test_sent',
   // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)
   'stripe.event_received',
+  // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking
+  // being paid, paid late or refunded late is what matters (checkout.paid, checkout.paid_late, checkout.late_refunded)
+  'checkout.started', 'checkout.replaced',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [

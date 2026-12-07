@@ -7,6 +7,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { clientIp } from '../../lib/clientIp.mjs'
 import { db } from '../../lib/db.mjs'
 import { stripe, stripeMode } from '../../lib/stripe.mjs'
+import { paymentSucceeded } from '../checkout/paid.mjs'
 
 // Stripe's webhook (POST /api/stripe/webhook, mounted in index.mts outside tRPC): Stripe tells us what happened to a payment,
 // a refund or a dispute by sending an event here. Anyone on the internet can reach the address, so an event counts only when
@@ -29,7 +30,10 @@ type Handler = (tx: Tx, event: Stripe.Event) => Promise<void>
 // kind with no handler yet is answered 200 and NOT recorded (QA, 7 Dec): recording it would mark it handled for good, so a payment
 // event arriving before its handler is deployed would be lost; unrecorded, it is handled when Stripe sends it again (a resend from
 // the dashboard, or a retry) once the handler exists. A 4xx would make Stripe send it again for three days, so it isn't used.
-const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {}
+const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {
+  // a booking's payment went through: paid (or, paid after its hold with its places gone, refunded: M15). M4-28, modules/checkout/paid.mts
+  'payment_intent.succeeded': paymentSucceeded,
+}
 
 const refuse = (res: Response, status: number, why: string) => {
   console.warn(`Stripe webhook refused (${status}): ${why}`)
