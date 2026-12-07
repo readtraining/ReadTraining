@@ -14,6 +14,7 @@ export const account = {
     { key: "dashboard", label: "Dashboard", href: "/account", icon: "icon-bar-chart-2" },
     { key: "learning", label: "My learning", href: "/account/learning", icon: "icon-online-learning" },
     { key: "purchases", label: "Purchase history", href: "/account/purchases", icon: "icon-document" },
+    { key: "notifications", label: "Notifications", href: "/account/notifications", icon: "icon-notification" },
     { key: "payments", label: "Payment methods", href: "/account/payment-methods", icon: "icon-badge" },
     { key: "wallet", label: "Wallet", href: "/account/wallet", icon: "icon-basket" },
     { key: "saved", label: "Saved courses", href: "/account/saved", icon: "icon-bookmark" },
@@ -112,6 +113,9 @@ export const account = {
       completed: { title: "No completed courses yet", text: "Courses show here once you have finished them." },
     },
   },
+
+  // Notifications: the header's bell (M4-45)
+  notifications: { title: "Notifications", lead: "Updates on your bookings, newest first." },
 
   // Purchase history: every booking paid for, with its receipt (API me.bookings.purchases)
   purchases: {

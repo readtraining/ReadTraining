@@ -6025,6 +6025,9 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-perf__leadname { display: block; font-size: var(--rt-text); color: var(--rt-c-text); }
 .rt-pws-perf__leadname + .rt-adm-muted { margin: 2px 0 0; }
 /* notifications */
+/* the notifications page's bar (M4-45): All / Unread on the left, Mark all as read on the right; the header bell beside the basket */
+.rt-notes__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.rt-hbell { position: relative; }
 .rt-pws-note { margin: 0; padding: 0; list-style: none; }
 .rt-pws-note li { border-top: 1px solid var(--rt-c-line); list-style: none; }
 .rt-pws-note li:first-child { border-top: 0; }

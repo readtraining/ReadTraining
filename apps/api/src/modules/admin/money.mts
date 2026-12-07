@@ -11,6 +11,7 @@ import { DATE_FROM, DATE_STATE, dateProblem, placesBooked, placesBookedSql, type
 import type { db as Db } from '../../lib/db.mjs'
 import { reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
+import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { defaultCommission } from './commission.mjs'
@@ -315,7 +316,7 @@ export const ordersRouter = createTRPCRouter({
       if (input.method === 'free' && !can(ctx.actor, 'admin.orders.bookFree')) await refuse(ctx, 'admin.orders.bookFree', null, path)
       if (input.method === 'free' && input.unitPence !== 0) throw fieldError('unitPence', 'A free booking has a price of £0.')
       if (input.method !== 'free' && input.unitPence === 0) throw fieldError('unitPence', 'Enter the price a place, or choose a free booking.')
-      const [prov] = await ctx.db.execute<{ id: string; status: string; commission_bps: number | null; vat_registered: boolean }>(sql`select id, status, commission_bps, vat_registered from ${organisations} where id = ${input.providerId}::uuid and type = 'provider'`)
+      const [prov] = await ctx.db.execute<{ id: string; name: string; status: string; commission_bps: number | null; vat_registered: boolean }>(sql`select id, name, status, commission_bps, vat_registered from ${organisations} where id = ${input.providerId}::uuid and type = 'provider'`)
       if (!prov) throw fieldError('providerId', 'Choose a training provider.')
       if (prov.status !== 'active') throw fieldError('providerId', 'This provider is not active, so it can’t take bookings.')
       // the course: one of this provider's live courses (its title is kept on the order as it is today)
@@ -358,6 +359,15 @@ export const ordersRouter = createTRPCRouter({
           .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, quantity: input.quantity, unitPence: input.unitPence, grossPence: gross, method: input.method, status: 'paid', feeBps, commissionBps, vatPence: prov.vat_registered ? vatIn(gross) : 0, bookedBy: ctx.user.id, note: input.note || null })
           .returning({ id: orders.id })
         await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: prov.id, orderId: row.id, ...splitOf(gross, feeBps, commissionBps), note: `Staff booking (${input.method.replace('_', ' ')})`, createdBy: ctx.user.id })
+        // the bell (M4-45): the customer, when the email is an account's (the booking shows in it), and the provider's roles that
+        // see orders; saved with the booking, so neither is told of a booking that wasn't made
+        const when = startsOn ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${startsOn}T00:00:00Z`))}` : ''
+        if (buyer) await addNotice(tx, buyer.id, { kind: 'learner.booking', title: `Booking confirmed: ${course.title}${when}`, link: `/account/bookings/${ref}` })
+        await addNotice(tx, await providerRecipients(tx, prov.id, 'provider.orders.view'), {
+          kind: 'provider.booking',
+          title: `${prov.name}: new booking ${ref} for ${course.title}${when}, ${input.quantity} ${input.quantity === 1 ? 'place' : 'places'}, made by our team`,
+          link: `/provider/orders/${ref}`,
+        })
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: prov.id, action: 'admin.order_booked', targetType: 'order', targetId: ref, metadata: { pounds: (gross / 100).toFixed(2), method: input.method }, ip: ctx.ip })
         return row.id
       })
