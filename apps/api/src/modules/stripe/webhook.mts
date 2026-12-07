@@ -25,9 +25,10 @@ import { stripe, stripeMode } from '../../lib/stripe.mjs'
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type Handler = (tx: Tx, event: Stripe.Event) => Promise<void>
 
-// What each kind of event does, added by the task that needs it (payments M4-28/29, refunds and disputes, payouts). An event
-// with no handler is recorded, logged and answered 200: Stripe only sends the kinds the endpoint is subscribed to, and a 4xx
-// would make it send the same event again for three days.
+// What each kind of event does, added by the task that needs it (payments M4-28/29, refunds and disputes, payouts). An event of a
+// kind with no handler yet is answered 200 and NOT recorded (QA, 7 Dec): recording it would mark it handled for good, so a payment
+// event arriving before its handler is deployed would be lost; unrecorded, it is handled when Stripe sends it again (a resend from
+// the dashboard, or a retry) once the handler exists. A 4xx would make Stripe send it again for three days, so it isn't used.
 const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {}
 
 const refuse = (res: Response, status: number, why: string) => {
@@ -55,18 +56,25 @@ export async function stripeWebhook(req: Request, res: Response) {
     return refuse(res, 400, `A ${event.livemode ? 'live' : 'test'} event can’t be used on this copy (${stripeMode} mode): ${event.id}`)
   }
 
+  // no handler for this kind yet: nothing recorded, nothing done (see HANDLERS)
+  const handler = HANDLERS[event.type]
+  if (!handler) {
+    console.info(`Stripe webhook: ${event.id} (${event.type}) has no handler yet: not recorded`)
+    return void res.status(200).json({ received: true, handled: false })
+  }
+
   try {
     const fresh = await db.transaction(async (tx) => {
       const [added] = await tx.insert(stripeEvents).values({ id: event.id, type: event.type }).onConflictDoNothing().returning({ id: stripeEvents.id })
       if (!added) return false
-      await HANDLERS[event.type]?.(tx, event)
+      await handler(tx, event)
       await logActivity(tx, {
         actorUserId: null,
         actorIdentity: 'system',
         action: 'stripe.event_received',
         targetType: 'stripe_event',
         targetId: event.id,
-        metadata: { type: event.type, handled: event.type in HANDLERS },
+        metadata: { type: event.type },
         ip: clientIp(req),
       })
       return true

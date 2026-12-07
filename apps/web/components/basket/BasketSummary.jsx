@@ -57,7 +57,9 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
     setError("");
     onPromo(typed);
   };
-  const applying = Boolean(promo) && !answer;
+  // nothing ticked: the server is asked nothing, so a code applied has no answer to wait for: it shows with Remove (code review #6)
+  const idle = !sums && !state.loading && !state.error && !state.updating;
+  const applying = Boolean(promo) && !answer && !idle;
 
   return (
     <aside className={`rt-bk__summary${state.updating ? " -updating" : ""}`} aria-labelledby="rt-bk-sum-h" aria-busy={state.loading || state.updating ? "true" : undefined}>
@@ -74,6 +76,9 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
         <dl className="rt-bk__sums">
           <div><dt>Subtotal ({s.delegates} {s.delegates === 1 ? "delegate" : "delegates"})</dt><dd>{formatPrice(s.subtotal)}</dd></div>
           {s.saver && <SaverLine saver={s.saver} />}
+          {idle && promo && (
+            <div className="-promo"><dt>{promo.trim().toUpperCase()}<button type="button" onClick={() => onPromo(null)}>Remove<span className="rt-sr"> promo code</span></button><span className="rt-bk__promowhy">{copy.promo.noneTicked}</span></dt><dd></dd></div>
+          )}
           {answer && !refused && (
             <div className="-promo"><dt>{answer.code}<button type="button" onClick={() => onPromo(null)}>Remove<span className="rt-sr"> promo code</span></button>{answer.problem && <span className="rt-bk__promowhy">{answer.problem}</span>}</dt><dd>{answer.amount > 0 ? `−${formatPrice(answer.amount)}` : "£0.00"}</dd></div>
           )}

@@ -966,6 +966,9 @@ export const orders = pgTable(
     check('orders_free_nothing_paid', sql`(${t.method} <> 'free' or ${t.grossPence} = ${t.discountPence}) and (${t.grossPence} <> 0 or ${t.method} = 'free')`),
     check('orders_rates', sql`${t.feeBps} between 0 and 2000 and ${t.commissionBps} between 0 and 6000`),
     check('orders_discount_vat', sql`${t.discountPence} between 0 and ${t.grossPence} and ${t.vatPence} >= 0`),
+    // an online checkout's order (pending until paid, or failed) always belongs to its payment (QA, 7 Dec). Added NOT VALID in 0067:
+    // it holds for every new or changed order, and leaves the test orders made before M4-26 as they were
+    check('orders_pending_has_payment', sql`${t.status} not in ('pending', 'failed') or ${t.paymentId} is not null`),
     check('orders_saver_wallet', sql`${t.saverPence} between 0 and ${t.discountPence} and ${t.walletPence} between 0 and ${t.grossPence} - ${t.discountPence}`),
     apiOnly('orders'),
   ],
@@ -990,6 +993,9 @@ export const orderDelegates = pgTable(
   (t) => [
     index('order_delegates_order_idx').on(t.orderId),
     index('order_delegates_email_idx').on(t.email),
+    // one person once per order: each place on a date is a different learner (M4-24's rule, now the database's too; emails are kept
+    // in small letters, order_delegates_email_lower)
+    uniqueIndex('order_delegates_one_email').on(t.orderId, t.email),
     check('order_delegates_filled', sql`btrim(${t.firstName}) <> '' and btrim(${t.lastName}) <> '' and btrim(${t.email}) <> ''`),
     check('order_delegates_email_lower', sql`${t.email} = lower(${t.email})`),
     apiOnly('order_delegates'),

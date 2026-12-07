@@ -470,6 +470,13 @@
       "when": 1796475020505,
       "tag": "0066_orders_status_and_free",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796628767252,
+      "tag": "0067_order_rules",
+      "breakpoints": true
     }
   ]
 }

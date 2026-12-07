@@ -116,7 +116,9 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
     useEffect(() => {
         if (person === undefined || !cartLoaded.current) return
         if (!person) {
-            const wasMine = account.current.id || owner.current
+            // this browser's basket is the account's only once the account answered (owner set then): a sign-in the server refused
+            // before answering leaves a guest's basket as it was (QA, 7 Dec)
+            const wasMine = owner.current
             account.current = { id: null, ready: false }
             clearTimeout(saveTimer.current)
             clearTimeout(retryTimer.current)

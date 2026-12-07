@@ -62,7 +62,13 @@ export const startInput = quoteInput.extend({
     phone,
     street: text(200, 'your street address'),
     city: text(100, 'your town or city'),
-    postcode: z.string().trim().max(10).regex(POSTCODE, 'Enter a real postcode, like SW1A 1AA.'),
+    // extra spaces typed are fine (QA 26-3): kept as one space, in capitals ("sw1a   1aa" → "SW1A 1AA")
+    postcode: z
+      .string()
+      .trim()
+      .max(16, 'Enter a real postcode, like SW1A 1AA.')
+      .regex(POSTCODE, 'Enter a real postcode, like SW1A 1AA.')
+      .transform((v) => v.replace(/\s+/g, ' ').toUpperCase()),
   }),
   company: z.object({ name: text(120, 'your company name'), role: text(80, 'your role at the company'), size: z.enum(COMPANY_SIZES) }).nullish(),
   // one per place: `line` is the line's position in `lines`
@@ -258,7 +264,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         // each line by what was paid for it (QA 5 Dec): nothing (a £0 course, or a discount covering it all) is free, with no card fee;
         // only wallet credit is wallet; otherwise the card
         const owes = l.totalPence! - (l.discountPence + l.saverPence + penniesOff[i])
-        const method = owes === 0 ? 'free' : owes === walletOff[i] ? 'wallet' : 'card'
+        const method = lineMethod(owes, walletOff[i])
         const [order] = await tx
           .insert(orders)
           .values({
@@ -341,14 +347,27 @@ async function resume(db: typeof Db, p: PaymentRow): Promise<StartResult> {
   return answer(p, p.amount_pence > 0 ? await stripeOrSay(db, p) : null)
 }
 
+// how a line was paid, from what it still cost after its discounts (`owes`) and the wallet credit put on it (QA 5 Dec): nothing →
+// free (no card fee), all of it from the wallet → wallet, otherwise the card
+export const lineMethod = (owes: number, wallet: number): 'free' | 'wallet' | 'card' => (owes === 0 ? 'free' : owes === wallet ? 'wallet' : 'card')
+
 // one learner per place on each line, each with their own email on that date (the checkout's own rules, M4-24)
-function checkLearners(input: StartInput) {
+export function checkLearners(input: Pick<StartInput, 'lines' | 'learners'>) {
   input.lines.forEach((l, i) => {
     const mine = input.learners.filter((x) => x.line === i)
     if (mine.length !== l.quantity) throw fieldError('learners', `Enter one learner for each place: ${l.quantity} ${l.quantity === 1 ? 'place needs' : 'places need'} ${l.quantity} ${l.quantity === 1 ? 'learner' : 'learners'}.`)
-    const emails = new Set(mine.map((x) => x.email))
-    if (emails.size !== mine.length) throw fieldError('learners', 'Each place on a date needs a different person: two learners have the same email.')
   })
+  // one person once per DATE (QA 26-2): a date can be in the basket twice (two of its packages), so the learners are counted by the
+  // date (or the self-paced course), never by the basket line
+  const seen = new Map<string, Set<string>>()
+  for (const x of input.learners) {
+    const l = input.lines[x.line]
+    if (!l) continue
+    const on = l.cohortId ? `date:${l.cohortId}` : `course:${l.courseId}`
+    const emails = seen.get(on) ?? new Set<string>()
+    if (emails.has(x.email)) throw fieldError('learners', 'Each place on a date needs a different person: two learners have the same email.')
+    seen.set(on, emails.add(x.email))
+  }
   if (input.learners.some((x) => x.line >= input.lines.length)) throw fieldError('learners', 'A learner is for a course that isn’t in this booking.')
 }
 

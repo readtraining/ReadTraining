@@ -12,8 +12,9 @@ import { modeLabel } from "@/lib/courseModes";
 // the package chosen on a date sold in packages (`bundle`: a provider's price plan's, or the client's own on a course page,
 // lib/courseGuide.js) is part of the line: the same date with another package is another line
 export const lineKey = (item) => `${item.id}:${item.sessionId || ""}${item.bundle?.key ? `:${item.bundle.key}` : ""}`;
-export const MAX_DELEGATES = 20;
-// the most delegates one line can have: 20, or fewer when its date has fewer places
+// the most delegates one line can have (plan B7): the date's places left, at most 500, the most places one order holds (API
+// checkout quote MAX_PLACES, orders_amounts in the database)
+export const MAX_DELEGATES = 500;
 export const maxDelegates = (item) => Math.min(MAX_DELEGATES, Number(item.places) || MAX_DELEGATES);
 // A ticked line is part of this booking; unticked lines stay in the basket for later and are left out of the total and payment.
 export const isSelected = (item) => item.selected !== false;

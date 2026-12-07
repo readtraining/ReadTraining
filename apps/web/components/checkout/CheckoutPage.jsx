@@ -39,6 +39,16 @@ const digits = (v) => v.replace(/\D/g, "");
 const when = (item) => (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate));
 const where = (item) => (item.venue ? `${item.venue}, ${item.city}` : modeLabel(item.mode));
 
+// What a refused Pay says (QA 26-3): the server's own words, never its raw checking output. A refusal of a field (the server checks
+// the same rules as this page) gives that field's message; anything else that isn't a sentence gives a plain one.
+const PLAIN = "Please check your details and try again.";
+function plainReason(err) {
+  const z = err?.data?.zodError;
+  if (z) return [...(z.formErrors ?? []), ...Object.values(z.fieldErrors ?? {}).flat()].find((m) => typeof m === "string" && !m.startsWith("[")) || PLAIN;
+  const m = typeof err?.message === "string" ? err.message.trim() : "";
+  return m && !m.startsWith("[") && !m.startsWith("{") ? m : PLAIN;
+}
+
 function validate(v, delegateList, delegates) {
   const e = {};
   if (!v.firstName.trim()) e.firstName = "Enter your first name.";
@@ -56,7 +66,7 @@ function validate(v, delegateList, delegates) {
   if (!v.postcode.trim()) e.postcode = "Enter your postcode.";
   else if (!validPostcode(v.postcode)) e.postcode = "Enter a real postcode, like SW1A 1AA.";
   const seen = new Map(); // a course line's learners' emails: one person can't take two places on one date
-  delegateList.forEach(({ key, n, title, line }) => {
+  delegateList.forEach(({ key, n, title, date }) => {
     const d = { ...NO_DELEGATE, ...delegates[key] };
     const who = `delegate ${n} on ${title}`;
     if (!d.firstName.trim()) e[`d-${key}-firstName`] = `Enter the first name of ${who}.`;
@@ -64,8 +74,8 @@ function validate(v, delegateList, delegates) {
     const email = d.email.trim().toLowerCase();
     if (!email) e[`d-${key}-email`] = `Enter the email address of ${who}.`;
     else if (!EMAIL_RE.test(email)) e[`d-${key}-email`] = `Enter the email address of ${who} in the correct format.`;
-    else if (seen.get(line)?.has(email)) e[`d-${key}-email`] = `Each place on this date needs a different person: change the email of ${who}.`;
-    else seen.set(line, new Set([...(seen.get(line) ?? []), email]));
+    else if (seen.get(date)?.has(email)) e[`d-${key}-email`] = `Each place on this date needs a different person: change the email of ${who}.`;
+    else seen.set(date, new Set([...(seen.get(date) ?? []), email]));
     if (digits(d.phone).length < 10) e[`d-${key}-phone`] = `Enter a phone number for ${who}, like 07700 900 982.`;
   });
   return e;
@@ -164,7 +174,7 @@ function CheckoutForm() {
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
   // the places priced (the server's, else the basket's own limit for the line), never the raw saved number
   const placesOf = (item) => linePrice(priced.lineOf(item))?.quantity ?? lineParts(item).quantity;
-  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, line: lineKey(item), n: i + 1, title: item.title }))), [lines, priced.quote]);
+  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, line: lineKey(item), date: item.sessionId || lineKey(item), n: i + 1, title: item.title }))), [lines, priced.quote]);
 
   const set = (k, format) => (e) => {
     const value = format ? format(e.target.value) : e.target.value;
@@ -220,7 +230,7 @@ function CheckoutForm() {
     const coupon = couponInput(promo);
     const seenTotalPence = Math.round(total * 100);
     const { key, replaces } = attemptFor(JSON.stringify({ booked, coupon, seenTotalPence }));
-    const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim() };
+    const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim().replace(/\s+/g, " ").toUpperCase() };
     try {
       // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
       const company = values.company ? { name: values.companyName.trim(), role: values.companyRole.trim(), size: values.companySize } : null;
@@ -274,7 +284,7 @@ function CheckoutForm() {
       const code = err?.data?.code;
       if (code === "PRECONDITION_FAILED") forgetAttempt();
       if (code === "CONFLICT") priced.retry();
-      setPayMessage(err?.message || "");
+      setPayMessage(plainReason(err));
       try {
         window.sessionStorage.setItem(PAY_FAILED_KEY, JSON.stringify({ reason: code || "failed", at: Date.now() }));
       } catch {}
@@ -351,14 +361,14 @@ function CheckoutForm() {
                   )}
                   <div className="rt-ck__fields">
                     <div className="rt-contact__pair">
-                      {field("firstName", "First name", { type: "text", autoComplete: "given-name" })}
-                      {field("lastName", "Last name", { type: "text", autoComplete: "family-name" })}
+                      {field("firstName", "First name", { type: "text", autoComplete: "given-name", maxLength: 80 })}
+                      {field("lastName", "Last name", { type: "text", autoComplete: "family-name", maxLength: 80 })}
                     </div>
                     <div className="rt-contact__pair">
                       {emailLocked
                         ? field("email", "Email address", { type: "email", readOnly: true, autoComplete: "email", className: "rt-ck__locked" }, copy.details.accountEmail)
-                        : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false }, "We send your confirmation here.")}
-                      {field("phone", "Phone number", { type: "tel", autoComplete: "tel" }, "In case we need to reach you about the course.")}
+                        : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false, maxLength: 254 }, "We send your confirmation here.")}
+                      {field("phone", "Phone number", { type: "tel", autoComplete: "tel", maxLength: 30 }, "In case we need to reach you about the course.")}
                     </div>
                     <label className="rt-bk__check rt-ck__company" htmlFor="ck-company">
                       <input id="ck-company" type="checkbox" checked={values.company} onChange={(e) => tickCompany(e.target.checked)} aria-controls="ck-company-fields" aria-expanded={values.company} />
@@ -383,10 +393,10 @@ function CheckoutForm() {
                 <section className="rt-ck__card" aria-labelledby="rt-ck-address-h">
                   <h2 className="rt-ck__h2" id="rt-ck-address-h"><span className="rt-ck__num" aria-hidden="true">2</span>{copy.address.title}</h2>
                   <div className="rt-ck__fields">
-                    {field("line1", "Street address", { type: "text", autoComplete: "street-address" }, copy.address.streetHint)}
+                    {field("line1", "Street address", { type: "text", autoComplete: "street-address", maxLength: 200 }, copy.address.streetHint)}
                     <div className="rt-contact__pair">
-                      {field("city", "Town or city", { type: "text", autoComplete: "address-level2" })}
-                      {field("postcode", "Postcode", { type: "text", autoComplete: "postal-code", autoCapitalize: "characters", spellCheck: false, className: "rt-ck__short" })}
+                      {field("city", "Town or city", { type: "text", autoComplete: "address-level2", maxLength: 100 })}
+                      {field("postcode", "Postcode", { type: "text", autoComplete: "postal-code", autoCapitalize: "characters", spellCheck: false, className: "rt-ck__short", maxLength: 16 })}
                     </div>
                     <p className="rt-ck__country">Country: <strong>{copy.address.country}</strong></p>
                   </div>
@@ -408,12 +418,12 @@ function CheckoutForm() {
                           </button>
                           <div className="rt-ck__fields">
                             <div className="rt-contact__pair">
-                              {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off" })}
-                              {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off" })}
+                              {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off", maxLength: 80 })}
+                              {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off", maxLength: 80 })}
                             </div>
                             <div className="rt-contact__pair">
-                              {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off" })}
-                              {delegateField(d.key, "phone", "Phone number", { type: "tel", autoComplete: "off" })}
+                              {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off", maxLength: 254 })}
+                              {delegateField(d.key, "phone", "Phone number", { type: "tel", autoComplete: "off", maxLength: 30 })}
                             </div>
                           </div>
                         </fieldset>

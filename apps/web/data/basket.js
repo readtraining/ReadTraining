@@ -59,6 +59,8 @@ export const basket = {
     prompt: "Have a promo code?",
     apply: "Apply",
     label: "Promo code",
+    // a code applied while no course is ticked: nothing to use it on yet (it stays, with Remove)
+    noneTicked: "Tick a course to use this code.",
   },
   // the server's price quote (API checkout.quote) that every figure in the summary comes from
   quote: {
