@@ -8,6 +8,7 @@ import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { ORDER_KEY, PAY_FAILED_KEY, validPostcode } from "@/lib/checkout";
+import { attemptFor, forgetAttempt } from "@/lib/checkoutAttempt";
 import CardPayment, { cardPaymentReady } from "./CardPayment";
 import TermsSentence from "./TermsSentence";
 import { sendForm } from "@/lib/forms";
@@ -91,26 +92,6 @@ function validate(v, delegateList, delegates) {
 // card keeps everything entered and the same payment (Pay again tries again); a basket changed since starts a new one in place of
 // the old. On success the booking's reference is kept for the confirmation page, the booked courses leave the basket and the
 // confirmation opens. Wallet credit comes with the real wallet (M4-44); the demo wallet is gone (QA W1).
-const ATTEMPT_KEY = "rt-ck-attempt";
-// this basket's payment attempt: the same key while the basket, code and total stay the same (Pay twice is one payment), a new one
-// in place of the last when they change (the server lets the last one's places go)
-const attemptFor = (print) => {
-  let last = null;
-  try {
-    last = JSON.parse(window.sessionStorage.getItem(ATTEMPT_KEY) || "null");
-  } catch {}
-  if (last?.print === print) return { key: last.key, replaces: null };
-  const key = window.crypto.randomUUID();
-  try {
-    window.sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify({ key, print }));
-  } catch {}
-  return { key, replaces: last?.key ?? null };
-};
-const forgetAttempt = () => {
-  try {
-    window.sessionStorage.removeItem(ATTEMPT_KEY);
-  } catch {}
-};
 function CheckoutForm() {
   const router = useRouter();
   const { cartCourses, setCartCourses } = useContextElement();
@@ -231,7 +212,7 @@ function CheckoutForm() {
     const namesFor = (item) => learners.filter((l) => l.key === lineKey(item)).map((l) => `${l.firstName} ${l.lastName}`);
     const coupon = couponInput(promo);
     const seenTotalPence = Math.round(total * 100);
-    const { key, replaces } = attemptFor(JSON.stringify({ booked, coupon, seenTotalPence }));
+    const { key, replaces } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence }));
     const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim().replace(/\s+/g, " ").toUpperCase() };
     try {
       // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
@@ -294,7 +275,8 @@ function CheckoutForm() {
       // starts afresh next time; a changed price is asked for again, so the page shows the new total
       const code = err?.data?.code;
       if (code === "PRECONDITION_FAILED") forgetAttempt();
-      if (code === "CONFLICT") priced.retry();
+      // and the lines are asked about again, so one that can't be booked any more (its last place gone) says so with its fix (M4-32)
+      priced.retry();
       setPayMessage(plainReason(err));
       try {
         window.sessionStorage.setItem(PAY_FAILED_KEY, JSON.stringify({ reason: code || "failed", at: Date.now() }));

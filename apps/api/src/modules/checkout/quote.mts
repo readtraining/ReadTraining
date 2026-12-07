@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { sql } from '@readtraining/db'
 
-import { DATE_FROM, DATE_STATE, dateProblem, placesBookedOn, type DateProblem, type DateState } from '../../lib/bookings.mjs'
+import { DATE_FROM, DATE_STATE, dateProblem, placesBookedOn, placesHeldOn, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
@@ -44,6 +44,8 @@ const line = z
 export const quoteInput = z.object({
   lines: z.array(line).max(MAX_LINES, `A basket can hold up to ${MAX_LINES} lines.`),
   coupon: z.string().max(40).nullish(), // the code as typed: any case, spaces around it ignored
+  // the asker's own payment attempt still being paid, as the SHA-256 of its key (M4-32): its held places aren't counted against it
+  own: z.string().regex(/^[0-9a-f]{64}$/).nullish(),
 })
 export type QuoteLineInput = z.infer<typeof line>
 
@@ -61,7 +63,7 @@ type Course = { title: string; provider: string; providerSlug: string; pageId: n
 // (QA M4-16 #4: a provider may change a date nobody has booked)
 export type DateSession = { date: string; end: string; from: string; to: string }
 export type DateVenue = { name: string; street: string | null; city: string | null; postcode: string | null }
-export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number; sessions?: DateSession[]; venue?: DateVenue | null }
+export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number; held?: number; sessions?: DateSession[]; venue?: DateVenue | null }
 export type QuoteSelfPaced = Course & { id: number; open: boolean; offered: boolean; closed: boolean; methodName: string | null; pricePence: number | null; tiers: Tier[] | null }
 export type QuoteCoupon = {
   code: string
@@ -94,10 +96,10 @@ type CourseRow = { title: string; provider: string; provider_slug: string; vat_r
 const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered, skillSaver: r.skill_saver })
 
 /** Everything the lines, the coupon code and Skill Saver need, read from the database; `learner` is the signed-in person, if any. */
-export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: string | null = null, learner: string | null = null): Promise<QuoteData> {
+export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: string | null = null, learner: string | null = null, own: string | null = null): Promise<QuoteData> {
   const cohortIds = [...new Set(lines.flatMap((l) => (l.cohortId ? [l.cohortId] : [])))]
   const courseIds = [...new Set(lines.flatMap((l) => (l.courseId ? [l.courseId] : [])))]
-  const [dateRows, courseRows, booked, couponRows] = await Promise.all([
+  const [dateRows, courseRows, booked, held, couponRows] = await Promise.all([
     cohortIds.length
       ? db.execute<DateState & CourseRow & { price_pence: number; was_price_pence: number | null; tiers: Tier[] | null; sessions: DateSession[]; venue_name: string | null; venue_street: string | null; venue_city: string | null; venue_postcode: string | null }>(sql`
           select ${DATE_STATE}, ${COURSE}, k.price_pence, k.was_price_pence, p.tiers, k.sessions, v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode
@@ -113,13 +115,15 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
           where c.kind = 'provider' and c.id in (${sql.join(courseIds.map((id) => sql`${id}`), sql`, `)})`)
       : [],
     placesBookedOn(db, cohortIds),
+    placesHeldOn(db, cohortIds, own),
     code && CODE_FORMAT.test(code)
       ? db.execute<{ code: string; kind: 'percent' | 'amount'; value: number; scope: 'all' | 'categories' | 'courses'; categories: string[]; courses: number[]; active: boolean; started: boolean; ended: boolean; used_up: boolean }>(sql`
           select code, kind, value, scope, categories, courses, active,
                  (starts_at is null or starts_at <= now()) started, (ends_at is not null and ends_at <= now()) ended,
                  (usage_limit is not null and used + (
                    select count(distinct p.id) from public.payments p join public.orders o on o.payment_id = p.id
-                   where o.coupon_id = coupons.id and p.status = 'pending' and p.hold_expires_at > now()) >= usage_limit) used_up
+                   where o.coupon_id = coupons.id and p.status = 'pending' and p.hold_expires_at > now()
+                     and encode(sha256(convert_to(p.idempotency_key, 'UTF8')), 'hex') is distinct from ${own}) >= usage_limit) used_up
           from public.coupons where code = ${code}`)
       : [],
   ])
@@ -134,7 +138,7 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
     saverStart: settings.levels[0].percent,
     saver: status ? { level: status.level, percent: status.percent } : null,
     dates: new Map(
-      dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: booked.get(d.id) ?? 0, venue: d.venue_name ? { name: d.venue_name, street: d.venue_street, city: d.venue_city, postcode: d.venue_postcode } : null }]),
+      dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: (booked.get(d.id) ?? 0) - (held.get(d.id)?.own ?? 0), held: (held.get(d.id)?.held ?? 0) - (held.get(d.id)?.own ?? 0), venue: d.venue_name ? { name: d.venue_name, street: d.venue_street, city: d.venue_city, postcode: d.venue_postcode } : null }]),
     ),
     selfPaced: new Map(
       courseRows.map((r) => [r.id, { ...course(r), id: r.id, open: r.open, offered: r.offered, closed: r.closed, methodName: r.method_name, pricePence: r.price_pence, tiers: r.tiers }]),
@@ -203,6 +207,8 @@ const PACKAGE_WORDS = {
   dated: 'This package can’t be booked online yet.',
 }
 const NO_PLACES = 'No places left'
+// the last places held by someone paying now, not sold: they come back if that payment isn't finished within its hold (M4-32)
+const HELD_PLACES = 'No places left right now. Someone is paying for the last place; if they don’t finish, it frees up within 15 minutes.'
 // a coupon that can't be used: one that doesn't exist, is turned off or hasn't started yet isn't valid; one past its last day or
 // used up has expired; one for other courses doesn't apply
 export const COUPON_WORDS = {
@@ -297,7 +303,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     const asked = wanted.get(l.cohortId)!
     if (asked <= left) continue
     l.problem = left === 0
-      ? NO_PLACES
+      ? ((data.dates.get(l.cohortId)?.held ?? 0) > 0 ? HELD_PLACES : NO_PLACES)
       : `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date${asked > l.quantity ? `, and your basket has ${asked} on it` : ''}.`
   }
 

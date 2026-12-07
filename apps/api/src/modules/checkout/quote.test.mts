@@ -258,3 +258,17 @@ describe('checkout.quote: a coupon for courses that can’t be booked right now'
     assert.equal(q.coupon?.problem, 'This code doesn’t apply to the courses in this booking.')
   })
 })
+
+describe('checkout.quote: the last place (M4-32)', () => {
+  it('sold out: "No places left"', () => {
+    assert.equal(priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { booked: 20, held: 0 })])).lines[0].problem, 'No places left')
+  })
+  it('the last places only held by someone paying now: says so, and that they free up if the payment isn’t finished', () => {
+    const q = priceQuote([{ cohortId: 'a', quantity: 1 }], data([date('a', { booked: 20, held: 1 })]))
+    assert.match(q.lines[0].problem ?? '', /^No places left right now\. Someone is paying for the last place; if they don’t finish, it frees up within 15 minutes\.$/)
+    assert.equal(q.totalPence, 0)
+  })
+  it('some places left but fewer than asked: how many, held or not', () => {
+    assert.equal(priceQuote([{ cohortId: 'a', quantity: 3 }], data([date('a', { booked: 18, held: 2 })])).lines[0].problem, 'Only 2 places are left on this date.')
+  })
+})

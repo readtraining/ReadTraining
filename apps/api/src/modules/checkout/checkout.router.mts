@@ -19,12 +19,12 @@ export const checkoutRouter = createTRPCRouter({
     const learner = ctx.user && (await ctx.loadIdentity()).live ? ctx.user.id : null
     if (code && !(await wasAnswered('couponTries', ctx.ip, code))) {
       if (!(await allowed('couponTries', ctx.ip))) {
-        const q = priceQuote(input.lines, await loadQuote(ctx.db, input.lines, null, learner))
+        const q = priceQuote(input.lines, await loadQuote(ctx.db, input.lines, null, learner, input.own ?? null))
         return { ...q, coupon: { code, discountPence: 0, problem: LIMITS.couponTries.message, kind: 'limit' as const } }
       }
       await markAnswered('couponTries', ctx.ip, code)
     }
-    return priceQuote(input.lines, await loadQuote(ctx.db, input.lines, code, learner), code)
+    return priceQuote(input.lines, await loadQuote(ctx.db, input.lines, code, learner, input.own ?? null), code)
   }),
 
   // Pay pressed (M4-26, start.mts): the booking saved, its places held 15 minutes, and Stripe's payment for what the card pays (its

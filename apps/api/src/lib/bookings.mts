@@ -34,6 +34,21 @@ export async function placesBookedOn(db: Writer, cohortIds: string[]): Promise<M
   return new Map(rows.map((r) => [r.id, r.n]))
 }
 
+/** Places held on dates by checkouts still being paid (cohort id → { held, own }): `own` is what the asker's own attempt holds,
+ *  named by the SHA-256 of its key (`ownKeyHash`; the key itself never leaves the browser: it can resume or replace the attempt),
+ *  so a buyer whose card was just declined isn't shown their own hold as someone else's (M4-32). */
+export async function placesHeldOn(db: Writer, cohortIds: string[], ownKeyHash: string | null = null): Promise<Map<string, { held: number; own: number }>> {
+  const ids = [...new Set(cohortIds)]
+  if (!ids.length) return new Map()
+  const rows = await db.execute<{ id: string; held: number; own: number }>(sql`
+    select o.cohort_id id, sum(o.quantity)::int held,
+           coalesce(sum(o.quantity) filter (where encode(sha256(convert_to(p.idempotency_key, 'UTF8')), 'hex') = ${ownKeyHash}), 0)::int own
+    from public.orders o join public.payments p on p.id = o.payment_id
+    where o.cohort_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) and o.status = 'pending' and p.hold_expires_at > now()
+    group by o.cohort_id`)
+  return new Map(rows.map((r) => [r.id, { held: r.held, own: r.own }]))
+}
+
 // ---- whether a date can be sold: one set of rules for every way of booking -------------------------------------------------------
 // Staff bookings (admin.orders.bookingDates / book, modules/admin/money.mts) and learners' checkout (checkout.quote, and
 // the checkout under the date's lock, M4-26) read a date the same way and ask dateProblem; each words the answer for its reader.

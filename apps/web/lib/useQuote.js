@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useAuthUser } from "@/lib/auth/authClient";
 import { useContextElement } from "@/context/Context";
 import { isSelected, lineKey, lineParts } from "@/lib/basket";
+import { useOwnAttempt } from "@/lib/checkoutAttempt";
 import { couponInput, dateUpdate, quoteLineOf } from "@/lib/quoteLines";
 import { api } from "@/lib/trpc/react";
 
@@ -37,7 +38,9 @@ export function useQuote(items, typedCode = null, { unticked = false } = {}) {
         .slice(0, MAX_LINES),
     [items],
   );
-  const input = useMemo(() => ({ lines: asked.map((x) => x.line), coupon: couponInput(typedCode) }), [asked, typedCode]);
+  // this tab's payment attempt still being paid (its key's SHA-256): the places it holds aren't counted against it (M4-32)
+  const own = useOwnAttempt();
+  const input = useMemo(() => ({ lines: asked.map((x) => x.line), coupon: couponInput(typedCode), ...(own ? { own } : {}) }), [asked, typedCode, own]);
   // the unticked lines, for their prices only (no promo code, so no coupon try is spent on them)
   const shownOnly = useMemo(
     () =>

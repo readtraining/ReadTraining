@@ -51,7 +51,7 @@ const phone = z.string().trim().max(30).refine((v) => digits(v).length >= 10, 'E
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i
 
 export const COMPANY_SIZES = ['1-9', '10-49', '50-249', '250+'] as const
-export const startInput = quoteInput.extend({
+export const startInput = quoteInput.omit({ own: true }).extend({
   key: z.string().uuid(), // this attempt (the browser keeps it while the basket stays the same)
   replaces: z.string().uuid().nullish(), // the browser's earlier attempt, when the basket changed since
   seenTotalPence: z.number().int().min(0), // the total the checkout showed (before any wallet credit)
