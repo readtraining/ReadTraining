@@ -18,6 +18,7 @@ import { notify, notifyAdmins, personOf } from '../../lib/notify.mjs'
 import { newPassword, personName } from '../../lib/rules.mjs'
 import { AVATARS, requestEmailChange, setFirstPasswordAsUser, signedPhotoUrl, siteUrl, supabase, updatePasswordAsUser } from '../../lib/supabase.mjs'
 import { createTRPCRouter, limit, protectedProcedure } from '../../trpc/trpc.mjs'
+import { bookingsRouter } from './bookings.mjs'
 
 // Account settings, in four parts: basic information, address, email (needs the current password) and password
 // (current, new, repeat). Every change is checked here, saved, and written to the activity log.
@@ -73,6 +74,8 @@ const basketLine = z.record(z.string(), z.unknown()).refine((l) => JSON.stringif
 const basketItems = z.array(basketLine).max(BASKET_LINES).refine((l) => JSON.stringify(l).length <= BASKET_BYTES, 'The basket is too big.')
 
 export const meRouter = createTRPCRouter({
+  // the learner's bookings: My Learning, Purchase history and one booking with its receipt (M4-41, M4-42)
+  bookings: bookingsRouter,
   basket: createTRPCRouter({
     // the account's basket ([] when none has been saved)
     get: protectedProcedure.query(async ({ ctx }) => {

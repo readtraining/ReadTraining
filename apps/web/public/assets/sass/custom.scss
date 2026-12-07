@@ -4290,6 +4290,54 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
   .rt-acc__layout { display: block; padding: 0; }
   .rt-acc__card { break-inside: avoid; border-color: #ccc; }
 }
+/* a booking's own bits (M4-41/42): each day's hours when they vary, the payment lines above the total, the date's details */
+.rt-acc__days { margin: 8px 0 0; padding-left: 20px; font-size: var(--rt-text-sm); color: var(--rt-c-text); }
+.rt-acc__details { white-space: pre-line; }
+.rt-acc__paylines { display: grid; gap: 6px; margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); }
+.rt-acc__paylines > div { display: flex; justify-content: space-between; gap: 16px; }
+.rt-acc__paylines dt { font-weight: 400; color: var(--rt-c-muted); }
+.rt-acc__paylines dd { margin: 0; color: var(--rt-c-text); }
+/* the payment receipt (plan R1): a document in a card, printed on its own */
+.rt-receipt { display: grid; gap: 24px; color: var(--rt-c-text); }
+.rt-receipt__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--rt-c-line); }
+.rt-receipt__ref { margin: 4px 0 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
+.rt-receipt__ref b { color: var(--rt-c-text); }
+.rt-receipt__from { display: grid; gap: 2px; max-width: 320px; font-size: var(--rt-text-sm); color: var(--rt-c-muted); text-align: right; }
+.rt-receipt__from b { font-size: 16px; color: var(--rt-c-text); }
+.rt-receipt__parties { display: grid; gap: 16px; }
+@media (min-width: 768px) { .rt-receipt__parties { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rt-receipt__parties p { margin: 0; font-size: var(--rt-text-sm); line-height: 22px; }
+.rt-receipt__label { margin: 0 0 4px; font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rt-c-muted); }
+.rt-receipt__sellername { margin: 0 0 8px; font-size: var(--rt-text-sm); }
+.rt-receipt__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--rt-text-sm); }
+.rt-receipt__table col.-places { width: 120px; }
+.rt-receipt__table col.-money { width: 96px; }
+.rt-receipt__table th { padding: 8px 0; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); text-align: left; }
+.rt-receipt__table td { padding: 10px 0; border-bottom: 1px solid var(--rt-c-line); vertical-align: top; }
+.rt-receipt__table .-num { padding-left: 12px; text-align: right; white-space: nowrap; }
+.rt-receipt__table small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
+.rt-receipt__note { margin: 8px 0 0; font-size: var(--rt-text-xs); line-height: 18px; color: var(--rt-c-muted); }
+.rt-receipt__totals { display: grid; gap: 6px; justify-self: end; width: min(100%, 360px); margin: 0; font-size: var(--rt-text-sm); }
+.rt-receipt__totals > div { display: flex; justify-content: space-between; gap: 16px; }
+.rt-receipt__totals dt { font-weight: 400; color: var(--rt-c-muted); }
+.rt-receipt__totals dd { margin: 0; }
+.rt-receipt__totals .-total { padding-top: 8px; border-top: 1px solid var(--rt-c-line); font-size: 18px; font-weight: 700; }
+.rt-receipt__totals .-total dt { font-weight: 700; color: var(--rt-c-text); }
+@media (max-width: 575px) {
+  .rt-receipt__from { text-align: left; }
+  .rt-receipt__table thead { display: none; }
+  .rt-receipt__table, .rt-receipt__table tbody { display: block; }
+  .rt-receipt__table tr { display: grid; grid-template-columns: 1fr auto auto; column-gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--rt-c-line); }
+  .rt-receipt__table td { padding: 0; border: 0; }
+  .rt-receipt__table td:first-child { grid-column: 1 / -1; margin-bottom: 6px; }
+  .rt-receipt__table td.-num { padding-left: 0; }
+  .rt-receipt__table td.-num:nth-child(2) { text-align: left; }
+}
+@media print {
+  body:has(.rt-receipt) .rt-acc__head { display: none !important; }
+  .rt-acc__card.rt-receipt { break-inside: auto; padding: 0; border: 0; box-shadow: none; }
+  .rt-receipt__table tr { break-inside: avoid; }
+}
 /* ---------- BUSINESS ACCOUNT (/business): the customer account's layout and cards; the /for-business page's places bar, list
    rows, avatars and chips (scoped to .fb-page); a table that turns into cards on phones ---------- */
 /* no access to a workspace */

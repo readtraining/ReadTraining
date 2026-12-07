@@ -12,7 +12,7 @@ export async function generateMetadata(props) {
 export default async function Page(props) {
   const { ref } = await props.params;
   return (
-    <AccountShell demo current="bookings" title={`Booking ${ref}`}>
+    <AccountShell current="purchases" title={`Booking ${ref}`}>
       <BookingDetail reference={ref} />
     </AccountShell>
   );

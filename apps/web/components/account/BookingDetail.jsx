@@ -1,105 +1,135 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { account } from "@/data/account";
 import { topBar } from "@/data/home";
-import { bookingState, calendarFile, cancellableLines, getBooking } from "@/lib/account";
-import { demoCourseHref } from "@/data/demoCourses";
-import { formatDay, formatPrice } from "@/lib/format";
-import { StatusPill, placeOf, whenOf } from "./BookingRow";
-import { EmptyState } from "@/components/states/States";
+import { api } from "@/lib/trpc/react";
+import { formatDay, formatWeekdayDate } from "@/lib/format";
+import { METHOD, PURCHASE_STATUS, calendarFile, courseDays, directionsHref, pounds, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
+import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
 
 const copy = account.detail;
+const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(at));
 
-// One booking: its status and reference, a state banner (cancellation requested / cancelled with the refund), each course with when,
-// where (directions), the provider, who attends, joining instructions and Add to calendar, the payment, and the booking's actions:
-// print a receipt, request a date change (the contact form with the reference filled in) and cancel (only while something can be).
-// ?print=1 (Receipt in Purchase history) opens the print window straight away, where "Save as PDF" downloads the receipt.
+// One booking (/account/bookings/<reference>, M4-41/M4-42; API me.bookings.get). The buyer sees the whole booking: its status, each
+// course with when, where (directions), the provider, the package, who attends, the joining link and Add to calendar, what was paid
+// and how, and the receipt. A learner who didn't buy it sees only their own place on each course, never the price or the others.
+// Changing a date goes through us (the contact form with the reference filled in); asking for a refund online is Milestone 5.
 export default function BookingDetail({ reference }) {
-  const [booking, setBooking] = useState(undefined);
-  useEffect(() => setBooking(getBooking(reference)), [reference]);
-  useEffect(() => {
-    if (!booking || new URLSearchParams(window.location.search).get("print") !== "1") return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("print");
-    window.history.replaceState(window.history.state, "", url);
-    const frame = requestAnimationFrame(() => window.print());
-    return () => cancelAnimationFrame(frame);
-  }, [booking]);
-  if (booking === undefined) return null;
-  if (!booking) {
-    return (
-      <EmptyState large icon="icon-calendar" headingLevel={2} title={copy.notFound.title} text={copy.notFound.text} action={{ href: copy.notFound.cta.href, label: copy.notFound.cta.label }} />
-    );
-  }
+  const booking = api.me.bookings.get.useQuery({ ref: reference }, { retry: (n, e) => e?.data?.code !== "NOT_FOUND" && e?.data?.code !== "BAD_REQUEST" && n < 1 });
+  if (booking.isLoading) return <p className="rt-acc__note" role="status">{copy.loading}</p>;
+  const missing = booking.error && ["NOT_FOUND", "BAD_REQUEST"].includes(booking.error.data?.code);
+  if (missing) return <EmptyState large icon="icon-calendar" headingLevel={2} title={copy.notFound.title} text={copy.notFound.text} action={{ href: copy.notFound.cta.href, label: copy.notFound.cta.label }} />;
+  if (booking.error) return <ErrorState onRetry={() => booking.refetch()} />;
 
-  const state = bookingState(booking);
-  const canCancel = cancellableLines(booking).length > 0;
-  const change = contactHref("booking", { reference: booking.reference });
+  const b = booking.data;
+  const money = b.money;
+  const lineOf = new Map((money?.lines || []).map((l) => [l.ref, l]));
+  const toCome = b.places.some((p) => p.state !== "completed" && !p.dateCancelled);
+  const change = contactHref("booking", { reference: b.ref });
   const tel = topBar.phone.replace(/\s+/g, "");
+  const [tone, words] = money ? PURCHASE_STATUS[money.status] || PURCHASE_STATUS.paid : statusOf(b.places[0]);
 
   return (
     <div className="rt-acc__stack">
-      <Link href="/account/purchases" className="fb-textlink rt-acc__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.back}</Link>
+      <Link href={money ? "/account/purchases" : "/account/learning"} className="fb-textlink rt-acc__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{money ? copy.back : copy.backLearning}</Link>
 
       <section className="rt-acc__card rt-acc__summary" aria-label="Booking summary">
         <div className="rt-acc__sumtop">
-          <p className="rt-acc__ref">{copy.booked.replace("{date}", formatDay(booking.bookedAt))}{booking.company ? ` · ${booking.company}` : ""}</p>
-          <StatusPill booking={booking} />
+          <p className="rt-acc__ref">{copy.booked.replace("{date}", formatDay(ukDay(money ? money.paidAt : b.places[0].bookedAt)))}{money?.buyer.company ? ` · ${money.buyer.company}` : ""}</p>
+          <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>
         </div>
-        {state === "requested" && <p className="rt-acc__banner -requested" role="status">{copy.requested.replace("{ref}", booking.cancellation.reference)}</p>}
-        {state === "cancelled" && (
-          <p className="rt-acc__banner -cancelled">
-            {copy.cancelled.replace("{date}", formatDay(booking.cancelledAt))}{booking.refund ? ` ${copy.refunded.replace("{amount}", formatPrice(booking.refund))}` : ""}
-          </p>
-        )}
+        {!money && <p className="rt-acc__note">{copy.asLearner}</p>}
+        {money?.givenPence > 0 && <p className="rt-acc__banner -cancelled">{copy.refunded.replace("{amount}", pounds(money.givenPence))}</p>}
       </section>
 
       <section className="rt-acc__card" aria-labelledby="rt-acc-courses-h">
-        <h2 className="rt-acc__h2" id="rt-acc-courses-h">{copy.courses}</h2>
+        <h2 className="rt-acc__h2" id="rt-acc-courses-h">{b.places.length === 1 ? copy.course : copy.courses}</h2>
         <div className="rt-acc__lines">
-          {booking.lines.map((l, i) => (
-            <article key={`${l.courseId}-${i}`} className="rt-acc__line">
-              <div className="rt-acc__linetop">
-                <h3 className="rt-acc__h3"><Link href={demoCourseHref(l.courseId)}>{l.title}</Link></h3>
-                <strong>{formatPrice(l.total)}</strong>
-              </div>
-              <ul className="rt-bk__facts">
-                <li><i className="icon-calendar" aria-hidden="true"></i><span>{whenOf(l)}{l.mode !== "ondemand" ? ` · ${l.time}` : ""}</span></li>
-                <li><i className="icon-location" aria-hidden="true"></i><span>{placeOf(l)}{l.postcode ? ` ${l.postcode}` : ""}</span></li>
-                <li><i className="icon-person-3" aria-hidden="true"></i><span>Provided by {l.provider}</span></li>
-              </ul>
-              <p className="rt-acc__attending"><b>{copy.attending}:</b> {l.delegates.join(", ")} ({l.quantity} × {formatPrice(l.unit)})</p>
-              {state === "upcoming" && <p className="rt-acc__note">{copy.joining}</p>}
-              {state === "upcoming" && l.mode !== "ondemand" && (
-                <div className="rt-acc__lineactions">
-                  <a href={calendarFile(booking, l)} download={`${booking.reference}-${i + 1}.ics`} className="fb-textlink">{copy.actions.calendar}<span className="rt-sr"> for {l.title}</span></a>
-                  {l.postcode && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l.postcode)}`} target="_blank" rel="noopener" className="fb-textlink">{copy.actions.map}<span className="rt-sr"> to {l.venue}</span></a>}
-                </div>
-              )}
-              {l.certificate && <p className="rt-acc__note">Certificate {l.certificate.number}, valid until {formatDay(l.certificate.expires)}.</p>}
-            </article>
-          ))}
+          {b.places.map((p) => <PlaceLine key={p.ref} place={p} line={lineOf.get(p.ref)} />)}
         </div>
-        <div className="rt-bk__total">
-          <span>{copy.paid[booking.method] || "Paid"}{booking.walletUsed > 0 && booking.method !== "wallet" ? ` and ${formatPrice(booking.walletUsed)} from your wallet` : ""}</span>
-          <strong>{formatPrice(booking.total)}</strong>
-        </div>
+        {money && <PaymentSummary money={money} />}
       </section>
 
       <section className="rt-acc__card" aria-labelledby="rt-acc-manage-h">
-        <h2 className="rt-acc__h2" id="rt-acc-manage-h">Manage this booking</h2>
+        <h2 className="rt-acc__h2" id="rt-acc-manage-h">{copy.manage}</h2>
         <div className="rt-acc__actions">
-          {state === "upcoming" && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
-          <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => window.print()}>{copy.actions.receipt}</button>
-          {canCancel && <Link href={`/account/bookings/${booking.reference}/cancel`} className="button -md -outline-dark-1 text-dark-1 rt-acc__cancelbtn">{copy.actions.cancel}</Link>}
+          {toCome && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
+          {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
         </div>
+        {money && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
         <p className="rt-acc__note">
           {copy.help.text} <a href={`tel:${tel}`}>{topBar.phone}</a> {copy.help.or} <Link href={change}>{copy.help.message}</Link>.
         </p>
       </section>
     </div>
+  );
+}
+
+// one course of the booking: its date as it stands, where, who attends and, for the buyer, what was paid for it
+function PlaceLine({ place: p, line }) {
+  const [tone, words] = statusOf(p);
+  const time = timeText(p);
+  const days = courseDays(p);
+  const toCome = p.state !== "completed" && !p.dateCancelled;
+  const ics = toCome ? calendarFile(p) : null;
+  const map = toCome ? directionsHref(p.venue) : null;
+  return (
+    <article className="rt-acc__line">
+      <div className="rt-acc__linetop">
+        <h3 className="rt-acc__h3">{p.href ? <Link href={p.href}>{p.title}</Link> : p.title}</h3>
+        {line ? <strong>{pounds(line.paidPence)}</strong> : <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>}
+      </div>
+      <ul className="rt-bk__facts">
+        <li><i className="icon-calendar" aria-hidden="true"></i><span>{whenText(p)}{time && time !== "Times vary by day" ? ` · ${time}` : ""}</span></li>
+        <li><i className="icon-location" aria-hidden="true"></i><span>{p.venue ? venueAddress(p.venue) : whereText(p)}</span></li>
+        <li><i className="icon-person-3" aria-hidden="true"></i><span>Provided by {p.providerHref ? <Link href={p.providerHref}>{p.provider}</Link> : p.provider}{p.packageName ? ` · ${p.packageName}` : ""}</span></li>
+      </ul>
+      {time === "Times vary by day" && (
+        <ul className="rt-acc__days">{days.map((d) => <li key={d.date}>{formatWeekdayDate(d.date)}: {d.from} to {d.to}</li>)}</ul>
+      )}
+      {p.learners.length > 0 && (
+        <p className="rt-acc__attending"><b>{copy.attending}:</b> {p.learners.map((l) => (l.me ? `${l.name} (you)` : l.name)).join(", ")}{line ? ` (${line.quantity} × ${pounds(line.unitPence)})` : ""}</p>
+      )}
+      {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{copy.lineRefunded.replace("{amount}", pounds(line.givenPence))}</p>}
+      {p.dateCancelled && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
+      {p.details && toCome && <p className="rt-acc__note rt-acc__details">{p.details}</p>}
+      {toCome && p.joinUrl && (
+        <p className="rt-acc__note">{account.learning.join.text} <a href={p.joinUrl} target="_blank" rel="noopener noreferrer" className="fb-textlink">{account.learning.join.link}<span className="rt-sr"> for {p.title}</span></a></p>
+      )}
+      {toCome && <p className="rt-acc__note">{p.mode === "self-paced" ? account.learning.selfPaced.replace("{provider}", p.provider) : copy.joining}</p>}
+      {(ics || map) && (
+        <div className="rt-acc__lineactions">
+          {ics && <a href={ics} download={`${p.ref}.ics`} className="fb-textlink">{copy.actions.calendar}<span className="rt-sr"> for {p.title}</span></a>}
+          {map && <a href={map} target="_blank" rel="noopener" className="fb-textlink">{copy.actions.map}<span className="rt-sr"> to {p.venue.name}</span></a>}
+        </div>
+      )}
+    </article>
+  );
+}
+
+// what the buyer paid: the full prices, the discounts Read Training gave, wallet credit, and the card or Klarna part
+function PaymentSummary({ money: m }) {
+  const rows = [
+    m.saverPence > 0 || m.couponPence > 0 ? [copy.pay.subtotal, pounds(m.grossPence)] : null,
+    m.saverPence > 0 ? [copy.pay.saver, `−${pounds(m.saverPence)}`] : null,
+    m.couponPence > 0 ? [copy.pay.discount, `−${pounds(m.couponPence)}`] : null,
+    m.walletPence > 0 ? [copy.pay.wallet, pounds(m.walletPence)] : null,
+    m.chargedPence > 0 ? [m.method === "bnpl" ? copy.pay.klarna : copy.pay.card, pounds(m.chargedPence)] : null,
+  ].filter(Boolean);
+  return (
+    <>
+      {rows.length > 0 && (
+        <dl className="rt-acc__paylines">
+          {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+      )}
+      <div className="rt-bk__total">
+        <span>{m.paidPence === 0 ? METHOD.free : m.online ? copy.pay.total : `${copy.pay.total} (${METHOD[m.method] || m.method})`}</span>
+        <strong>{pounds(m.paidPence)}</strong>
+      </div>
+    </>
   );
 }
