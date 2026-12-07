@@ -913,7 +913,9 @@ export const orders = pgTable(
     unitPence: integer('unit_pence').notNull(),
     grossPence: integer('gross_pence').notNull(),
     method: paymentMethod('method').notNull(),
-    status: orderStatus('status').notNull().default('paid'),
+    // no default (QA, 5 Dec): every insert says what it is (the checkout pending, a staff booking paid), so one that forgets can't
+    // make a paid order by accident
+    status: orderStatus('status').notNull(),
     feeBps: integer('fee_bps').notNull(),
     commissionBps: integer('commission_bps').notNull(),
     bookedBy: uuid('booked_by').references(() => authUsers.id, { onDelete: 'set null' }), // a staff booking: the admin
@@ -959,7 +961,9 @@ export const orders = pgTable(
     index('orders_cohort_idx').on(t.cohortId),
     index('orders_provider_terms_idx').on(t.providerTermsId),
     check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity}`),
-    check('orders_free_is_zero', sql`(${t.method} = 'free') = (${t.grossPence} = 0)`),
+    // 'free': nothing was paid for it (a £0 booking, or one a discount covered in full: M4-26 labels each line by what was paid, QA
+    // 5 Dec); a £0 order is always free. (Older test orders covered by a discount but labelled otherwise stay as they were.)
+    check('orders_free_nothing_paid', sql`(${t.method} <> 'free' or ${t.grossPence} = ${t.discountPence}) and (${t.grossPence} <> 0 or ${t.method} = 'free')`),
     check('orders_rates', sql`${t.feeBps} between 0 and 2000 and ${t.commissionBps} between 0 and 6000`),
     check('orders_discount_vat', sql`${t.discountPence} between 0 and ${t.grossPence} and ${t.vatPence} >= 0`),
     check('orders_saver_wallet', sql`${t.saverPence} between 0 and ${t.discountPence} and ${t.walletPence} between 0 and ${t.grossPence} - ${t.discountPence}`),

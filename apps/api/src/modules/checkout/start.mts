@@ -255,7 +255,10 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         .returning({ id: payments.id })
       for (const [i, l] of q.lines.entries()) {
         const s = sellers.get(l.courseId!)!
-        const method = l.totalPence === 0 ? 'free' : charge > 0 ? 'card' : 'wallet'
+        // each line by what was paid for it (QA 5 Dec): nothing (a £0 course, or a discount covering it all) is free, with no card fee;
+        // only wallet credit is wallet; otherwise the card
+        const owes = l.totalPence! - (l.discountPence + l.saverPence + penniesOff[i])
+        const method = owes === 0 ? 'free' : owes === walletOff[i] ? 'wallet' : 'card'
         const [order] = await tx
           .insert(orders)
           .values({

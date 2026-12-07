@@ -113,6 +113,7 @@ function CheckoutForm() {
   const [payMessage, setPayMessage] = useState(""); // the server's or Stripe's reason, when it gave one
   const formRef = useRef(null);
   const payErrorRef = useRef(null);
+  const payingRef = useRef(false); // a press of Pay being handled (set before anything is awaited)
   const baseTitle = useRef("");
 
   useEffect(() => {
@@ -178,8 +179,19 @@ function CheckoutForm() {
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    if (status === "paying") return;
+    // one press at a time, taken at once (before Stripe checks the card fields), so a double-click or Enter held never sends twice
+    // (QA 5 Dec); both Pay buttons show "Paying" from here
+    if (payingRef.current || status === "done") return;
     if (!sums || !priced.quote?.ready || priced.updating) return; // never pay on a total the server hasn't given for this basket
+    payingRef.current = true;
+    setStatus("paying");
+    try {
+      await pay();
+    } finally {
+      payingRef.current = false;
+    }
+  };
+  const pay = async () => {
     const found = validate(values, delegateList, delegates);
     setErrors(found);
     // the card fields are checked by Stripe (its own message under each), with ours, so every problem shows at once

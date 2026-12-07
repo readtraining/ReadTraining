@@ -49,7 +49,8 @@ for (let i = 0; i < 20; i++) {
   const at = new Date(Date.now() - (40 - i * 2) * DAY - randomInt(0, 8) * 3600000)
   const [o] = await db
     .insert(orders)
-    .values({ ref: `RT-${at.getUTCFullYear()}-${String(200000 + i * 7919).slice(0, 6)}`, buyerName: buyer, buyerEmail: `${buyer.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`, buyerCompany: company, providerId, courseId, courseTitle: title, startsOn: new Date(at.getTime() + 21 * DAY).toISOString().slice(0, 10), quantity: qty, unitPence: method === 'free' ? 0 : unit, grossPence: gross, method, feeBps, commissionBps: 3000, note: 'Test data (seed:money)', createdAt: at })
+    // orders have no default status (migration 0066): these made-up bookings are paid
+    .values({ status: 'paid', ref: `RT-${at.getUTCFullYear()}-${String(200000 + i * 7919).slice(0, 6)}`, buyerName: buyer, buyerEmail: `${buyer.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`, buyerCompany: company, providerId, courseId, courseTitle: title, startsOn: new Date(at.getTime() + 21 * DAY).toISOString().slice(0, 10), quantity: qty, unitPence: method === 'free' ? 0 : unit, grossPence: gross, method, feeBps, commissionBps: 3000, note: 'Test data (seed:money)', createdAt: at })
     .returning({ id: orders.id })
   await db.insert(ledgerEntries).values({ type: 'purchase', providerId, orderId: o.id, ...splitOf(gross, feeBps, 3000), note: 'Test data', at })
   made.push({ id: o.id, providerId, gross, feeBps, at, method })
