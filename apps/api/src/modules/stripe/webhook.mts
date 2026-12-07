@@ -7,7 +7,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { clientIp } from '../../lib/clientIp.mjs'
 import { db } from '../../lib/db.mjs'
 import { stripe, stripeMode } from '../../lib/stripe.mjs'
-import { accountForBookingSoon } from '../checkout/account.mjs'
+import { afterPayment } from '../checkout/after.mjs'
 import { paymentCanceled, paymentFailed, paymentSucceeded } from '../checkout/paid.mjs'
 
 // Stripe's webhook (POST /api/stripe/webhook, mounted in index.mts outside tRPC): Stripe tells us what happened to a payment,
@@ -89,10 +89,11 @@ export async function stripeWebhook(req: Request, res: Response) {
       return true
     })
     if (!fresh) console.info(`Stripe webhook: ${event.id} (${event.type}) already handled`)
-    // after the commit: a booking made without signing in, now paid, goes into its email's account (made for it if new: M4-55)
-    if (fresh && event.type === 'payment_intent.succeeded') {
+    // after the commit: what the booking's new state calls for (its account and emails: checkout/after.mts), before answering, so
+    // it runs to the end on Vercel; it never throws, and each email goes once even when Stripe sends the event again
+    if (fresh && event.type.startsWith('payment_intent.')) {
       const paymentId = (event.data.object as Stripe.PaymentIntent).metadata?.payment_id
-      if (paymentId && /^[0-9a-f-]{36}$/i.test(paymentId)) await accountForBookingSoon(db, paymentId)
+      if (paymentId && /^[0-9a-f-]{36}$/i.test(paymentId)) await afterPayment(db, paymentId)
     }
     res.status(200).json({ received: true })
   } catch (error) {

@@ -12,7 +12,8 @@ import { splitOf } from '../../lib/money.mjs'
 import { requireStripe, stripe } from '../../lib/stripe.mjs'
 import { defaultCommission } from '../admin/commission.mjs'
 import { feeFor, fees, newRef } from '../admin/money.mjs'
-import { accountForBookingSoon, existingAccount } from './account.mjs'
+import { existingAccount } from './account.mjs'
+import { afterPayment } from './after.mjs'
 import { endOwnLapsed, giveWalletBack } from './holds.mjs'
 import { couponCode, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
 
@@ -346,7 +347,8 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
     throw e
   }
   if (replaced) await cancelStripe(replaced.stripe_payment_intent_id)
-  if (result.paidNow && !owner) await accountForBookingSoon(db, result.payment.id)
+  // booked at once (nothing to charge): its account, if made without signing in, and its emails (after.mts)
+  if (result.paidNow) await afterPayment(db, result.payment.id)
   if (result.paidNow || result.payment.amount_pence === 0) return answer(result.payment, null)
   return answer(result.payment, await stripeOrSay(db, result.payment))
 }

@@ -7,7 +7,7 @@ import { sql } from '@readtraining/db'
 
 import { db } from '../../lib/db.mjs'
 import { stripe } from '../../lib/stripe.mjs'
-import { accountForBookingSoon } from './account.mjs'
+import { afterPayment } from './after.mjs'
 import { endBooking } from './holds.mjs'
 import { paymentSucceeded } from './paid.mjs'
 
@@ -85,7 +85,7 @@ export async function tidyHolds(conn: typeof db = db): Promise<Tidied> {
       try {
         const event = { id: `tidy_${p.id}`, object: 'event', type: 'payment_intent.succeeded', livemode: intent!.livemode, data: { object: intent! } } as unknown as Stripe.Event
         await conn.transaction((tx) => paymentSucceeded(tx, event))
-        if (conn === db) await accountForBookingSoon(db, p.id) // booked without signing in: into its email's account (M4-55)
+        if (conn === db) await afterPayment(db, p.id) // booked or refunded: its account and emails (after.mts)
         console.warn(`tidy-holds: ${p.ref} was paid at Stripe but never recorded: settled by the late-payment rule`)
         out.settled++
       } catch (e) {
@@ -94,7 +94,10 @@ export async function tidyHolds(conn: typeof db = db): Promise<Tidied> {
       }
       continue
     }
-    if (await conn.transaction((tx) => endBooking(tx, p.id, 'hold_ended'))) out.ended++
+    if (await conn.transaction((tx) => endBooking(tx, p.id, 'hold_ended'))) {
+      out.ended++
+      if (conn === db) await afterPayment(db, p.id) // a card was refused before it ended: "your booking wasn't completed"
+    }
   }
   return out
 }
