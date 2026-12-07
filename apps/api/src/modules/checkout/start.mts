@@ -342,10 +342,18 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
 // the attempt's payment as it is now: paid (the confirmation), still held (Stripe's payment for it), or ended (start again)
 async function resume(db: typeof Db, p: PaymentRow): Promise<StartResult> {
   if (p.status === 'paid') return answer(p, null)
-  // PRECONDITION_FAILED: the browser drops this attempt's key, so its next Pay starts a new one
-  if (p.status !== 'pending' || !p.held) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This payment attempt has ended. Your basket is as it was: press Pay to start again.' })
+  // PRECONDITION_FAILED: the browser drops this attempt's key, so its next Pay starts a new one. A booking cancelled after too many
+  // refused cards (M4-29, paid.mts) says so, and that nothing was charged (QA 29-1); any other ended attempt says it has ended.
+  if (p.status !== 'pending' || !p.held) {
+    const [declined] = p.status === 'cancelled'
+      ? await db.execute(sql`select 1 from public.activity_log where target_type = 'payment' and target_id = ${p.ref} and action = 'checkout.cancelled_after_declines' limit 1`)
+      : []
+    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: declined ? TOO_MANY_DECLINES : 'This payment attempt has ended. Your basket is as it was: press Pay to start again.' })
+  }
   return answer(p, p.amount_pence > 0 ? await stripeOrSay(db, p) : null)
 }
+// the same words as the checkout's own (apps/web/data/checkout.js payment.tooManyDeclines), for when Stripe tells the page first
+const TOO_MANY_DECLINES = 'Too many cards were declined for this booking, so it was cancelled. Nothing has been charged. Check your card details, then press Pay to try again.'
 
 // how a line was paid, from what it still cost after its discounts (`owes`) and the wallet credit put on it (QA 5 Dec): nothing →
 // free (no card fee), all of it from the wallet → wallet, otherwise the card

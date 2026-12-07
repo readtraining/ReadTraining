@@ -212,7 +212,9 @@ function CheckoutForm() {
       return;
     }
     if (!card?.ok) {
-      setStatus("idle");
+      // Stripe's form refuses (an incomplete card, or the card just declined, until it is changed: QA 29-2): its own message shows
+      // under the card, and the last attempt's box stays
+      setStatus(status === "declined" || status === "failed" ? status : "idle");
       document.getElementById("rt-ck-pay-h")?.scrollIntoView({ block: "start", behavior: "smooth" });
       return;
     }
