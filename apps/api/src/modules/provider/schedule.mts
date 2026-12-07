@@ -780,6 +780,21 @@ export const providerCohortsRouter = createTRPCRouter({
       return ctx.db.transaction(async (tx) => {
         const { date: now } = await lockDate(tx, course.id, cohort.id)
         if (now.cancelledAt) throw new TRPCError({ code: 'CONFLICT', message: 'These dates are already cancelled.' })
+        // M4-54 (plan A13): a date with places taken is never cancelled here. Its learners' moves or refunds are arranged by our
+        // team first (learners choosing for themselves is Milestone 5); a place being paid for right now (its hold still running)
+        // counts too, so nobody pays for a date that was just cancelled. Read under the date's lock, which every booking takes.
+        // Staff working on the provider's dates (the admin's Dates page) use this same call, so the rule is the same for them.
+        const taken = await placesBooked(tx, cohort.id)
+        if (taken > 0) {
+          const [{ paid }] = await tx.execute<{ paid: number }>(sql`
+            select coalesce(sum(quantity), 0)::int paid from public.orders where cohort_id = ${cohort.id}::uuid and status in ('paid', 'part_refunded')`)
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: paid > 0
+              ? 'Learners have booked places on these dates, so they can’t be cancelled. Contact us: we’ll arrange a move or a refund for each learner.'
+              : 'Someone is paying for a place on these dates right now. Try again in 15 minutes.',
+          })
+        }
         await tx.update(cohorts).set({ cancelledAt: new Date(), cancelReason: input.reason, bookable: false, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))
         await log(tx, ctx, input.organisationId, 'cohort.cancelled', 'cohort', cohort.id, { courseId: course.id, reason: input.reason })
         return { ok: true }

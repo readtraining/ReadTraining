@@ -248,7 +248,7 @@ function DateLearners({ cohortId, taken }) {
           ))}
         </ul>
       )}
-      {unnamedPlaces > 0 && <p className="rt-acc__note rt-adm-mt">{unnamedPlaces} more {unnamedPlaces === 1 ? "place was" : "places were"} booked by our team without the learners’ names. Contact us for them.</p>}
+      {unnamedPlaces > 0 && <p className={`rt-acc__note${learners.length ? " rt-adm-mt" : ""}`}>{unnamedPlaces}{learners.length ? " more" : ""} {unnamedPlaces === 1 ? "place was" : "places were"} booked by our team without the learners’ names. Contact us for them.</p>}
     </>
   );
 }
