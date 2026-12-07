@@ -53,6 +53,8 @@ export const checkout = {
     walletPart: "{used} from your wallet. Pay the remaining {rest} below.",
     declined: "Your card was declined. Check the details or try another card.",
     failed: "We could not take your payment. Nothing has been charged. Please try again, or call us.",
+    // the booking was cancelled after too many declined cards (M4-29): the next Pay starts a fresh one
+    tooManyDeclines: "Too many cards were declined for this booking, so it was cancelled. Nothing has been charged. Check your card details, then press Pay to try again.",
   },
   // the brief's one sentence before paying (components/checkout/TermsSentence.jsx): ReadTraining's terms, then each provider's
   terms: { before: "By booking you accept", ours: { label: "ReadTraining's terms", href: "/terms-and-conditions" }, and: "and", theirs: "{name}'s terms", termsOf: "the terms of", newTab: "(opens in a new tab)" },

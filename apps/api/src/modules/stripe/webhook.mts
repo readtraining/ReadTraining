@@ -7,7 +7,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { clientIp } from '../../lib/clientIp.mjs'
 import { db } from '../../lib/db.mjs'
 import { stripe, stripeMode } from '../../lib/stripe.mjs'
-import { paymentSucceeded } from '../checkout/paid.mjs'
+import { paymentFailed, paymentSucceeded } from '../checkout/paid.mjs'
 
 // Stripe's webhook (POST /api/stripe/webhook, mounted in index.mts outside tRPC): Stripe tells us what happened to a payment,
 // a refund or a dispute by sending an event here. Anyone on the internet can reach the address, so an event counts only when
@@ -33,6 +33,8 @@ type Handler = (tx: Tx, event: Stripe.Event) => Promise<void>
 const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {
   // a booking's payment went through: paid (or, paid after its hold with its places gone, refunded: M15). M4-28, modules/checkout/paid.mts
   'payment_intent.succeeded': paymentSucceeded,
+  // a card refused: logged with Stripe's reason; the booking stays open for another card, cancelled after too many (M4-29)
+  'payment_intent.payment_failed': paymentFailed,
 }
 
 const refuse = (res: Response, status: number, why: string) => {

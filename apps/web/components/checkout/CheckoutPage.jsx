@@ -242,6 +242,15 @@ function CheckoutForm() {
         });
         if (!confirmed || confirmed.error) {
           const e = confirmed?.error;
+          // the booking was cancelled after too many declined cards (M4-29): Stripe's payment can't be used again, so the next Pay
+          // starts a fresh booking
+          if (e?.code === "payment_intent_unexpected_state") {
+            forgetAttempt();
+            setPayMessage(copy.payment.tooManyDeclines);
+            setStatus("failed");
+            requestAnimationFrame(() => payErrorRef.current?.focus());
+            return;
+          }
           setPayMessage(e?.message || "");
           setStatus(e?.type === "card_error" ? "declined" : "failed");
           requestAnimationFrame(() => payErrorRef.current?.focus());

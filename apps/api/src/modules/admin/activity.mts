@@ -31,7 +31,7 @@ const ROUTINE = [
   'stripe.event_received',
   // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking
   // being paid, paid late or refunded late is what matters (checkout.paid, checkout.paid_late, checkout.late_refunded)
-  'checkout.started', 'checkout.replaced',
+  'checkout.started', 'checkout.replaced', 'checkout.payment_failed',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [
