@@ -32,6 +32,8 @@ const ROUTINE = [
   // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking
   // being paid, paid late or refunded late is what matters (checkout.paid, checkout.paid_late, checkout.late_refunded)
   'checkout.started', 'checkout.replaced', 'checkout.payment_failed',
+  // a booking whose hold ran out unpaid, ended by the daily tidy-up (M4-31): an abandoned checkout, everyday
+  'checkout.hold_ended',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [

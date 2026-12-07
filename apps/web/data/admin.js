@@ -457,6 +457,8 @@ export const admin = {
       "checkout.payment_mismatch": "A payment didn't match its booking: refunded in full",
       "checkout.payment_failed": "A card was declined",
       "checkout.cancelled_after_declines": "Booking cancelled after too many declined cards",
+      "checkout.hold_ended": "Booking not paid in time: ended",
+      "checkout.stripe_cancelled": "Booking cancelled: its payment was cancelled in Stripe",
       "access.denied": "Was refused access",
     },
   },

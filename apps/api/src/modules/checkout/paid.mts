@@ -1,12 +1,13 @@
 import type Stripe from 'stripe'
 
-import { sql, walletEntries } from '@readtraining/db'
+import { sql } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, placesBookedOn, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { requireStripe, stripeMode } from '../../lib/stripe.mjs'
 import { ukToday } from '../provider/courses.mjs'
+import { endBooking, giveWalletBack } from './holds.mjs'
 import { markPaid } from './start.mjs'
 
 // What Stripe tells us about a booking's payment, handled in the webhook's own transaction (modules/stripe/webhook.mts records each
@@ -31,6 +32,10 @@ import { markPaid } from './start.mjs'
 // The reason Stripe gives is logged for our team. After MAX_DECLINES refused cards on one booking it is cancelled: its places freed
 // at once and Stripe's payment cancelled, so a card-testing script can't keep trying cards on it; a fresh Pay goes back through the
 // bot check and the payment-start limit (Stripe's card-testing advice: a CAPTCHA and rate limits on every way to a payment).
+//
+// payment_intent.canceled (M4-31): a booking still pending whose Stripe payment was cancelled (in Stripe's dashboard, or by our own
+// daily tidy-up a moment before it ends the booking itself) ends: cancelled while its hold was running, failed once it had ended
+// (holds.mts endBooking). One already ended (replaced, cancelled after declines, tidied up) is left as it is.
 
 type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
 type Paying = { id: string; ref: string; status: string; amount_pence: number; held: boolean; intent: string | null; livemode: boolean | null; buyer_user_id: string | null }
@@ -131,8 +136,7 @@ async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, wh
   )
   await tx.execute(sql`update public.payments set status = 'refunded', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status in ('pending', 'failed')`)
-  const [spent] = await tx.execute<{ user_id: string; amount: number }>(sql`select user_id, -amount_pence amount from public.wallet_entries where payment_id = ${p.id}::uuid and kind = 'spend'`)
-  if (spent) await tx.insert(walletEntries).values({ userId: spent.user_id, amountPence: spent.amount, kind: 'return', paymentId: p.id, note: `Booking ${p.ref} refunded` }).onConflictDoNothing()
+  await giveWalletBack(tx, p.id, `Booking ${p.ref} refunded`)
   const action = why === 'wrong_amount' ? 'checkout.payment_mismatch' : 'checkout.late_refunded'
   await logActivity(tx, { ...actor(p), action, targetType: 'payment', targetId: p.ref, metadata: { pounds: pounds(intent.amount_received), ...(why === 'wrong_amount' ? { expected: pounds(p.amount_pence) } : {}), why, refund: refund.id } })
 }
@@ -164,7 +168,15 @@ export async function paymentFailed(tx: Tx, event: Stripe.Event): Promise<void> 
   await requireStripe().paymentIntents.cancel(intent.id, { cancellation_reason: 'abandoned' }, { idempotencyKey: `declines-cancel-${p.id}` })
   await tx.execute(sql`update public.payments set status = 'cancelled', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status = 'pending'`)
-  const [spent] = await tx.execute<{ user_id: string; amount: number }>(sql`select user_id, -amount_pence amount from public.wallet_entries where payment_id = ${p.id}::uuid and kind = 'spend'`)
-  if (spent) await tx.insert(walletEntries).values({ userId: spent.user_id, amountPence: spent.amount, kind: 'return', paymentId: p.id, note: `Booking ${p.ref} cancelled` }).onConflictDoNothing()
+  await giveWalletBack(tx, p.id, `Booking ${p.ref} cancelled`)
   await logActivity(tx, { ...actor(p), action: 'checkout.cancelled_after_declines', targetType: 'payment', targetId: p.ref, metadata: { declines: n.declines } })
+}
+
+// ---- payment_intent.canceled (M4-31) -----------------------------------------------------------------------------------------------
+export async function paymentCanceled(tx: Tx, event: Stripe.Event): Promise<void> {
+  const intent = event.data.object as Stripe.PaymentIntent
+  const p = await lockPaying(tx, intent)
+  // only a booking still being paid, and only through its own Stripe payment
+  if (!p || p.status !== 'pending' || (p.intent && p.intent !== intent.id)) return
+  await endBooking(tx, p.id, p.held ? 'stripe_cancelled' : 'hold_ended')
 }

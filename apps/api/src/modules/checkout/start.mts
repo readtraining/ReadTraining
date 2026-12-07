@@ -12,6 +12,7 @@ import { splitOf } from '../../lib/money.mjs'
 import { requireStripe, stripe } from '../../lib/stripe.mjs'
 import { defaultCommission } from '../admin/commission.mjs'
 import { feeFor, fees, newRef } from '../admin/money.mjs'
+import { endOwnLapsed, giveWalletBack } from './holds.mjs'
 import { couponCode, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
 
 // Starting a payment (M4-26, the brief's steps 4–6): the learner pressed Pay. The browser sends what it is booking (each line's date
@@ -112,8 +113,7 @@ export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId
 async function giveUp(tx: Tx, p: PaymentRow, actor: string | null) {
   await tx.execute(sql`update public.payments set status = 'cancelled', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status = 'pending'`)
-  const [spent] = await tx.execute<{ user_id: string; amount: number }>(sql`select user_id, -amount_pence amount from public.wallet_entries where payment_id = ${p.id}::uuid and kind = 'spend'`)
-  if (spent) await tx.insert(walletEntries).values({ userId: spent.user_id, amountPence: spent.amount, kind: 'return', paymentId: p.id, note: `Booking ${p.ref} not paid` }).onConflictDoNothing()
+  await giveWalletBack(tx, p.id, `Booking ${p.ref} not paid`)
   await logActivity(tx, { actorUserId: actor, actorIdentity: actor ? 'student' : 'system', action: 'checkout.replaced', targetType: 'payment', targetId: p.ref, metadata: {} })
 }
 async function cancelStripe(intentId: string | null) {
@@ -194,6 +194,10 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       replaced = old
     }
   }
+
+  // a signed-in learner's own bookings whose hold ended with wallet credit on them give it back first, so the balance spent below
+  // is right (M4-31, W6; in their own small transactions, before this one takes its locks)
+  if (who.userId) await endOwnLapsed(db, who.userId)
 
   const settings = await fees(db)
   const fallbackCommission = (await defaultCommission(db)).bps
