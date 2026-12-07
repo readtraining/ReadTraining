@@ -309,21 +309,95 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { ...PROVIDER, course: 'Emergency First Aid at Work', page: 'Emergency First Aid at Work' },
   },
+  // M4-37: one per payment, every course in it. A payment receipt from ReadTraining as the booking agent (plan R1): each course
+  // names its seller as it stood on the day, with VAT only for a VAT-registered one. {courses}, {payment} and {account} are made in
+  // code (modules/checkout/emails.mts); the button opens the booking's own page with its view code.
   'booking-confirmed': {
-    name: 'Booking confirmed',
+    name: 'Booking confirmed and receipt',
     audience: 'Learner',
-    trigger: 'When a payment goes through, or an invoiced booking is accepted.',
-    status: 'later',
-    placeholders: ['firstName', 'course', 'date', 'place', 'reference', 'total', 'provider'],
-    link: (s) => `${s}/account/purchases`,
+    trigger: 'When a booking is paid (one email per booking, to whoever booked it, with every course in it).',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'total', 'courses', 'payment', 'account'],
+    link: (s, v) => `${s}/checkout/confirmation?payment=${encodeURIComponent(v.reference ?? '')}${v.view ? `&v=${v.view}` : ''}`,
     footer: 'You are receiving this because you booked a course on ReadTraining.',
     words: {
       subject: 'Booking confirmed: {course}',
       heading: 'Your booking is confirmed',
-      body: 'Hi {firstName},\n\nThank you for booking with ReadTraining. Here are your details:\n\n- Course: {course}\n- When: {date}\n- Where: {place}\n- Training provider: {provider}\n- Booking reference: {reference}\n- Total paid: {total}\n\nYour training provider will email the joining instructions before the course.',
+      body: 'Hi {firstName},\n\nThank you for booking with ReadTraining. Your booking {reference} is confirmed and paid. This email is your receipt.\n\n{courses}\n\n{payment}\n\nEach learner gets their own email with the joining instructions: the days and times, and the venue or the joining link.\n\n{account}\n\nReadTraining takes bookings and payments as the booking agent for the training providers named above: each provider sells and runs its own course. This is a payment receipt, not a VAT invoice.',
       button: 'View your booking',
     },
-    sample: BOOKING,
+    sample: {
+      firstName: 'Sam',
+      reference: 'BK-2026-074306',
+      course: 'Emergency First Aid at Work',
+      total: '£183.90',
+      courses: 'Emergency First Aid at Work (Course + first aid)\nMon 9 Nov 2026, 09:30 to 16:30\nManchester Training Centre, 1 Deansgate, Manchester, M1 1AE\n1 place: Sam Taylor\nSold by Harbour Training Group, Manchester. VAT number GB123456789\n£183.90, including £30.65 VAT',
+      payment: 'Paid on Mon 2 Nov 2026\nCourses: £203.90\nSkill Saver discount: −£20.00\nTotal: £183.90\nPaid by card: £183.90\nBilled to Sam Taylor, 12 High Street, Leeds, LS1 4AB',
+      account: 'We saved this booking to a ReadTraining account for this email address. To log in and see your bookings there, open your booking and choose Set your password.',
+    },
+  },
+  // M4-38: one to each learner on the booking (order_delegates), for each course they have a place on. {sessions} is made in code.
+  'joining-instructions': {
+    name: 'Joining instructions',
+    audience: 'Learner',
+    trigger: 'When a booking is paid: one email to each learner on it, for each course they have a place on.',
+    status: 'live',
+    placeholders: ['firstName', 'course', 'provider', 'reference', 'sessions'],
+    footer: 'You are receiving this because you have a place on a course booked on ReadTraining.',
+    words: {
+      subject: 'Joining instructions: {course}',
+      heading: 'Your joining instructions',
+      body: 'Hi {firstName},\n\nYou have a place on {course} with {provider}. Here is what you need to join it.\n\n{sessions}\n\nKeep this email so you have the details to hand. If anything here is unclear, reply to this email and we’ll help.',
+      button: '',
+    },
+    sample: {
+      firstName: 'Alex',
+      course: 'Emergency First Aid at Work',
+      provider: 'Harbour Training Group',
+      reference: 'BK-2026-074306',
+      sessions: 'When\nMon 9 Nov 2026, 09:30 to 16:30\n\nWhere\nManchester Training Centre\n1 Deansgate, Manchester, M1 1AE\n\nFrom Harbour Training Group\nLunch is provided. Please arrive by 09:15.\n\nYour booking\nBooking reference BK-2026-074306\nBooked by Sam Taylor',
+    },
+  },
+  // M4-40: a booking that wasn't paid (a card declined): once per booking, nothing charged, back to the basket
+  'payment-failed': {
+    name: 'Payment not completed',
+    audience: 'Learner',
+    trigger: 'When a card is declined for a booking, or a booking is cancelled after too many declined cards (once per booking).',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'reason'],
+    link: (s) => `${s}/basket`,
+    footer: 'You are receiving this because you started a booking on ReadTraining.',
+    words: {
+      subject: 'Your booking {reference} wasn’t completed',
+      heading: 'Your booking wasn’t completed',
+      body: 'Hi {firstName},\n\nWe couldn’t take the payment for your booking {reference} for {course}. {reason}\n\nNothing has been charged, and the course isn’t booked. To try again, go back to your basket and pay with another card.',
+      button: 'Go to your basket',
+    },
+    sample: { firstName: 'Sam', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', reason: 'The card was declined.' },
+  },
+  // M4-40 (plan M15): a payment that arrived when the booking could no longer be made, refunded in full at once
+  'payment-refunded': {
+    name: 'Payment refunded: booking not completed',
+    audience: 'Learner',
+    trigger: 'When a payment reaches us after its booking can no longer be made (its places taken while the payment went through, say) and is refunded in full (once per booking).',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'total', 'reason', 'refund'],
+    link: (s, v) => `${s}/checkout/confirmation?payment=${encodeURIComponent(v.reference ?? '')}${v.view ? `&v=${v.view}` : ''}`,
+    footer: 'You are receiving this because you booked a course on ReadTraining.',
+    words: {
+      subject: 'We’ve refunded your payment for {reference}',
+      heading: 'Your payment has been refunded',
+      body: 'Hi {firstName},\n\nWe couldn’t complete your booking {reference} for {course}. {reason}\n\nNothing is booked, so {refund} Card refunds usually take 5 to 10 working days to show on your statement.\n\nIf you’d still like to go, you can choose another date and book again.',
+      button: 'View your booking',
+    },
+    sample: {
+      firstName: 'Sam',
+      reference: 'BK-2026-074306',
+      course: 'Emergency First Aid at Work',
+      total: '£183.90',
+      reason: 'By the time your payment reached us, the places had been taken or the date was no longer available.',
+      refund: 'we have refunded your payment of £183.90 in full to the card you paid with.',
+    },
   },
   'course-reminder': {
     name: 'Course reminder',
@@ -406,21 +480,30 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: BOOKING,
   },
+  // M4-39: one per provider per booking, to its order notice address (Settings › Emails; the owner's until one is saved).
+  // {bookings} is made in code: each course with its date, places and learners' names (never the buyer's payment details).
   'provider-new-booking': {
     name: 'New booking (provider)',
     audience: 'Provider',
-    trigger: 'When a learner books one of the provider’s courses.',
-    status: 'later',
-    placeholders: ['firstName', 'provider', 'course', 'date', 'reference'],
-    link: (s) => `${s}/provider/orders`,
-    footer: 'You are receiving this because you manage {provider} on ReadTraining.',
+    trigger: 'When a booking of the provider’s courses is paid (one email per booking, to its order notice address).',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'buyer', 'course', 'reference', 'bookings'],
+    link: (s) => `${s}/provider`,
+    footer: 'You are receiving this because this address gets {provider}’s booking notices on ReadTraining.',
     words: {
-      subject: 'New booking: {course} on {date}',
+      subject: 'New booking: {course}',
       heading: 'You have a new booking',
-      body: 'Hi {firstName},\n\nA learner has booked {course} on {date} (booking {reference}).\n\nPlease send the joining instructions at least two days before the course.',
-      button: 'Open the booking',
+      body: 'Hi {firstName},\n\n{buyer} has booked with {provider} through ReadTraining, and the booking is paid. Booking reference: {reference}.\n\n{bookings}\n\nWe have emailed each learner their joining instructions: the days and times, and the venue or the date’s joining link.',
+      button: 'Open your workspace',
     },
-    sample: BOOKING,
+    sample: {
+      firstName: 'Sam',
+      provider: 'Harbour Training Group',
+      buyer: 'Jordan Lee (Harbour Facilities Ltd)',
+      course: 'Emergency First Aid at Work',
+      reference: 'BK-2026-074306',
+      bookings: 'Emergency First Aid at Work (Course + first aid)\nMon 9 Nov 2026, 09:30 to 16:30\nManchester Training Centre, Manchester\n2 places: Sam Taylor, Alex Morgan\nPrice: £367.80 for 2 places\nOrder RT-2026-000123',
+    },
   },
   'payout-sent': {
     name: 'Payout sent',
@@ -734,6 +817,18 @@ export const editableTemplate = (key: string) => {
 }
 
 const PLACEHOLDER = /\{([a-zA-Z]+)\}/g
+// A paragraph that is only one of these placeholders is made in code, not words, and is left out when it is empty: `boxes`, items
+// separated by a blank line, each in a box with its first line in bold (a booking's courses and payment, a date's days and place);
+// `paragraph`, a sentence that only some readers get (the receipt's "Set your password" note).
+const BLOCKS: Record<string, 'boxes' | 'paragraph'> = { courses: 'boxes', payment: 'boxes', bookings: 'boxes', sessions: 'boxes', account: 'paragraph' }
+const blockOf = (b: string) => (/^\{[a-zA-Z]+\}$/.test(b) ? BLOCKS[b.slice(1, -1)] : undefined)
+const boxes = (value: string) =>
+  value
+    .split(/\n\s*\n/)
+    .map((item) => item.split('\n').filter((l) => l.trim()))
+    .filter((lines) => lines.length)
+    .map(([head, ...rest]) => `<div style="margin:0 0 12px;padding:12px 16px;border:1px solid #EDEDED;border-radius:8px;font-size:15px;line-height:1.6;color:#4F547B;"><strong style="color:#140342;">${escape(head)}</strong>${rest.map((l) => `<br>${escape(l)}`).join('')}</div>`)
+    .join('')
 // The words an admin saves for one template: the lengths, and only that template's placeholders (the required ones kept).
 export function wordsSchema(key: string) {
   const t = editableTemplate(key)!
@@ -774,6 +869,11 @@ export function renderEmail(key: string, words: Words, vars: Record<string, stri
       if (b === '{message}') return vars.message ? quote(vars.message) : ''
       // a list handed in as lines (the changes our team made, staff-changes)
       if (b === '{changes}') return vars.changes ? `<ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#4F547B;">${vars.changes.split('\n').filter(Boolean).map((l) => `<li>${escape(l)}</li>`).join('')}</ul>` : ''
+      const block = blockOf(b)
+      if (block) {
+        const value = (vars[b.slice(1, -1)] ?? '').trim()
+        return !value ? '' : block === 'boxes' ? boxes(value) : `<p style="margin:0 0 12px;font-size:16px;line-height:1.5;">${escape(value)}</p>`
+      }
       const lines = b.split('\n')
       if (lines.every((l) => l.trim().startsWith('- '))) {
         return `<ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#4F547B;">${lines.map((l) => `<li>${escape(fill(l.trim().slice(2)))}</li>`).join('')}</ul>`
