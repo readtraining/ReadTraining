@@ -38,12 +38,14 @@ import { markPaid } from './start.mjs'
 // (holds.mts endBooking). One already ended (replaced, cancelled after declines, tidied up) is left as it is.
 
 type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
-type Paying = { id: string; ref: string; status: string; amount_pence: number; held: boolean; intent: string | null; livemode: boolean | null; buyer_user_id: string | null }
+type Paying = { id: string; ref: string; status: string; amount_pence: number; held: boolean; intent: string | null; livemode: boolean | null }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Refused cards on one booking before it is cancelled (card testing: Stripe's advice and the schemes' retry rules). */
 export const MAX_DECLINES = 5
 
-const actor = (p: Paying) => ({ actorUserId: p.buyer_user_id, actorIdentity: p.buyer_user_id ? ('student' as const) : ('system' as const) })
+// what Stripe tells us is logged as the system's doing, never as the account the booking is in: a guest may have booked with that
+// account's email (M4-55), and the owner didn't do it (QA 55-2)
+const SYSTEM = { actorUserId: null, actorIdentity: 'system' as const }
 const pounds = (pence: number) => (pence / 100).toFixed(2)
 
 // ---- the decisions (pure: paid.test.mts) -------------------------------------------------------------------------------------------
@@ -78,7 +80,7 @@ export function onSucceeded(b: Booking, match: ReturnType<typeof matchOf>, walle
 export const onDeclined = (declines: number): 'retry' | 'cancel' => (declines >= MAX_DECLINES ? 'cancel' : 'retry')
 
 // ---- payment_intent.succeeded ----------------------------------------------------------------------------------------------------
-const PAYING = sql`id, ref, status::text status, amount_pence, coalesce(hold_expires_at > now(), false) held, stripe_payment_intent_id intent, livemode, buyer_user_id`
+const PAYING = sql`id, ref, status::text status, amount_pence, coalesce(hold_expires_at > now(), false) held, stripe_payment_intent_id intent, livemode`
 const lockPaying = async (tx: Tx, intent: Stripe.PaymentIntent): Promise<Paying | null> => {
   const paymentId = intent.metadata?.payment_id
   if (!paymentId || !UUID.test(paymentId)) return null // not a booking of ours
@@ -124,7 +126,7 @@ export async function paymentSucceeded(tx: Tx, event: Stripe.Event): Promise<voi
   await tx.execute(sql`update public.payments set status = 'pending', hold_expires_at = coalesce(hold_expires_at, now()), updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'pending', updated_at = now() where payment_id = ${p.id}::uuid and status = 'failed'`)
   await markPaid(tx, p.id, { chargeId })
-  await logActivity(tx, { ...actor(p), action: 'checkout.paid_late', targetType: 'payment', targetId: p.ref, metadata: { pounds: pounds(p.amount_pence) } })
+  await logActivity(tx, { ...SYSTEM, action: 'checkout.paid_late', targetType: 'payment', targetId: p.ref, metadata: { pounds: pounds(p.amount_pence) } })
 }
 
 // The booking's own payment, not bookable: given back in full (M15, or the wrong amount). Nothing was booked, so there is nothing in
@@ -138,7 +140,7 @@ async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, wh
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status in ('pending', 'failed')`)
   await giveWalletBack(tx, p.id, `Booking ${p.ref} refunded`)
   const action = why === 'wrong_amount' ? 'checkout.payment_mismatch' : 'checkout.late_refunded'
-  await logActivity(tx, { ...actor(p), action, targetType: 'payment', targetId: p.ref, metadata: { pounds: pounds(intent.amount_received), ...(why === 'wrong_amount' ? { expected: pounds(p.amount_pence) } : {}), why, refund: refund.id } })
+  await logActivity(tx, { ...SYSTEM, action, targetType: 'payment', targetId: p.ref, metadata: { pounds: pounds(intent.amount_received), ...(why === 'wrong_amount' ? { expected: pounds(p.amount_pence) } : {}), why, refund: refund.id } })
 }
 
 // Money taken through ANOTHER Stripe payment than the booking's own (only tampering or a fault could make one): given back in full at
@@ -148,7 +150,7 @@ async function refundStray(tx: Tx, p: Paying, intent: Stripe.PaymentIntent) {
     { payment_intent: intent.id, reason: 'requested_by_customer', metadata: { payment_id: p.id, ref: p.ref, why: 'other_payment' } },
     { idempotencyKey: `stray-refund-${intent.id}` },
   )
-  await logActivity(tx, { ...actor(p), action: 'checkout.payment_mismatch', targetType: 'payment', targetId: p.ref, metadata: { intent: intent.id, pounds: pounds(intent.amount_received), why: 'other_payment', refund: refund.id } })
+  await logActivity(tx, { ...SYSTEM, action: 'checkout.payment_mismatch', targetType: 'payment', targetId: p.ref, metadata: { intent: intent.id, pounds: pounds(intent.amount_received), why: 'other_payment', refund: refund.id } })
 }
 
 // ---- payment_intent.payment_failed (M4-29) ---------------------------------------------------------------------------------------
@@ -160,7 +162,7 @@ export async function paymentFailed(tx: Tx, event: Stripe.Event): Promise<void> 
   const error = intent.last_payment_error
   // Stripe's reason, for our team ("card_declined: insufficient_funds"); never the card's details
   const reason = [error?.code, error?.decline_code].filter(Boolean).join(': ') || 'failed'
-  await logActivity(tx, { ...actor(p), action: 'checkout.payment_failed', targetType: 'payment', targetId: p.ref, metadata: { reason, ...(error?.message ? { message: error.message.slice(0, 200) } : {}) } })
+  await logActivity(tx, { ...SYSTEM, action: 'checkout.payment_failed', targetType: 'payment', targetId: p.ref, metadata: { reason, ...(error?.message ? { message: error.message.slice(0, 200) } : {}) } })
   const [n] = await tx.execute<{ declines: number }>(sql`select count(*)::int declines from public.activity_log where action = 'checkout.payment_failed' and target_type = 'payment' and target_id = ${p.ref}`)
   if (onDeclined(n.declines) === 'retry') return
   // too many refused cards on one booking: cancelled, its places free now, its Stripe payment cancelled (inside the transaction: if
@@ -169,7 +171,7 @@ export async function paymentFailed(tx: Tx, event: Stripe.Event): Promise<void> 
   await tx.execute(sql`update public.payments set status = 'cancelled', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status = 'pending'`)
   await giveWalletBack(tx, p.id, `Booking ${p.ref} cancelled`)
-  await logActivity(tx, { ...actor(p), action: 'checkout.cancelled_after_declines', targetType: 'payment', targetId: p.ref, metadata: { declines: n.declines } })
+  await logActivity(tx, { ...SYSTEM, action: 'checkout.cancelled_after_declines', targetType: 'payment', targetId: p.ref, metadata: { declines: n.declines } })
 }
 
 // ---- payment_intent.canceled (M4-31) -----------------------------------------------------------------------------------------------

@@ -91,8 +91,10 @@ const PAYMENT = sql`id, ref, status::text status, amount_pence, wallet_pence, st
  * logged. Under the payment's row lock; a payment already paid is left as it is (false), so Stripe sending its event twice, or a
  * £0 booking and a retry, change nothing.
  */
-export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId?: string | null } = {}): Promise<boolean> {
-  const [p] = await tx.execute<PaymentRow & { buyer_user_id: string | null }>(sql`select ${PAYMENT}, buyer_user_id from public.payments where id = ${paymentId}::uuid for update`)
+// `by`: the signed-in learner who paid (a £0 booking at Pay); null when Stripe's webhook marks it paid (logged as the system, never as
+// the account a guest's booking went into: QA 55-2)
+export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId?: string | null } = {}, by: string | null = null): Promise<boolean> {
+  const [p] = await tx.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where id = ${paymentId}::uuid for update`)
   if (!p || p.status !== 'pending') return false
   await tx.execute(sql`update public.payments set status = 'paid', paid_at = now(), stripe_charge_id = coalesce(${stripePaid.chargeId ?? null}, stripe_charge_id), updated_at = now() where id = ${p.id}::uuid`)
   const paid = await tx.execute<{ id: string; ref: string; provider_id: string; gross_pence: number; discount_pence: number; fee_bps: number; commission_bps: number; coupon_id: string | null }>(sql`
@@ -104,7 +106,7 @@ export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId
   // a coupon counts once per booking, and only where it took something off (an order keeps the coupon only then)
   const used = [...new Set(paid.flatMap((o) => (o.coupon_id ? [o.coupon_id] : [])))]
   for (const id of used) await tx.execute(sql`update public.coupons set used = used + 1, updated_at = now() where id = ${id}::uuid`)
-  await logActivity(tx, { actorUserId: p.buyer_user_id, actorIdentity: p.buyer_user_id ? 'student' : 'system', action: 'checkout.paid', targetType: 'payment', targetId: p.ref, metadata: { pounds: (p.amount_pence / 100).toFixed(2), orders: paid.length } })
+  await logActivity(tx, { actorUserId: by, actorIdentity: by ? 'student' : 'system', action: 'checkout.paid', targetType: 'payment', targetId: p.ref, metadata: { pounds: (p.amount_pence / 100).toFixed(2), orders: paid.length } })
   return true
 }
 
@@ -331,7 +333,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         ip: who.ip,
       })
       // nothing for the card to charge: booked now
-      const paidNow = charge === 0 && (await markPaid(tx, payment.id))
+      const paidNow = charge === 0 && (await markPaid(tx, payment.id, {}, who.userId))
       const [row] = await tx.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where id = ${payment.id}::uuid`)
       return { payment: row, paidNow }
     })

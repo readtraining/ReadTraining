@@ -6,17 +6,17 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { renderEmail, wordsFor } from '../../emails/templates.mjs'
 import { sendEmail } from '../../lib/email.mjs'
-import { INVITE_HOURS, InviteError, makeInviteLink } from '../../lib/adminInvite.mjs'
-import { siteUrl } from '../../lib/supabase.mjs'
+import { INVITE_HOURS } from '../../lib/adminInvite.mjs'
+import { siteUrl, supabase } from '../../lib/supabase.mjs'
 
 // Booking without signing in (M4-55, plan B2). Anyone can book with just an email, as big shops do; the booking belongs to that
 // email's account, and shows in it only for whoever proves they own the email (signs in to it), never because an email was typed:
 //   - an email that already has an account: the booking goes into that account when Pay is pressed (start.mts, existingAccount);
 //     its owner sees it once they sign in;
-//   - a new email: once the booking is paid (never for an abandoned checkout or a bot), an account is made for it, with no
-//     password and its email not yet confirmed (accountForBooking, after the payment's commit: Stripe's webhook, a £0 booking,
+//   - a new email: once the booking is paid (never for an abandoned checkout or a bot), an account is made for it (Supabase's admin invite, its link unused), with
+//     no password and its email not yet confirmed (accountForBooking, after the payment's commit: Stripe's webhook, a £0 booking,
 //     the daily tidy-up); the booking goes into it;
-//   - "Set your password" on the booking's page (passwordLink) emails a one-use sign-in link to that email only (the page shows the
+//   - "Set your password" on the booking's page (passwordLink) emails a one-use sign-in link (a magic link: it sets no password) to that email only (the page shows the
 //     booking to whoever holds its link; the account is only ever opened from the email). The link signs them in (confirming the
 //     email) and opens Account settings › Password, where a first password is set within 15 minutes of signing in (me.setPassword).
 
@@ -30,6 +30,29 @@ export async function existingAccount(db: Writer, email: string): Promise<string
   return u?.id ?? null
 }
 
+// The account for a new email, with no password and its email not confirmed, made without emailing anything: through Supabase's
+// admin invite, whose own link is never used. (createUser stores a password value even when given none; and opening an invite LINK
+// gives the account a random password, so Account settings would then ask for a "current password" the booker never had: QA 55-1.
+// The booker signs in with signInLink's magic link instead.) Someone else making one for the same email at the same moment: theirs.
+async function makeAccount(db: Writer, email: string, first: string, last: string): Promise<string> {
+  if (!supabase) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not set, so accounts can’t be made.')
+  const { data, error } = await supabase.auth.admin.generateLink({ type: 'invite', email, options: { data: { first_name: first, last_name: last, from_booking: true } } })
+  if (data?.user) return data.user.id
+  const had = error && /already|registered|exists/i.test(error.message) ? await existingAccount(db, email) : null
+  if (had) return had
+  throw new Error(error?.message ?? 'The account couldn’t be made.')
+}
+
+// A one-use sign-in link (Supabase's magic link, which sets no password and confirms the email when opened), as a link to our own
+// site's /auth/confirm, landing on Account settings › Password. Valid as long as the project's "Email OTP Expiration" (INVITE_HOURS).
+async function signInLink(email: string): Promise<string> {
+  if (!supabase) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not set, so sign-in links can’t be made.')
+  const { data, error } = await supabase.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo: `${siteUrl}/auth/confirm?next=${encodeURIComponent(SET_PASSWORD_PATH)}` } })
+  if (error || !data?.properties) throw new Error(error?.message ?? 'The sign-in link couldn’t be made.')
+  const { hashed_token: tokenHash, verification_type: type } = data.properties
+  return `${siteUrl}/auth/confirm?token_hash=${encodeURIComponent(tokenHash)}&type=${encodeURIComponent(type)}&next=${encodeURIComponent(SET_PASSWORD_PATH)}`
+}
+
 /** A paid booking with no account yet: into the email's account, made for it (no password) when there is none. After the commit. */
 export async function accountForBooking(db: typeof Db, paymentId: string): Promise<void> {
   const [p] = await db.execute<{ ref: string; email: string | null; name: string | null }>(sql`
@@ -40,8 +63,7 @@ export async function accountForBooking(db: typeof Db, paymentId: string): Promi
   let made = false
   if (!userId) {
     const [first, ...rest] = (p.name ?? '').trim().split(/\s+/)
-    // Supabase's admin invite makes the account (no password, email not confirmed) without sending anything; its link isn't used
-    userId = (await makeInviteLink(p.email, SET_PASSWORD_PATH, { first_name: first ?? '', last_name: rest.join(' '), from_booking: true })).userId
+    userId = await makeAccount(db, p.email, first ?? '', rest.join(' ')) // nothing is emailed by making it
     made = true
   }
   await db.transaction(async (tx) => {
@@ -79,9 +101,9 @@ export async function passwordLink(db: typeof Db, paymentId: string): Promise<{ 
   if (!p?.offer) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking’s account already has a password: sign in to see the booking.' })
   let link: string
   try {
-    link = (await makeInviteLink(p.email, SET_PASSWORD_PATH, { from_booking: true })).link
+    link = await signInLink(p.email)
   } catch (e) {
-    console.error(`password link for ${p.ref}: ${e instanceof InviteError ? e.message : 'error'}`)
+    console.error(`password link for ${p.ref}: ${(e as Error)?.message ?? 'error'}`)
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t send the email just now. Please try again in a few minutes.' })
   }
   const sent = await sendEmail(renderEmail('booking-set-password', await wordsFor(db, 'booking-set-password'), { firstName: p.first ?? '', reference: p.ref, hours: String(INVITE_HOURS), link }, siteUrl, p.email))
