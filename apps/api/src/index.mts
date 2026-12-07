@@ -4,7 +4,7 @@ import express from 'express'
 
 import { clientIp } from './lib/clientIp.mjs'
 import { allowed, LIMITS } from './lib/rateLimit.mjs'
-import { tidyHoldsCron } from './modules/checkout/holds.mjs'
+import { tidyHoldsCron } from './modules/checkout/tidy.mjs'
 import { stripeWebhook } from './modules/stripe/webhook.mjs'
 import { createTRPCContext } from './trpc/context.mjs'
 import { appRouter } from './trpc/router.mjs'
@@ -50,7 +50,7 @@ app.use('/api/stripe/webhook', (error: Error & { status?: number }, _req: expres
   res.status(status).json({ error: status === 413 ? 'This request is too large.' : 'Could not read the request.' })
 })
 
-// The daily tidy-up of bookings whose hold ran out unpaid (M4-31, modules/checkout/holds.mts): Vercel Cron calls it once a day on
+// The daily tidy-up of bookings whose hold ran out unpaid (M4-31, modules/checkout/tidy.mts): Vercel Cron calls it once a day on
 // Production (vercel.json `crons`) with the CRON_SECRET; anything else is refused, and it is off when no secret is set.
 app.get('/api/cron/tidy-holds', tidyHoldsCron)
 

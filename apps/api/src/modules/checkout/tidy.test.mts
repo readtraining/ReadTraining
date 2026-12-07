@@ -1,9 +1,9 @@
-// Bookings whose hold ran out (holds.mts, M4-31), with no database: what Stripe's state of the payment means for ending the
+// The daily tidy-up of bookings whose hold ran out (tidy.mts, M4-31), with no database: what Stripe's state of the payment means for ending the
 // booking, and the daily job's secret check. `pnpm test` runs it.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { afterHold, cronAllowed } from './holds.mjs'
+import { afterHold, cronAllowed } from './tidy.mjs'
 
 describe('afterHold: an ended booking’s Stripe payment', () => {
   it('no Stripe payment made, or already cancelled: the booking ends', () => {
@@ -13,8 +13,9 @@ describe('afterHold: an ended booking’s Stripe payment', () => {
   it('still waiting for a card or a bank check: cancelled in Stripe first, then the booking ends', () => {
     for (const s of ['requires_payment_method', 'requires_confirmation', 'requires_action'] as const) assert.equal(afterHold(s), 'cancel_then_end')
   })
-  it('paid, or being paid: left for the webhook (booked or refunded there)', () => {
-    for (const s of ['succeeded', 'processing', 'requires_capture'] as const) assert.equal(afterHold(s), 'leave')
+  it('paid at Stripe though we never heard (a missed event, QA 31-1): settled by the late-payment rule', () => assert.equal(afterHold('succeeded'), 'settle'))
+  it('still being paid: left for the next run', () => {
+    for (const s of ['processing', 'requires_capture'] as const) assert.equal(afterHold(s), 'leave')
   })
 })
 
