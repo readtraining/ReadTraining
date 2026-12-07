@@ -1,7 +1,10 @@
+import { TRPCError } from '@trpc/server'
+
 import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.mjs'
 import { checkoutProcedure, createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
-import { bookingInput, loadBooking } from './booking.mjs'
+import { passwordLink } from './account.mjs'
+import { bookingFor, bookingInput, loadBooking } from './booking.mjs'
 import { startCheckout, startInput } from './start.mjs'
 
 // Checkout (Milestone 4). `quote`: what the basket's lines cost now, with the coupon code typed, worked out on the server
@@ -42,5 +45,13 @@ export const checkoutRouter = createTRPCRouter({
   booking: publicProcedure.input(bookingInput).query(async ({ ctx, input }) => {
     const buyer = ctx.user && (await ctx.loadIdentity()).live ? ctx.user.id : null
     return loadBooking(ctx.db, input, buyer)
+  }),
+
+  // "Set your password" on a booking made without signing in (M4-55, account.mts): a one-use sign-in link emailed to the booking's
+  // own address, never shown here. Only for whoever may see the booking (its view code); a few an hour per connection.
+  passwordLink: publicProcedure.input(bookingInput).mutation(async ({ ctx, input }) => {
+    const booking = await bookingFor(ctx.db, input, null)
+    if (!(await allowed('bookingPassword', ctx.ip))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.bookingPassword.message })
+    return passwordLink(ctx.db, booking.id)
   }),
 })

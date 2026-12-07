@@ -22,11 +22,12 @@ export class InviteError extends Error {}
  * Supabase's admin invite. Someone invited before who opened the link but didn't finish has a confirmed account, so Supabase
  * won't invite them again: they get a magic link instead, which works the same way here. Server only (service role key).
  */
-// `next`: the page the link opens once it has signed them in (the admin's welcome page, or a provider team's /provider/join).
-export async function makeInviteLink(email: string, next: string = WELCOME_PATH): Promise<{ userId: string; link: string }> {
+// `next`: the page the link opens once it has signed them in (the admin's welcome page, a provider team's /provider/join, or a
+// guest booker's Account settings › Password, M4-55). `data`: the new account's details (a booker's name, from_booking).
+export async function makeInviteLink(email: string, next: string = WELCOME_PATH, data?: Record<string, unknown>): Promise<{ userId: string; link: string }> {
   if (!supabase) throw new InviteError('SUPABASE_SERVICE_ROLE_KEY is not set, so invites can’t be made.')
   const redirectTo = `${siteUrl}/auth/confirm?next=${encodeURIComponent(next)}`
-  let res = await supabase.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo, data: next === WELCOME_PATH ? { admin_invite: true } : { team_invite: true } } })
+  let res = await supabase.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo, data: data ?? (next === WELCOME_PATH ? { admin_invite: true } : { team_invite: true }) } })
   if (res.error && /already|registered|exists/i.test(res.error.message)) {
     res = await supabase.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo } })
   }

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
+import { offersPassword } from './account.mjs'
 import { GRACE_MINUTES } from './tidy.mjs'
 
 // A booking as its confirmation page shows it (M4-33 and M4-34: /checkout/confirmation?payment=<ref>&v=<code>). Read from the
@@ -43,9 +44,23 @@ export type BookingLine = {
   saverPence: number
   learners: string[]
 }
-export type Booking = { ref: string; state: BookingState; yours: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
+// `setPassword`: booked without signing in, paid, and its account (made for it, M4-55) has no password yet: the page offers to email
+// a link to set one
+// `unsure`: not completed because its hold ran out, not because a card was refused: in the rare case Stripe took the money and we
+// never heard (QA 31-1), the daily tidy-up still books or refunds it, so the page doesn't say nothing was charged
+export type Booking = { ref: string; state: BookingState; unsure: boolean; yours: boolean; setPassword: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
 
 const NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: 'We can’t find this booking. Check the link in your email, or sign in to the account you booked with.' })
+
+/** The payment a caller may see (the signed-in buyer, or its view code), or NOT_FOUND: what the page and its actions check first. */
+export async function bookingFor(db: Writer, input: z.infer<typeof bookingInput>, userId: string | null): Promise<{ id: string; mine: boolean }> {
+  const [p] = await db.execute<{ id: string; mine: boolean; viewable: boolean }>(sql`
+    select id, (buyer_user_id is not null and buyer_user_id = ${userId}::uuid) mine,
+           (idempotency_key is not null and encode(sha256(convert_to('view:' || idempotency_key, 'UTF8')), 'hex') = ${input.view ?? null}) viewable
+    from public.payments where ref = ${input.ref}`)
+  if (!p || !(p.mine || p.viewable)) throw NOT_FOUND()
+  return { id: p.id, mine: p.mine }
+}
 
 export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput>, userId: string | null): Promise<Booking> {
   const [p] = await db.execute<{ id: string; ref: string; status: string; lapsed: boolean; amount_pence: number; wallet_pence: number; mine: boolean; viewable: boolean }>(sql`
@@ -68,7 +83,9 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
   return {
     ref: p.ref,
     state: stateOf(p.status, p.lapsed),
+    unsure: p.status === 'pending' && p.lapsed,
     yours: p.mine,
+    setPassword: !p.mine && p.status === 'paid' && (await offersPassword(db, p.id)),
     paidPence: p.amount_pence,
     walletPence: p.wallet_pence,
     saverPence: lines.reduce((n, l) => n + l.saverPence, 0),

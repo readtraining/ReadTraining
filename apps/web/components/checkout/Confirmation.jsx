@@ -148,7 +148,7 @@ function OrderConfirmation() {
                 </span>
                 <h1 className="rt-bk__h1" tabIndex={-1} ref={headRef}>{words.title}</h1>
                 <p className="rt-ck__ref">{c.reference}: <strong>{data.ref}</strong></p>
-                <p className="rt-ck__lead rt-ck__failtext">{words.text}</p>
+                <p className="rt-ck__lead rt-ck__failtext">{state === "not_completed" && data.unsure ? words.unsure : words.text}</p>
                 {actions(words.actions)}
               </div>
             </div>
@@ -192,6 +192,8 @@ function OrderConfirmation() {
               </div>
             </section>
 
+            {data.setPassword && <SetPasswordCard booking={{ ref, ...(view ? { view } : {}) }} />}
+
             <section className="rt-ck__card" aria-labelledby="rt-ck-next-h">
               <h2 className="rt-ck__h2" id="rt-ck-next-h">{c.next.title}</h2>
               <ol className="rt-ck__next">
@@ -203,6 +205,27 @@ function OrderConfirmation() {
         </div>
       </section>
     </>
+  );
+}
+
+// Booked without signing in (M4-55): the booking is in an account made for its email; a one-use link to set that account's password
+// is emailed to that address only (API checkout.passwordLink), never shown here, since anyone with this page's link can open it.
+function SetPasswordCard({ booking }) {
+  const a = copy.confirmation.account;
+  const send = api.checkout.passwordLink.useMutation();
+  return (
+    <section className="rt-ck__card" aria-labelledby="rt-ck-account-h">
+      <h2 className="rt-ck__h2" id="rt-ck-account-h">{a.title}</h2>
+      <p className="rt-ck__lead">{a.text}</p>
+      {send.data ? (
+        <p className="rt-acc__notice -ok" role="status">{a.sent.replace("{email}", send.data.sentTo)}</p>
+      ) : (
+        <>
+          {send.error && <p className="rt-acc__notice -critical" role="alert">{send.error.message}</p>}
+          <button type="button" className="button -md -outline-purple-1 text-purple-1" disabled={send.isPending} aria-busy={send.isPending} onClick={() => send.mutate(booking)}>{send.isPending ? a.sending : a.button}</button>
+        </>
+      )}
+    </section>
   );
 }
 

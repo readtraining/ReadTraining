@@ -12,6 +12,7 @@ import { splitOf } from '../../lib/money.mjs'
 import { requireStripe, stripe } from '../../lib/stripe.mjs'
 import { defaultCommission } from '../admin/commission.mjs'
 import { feeFor, fees, newRef } from '../admin/money.mjs'
+import { accountForBookingSoon, existingAccount } from './account.mjs'
 import { endOwnLapsed, giveWalletBack } from './holds.mjs'
 import { couponCode, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
 
@@ -198,6 +199,9 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
   // a signed-in learner's own bookings whose hold ended with wallet credit on them give it back first, so the balance spent below
   // is right (M4-31, W6; in their own small transactions, before this one takes its locks)
   if (who.userId) await endOwnLapsed(db, who.userId)
+  // whose booking it is: the signed-in learner's, or, booked without signing in, the account the email already has, if any (M4-55,
+  // plan B2: shown to its owner once signed in; a new email gets its account once the booking is paid, account.mts)
+  const owner = who.userId ?? (await existingAccount(db, buyerEmail))
 
   const settings = await fees(db)
   const fallbackCommission = (await defaultCommission(db)).bps
@@ -262,7 +266,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       const discountTotal = q.lines.reduce((n, l) => n + l.discountPence + l.saverPence, 0) + pennies
       const [payment] = await tx
         .insert(payments)
-        .values({ ref, buyerUserId: who.userId, buyerEmail, idempotencyKey: input.key, amountPence: charge, discountPence: discountTotal, walletPence, status: 'pending', holdExpiresAt: sql`now() + make_interval(mins => ${HOLD_MINUTES})` as unknown as Date })
+        .values({ ref, buyerUserId: owner, buyerEmail, idempotencyKey: input.key, amountPence: charge, discountPence: discountTotal, walletPence, status: 'pending', holdExpiresAt: sql`now() + make_interval(mins => ${HOLD_MINUTES})` as unknown as Date })
         .returning({ id: payments.id })
       for (const [i, l] of q.lines.entries()) {
         const s = sellers.get(l.courseId!)!
@@ -275,7 +279,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
           .values({
             ref: await newRef(tx, 'RT'),
             paymentId: payment.id,
-            buyerUserId: who.userId,
+            buyerUserId: owner,
             buyerName: `${input.buyer.firstName} ${input.buyer.lastName}`,
             buyerEmail,
             buyerPhone: input.buyer.phone,
@@ -340,6 +344,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
     throw e
   }
   if (replaced) await cancelStripe(replaced.stripe_payment_intent_id)
+  if (result.paidNow && !owner) await accountForBookingSoon(db, result.payment.id)
   if (result.paidNow || result.payment.amount_pence === 0) return answer(result.payment, null)
   return answer(result.payment, await stripeOrSay(db, result.payment))
 }

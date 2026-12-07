@@ -599,6 +599,23 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { ...PERSON },
   },
+  'booking-set-password': {
+    name: 'Set your password (booking)',
+    audience: 'Learner',
+    trigger: 'When someone who booked without signing in presses “Set your password” on their booking’s page.',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'hours'],
+    // the personal, single-use sign-in link (made when the email is sent); it opens Account settings › Password
+    link: (s, v) => v.link || `${s}/login`,
+    footer: 'You are receiving this because you booked a course on ReadTraining and asked to set a password.',
+    words: {
+      subject: 'Set your ReadTraining password',
+      heading: 'Set a password for your account',
+      body: 'Hi {firstName},\n\nWe saved your booking {reference} to a ReadTraining account for this email address. Set a password to log in and see your bookings.\n\nThe link works once and expires in {hours} hours. If it has expired, open your booking’s page and ask for a new one.\n\nIf you didn’t book with us, you can ignore this email.',
+      button: 'Set your password',
+    },
+    sample: { ...PERSON, reference: 'BK-2026-123456', hours: '24' },
+  },
   'closure-done': {
     name: 'Account closed',
     audience: 'Learner',

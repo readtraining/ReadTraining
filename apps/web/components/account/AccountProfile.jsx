@@ -319,7 +319,7 @@ function EmailSection({ me }) {
           <Foot busy={s.busy} label={copy.save} saved={s.saved} general={s.general} />
         </>
       ) : (
-        <p className="rt-acc__note">{copy.noPassword}</p>
+        <p className="rt-acc__note">{me.socialSignIn?.length ? copy.noPassword : copy.noPasswordBooking}</p>
       )}
     </form>
   );
@@ -375,6 +375,8 @@ function ChangePassword({ justSet }) {
 function SetPassword({ me, onSet }) {
   const p = copy.password;
   const [shown, setShown] = useState(false);
+  // no Google or Facebook: an account made for a booking (M4-55), signed in by its emailed link
+  const social = me.socialSignIn?.length > 0;
   const via = me.socialSignIn?.[0] === "facebook" ? "facebook" : "google";
   const name = via === "facebook" ? "Facebook" : "Google";
   const s = useSection(
@@ -397,7 +399,7 @@ function SetPassword({ me, onSet }) {
   return (
     <form method="post" className="rt-acc__card rt-acc__form" onSubmit={s.submit(done)} noValidate aria-labelledby="rt-pw-h" ref={s.formRef}>
       <h2 className="rt-acc__h2" id="rt-pw-h">{p.title}</h2>
-      <p className="rt-acc__note">{p.setLead.replace("{via}", name)}</p>
+      <p className="rt-acc__note">{social ? p.setLead.replace("{via}", name) : p.setLeadBooking}</p>
       <div className="rt-contact__pair">
         <Field id="rt-pw-new" label="New password" hint={p.hint} error={s.errors.newPassword} type={type} autoComplete="new-password" value={s.values.newPassword} onChange={s.set("newPassword")} />
         <Field id="rt-pw-confirm" label="Repeat password" error={s.errors.confirm} type={type} autoComplete="new-password" value={s.values.confirm} onChange={s.set("confirm")} />
@@ -405,8 +407,8 @@ function SetPassword({ me, onSet }) {
       <label className="rt-bk__check" htmlFor="rt-pw-show"><input id="rt-pw-show" type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} /><span>{p.show}</span></label>
       {s.errors.reauth && (
         <div className="rt-acc__notice rt-acc__reauth" role="alert">
-          <p>{p.reauth.replace("{via}", name)}</p>
-          <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={again}>{p.reauthButton.replace("{via}", name)}</button>
+          <p>{social ? p.reauth.replace("{via}", name) : p.reauthBooking}</p>
+          {social && <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={again}>{p.reauthButton.replace("{via}", name)}</button>}
         </div>
       )}
       <Foot busy={s.busy} label={p.set} saved={s.saved} general={s.general} outline />

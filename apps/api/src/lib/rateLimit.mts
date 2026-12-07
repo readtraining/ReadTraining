@@ -27,6 +27,8 @@ export const LIMITS = {
   // starting a payment (checkout.start), per connection: its own count, not the public forms' 5, so a learner trying another card
   // or an office behind one connection isn't stopped, while a script trying cards still is (plan B16)
   checkoutStart: { requests: 20, window: '10 m', message: 'Too many payment attempts from this connection. Please wait a few minutes and try again.' },
+  // "Set your password" on a guest's booking page (M4-55): each sends an email, so a few an hour per connection
+  bookingPassword: { requests: 3, window: '1 h', message: 'We’ve sent this email a few times already. Check your inbox (and spam), or try again in an hour.' },
 } as const satisfies Record<string, { requests: number; window: Window; message: string }>
 export type LimitName = keyof typeof LIMITS
 

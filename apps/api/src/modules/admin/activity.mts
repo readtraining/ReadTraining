@@ -34,6 +34,8 @@ const ROUTINE = [
   'checkout.started', 'checkout.replaced', 'checkout.payment_failed',
   // a booking whose hold ran out unpaid, ended by the daily tidy-up (M4-31): an abandoned checkout, everyday
   'checkout.hold_ended',
+  // booked without signing in (M4-55): the account made for the email once paid, or the booking put into the email's own account
+  'account.created_from_booking', 'checkout.booking_linked',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [

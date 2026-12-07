@@ -74,6 +74,14 @@ export const checkout = {
     // until the booking email exists (M4-37), the page doesn't say one was sent
     keep: "Keep this reference: you'll need it if you contact us or the training provider about this booking.",
     paid: { card: "Paid by card", nothing: "Nothing to pay" },
+    // booked without signing in (M4-55): the booking is saved to an account for the email; a link to set its password goes there
+    account: {
+      title: "Your booking is saved to an account",
+      text: "We saved this booking to a ReadTraining account for the email you booked with. Set a password to log in and see your bookings.",
+      button: "Email me a link to set my password",
+      sending: "Sending…",
+      sent: "We’ve sent a link to {email}. It works once, for 24 hours.",
+    },
     // Stripe has taken the card but its word (the webhook) isn't here yet
     confirming: {
       title: "Confirming your payment…",
@@ -97,6 +105,8 @@ export const checkout = {
     failed: {
       title: "Payment not completed",
       text: "Your payment didn't go through. Nothing was booked and nothing has been charged. Your basket is saved, so you can try again.",
+      // the booking's time to pay ran out (not a refused card): in the rare case the money was taken anyway, it is booked or refunded
+      unsure: "Your payment wasn't completed in time, so nothing was booked. If your card was charged, we'll book your place or refund you in full within a day. Your basket is saved, so you can try again.",
       actions: [
         { label: "Try again", href: CHECKOUT_HREF, primary: true },
         { label: "Back to basket", href: BASKET_HREF },

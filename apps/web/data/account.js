@@ -233,8 +233,13 @@ export const account = {
       setDone: "Your password is set. You can now log in with your email address and password too.",
       reauth: "For your security, sign in with {via} again, then set your password.",
       reauthButton: "Sign in with {via} again",
+      // an account made for a booking made without signing in (M4-55): no Google or Facebook, signed in by the emailed link
+      setLeadBooking: "Set a password so you can log in with your email address and see your bookings.",
+      reauthBooking: "For your security, the link from your email only lets you set a password for 15 minutes. Open your booking's page and ask for a new link.",
     },
     noPassword: "You log in with Google or Facebook, so there's no password here yet. Set one under Password below, then you can change your email here.",
+    // an account made for a booking made without signing in (M4-55)
+    noPasswordBooking: "There's no password on this account yet. Set one under Password below, then you can change your email here.",
     marketing: { title: "Emails from us", label: "Send me offers and news about new courses", note: "You can change this at any time. We always email you about your bookings." },
     // a request our team handles within one month (UK GDPR); it can be withdrawn until then
     delete: {
