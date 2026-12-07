@@ -617,6 +617,8 @@ export const admin = {
   // Money (Part B, B4): real (API admin.orders / refunds / disputes / payouts / ledger / fees). No payment provider is connected
   // yet, so refunds and payouts are recorded, not paid: the screens say so wherever money would move.
   recordOnly: "Recorded only: no money moves here yet. Pay by bank transfer.",
+  // the Payouts page (M4-47): online bookings' share goes by Stripe transfer, staff bookings' is paid outside and recorded
+  payoutsMoney: "Online bookings are paid with a Stripe transfer to the provider’s payout account. Staff bookings are paid by bank transfer and marked as sent here.",
   orders: {
     title: "Orders and bookings",
     lead: "Every order across every provider: who booked, what, the payment and how the money splits.",
@@ -790,18 +792,23 @@ export const admin = {
     tabs: { draft: "To approve", approved: "Approved", held: "Held", sent: "Sent" },
     statuses: { draft: "To approve", approved: "Approved", held: "Held", sent: "Sent" },
     owed: "Owed now",
-    owedNote: "Each provider’s balance to date, less payouts already waiting and what is held back: their share of each open refund request and dispute.",
-    heldRefunds: "{n} refunds",
-    heldDisputes: "{n} disputes",
+    owedNote: "What each provider has earned up to the day and not been paid yet: bookings whose course was delivered (or that were refunded or cancelled), adjustments and charges. Online bookings are paid by Stripe transfer, staff bookings are recorded. A booking with an open refund request or dispute waits, and so does one not delivered yet.",
+    // a provider's payout account (M4-46), as payouts read it
+    account: { none: "Not set up", started: "Not finished", ready: "Ready" },
+    carried: "{n} carried to the next payout",
+    kinds: { transfer: "By Stripe transfer", recorded: "Recorded" },
     upTo: "Up to and including",
     run: "Create payouts",
     runDone: "{n} payouts created",
     runNone: "Nobody is owed anything up to that day.",
-    columns: { provider: "Provider", balance: "Balance", held: "Held back", waiting: "Waiting", payable: "Payable", ref: "Payout", amount: "Amount", period: "Up to", status: "Status" },
+    columns: { provider: "Provider", transfer: "By Stripe", recorded: "Recorded", held: "Held back", later: "Not delivered yet", account: "Payout account", ref: "Payout", amount: "Amount", period: "Up to", status: "Status" },
     approve: "Approve",
     hold: "Hold",
     release: "Release",
     markSent: "Mark as sent",
+    send: "Send with Stripe",
+    sentStripe: "Payout sent with Stripe",
+    transferId: "Stripe transfer {id}",
     approved: "Payout approved",
     held: "Payout held",
     released: "Payout released",
@@ -810,9 +817,10 @@ export const admin = {
     holdReason: "Why is it held?",
     yours: "You created this, so another admin approves it.",
     sentNote: "Mark it as sent once the bank transfer has been made.",
+    sendNote: "Sends the amount to the provider’s Stripe account now.",
     emptyTabs: {
       draft: ["No payouts waiting for approval", "Use Create payouts above to work out what each provider is owed."],
-      approved: ["No approved payouts waiting", "A payout shows here once a second admin approves it, ready to be marked as sent."],
+      approved: ["No approved payouts waiting", "A payout shows here once a second admin approves it, ready to be sent with Stripe or marked as sent."],
       held: ["No payouts on hold", "A held payout shows here with its reason until it is released."],
       sent: ["No payouts sent yet", "Sent payouts show here with the date and who sent them."],
     },

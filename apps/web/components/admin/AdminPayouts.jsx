@@ -21,12 +21,14 @@ import TextArea from "@/components/forms/TextArea";
 
 const P = A.payouts;
 const L = A.ledger;
-const OWED_SORT = { provider: (r) => r.name, balance: (r) => r.balance, held: (r) => r.held, waiting: (r) => r.waiting, payable: (r) => r.payable };
+const OWED_SORT = { provider: (r) => r.name, transfer: (r) => r.transfer.payable, recorded: (r) => r.recorded.payable, held: (r) => r.transfer.held + r.recorded.held, later: (r) => r.transfer.later + r.recorded.later };
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 
-// Payouts (Part B, B4; API admin.payouts): what each provider is owed up to a day (their ledger balance less holds and payouts
-// already waiting), "Create payouts" for that day, then each payout's life: a second admin approves (never its maker), it can be
-// held with a reason and released, and it is marked as sent once paid by bank transfer, which writes the ledger's payout entry.
+// Payouts (Part B, B4; M4-47; API admin.payouts): what each provider has earned up to a day and not been paid (delivered bookings,
+// by kind: online ones by Stripe transfer, staff ones recorded; held back for an open refund request or dispute; not delivered yet),
+// and its payout account; "Create payouts" for that day, then each payout's life: a second admin approves (never its maker), it can
+// be held with a reason and released, and it is sent with Stripe (a transfer payout) or marked as sent once paid by bank transfer
+// (a recorded one); either writes the ledger's payout entry.
 export function AdminPayouts() {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
@@ -42,6 +44,7 @@ export function AdminPayouts() {
   const approve = api.admin.payouts.approve.useMutation();
   const release = api.admin.payouts.release.useMutation();
   const sent = api.admin.payouts.markSent.useMutation();
+  const send = api.admin.payouts.send.useMutation();
   const refresh = useMoneyRefresh();
   const act = async (fn, message) => {
     try {
@@ -53,12 +56,14 @@ export function AdminPayouts() {
     }
   };
   const c = P.columns;
-  const payable = (owed.data ?? []).reduce((s, r) => s + r.payable, 0);
+  // a run never pays a provider our team didn't approve (rejected), so its money isn't in the button's total
+  const payableRows = (owed.data ?? []).filter((r) => r.payable > 0 && r.status !== "rejected");
+  const payable = payableRows.reduce((s, r) => s + r.payable, 0);
 
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
-      <p className="rt-acc__notice" role="status">{A.recordOnly}</p>
+      <p className="rt-acc__notice" role="status">{A.payoutsMoney}</p>
 
       <section className="rt-acc__card rt-biz__tablecard" aria-labelledby="rt-po-owed-h">
         <div className="rt-acc__cardhead">
@@ -68,24 +73,30 @@ export function AdminPayouts() {
               <label htmlFor="rt-po-day">{P.upTo}</label>
               <DateField id="rt-po-day" compact max={today()} value={day} onChange={(v) => v && setDay(v)} />
             </div>
-            {perms.includes("payouts") && <button type="button" className="button -md -purple-1 text-white" disabled={run.isPending || !payable} title={owed.data && !payable ? P.nothingPayable : undefined} onClick={() => act(async () => { const r = await run.mutateAsync({ periodEnd: day }); if (!r.created) throw new Error(P.runNone); setTab("draft"); return r; }, P.runDone.replace("{n}", owed.data.filter((r) => r.payable > 0).length))}>{P.run}{payable ? ` (${formatPrice(payable)})` : ""}</button>}
+            {perms.includes("payouts") && <button type="button" className="button -md -purple-1 text-white" disabled={run.isPending || !payable} title={owed.data && !payable ? P.nothingPayable : undefined} onClick={() => act(async () => { const r = await run.mutateAsync({ periodEnd: day }); if (!r.created) throw new Error(P.runNone); setTab("draft"); return r; }, P.runDone.replace("{n}", payableRows.length))}>{P.run}{payable ? ` (${formatPrice(payable)})` : ""}</button>}
           </div>
         </div>
         {/* why Create payouts is off is part of the card's line (and the button's tooltip), not a loose line under it */}
         <p className="rt-acc__note rt-adm-cardnote">{P.owedNote}{perms.includes("payouts") && owed.data && !payable ? ` ${P.nothingPayable}` : ""}</p>
         {owed.error ? <ErrorState inCard onRetry={() => owed.refetch()} /> : owed.isLoading ? <TableSkeleton rows={3} /> : owed.data.length ? (
           <table className="rt-biz__table rt-adm-table">
-            <thead><tr><SortTh label={c.provider} col="provider" sorter={sorter} /><SortTh label={c.balance} col="balance" sorter={sorter} numeric right /><SortTh label={c.held} col="held" sorter={sorter} numeric right /><SortTh label={c.waiting} col="waiting" sorter={sorter} numeric right /><SortTh label={c.payable} col="payable" sorter={sorter} numeric right /></tr></thead>
+            <thead><tr><SortTh label={c.provider} col="provider" sorter={sorter} /><SortTh label={c.transfer} col="transfer" sorter={sorter} numeric right /><SortTh label={c.recorded} col="recorded" sorter={sorter} numeric right /><SortTh label={c.held} col="held" sorter={sorter} numeric right /><SortTh label={c.later} col="later" sorter={sorter} numeric right /><th scope="col">{c.account}</th></tr></thead>
             <tbody>
-              {sorter.apply(owed.data, OWED_SORT).map((r) => (
-                <tr key={r.providerId}>
-                  <td data-label={c.provider}><PageLink href={`/admin/providers/${r.slug}`} className="rt-adm-strong">{r.name}</PageLink>{r.status !== "active" && <small>{A.providers.statuses[r.status]}</small>}</td>
-                  <td data-label={c.balance} className="rt-adm-num-cell">{formatPrice(r.balance)}</td>
-                  <td data-label={c.held} className="rt-adm-num-cell">{r.held ? <>{formatPrice(r.held)}<small>{[r.heldRefunds && P.heldRefunds.replace("{n}", formatPrice(r.heldRefunds)), r.heldDisputes && P.heldDisputes.replace("{n}", formatPrice(r.heldDisputes))].filter(Boolean).join(" · ")}</small></> : "–"}</td>
-                  <td data-label={c.waiting} className="rt-adm-num-cell">{r.waiting ? formatPrice(r.waiting) : "–"}</td>
-                  <td data-label={c.payable} className="rt-adm-num-cell"><strong>{formatPrice(r.payable)}</strong></td>
-                </tr>
-              ))}
+              {sorter.apply(owed.data, OWED_SORT).map((r) => {
+                const held = r.transfer.held + r.recorded.held;
+                const later = r.transfer.later + r.recorded.later;
+                const carried = r.transfer.carried + r.recorded.carried;
+                return (
+                  <tr key={r.providerId}>
+                    <td data-label={c.provider}><PageLink href={`/admin/providers/${r.slug}`} className="rt-adm-strong">{r.name}</PageLink>{r.status !== "active" && <small>{A.providers.statuses[r.status]}</small>}</td>
+                    <td data-label={c.transfer} className="rt-adm-num-cell">{r.transfer.payable ? <strong>{formatPrice(r.transfer.payable)}</strong> : "–"}{carried < 0 && <small>{P.carried.replace("{n}", formatPrice(carried))}</small>}</td>
+                    <td data-label={c.recorded} className="rt-adm-num-cell">{r.recorded.payable ? <strong>{formatPrice(r.recorded.payable)}</strong> : "–"}</td>
+                    <td data-label={c.held} className="rt-adm-num-cell">{held ? formatPrice(held) : "–"}</td>
+                    <td data-label={c.later} className="rt-adm-num-cell">{later ? formatPrice(later) : "–"}</td>
+                    <td data-label={c.account}>{P.account[r.account]}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         ) : <Empty inCard title="Nothing owed yet" text={P.noOwed} />}
@@ -100,13 +111,14 @@ export function AdminPayouts() {
               <div className="rt-adm-item__body">
                 <div className="rt-adm-item__top">
                   <AdminStatus kind="payout" status={w.status}>{P.statuses[w.status]}</AdminStatus>
-                  <span className="rt-adm-item__when">{w.ref} · {c.period} {formatDate(w.periodEnd)}</span>
+                  <span className="rt-adm-item__when">{w.ref} · {P.kinds[w.kind]} · {c.period} {formatDate(w.periodEnd)}</span>
                 </div>
                 <p className="rt-adm-strong rt-adm-review__title">{formatPrice(w.amount)} <span className="rt-adm-muted">to {w.provider}</span></p>
                 <p className="rt-acc__note">
                   Created by {w.createdBy || "an admin"} {formatWhen(Date.parse(w.at))}
                   {w.approvedBy && ` · approved by ${w.approvedBy}`}
-                  {w.sentBy && ` · marked as sent by ${w.sentBy} ${formatWhen(Date.parse(w.sentAt))}`}
+                  {w.sentBy && ` · ${w.kind === "transfer" ? "sent" : "marked as sent"} by ${w.sentBy} ${formatWhen(Date.parse(w.sentAt))}`}
+                  {w.transferId && ` · ${P.transferId.replace("{id}", w.transferId)}`}
                   {w.heldBack > 0 && ` · ${formatPrice(w.heldBack)} held back`}
                 </p>
                 {w.holdReason && <p className="rt-adm-item__block"><strong>Held:</strong> {w.holdReason}</p>}
@@ -114,10 +126,12 @@ export function AdminPayouts() {
               </div>
               <div className="rt-adm-item__actions">
                 {w.status === "draft" && perms.includes("payouts") && (w.mine ? <p className="rt-adm-item__hint">{P.yours}</p> : <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => approve.mutateAsync({ id: w.id }), P.approved)} disabled={approve.isPending}>{P.approve}</button>)}
-                {w.status === "approved" && perms.includes("payouts") && <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => sent.mutateAsync({ id: w.id }), P.sent)} disabled={sent.isPending}>{P.markSent}</button>}
+                {w.status === "approved" && perms.includes("payouts") && (w.kind === "transfer"
+                  ? <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => send.mutateAsync({ id: w.id }), P.sentStripe)} disabled={send.isPending} aria-busy={send.isPending || undefined}>{P.send}</button>
+                  : <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => sent.mutateAsync({ id: w.id }), P.sent)} disabled={sent.isPending}>{P.markSent}</button>)}
                 {(w.status === "draft" || w.status === "approved") && perms.includes("payouts") && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setHolding(w)}>{P.hold}</button>}
                 {w.status === "held" && perms.includes("payouts") && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => act(() => release.mutateAsync({ id: w.id }), P.released)} disabled={release.isPending}>{P.release}</button>}
-                {w.status === "approved" && <p className="rt-adm-item__hint">{P.sentNote}</p>}
+                {w.status === "approved" && <p className="rt-adm-item__hint">{w.kind === "transfer" ? P.sendNote : P.sentNote}</p>}
               </div>
             </li>
           ))}

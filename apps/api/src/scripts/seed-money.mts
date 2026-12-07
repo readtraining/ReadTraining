@@ -68,6 +68,9 @@ const [owed] = await db.execute<{ n: number }>(sql`select coalesce(sum(provider_
 if (owed.n > 0) {
   const [w] = await db.insert(payouts).values({ ref: `PO-${cutoff.getUTCFullYear()}-0001`, providerId: provIds[0], periodEnd: cutoff.toISOString().slice(0, 10), amountPence: owed.n, status: 'sent', approvedAt: cutoff, sentAt: cutoff }).returning({ id: payouts.id })
   await db.insert(ledgerEntries).values({ type: 'payout', providerId: provIds[0], payoutId: w.id, providerPence: -owed.n, note: 'Test data', at: cutoff })
+  // what it paid (M4-47: each entry is paid once)
+  await db.execute(sql`insert into public.payout_items (payout_id, ledger_entry_id, provider_pence)
+    select ${w.id}::uuid, l.id, l.provider_pence from ${ledgerEntries} l where l.provider_id = ${provIds[0]}::uuid and l.type <> 'payout' and l.at < ${cutoff.toISOString()}::timestamptz`)
 }
 console.log(`Added 3 test providers and ${made.length} orders with refunds, a dispute and a payout.`)
 process.exit(0)
