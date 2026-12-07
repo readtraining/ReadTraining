@@ -44,6 +44,7 @@ export default function AdminOrders() {
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
+  const [channel, setChannel] = useState(""); // "", online or staff
   const [booking, setBooking] = useState(false);
   const paging = usePaging({ key: "booked", dir: -1 });
   // opened from the admin search's "See all", already searching for its words
@@ -60,7 +61,7 @@ export default function AdminOrders() {
     setTab(t);
     paging.restart();
   };
-  const list = api.admin.orders.list.useQuery({ q: search || undefined, status: tab === "all" ? undefined : tab, ...paging.input }, { enabled: paging.ready, placeholderData: (prev) => prev });
+  const list = api.admin.orders.list.useQuery({ q: search || undefined, status: tab === "all" ? undefined : tab, channel: channel || undefined, ...paging.input }, { enabled: paging.ready, placeholderData: (prev) => prev });
   const counts = list.data?.counts;
   const rows = list.data?.orders ?? [];
   const s = paging.sorter;
@@ -79,7 +80,7 @@ export default function AdminOrders() {
   const [sheetTitle, SheetForm] = acting ? SHEETS[acting.kind] : ["", null];
 
   // nothing at all yet: the empty state has the button, so the toolbar doesn't repeat it
-  const blank = Boolean(list.data) && !rows.length && !search && tab === "all";
+  const blank = Boolean(list.data) && !rows.length && !search && tab === "all" && !channel;
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
@@ -87,6 +88,7 @@ export default function AdminOrders() {
         <Tabs tabs={TABS.map((key) => ({ key, label: copy.tabs[key], count: counts?.[key] }))} value={tab} onChange={pick} label="Show orders" />
         <div className="rt-adm-toolbar__end">
           <Search value={q} onChange={(v) => { setQ(v); paging.restart(); }} label={copy.search} />
+          <FieldSelect id="rt-adm-ord-channel" label={copy.channel.label} value={channel} onChange={(v) => { setChannel(v); paging.restart(); }} options={[{ value: "", label: copy.channel.all }, { value: "online", label: copy.channel.online }, { value: "staff", label: copy.channel.staff }]} compact />
           {canBook && !blank && <HeaderAction><button type="button" className="button -md -purple-1 text-white" onClick={() => setBooking(true)}>{copy.book}</button></HeaderAction>}
         </div>
       </div>
@@ -107,7 +109,7 @@ export default function AdminOrders() {
                     <td data-label={c.ref}><Link href={link(`/admin/orders/${o.ref}`)} className="rt-adm-strong">{o.ref}</Link><small>{formatWhen(Date.parse(o.at))}</small></td>
                     <td data-label={c.buyer}>{o.buyer.name}<small>{o.buyer.company || o.buyer.email}</small></td>
                     <td data-label={c.course}>{o.course}<small>{o.startsOn ? `${formatDate(o.startsOn)} · ` : ""}{o.quantity} {o.quantity === 1 ? "place" : "places"}</small></td>
-                    <td data-label={c.provider}>{o.provider}{o.bookedBy && <small>{copy.staff.replace("{name}", o.bookedBy)}</small>}</td>
+                    <td data-label={c.provider}>{o.provider}<small>{o.paymentRef ? copy.online.replace("{ref}", o.paymentRef) : o.bookedBy ? copy.staff.replace("{name}", o.bookedBy) : copy.channel.staff}</small></td>
                     <td data-label={c.total} className="rt-adm-num-cell"><span className="rt-adm-num-cell">{formatPrice(o.paid)}</span><small>{copy.methods[o.method]}</small></td>
                     <td data-label={c.state}><AdminStatus kind="order" status={o.status}>{copy.statuses[o.status]}</AdminStatus></td>
                     <td className="rt-biz__act"><RowMenu label={`Actions for ${o.ref}`} items={menu(o)} /></td>
@@ -118,8 +120,8 @@ export default function AdminOrders() {
             <Pager paging={paging} total={list.data.total} label="orders" />
           </div>
         </>
-      ) : search || tab !== "all" ? (
-        <Empty kind="none" title={copy.none} action={search ? { label: copy.clear, onClick: () => setQ("") } : undefined} />
+      ) : search || tab !== "all" || channel ? (
+        <Empty kind="none" title={copy.none} action={search || channel ? { label: copy.clear, onClick: () => { setQ(""); setChannel(""); } } : undefined} />
       ) : (
         <Empty title={copy.empty} text={copy.emptyText} action={canBook ? { label: copy.book, onClick: () => setBooking(true) } : undefined} />
       )}

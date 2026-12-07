@@ -117,6 +117,8 @@ export const ordersRouter = createTRPCRouter({
       z.object({
         q: z.string().trim().max(120).optional(),
         status: z.enum(ORDER_STATUS).optional(),
+        // online: booked and paid at the checkout (M4-26); staff: booked by our team
+        channel: z.enum(['online', 'staff']).optional(),
         providerId: z.string().uuid().optional(),
         sort: z.enum(['booked', 'ref', 'buyer', 'total', 'status']).default('booked'),
         ...paging,
@@ -126,14 +128,18 @@ export const ordersRouter = createTRPCRouter({
       const where = [sql`true`]
       where.push(input.status ? sql`o.status = ${input.status}` : sql`o.status not in ('pending', 'failed')`)
       if (input.providerId) where.push(sql`o.provider_id = ${input.providerId}::uuid`)
+      if (input.channel) where.push(input.channel === 'online' ? sql`o.payment_id is not null` : sql`o.payment_id is null`)
       if (input.q) {
         const like = `%${input.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-        where.push(sql`(o.ref ilike ${like} or o.buyer_name ilike ${like} or o.buyer_email ilike ${like} or o.course_title ilike ${like} or coalesce(o.buyer_company, '') ilike ${like})`)
+        // the payment's reference too (BK-…: an online booking, which the customer quotes)
+        where.push(sql`(o.ref ilike ${like} or o.buyer_name ilike ${like} or o.buyer_email ilike ${like} or o.course_title ilike ${like} or coalesce(o.buyer_company, '') ilike ${like}
+          or exists (select 1 from public.payments pm where pm.id = o.payment_id and pm.ref ilike ${like}))`)
       }
       // left: what can still be asked for, as moneyOf works it out (for the row's ⋯ menu: refund and dispute)
-      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; left_pence: number; method: string; status: string; created_at: string; provider: string; booked_by: string | null }>(sql`
+      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; left_pence: number; method: string; status: string; created_at: string; provider: string; booked_by: string | null; payment_ref: string | null }>(sql`
         select o.id, o.ref, ${total} total, o.buyer_name, o.buyer_email, o.buyer_company, o.course_title, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, o.quantity,
                o.gross_pence, o.gross_pence - o.discount_pence paid_pence, o.method, o.status, o.created_at, g.name provider, ${who('o.booked_by')} booked_by,
+               (select pm.ref from public.payments pm where pm.id = o.payment_id) payment_ref,
                (case when ${paidSql('o')} then o.gross_pence - o.discount_pence
                  + (select coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))
                  - (select coalesce(sum(r.amount_pence), 0) from ${refunds} r where r.order_id = o.id and r.status = 'requested')
@@ -149,7 +155,7 @@ export const ordersRouter = createTRPCRouter({
       return {
         counts,
         total: rows[0]?.total ?? 0,
-        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, left: r.left_pence / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, bookedBy: r.booked_by })),
+        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, left: r.left_pence / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, bookedBy: r.booked_by, paymentRef: r.payment_ref })),
       }
     }),
 
@@ -170,12 +176,28 @@ export const ordersRouter = createTRPCRouter({
   get: adminProcedure('admin.orders.view')
     .input(z.object({ ref: z.string().max(40) }))
     .query(async ({ ctx, input }) => {
-      const [o] = await ctx.db.execute<OrderRow & { vat_pence: number; coupon_code: string | null; package_name: string | null; buyer_email: string; buyer_company: string | null; buyer_user_id: string | null; course_id: number; starts_on: string | null; quantity: number; unit_pence: number; note: string | null; created_at: string; provider: string; provider_slug: string; booked_by: string | null; course_found: boolean }>(sql`
+      const [o] = await ctx.db.execute<OrderRow & { vat_pence: number; coupon_code: string | null; package_name: string | null; buyer_email: string; buyer_company: string | null; buyer_user_id: string | null; course_id: number; starts_on: string | null; quantity: number; unit_pence: number; note: string | null; created_at: string; provider: string; provider_slug: string; booked_by: string | null; course_found: boolean
+        payment_id: string | null; saver_pence: number; wallet_pence: number; buyer_phone: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null; company_role: string | null; company_size: string | null
+        seller_name: string | null; seller_vat_number: string | null; seller_city: string | null; provider_terms_id: string | null; cohort_id: string | null }>(sql`
         select o.*, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, g.name provider, g.slug provider_slug, ${who('o.booked_by')} booked_by,
                exists (select 1 from public.courses c where c.id = o.course_id) course_found
         from ${orders} o join ${organisations} g on g.id = o.provider_id where o.ref = ${input.ref}`)
       if (!o) throw notFound('order')
       const m = await moneyOf(ctx.db, o)
+      // an online booking (M4-26): its payment (the whole basket), the other orders in it, and its learners
+      const [pay] = o.payment_id
+        ? await ctx.db.execute<{ ref: string; status: string; amount_pence: number; wallet_pence: number; discount_pence: number; paid_at: string | null; hold_expires_at: string | null; stripe_payment_intent_id: string | null; stripe_charge_id: string | null; livemode: boolean | null; created_at: string }>(sql`
+            select ref, status::text status, amount_pence, wallet_pence, discount_pence, paid_at, hold_expires_at, stripe_payment_intent_id, stripe_charge_id, livemode, created_at
+            from public.payments where id = ${o.payment_id}::uuid`)
+        : []
+      const siblings = o.payment_id
+        ? await ctx.db.execute<{ ref: string; course_title: string; provider: string; gross_pence: number; discount_pence: number; status: string }>(sql`
+            select x.ref, x.course_title, g.name provider, x.gross_pence, x.discount_pence, x.status::text status from ${orders} x join ${organisations} g on g.id = x.provider_id
+            where x.payment_id = ${o.payment_id}::uuid and x.id <> ${o.id}::uuid order by x.ref`)
+        : []
+      const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null }>(sql`
+        select first_name, last_name, email, phone from public.order_delegates where order_id = ${o.id}::uuid order by created_at, lower(first_name), lower(last_name), id`)
+      const [terms] = o.provider_terms_id ? await ctx.db.execute<{ created_at: string }>(sql`select created_at from public.provider_terms where id = ${o.provider_terms_id}::uuid`) : []
       const ledger = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; by: string | null }>(sql`
         select l.id, l.at, l.type, l.gross_pence, l.discount_pence, l.fee_pence, l.commission_pence, l.provider_pence, l.note, ${who('l.created_by')} as "by"
         from ${ledgerEntries} l where l.order_id = ${o.id}::uuid order by l.at, l.id`)
@@ -216,6 +238,35 @@ export const ordersRouter = createTRPCRouter({
         left: p(m.left),
         bookedBy: o.booked_by,
         note: o.note,
+        // the date the places are on (its page in the admin is the provider's Dates)
+        cohortId: o.cohort_id,
+        // the discount's two parts (both Read Training's, plan D4): Skill Saver, and the coupon (and any pennies it covered, M16)
+        saver: p(o.saver_pence),
+        couponOff: p(o.discount_pence - o.saver_pence),
+        // the part of what the customer paid that came from their wallet credit (W2: the provider is paid in full)
+        wallet: p(o.wallet_pence),
+        contact: { phone: o.buyer_phone, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null, companyRole: o.company_role, companySize: o.company_size },
+        learners: learners.map((l) => ({ name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone })),
+        // the seller as it stood on the day, for the customer's receipt (plan R1); null for a staff booking or an older order
+        seller: o.seller_name ? { name: o.seller_name, city: o.seller_city, vatNumber: o.seller_vat_number, ownTerms: Boolean(o.provider_terms_id), termsAt: terms ? new Date(terms.created_at).toISOString() : null } : null,
+        // the online payment (the whole basket: one Stripe payment for every provider's order in it); null for a staff booking
+        payment: pay
+          ? {
+              ref: pay.ref,
+              status: pay.status,
+              at: new Date(pay.created_at).toISOString(),
+              paidAt: pay.paid_at && new Date(pay.paid_at).toISOString(),
+              // a pending payment holds its places until then (B4–B5); after it, they are free again
+              holdUntil: pay.hold_expires_at && new Date(pay.hold_expires_at).toISOString(),
+              charged: p(pay.amount_pence),
+              wallet: p(pay.wallet_pence),
+              discount: p(pay.discount_pence),
+              intentId: pay.stripe_payment_intent_id,
+              chargeId: pay.stripe_charge_id,
+              livemode: pay.livemode,
+              others: siblings.map((x) => ({ ref: x.ref, course: x.course_title, provider: x.provider, paid: p(x.gross_pence - x.discount_pence), status: x.status })),
+            }
+          : null,
         ledger: ledger.map((l) => ({ id: Number(l.id), at: new Date(l.at).toISOString(), type: l.type, gross: p(l.gross_pence), discount: p(l.discount_pence), fee: p(l.fee_pence), commission: p(l.commission_pence), provider: p(l.provider_pence), note: l.note, by: l.by })),
         refunds: refundRows.map((r) => ({ id: r.id, amount: p(r.amount_pence), reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, decidedBy: r.decided_by })),
         disputes: disputeRows.map((d) => ({ id: d.id, amount: p(d.amount_pence), reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString() })),
