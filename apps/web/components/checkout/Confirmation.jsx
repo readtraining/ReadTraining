@@ -197,7 +197,7 @@ function OrderConfirmation() {
               <ol className="rt-ck__next">
                 {c.next.steps.map((s) => <li key={s}>{s}</li>)}
               </ol>
-              {actions(c.actions.filter((a) => !a.yours || data.yours))}
+              {actions(c.actions)}
             </section>
           </div>
         </div>

@@ -7,6 +7,7 @@ import { bookingInput, stateOf } from './booking.mjs'
 describe('stateOf: the page for each payment status', () => {
   it('paid: confirmed', () => assert.equal(stateOf('paid'), 'confirmed'))
   it('pending (being paid, or Stripe’s word not here yet): confirming', () => assert.equal(stateOf('pending'), 'confirming'))
+  it('pending, its hold over for the grace hour (nothing more coming; the daily job not run yet, QA 33-2): not completed', () => assert.equal(stateOf('pending', true), 'not_completed'))
   it('failed or cancelled (declined, ended, replaced): not completed', () => {
     assert.equal(stateOf('failed'), 'not_completed')
     assert.equal(stateOf('cancelled'), 'not_completed')

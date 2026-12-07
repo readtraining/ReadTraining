@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
+import { GRACE_MINUTES } from './tidy.mjs'
 
 // A booking as its confirmation page shows it (M4-33 and M4-34: /checkout/confirmation?payment=<ref>&v=<code>). Read from the
 // database, never from the browser's memory, so a reload, a 3-D Secure return or a link opened later shows the same thing, and the
@@ -22,8 +23,12 @@ export const bookingInput = z.object({
 
 /** What the page shows: still confirming (paying, or Stripe's word not here yet), confirmed, not completed, or refunded (M15). */
 export type BookingState = 'confirming' | 'confirmed' | 'not_completed' | 'refunded'
-export const stateOf = (status: string): BookingState =>
-  status === 'paid' ? 'confirmed' : status === 'pending' ? 'confirming' : status === 'refunded' ? 'refunded' : 'not_completed'
+/**
+ * The page's state from the payment's status. A booking still pending whose hold ended over GRACE_MINUTES ago (the daily tidy-up's
+ * wait, tidy.mts) is not completed: nothing more is coming, though the job that ends it may not have run yet (QA 33-2).
+ */
+export const stateOf = (status: string, lapsed = false): BookingState =>
+  status === 'paid' ? 'confirmed' : status === 'pending' ? (lapsed ? 'not_completed' : 'confirming') : status === 'refunded' ? 'refunded' : 'not_completed'
 
 export type BookingLine = {
   title: string
@@ -43,8 +48,8 @@ export type Booking = { ref: string; state: BookingState; yours: boolean; paidPe
 const NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: 'We can’t find this booking. Check the link in your email, or sign in to the account you booked with.' })
 
 export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput>, userId: string | null): Promise<Booking> {
-  const [p] = await db.execute<{ id: string; ref: string; status: string; amount_pence: number; wallet_pence: number; mine: boolean; viewable: boolean }>(sql`
-    select id, ref, status::text status, amount_pence, wallet_pence,
+  const [p] = await db.execute<{ id: string; ref: string; status: string; lapsed: boolean; amount_pence: number; wallet_pence: number; mine: boolean; viewable: boolean }>(sql`
+    select id, ref, status::text status, coalesce(hold_expires_at < now() - make_interval(mins => ${GRACE_MINUTES}), false) lapsed, amount_pence, wallet_pence,
            (buyer_user_id is not null and buyer_user_id = ${userId}::uuid) mine,
            (idempotency_key is not null and encode(sha256(convert_to('view:' || idempotency_key, 'UTF8')), 'hex') = ${input.view ?? null}) viewable
     from public.payments where ref = ${input.ref}`)
@@ -62,7 +67,7 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
   }))
   return {
     ref: p.ref,
-    state: stateOf(p.status),
+    state: stateOf(p.status, p.lapsed),
     yours: p.mine,
     paidPence: p.amount_pence,
     walletPence: p.wallet_pence,

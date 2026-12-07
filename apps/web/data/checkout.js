@@ -88,10 +88,9 @@ export const checkout = {
         "To move to another date or cancel, the training provider’s terms apply: they are linked from your booking.",
       ],
     },
-    // `yours`: only for the signed-in buyer (a guest opening the page has no account to go to)
+    // no "View in my account" until the account's bookings are real (M4-41/42; today they are demo records: QA 33-1)
     actions: [
-      { label: "View in my account", href: "/account/bookings/{ref}", primary: true, yours: true },
-      { label: "Find more courses", href: CATALOGUE_HREF },
+      { label: "Find more courses", href: CATALOGUE_HREF, primary: true },
       { label: "Visit the Help Centre", href: "/help-centre" },
     ],
     // the payment didn't go through (a bank's check failed and Stripe sent the learner back, or the booking ended): M4-34
