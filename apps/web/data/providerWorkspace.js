@@ -245,6 +245,16 @@ export const pw = {
     { key: "red", label: "Red" },
   ],
   cohortStatuses: { upcoming: "Upcoming", progress: "In progress", completed: "Completed", partial: "Partly certificated", certificated: "Certificated", cancelled: "Cancelled" },
+  // the real orders and learners (M4-35; API provider.orders / provider.learners): statuses, how an order came in, how it was paid
+  orders: {
+    statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
+    tones: { paid: "ok", part_refunded: "warn", refunded: "muted", cancelled: "muted" },
+    channels: { online: "Booked online", staff: "Booked by ReadTraining" },
+    methods: { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" },
+    none: { title: "No orders yet", text: "Bookings learners make on ReadTraining, and the ones our team makes for you, appear here." },
+    noLearners: { title: "No learners yet", text: "Once people book your courses, you can see them and their bookings here." },
+    help: "To change, move or refund a booking, contact us: we look after payments and refunds for bookings made on ReadTraining.",
+  },
   orderStatuses: { paid: "Paid", incomplete: "Incomplete", cancelled: "Cancelled", refunded: "Refunded", partial: "Partially refunded", dispute: "In dispute", lost: "Disputed" },
   channels: { marketplace: "ReadTraining", website: "Website", manual: "Manual" },
   // how an order was paid, as the orders list and order page show it

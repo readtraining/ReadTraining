@@ -197,8 +197,7 @@ export default function ProviderCohortDetail({ cohortId }) {
 
       <section className="rt-acc__card" aria-labelledby="rt-coh-ppl-h">
         <h2 className="rt-acc__h2" id="rt-coh-ppl-h">Learners</h2>
-        {/* places can already be booked (by our team, for a customer) before the learner list, register and results exist */}
-        <Empty inCard title={k.taken ? `${k.taken} ${k.taken === 1 ? "place" : "places"} booked` : "No learners yet"} text={k.taken ? "Their names, the register, results and certificates show here once online booking opens." : "Learners booked on these dates show here once online booking opens."} />
+        <DateLearners cohortId={cohortId} taken={k.taken ?? 0} />
       </section>
 
       <CohortForm open={editing} onClose={() => setEditing(false)} cohort={k} onSaved={() => { setEditing(false); refresh(); setToast({ message: "Cohort saved" }); }} />
@@ -215,5 +214,41 @@ export default function ProviderCohortDetail({ cohortId }) {
       <Toast toast={toast} onDone={() => setToast(null)} />
       <p className="rt-sr" aria-live="polite">{said}</p>
     </div>
+  );
+}
+
+// The learners booked on these dates (M4-35; API provider.learners.onDate): one row per place, with their order (for the roles
+// that open orders) and its status; places our team booked without names are counted under them. The register, results and
+// certificates come later.
+function DateLearners({ cohortId, taken }) {
+  const { organisationId, sees } = useProviderAccess();
+  const link = useFromLink();
+  const allowed = sees("provider.learners.view");
+  const query = api.provider.learners.onDate.useQuery({ organisationId, cohortId }, { enabled: Boolean(organisationId) && allowed });
+  if (!allowed) return <Empty inCard title={taken ? `${taken} ${taken === 1 ? "place" : "places"} booked` : "No learners yet"} />;
+  if (query.isLoading) return <Loading rows={1} />;
+  if (query.error) return <ErrorState inCard onRetry={() => query.refetch()} />;
+  const { learners, unnamedPlaces, orders } = query.data;
+  if (!learners.length && !unnamedPlaces) return <Empty inCard title="No learners yet" text="Learners booked on these dates show here." />;
+  const copy = pw.orders;
+  return (
+    <>
+      {learners.length > 0 && (
+        <ul className="rt-pws-ord__learners">
+          {learners.map((l) => (
+            <li key={l.key}>
+              <Link href={link(`/provider/learners/${l.key}`)} className="rt-adm-strong">{l.name}</Link>
+              <span>{l.email}{l.phone ? ` · ${l.phone}` : ""}</span>
+              <span>
+                {orders ? <Link href={link(`/provider/orders/${l.orderRef}`)}>{l.orderRef}</Link> : l.orderRef}
+                {l.packageName ? ` · ${l.packageName}` : ""}
+                {l.status !== "paid" && ` · ${copy.statuses[l.status]}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {unnamedPlaces > 0 && <p className="rt-acc__note rt-adm-mt">{unnamedPlaces} more {unnamedPlaces === 1 ? "place was" : "places were"} booked by our team without the learners’ names. Contact us for them.</p>}
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import { createTRPCRouter } from '../../trpc/trpc.mjs'
 import { providerCoursesRouter } from './courses.mjs'
 import { providerFaqsRouter } from './faqs.mjs'
+import { providerLearnersRouter, providerOrdersRouter } from './orders.mjs'
 import { providerPlansRouter } from './plans.mjs'
 import { providerProfileRouter } from './profile.mjs'
 import { providerCohortsRouter, providerVenuesRouter } from './schedule.mjs'
@@ -15,6 +16,9 @@ export const providerRouter = createTRPCRouter({
   profile: providerProfileRouter,
   faqs: providerFaqsRouter,
   team: providerTeamRouter,
+  // real orders and learners (M4-35)
+  orders: providerOrdersRouter,
+  learners: providerLearnersRouter,
   // the invited person's side (/provider/join): signed in, not a member yet
   invites: teamInviteRouter,
 })

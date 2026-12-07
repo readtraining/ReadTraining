@@ -4298,6 +4298,11 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__paylines dt { font-weight: 400; color: var(--rt-c-muted); }
 .rt-acc__paylines dd { margin: 0; color: var(--rt-c-text); }
 /* the payment receipt (plan R1): a document in a card, printed on its own */
+/* the provider's real orders (M4-35): an order's or a date's learners, one row each (name, contact, order) */
+.rt-pws-ord__learners { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.rt-pws-ord__learners > li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); }
+.rt-pws-ord__learners > li:first-child { border-top: 0; padding-top: 0; }
+.rt-pws-ord__learners > li > span { color: var(--rt-c-muted); }
 .rt-receipt { display: grid; gap: 24px; color: var(--rt-c-text); }
 .rt-receipt__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--rt-c-line); }
 .rt-receipt__ref { margin: 4px 0 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
