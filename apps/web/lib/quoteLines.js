@@ -1,4 +1,4 @@
-import { whenWhere } from "@/lib/basket";
+import { basketIssues, lineName, whenWhere } from "@/lib/basket";
 import { timetable } from "@/lib/catalogueData";
 
 // What the server needs to price one basket line (API checkout.quote): its date, or its self-paced course, the package chosen and
@@ -63,6 +63,22 @@ export function fixFor(problem) {
   if (/no longer sold in packages/i.test(problem)) return null;
   if (/package/i.test(problem)) return "package";
   return "date";
+}
+
+/**
+ * Why each ticked line can't be paid for yet, from the server's answer (one entry per line; the basket's own issues, a date or package
+ * to choose, are basketIssues'): a line the request left out (`words.tooMany` / `words.notPriced`, from data/basket.js), or the
+ * server's reason (full, someone paying for the last place, cancelled…) after the course's name. The basket and the checkout show
+ * the same list (QA 32-1).
+ */
+export function serverIssues(chosen, priced, words) {
+  return chosen.flatMap((item) => {
+    if (basketIssues([item]).length) return [];
+    // not in the request: a date the server doesn't know the shape of (an old saved line), or past the 50 lines one request prices
+    if (!priced.asks(item)) return [(quoteLineOf(item, 1) ? words.tooMany : words.notPriced).replace("{title}", lineName(item, chosen))];
+    const problem = priced.lineOf(item)?.problem;
+    return problem ? [`${lineName(item, chosen)}: ${problem}`] : [];
+  });
 }
 
 /** A line's price from the server's answer, in pounds: what one place costs, the line's total and its was-price (0 without one). */

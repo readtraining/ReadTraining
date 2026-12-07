@@ -15,7 +15,7 @@ import { sendForm } from "@/lib/forms";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import BasketSteps from "@/components/basket/BasketSteps";
 import CheckoutSummary, { CheckoutMiniSummary } from "./CheckoutSummary";
-import { couponInput, linePrice, quoteLineOf, summaryOf } from "@/lib/quoteLines";
+import { couponInput, linePrice, quoteLineOf, serverIssues, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { EmptyState } from "@/components/states/States";
@@ -151,7 +151,10 @@ function CheckoutForm() {
   // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
   // a ticked line the server didn't price (past the 50 one quote reads) stops Pay too, as it stops the basket's Proceed: never left
   // out of the total
-  const unfinished = basketIssues(lines).length > 0 || lines.some((item) => !priced.asks(item)) || Boolean(priced.quote && !priced.quote.ready);
+  // what stops it, course by course (the basket's own, then the server's reason: full, someone paying for the last place…), so the
+  // panel below says the real reason (QA 32-1)
+  const issues = [...basketIssues(lines), ...serverIssues(lines, priced, basketCopy.quote)];
+  const unfinished = issues.length > 0 || Boolean(priced.quote && !priced.quote.ready);
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
   // the places priced (the server's, else the basket's own limit for the line), never the raw saved number
   const placesOf = (item) => linePrice(priced.lineOf(item))?.quantity ?? lineParts(item).quantity;
@@ -330,7 +333,7 @@ function CheckoutForm() {
         {head}
         <section className="rt-bk layout-pt-md layout-pb-lg">
           <div className="container">
-            <EmptyState large icon="icon-basket" headingLevel={2} title={msg.title} text={msg.text} action={{ href: msg.cta.href, label: msg.cta.label }} />
+            <EmptyState large icon="icon-basket" headingLevel={2} title={msg.title} text={lines.length && issues.length ? issues.map((i) => (/[.!?]$/.test(i) ? i : `${i}.`)).join(" ") : msg.text} action={{ href: msg.cta.href, label: msg.cta.label }} />
           </div>
         </section>
       </>

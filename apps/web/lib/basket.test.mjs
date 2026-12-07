@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { basketIssues, lineKey, maxDelegates, mergeAccount, MAX_DELEGATES } from "@/lib/basket";
-import { dateUpdate, quoteLineOf, serverDateOf } from "@/lib/quoteLines";
+import { dateUpdate, quoteLineOf, serverDateOf, serverIssues } from "@/lib/quoteLines";
 
 const DATE = "9c157af2-bb83-4f67-859d-0cfa7e4e0a4c";
 const line = (over = {}) => ({ id: 1716, title: "Fire Marshal", sessionId: DATE, mode: "classroom", date: "2027-01-16", endDate: "2027-01-17", time: "09:30 to 16:30", venue: "Leeds Centre, 1 Park Row", city: "Leeds", postcode: "LS1 5HN", quantity: 1, selected: true, ...over });
@@ -88,5 +88,18 @@ describe("dateUpdate: a date as the provider has it now (QA M4-16 #4)", () => {
   it("an earlier change keeps what it was first added for", () => {
     const p = dateUpdate(line({ date: "2027-04-01", changed: { was: "first" } }), quoted());
     assert.equal(p.changed, undefined); // the line keeps its own `changed` (first) as it is
+  });
+});
+
+describe("serverIssues: why a ticked line can't be paid for, the course first (QA 32-1, 32-2)", () => {
+  const words = { tooMany: "Book up to 50 courses at a time. Untick some to book this one: {title}", notPriced: "Choose the date again: {title}" };
+  const priced = (problem) => ({ asks: () => true, lineOf: () => ({ problem }) });
+  it("the last place held by someone paying: the course, then the server's words as they are", () => {
+    const why = "No places left right now. Someone is paying for the last place; if they don’t finish, it frees up within 15 minutes.";
+    assert.deepEqual(serverIssues([line()], priced(why), words), [`Fire Marshal: ${why}`]);
+  });
+  it("a line the server can sell: nothing", () => assert.deepEqual(serverIssues([line()], priced(null), words), []));
+  it("a line the request left out (past the 50 one request prices): says so, naming the course", () => {
+    assert.deepEqual(serverIssues([line()], { asks: () => false, lineOf: () => null }, words), ["Book up to 50 courses at a time. Untick some to book this one: Fire Marshal"]);
   });
 });

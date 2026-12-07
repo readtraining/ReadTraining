@@ -224,7 +224,8 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       // 2. the quote again, under the locks (places are read after them, lib/bookings.mts placesBookedOn)
       const q = priceQuote(lines, await loadQuote(tx, lines, code, who.userId), code)
       const stuck = q.lines.find((l) => l.problem)
-      if (stuck) throw refused(`${stuck.problem!.replace(/\.$/, '')}: ${stuck.title ?? 'a course in your basket'}. Go back to your basket to change it.`)
+      // the course first, then the server's reason as it stands (a sentence or two: QA 32-2)
+      if (stuck) throw refused(`${stuck.title ?? 'A course in your basket'}: ${stuck.problem!.replace(/\.?$/, '.')} Go back to your basket to change it.`)
       if (q.totalPence !== input.seenTotalPence) {
         throw new TRPCError({ code: 'CONFLICT', message: `The price has changed since you opened the checkout: the total is now £${(q.totalPence / 100).toFixed(2)}. Check it, then press Pay again.` })
       }

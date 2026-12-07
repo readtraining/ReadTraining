@@ -4,8 +4,8 @@ import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { basketIssues, bookingOf, bookingSteps, choosePackage, isSelected, lineFor, lineKey, lineName, maxDelegates, mergeLines, needsFirstAid } from "@/lib/basket";
-import { quoteLineOf, summaryOf } from "@/lib/quoteLines";
+import { basketIssues, bookingOf, bookingSteps, choosePackage, isSelected, lineFor, lineKey, maxDelegates, mergeLines, needsFirstAid } from "@/lib/basket";
+import { serverIssues, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { bookableModes, defaultMode, formatShortDate } from "@/lib/courses";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
@@ -112,14 +112,7 @@ export default function BasketPage({ recommended }) {
   const waitingForTotal = state.loading || state.error || state.updating;
   // what stops payment: the basket's own (a date or package to choose, first aid to answer), then any reason the server gives
   // for a ticked line it can't sell (full, cancelled…), once per line
-  const serverIssues = chosen.flatMap((item) => {
-    if (basketIssues([item]).length) return [];
-    // not in the request: a date the server doesn't know the shape of (an old saved line), or past the 50 lines one request prices
-    if (!priced.asks(item)) return [(quoteLineOf(item, 1) ? copy.quote.tooMany : copy.quote.notPriced).replace("{title}", lineName(item, chosen))];
-    const problem = priced.lineOf(item)?.problem;
-    return problem ? [`${problem.replace(/\.$/, "")}: ${lineName(item, chosen)}`] : [];
-  });
-  const issues = chosen.length ? [...basketIssues(chosen), ...serverIssues] : [copy.select.none];
+  const issues = chosen.length ? [...basketIssues(chosen), ...serverIssues(chosen, priced, copy.quote)] : [copy.select.none];
   const allOn = chosen.length === cartCourses.length;
   const selectAll = (on) => setCartCourses((list) => list.map((i) => ({ ...i, selected: on })));
   useEffect(() => {
