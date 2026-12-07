@@ -88,6 +88,9 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: (process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '').trim(),
     // made-up demo records: off on the live site (a production build on Vercel), on everywhere else (lib/demo.js)
     NEXT_PUBLIC_SHOW_DEMO: process.env.SHOW_DEMO ?? (process.env.VERCEL_ENV === 'production' ? 'off' : 'on'),
+    // the online checkout (M4-27): on for development and Preview (Stripe's test keys), off on the live site ("coming soon") until
+    // launch (M4-48); ONLINE_BOOKING=on/off in the environment overrides it. The API follows the same rule (lib/onlineBooking.mts)
+    NEXT_PUBLIC_ONLINE_BOOKING: process.env.ONLINE_BOOKING ?? (process.env.VERCEL_ENV === 'production' ? 'off' : 'on'),
   },
   images: { unoptimized: true },
   // the shared permission table is TypeScript source (packages/permissions); the browser uses it only to hide buttons

@@ -1,5 +1,6 @@
 import { TRPCError } from '@trpc/server'
 
+import { onlineBooking } from '../../lib/onlineBooking.mjs'
 import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.mjs'
 import { checkoutProcedure, createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
@@ -35,6 +36,8 @@ export const checkoutRouter = createTRPCRouter({
   // client secret, for the browser to confirm). Anyone may book, signed in or not (plan B2); a signed-in learner with a live session
   // books as themselves (their Skill Saver level, wallet and account email). The bot check and its own limit (checkoutProcedure).
   start: checkoutProcedure.input(startInput).mutation(async ({ ctx, input }) => {
+    // the live site takes no online booking until launch (M4-27, lib/onlineBooking.mts), even from a direct call
+    if (!onlineBooking()) throw new TRPCError({ code: 'FORBIDDEN', message: 'Online booking is coming soon. To book a place now, call us or email us and we’ll arrange it for you.' })
     const learner = ctx.user && (await ctx.loadIdentity()).live ? ctx.user : null
     return startCheckout(ctx.db, input, { userId: learner?.id ?? null, email: learner?.email ?? null, ip: ctx.ip })
   }),

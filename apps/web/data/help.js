@@ -43,7 +43,10 @@ export const helpTopics = [
         blocks: [
           fromAbout("Is ReadTraining a training provider?"),
           fromAbout("Who delivers the courses?"),
-          `[Search for a course](${CATALOGUE_HREF}) and choose a date, then call us on ${tel} and we will book it with you. Online booking is coming soon.`,
+          // online booking where its switch is on (lib/forms.js checkout, M4-27); elsewhere a phone booking and "coming soon"
+          formReady("checkout")
+            ? `[Search for a course](${CATALOGUE_HREF}), choose a date and book it online, paying securely by card. Or call us on ${tel} and we will book it with you.`
+            : `[Search for a course](${CATALOGUE_HREF}) and choose a date, then call us on ${tel} and we will book it with you. Online booking is coming soon.`,
         ],
       },
       {
