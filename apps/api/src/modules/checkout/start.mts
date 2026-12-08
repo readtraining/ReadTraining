@@ -27,7 +27,8 @@ import { couponCode, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, typ
 //   2. works the quote out again from the database (lib quote.mts), now that nothing it reads can change: a date that can't be sold,
 //      too few places (other people's held places count, lib/bookings.mts) or a coupon whose last use is being paid for stops it,
 //      and a total different from the one shown says "The price has changed";
-//   3. checks the learners (one per place, each with their own name, email and phone; no email twice on one date) and the company;
+//   3. checks the learners (one per place, each with their own name, email and phone; no email twice on one date, in this booking
+//      or any other paid or still being paid) and the company;
 //   4. saves one payment and one order per line, pending, each with its price, both discounts (all of it Read Training's, plan D4),
 //      its share of the wallet, the VAT, the frozen fee and commission rates (M6), the package, the buyer, billing address, company,
 //      learners and the seller as it stood (name, VAT number, town, its terms: the receipt, R1); the places are held 15 minutes
@@ -244,6 +245,27 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       if (stuck) throw refused(`${stuck.title ?? 'A course in your basket'}: ${stuck.problem!.replace(/\.?$/, '.')} Go back to your basket to change it.`)
       if (q.totalPence !== input.seenTotalPence) {
         throw new TRPCError({ code: 'CONFLICT', message: `The price has changed since you opened the checkout: the total is now £${(q.totalPence / 100).toFixed(2)}. Check it, then press Pay again.` })
+      }
+      // one person once per date across bookings too (QA FT-2: the same basket paid again from a second tab, or a learner booked again
+      // by someone else): a learner already on the date, paid (online or by our team) or with a place still being paid for, is
+      // refused. Read under the dates' locks, so two Pays at the same moment can't both pass.
+      const onDates = input.learners.flatMap((x) => {
+        const l = lines[x.line]
+        return l?.cohortId ? [{ cohort: l.cohortId, email: x.email, name: `${x.firstName} ${x.lastName}`.trim() }] : []
+      })
+      if (onDates.length) {
+        const [taken] = await tx.execute<{ email: string; ref: string | null; held: boolean }>(sql`
+          select d.email, coalesce(p.ref, o.ref) ref, (o.status = 'pending') held
+          from public.order_delegates d join public.orders o on o.id = d.order_id left join public.payments p on p.id = o.payment_id
+          where (o.cohort_id, d.email) in (${sql.join(onDates.map((x) => sql`(${x.cohort}::uuid, ${x.email})`), sql`, `)})
+            and (o.status in ('paid', 'part_refunded') or (o.status = 'pending' and p.hold_expires_at > now()))
+          limit 1`)
+        if (taken) {
+          const who = onDates.find((x) => x.email === taken.email)?.name || taken.email
+          throw refused(taken.held
+            ? `${who} already has a place on this date that is being paid for (booking ${taken.ref}). If that was you in another tab or window, check your email for its confirmation; otherwise try again in 15 minutes.`
+            : `${who} is already booked on this date (booking ${taken.ref}). Each person can be booked once on a date: choose another learner or date.`)
+        }
       }
 
       // 3. the wallet (only what the learner's own wallet holds, W1–W6; never the browser's figure), then what the card pays
