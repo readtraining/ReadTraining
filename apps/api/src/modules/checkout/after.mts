@@ -55,6 +55,20 @@ export async function afterPayment(db: typeof Db, paymentId: string): Promise<vo
   }
 }
 
+/**
+ * The daily job's catch-up (code review, 8 Dec): bookings that changed in the last `days` days (paid, refunded, or ended) go
+ * through afterPayment again, so an email the email service refused at the time (or a step cut short) is sent now. Each email and
+ * notice goes once (`once` in emails.mts, the notices' own check), so what was sent is never sent again. Called by the daily job on
+ * the live site only (tidy.mts tidyHoldsCron), never by the dev command. Returns how many bookings were looked at.
+ */
+export async function catchUpAfterPayment(db: typeof Db, days = 2, limit = 300): Promise<number> {
+  const rows = await db.execute<{ id: string }>(sql`
+    select id from public.payments where updated_at > now() - make_interval(days => ${days})
+      and status::text in ('paid', 'refunded', 'failed', 'cancelled') order by updated_at limit ${limit}`)
+  for (const r of rows) await afterPayment(db, r.id)
+  return rows.length
+}
+
 // The bell for a paid online booking (M4-45, lib/notifications.mts), each order once however often this runs (a lock on the payment,
 // then a notice already there for the order is left as it is): the buyer's account, "Booking confirmed: …" (a guest's, made for the
 // booking, too), and the provider's team members who see orders, "…: new booking … booked online". The same words and pages as a

@@ -7,7 +7,7 @@ import { sql } from '@readtraining/db'
 
 import { db } from '../../lib/db.mjs'
 import { stripe } from '../../lib/stripe.mjs'
-import { afterPayment } from './after.mjs'
+import { afterPayment, catchUpAfterPayment } from './after.mjs'
 import { endBooking } from './holds.mjs'
 import { paymentSucceeded } from './paid.mjs'
 
@@ -114,8 +114,10 @@ export async function tidyHoldsCron(req: Request, res: Response) {
   if (!cronAllowed(req.headers.authorization, secret)) return void res.status(401).json({ error: 'Not allowed.' })
   try {
     const done = await tidyHolds()
-    console.log(`tidy-holds: ${done.ended} ended, ${done.settled} paid at Stripe and settled, ${done.left} still being paid, ${done.skipped} skipped${done.more ? ', more for the next run' : ''}`)
-    res.json(done)
+    // then any booking email or notice that couldn't be sent when its payment changed (the email service down at that moment)
+    const checked = await catchUpAfterPayment(db)
+    console.log(`tidy-holds: ${done.ended} ended, ${done.settled} paid at Stripe and settled, ${done.left} still being paid, ${done.skipped} skipped${done.more ? ', more for the next run' : ''}; ${checked} recent bookings' emails checked`)
+    res.json({ ...done, checked })
   } catch (e) {
     console.error(`tidy-holds: ${(e as Error)?.message ?? 'error'}`)
     res.status(500).json({ error: 'Could not tidy up.' })
