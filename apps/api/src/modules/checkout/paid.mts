@@ -107,7 +107,20 @@ export async function paymentSucceeded(tx: Tx, event: Stripe.Event): Promise<voi
   }
 
   // late (M15): its dates, locked in one order (as the checkout locks them), and their places counted again
-  const orders = await tx.execute<{ id: string; cohort_id: string | null; quantity: number }>(sql`select id, cohort_id, quantity from public.orders where payment_id = ${p.id}::uuid`)
+  const orders = await tx.execute<{ id: string; cohort_id: string | null; course_id: number; starts_on: string | null; quantity: number }>(sql`
+    select id, cohort_id, course_id, starts_on, quantity from public.orders where payment_id = ${p.id}::uuid`)
+  // a dated order whose date let go of it after its hold ended (the date deleted or moved, lib/bookings.mts unlinkDeadOrders) has
+  // nothing left to book; a self-paced one (no date at all) needs its course still on sale that way (code review, 8 Dec)
+  if (orders.some((o) => !o.cohort_id && o.starts_on)) return refundBooking(tx, p, intent, 'places_gone')
+  const selfPaced = [...new Set(orders.flatMap((o) => (!o.cohort_id ? [o.course_id] : [])))].sort((a, b) => a - b)
+  if (selfPaced.length) {
+    const ids = sql.join(selfPaced.map((id) => sql`${id}`), sql`, `)
+    await tx.execute(sql`select 1 from public.courses where id in (${ids}) order by id for share`)
+    const [open] = await tx.execute<{ n: number }>(sql`
+      select count(*)::int n from public.courses c join public.organisations g on g.id = c.organisation_id
+      where c.id in (${ids}) and c.status = 'live' and g.status = 'active' and 'self-paced' = any(c.methods) and not ('self-paced' = any(c.closed_methods))`)
+    if (open.n !== selfPaced.length) return refundBooking(tx, p, intent, 'places_gone')
+  }
   const dates = [...new Set(orders.flatMap((o) => (o.cohort_id ? [o.cohort_id] : [])))].sort()
   if (dates.length) {
     const ids = sql.join(dates.map((id) => sql`${id}::uuid`), sql`, `)

@@ -240,7 +240,7 @@ export const failedTemplate = (why: FailedWhy) => (why === 'declined' || why ===
 export const FAILED_REASONS: Record<FailedWhy, string> = {
   declined: 'The card was declined.',
   too_many_declines: 'Too many cards were declined for it, so we cancelled it.',
-  places_gone: 'By the time your payment reached us, the places had been taken or the date was no longer available.',
+  places_gone: 'By the time your payment reached us, the places had been taken, or the date or course was no longer available.',
   cancelled: 'The booking had already been cancelled when your payment reached us.',
   wallet_returned: 'The booking had already ended when your payment reached us.',
   wrong_amount: 'The amount paid didn’t match the booking.',
