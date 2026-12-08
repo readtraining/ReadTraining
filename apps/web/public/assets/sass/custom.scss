@@ -2448,7 +2448,7 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-dd__per { font-size: 12px; color: var(--cd-muted); }
 /* M4-19: who provides the date, its places left, and a full date (listed, greyed, "Full" where Book now was) */
 .rt-dd__prov { color: var(--cd-muted); }
-.rt-dd__left { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--cd-muted); white-space: nowrap; }
+.rt-dd__left { margin-top: 2px; font-size: var(--rt-text-xs); font-weight: 600; color: var(--cd-muted); white-space: nowrap; }
 .rt-dd__left.-none, .rt-dd__vfrom.-full { color: var(--rt-alert-critical); }
 .rt-dd__full { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--rt-radius-sm); background: var(--rt-alert-critical-bg); color: var(--rt-alert-critical); font-size: 13px; font-weight: 700; }
 .rt-dd__slot.is-full :is(.rt-dd__tile, .rt-dd__slot-main strong, .rt-dd__price-line, .rt-dd__slot-price > strong) { opacity: .6; }
@@ -3966,7 +3966,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* white fields on the pale panel, as the delegates' panels have them, so each field stands out */
 .rt-ck__companyfields .rt-field input, .rt-ck__companyfields .rt-field-dd .rt-cat-dd__trigger { background: var(--rt-c-surface); }
 /* M4-22: signed out, a line offering to log in and fill the details; signed in, the account's email shown but not changed here */
-.rt-ck__signin { margin: -6px 0 16px; font-size: 14px; color: var(--color-light-1); }
+.rt-ck__signin { margin: -6px 0 16px; font-size: var(--rt-text-sm); color: var(--color-light-1); }
 .rt-ck__signin a { font-weight: 600; color: var(--color-purple-1); text-decoration: underline; }
 .rt-field input.rt-ck__locked { background: var(--color-light-3); color: var(--color-light-1); cursor: default; }
 .rt-ck__country strong { color: var(--color-dark-1); }
@@ -3988,7 +3988,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* the card: Stripe's Payment Element (components/checkout/CardPayment.jsx); room kept while it loads, so the terms and Pay don't jump */
 .rt-ck__card-element { margin-bottom: 18px; }
 .rt-ck__card-element.-loading { min-height: 76px; }
-.rt-ck__cardnote { display: grid; justify-items: start; gap: 10px; margin: 0 0 18px; padding: 14px 16px; border-radius: 10px; background: var(--color-light-4); font-size: 14px; color: var(--color-dark-1); }
+.rt-ck__cardnote { display: grid; justify-items: start; gap: 10px; margin: 0 0 18px; padding: 14px 16px; border-radius: 10px; background: var(--color-light-4); font-size: var(--rt-text-sm); color: var(--color-dark-1); }
 .rt-ck__cardnote p { margin: 0; }
 .rt-ck__cardnote.-failed { background: var(--rt-alert-critical-bg); }
 .rt-ck__payerr p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
@@ -4313,7 +4313,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-receipt__ref { margin: 4px 0 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 .rt-receipt__ref b { color: var(--rt-c-text); }
 .rt-receipt__from { display: grid; gap: 2px; max-width: 320px; font-size: var(--rt-text-sm); color: var(--rt-c-muted); text-align: right; }
-.rt-receipt__from b { font-size: 16px; color: var(--rt-c-text); }
+.rt-receipt__from b { font-size: var(--rt-text); color: var(--rt-c-text); }
 .rt-receipt__parties { display: grid; gap: 16px; }
 @media (min-width: 768px) { .rt-receipt__parties { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-receipt__parties p { margin: 0; font-size: var(--rt-text-sm); line-height: 22px; }
@@ -7482,16 +7482,16 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 
 /* "Added to your basket" (components/basket/AddedPanel.jsx): the confirmation frame, a green tick in the title, then what went in */
 .rt-added .rt-dd__title { display: flex; align-items: center; gap: 10px; }
-.rt-added__tick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rt-c-success-soft); color: var(--rt-c-success); font-size: 12px; }
+.rt-added__tick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rt-c-success-soft); color: var(--rt-c-success); font-size: var(--rt-text-xs); }
 .rt-added__item { display: flex; align-items: flex-start; gap: 14px; }
 .rt-added__img { flex: none; width: 96px; height: 64px; border-radius: var(--rt-radius-sm); object-fit: cover; background: var(--cd-surface-alt, var(--rt-c-brand-soft)); }
 .rt-added__text { min-width: 0; }
-.rt-added__title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 700; color: var(--cd-text); overflow-wrap: anywhere; }
-.rt-added__facts { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
-.rt-added__count { margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
+.rt-added__title { margin: 0; font-size: var(--rt-text); line-height: 22px; font-weight: 700; color: var(--cd-text); overflow-wrap: anywhere; }
+.rt-added__facts { margin: 4px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--cd-muted); }
+.rt-added__count { margin: 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--cd-muted); }
 /* the date had no room for every place asked for: an amber "!" instead of the tick, and the reason under the booking */
-.rt-added__tick.-capped { background: var(--rt-alert-warning-bg); color: var(--rt-alert-warning); font-size: 16px; font-weight: 700; }
-.rt-added__capped { margin: 6px 0 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--cd-text); }
+.rt-added__tick.-capped { background: var(--rt-alert-warning-bg); color: var(--rt-alert-warning); font-size: var(--rt-text); font-weight: 700; }
+.rt-added__capped { margin: 6px 0 0; font-size: var(--rt-text-sm); line-height: 20px; font-weight: 600; color: var(--cd-text); }
 @media (max-width: 575px) { .rt-added .rt-pws-set__actions > * { flex: 1 1 100%; } }
 
 /* ---------- provider workspace: price package editor (PackageEditor) and the packages list ---------- */
@@ -8364,15 +8364,15 @@ html { scrollbar-gutter: stable; }
 .rt-ck__way.is-on { border-color: var(--color-purple-1); box-shadow: inset 0 0 0 1px var(--color-purple-1); }
 .rt-ck__way input { margin-top: 3px; accent-color: var(--color-purple-1); }
 .rt-ck__way span { display: grid; gap: 2px; }
-.rt-ck__way b { font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
+.rt-ck__way b { font-size: var(--rt-text-sm); line-height: 20px; color: var(--color-dark-1); }
 .rt-ck__way small { font-size: 13px; line-height: 18px; color: var(--color-light-1); }
 /* the checkout's "Use my wallet balance" (M4-44): above the way of paying, with what it pays under it */
 .rt-ck__wallet { margin: 0 0 16px; }
-.rt-ck__walletnote { margin: 4px 0 0 30px; font-size: 14px; line-height: 20px; color: var(--cd-text); }
-.rt-bk__paylater { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
+.rt-ck__walletnote { margin: 4px 0 0 30px; font-size: var(--rt-text-sm); line-height: 20px; color: var(--cd-text); }
+.rt-bk__paylater { margin: 12px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--color-dark-1); }
 /* what a package also includes and how it is arranged (M4-51) */
-.rt-bk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); overflow-wrap: anywhere; }
-.rt-pk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); overflow-wrap: anywhere; }
+.rt-bk__inc { margin: 8px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--color-dark-1); overflow-wrap: anywhere; }
+.rt-pk__inc { margin: 8px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--cd-text); overflow-wrap: anywhere; }
 .rt-pk__features { display: grid; gap: 8px; margin: 8px 0 4px; padding: 10px 0 0; border-top: 1px solid var(--cd-border); list-style: none; }
 .rt-pk__features li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-text); list-style: none; }
 /* a provider's own words (a long web address, a word with no spaces) break inside the card instead of running out of it */
