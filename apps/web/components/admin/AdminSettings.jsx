@@ -15,7 +15,7 @@ import { RateForm, formatRate } from "./commissionParts";
 const copy = A.settings;
 const F = A.fees;
 // what each fee field accepts: [min, max, whole numbers only]
-const LIMITS = { card: [0, 10, false], bnpl: [0, 15, false], payoutDay: [1, 28, true] };
+const LIMITS = { card: [0, 10, false], bnpl: [0, 15, false], payoutDay: [1, 28, true], bnplMin: [1, 8000, true] };
 
 // Financial settings: the platform's default commission (API admin.commission), the payment fees and payout day (API
 // admin.fees) and Skill Saver (API admin.skillSaver), all real and changed with the "fees and commission" switch. New orders take
@@ -44,7 +44,7 @@ function FeesCard({ onSaved }) {
   const [errors, setErrors] = useState({});
   const ref = useRef(null);
   useEffect(() => {
-    if (current.data && !v) setV({ card: String(current.data.cardPercent), bnpl: String(current.data.bnplPercent), payoutDay: String(current.data.payoutDay) });
+    if (current.data && !v) setV({ card: String(current.data.cardPercent), bnpl: String(current.data.bnplPercent), payoutDay: String(current.data.payoutDay), bnplMin: String(current.data.bnplMinPounds), bnplOn: current.data.bnplOn });
   }, [current.data, v]);
   if (!v) return null;
   const err = (k) => errors[k] && <p className="rt-q__err" id={`rt-adm-${k}-e`}><span className="rt-sr">Error: </span>{errors[k]}</p>;
@@ -59,14 +59,14 @@ function FeesCard({ onSaved }) {
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     try {
-      await save.mutateAsync({ cardBps: Math.round(Number(v.card) * 100), bnplBps: Math.round(Number(v.bnpl) * 100), payoutDay: Number(v.payoutDay) });
+      await save.mutateAsync({ cardBps: Math.round(Number(v.card) * 100), bnplBps: Math.round(Number(v.bnpl) * 100), payoutDay: Number(v.payoutDay), bnplOn: v.bnplOn, bnplMinPence: Number(v.bnplMin) * 100 });
       markSaved();
       await utils.admin.fees.invalidate();
       utils.admin.activity.list.invalidate();
       onSaved(F.saved);
     } catch (err) {
-      const { fields: { cardBps: card, bnplBps: bnpl, ...fields }, general } = errorsFrom(err);
-      setErrors({ ...fields, ...(card && { card }), ...(bnpl && { bnpl }), form: general });
+      const { fields: { cardBps: card, bnplBps: bnpl, bnplMinPence: bnplMin, ...fields }, general } = errorsFrom(err);
+      setErrors({ ...fields, ...(card && { card }), ...(bnpl && { bnpl }), ...(bnplMin && { bnplMin }), form: general });
     }
   };
   return (
@@ -85,6 +85,11 @@ function FeesCard({ onSaved }) {
           </div>
         ))}
       </div>
+      {/* Klarna ("Pay in 3") at checkout, from the amount above (M4-52); Stripe's own limit is £8,000 */}
+      <label className="rt-bk__check" htmlFor="rt-adm-bnplOn">
+        <input id="rt-adm-bnplOn" type="checkbox" checked={v.bnplOn} disabled={!canEdit} onChange={(e) => setV((x) => ({ ...x, bnplOn: e.target.checked }))} />
+        <span>{F.bnplOn}</span>
+      </label>
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
       {canEdit && <button type="submit" className="button -md -purple-1 text-white" disabled={save.isPending}>{A.content.save}</button>}
     </form>

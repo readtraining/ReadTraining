@@ -325,17 +325,17 @@ export const ledgerRouter = createTRPCRouter({
 export const feesRouter = createTRPCRouter({
   get: adminProcedure('admin.commission.view').query(async ({ ctx }) => {
     const f = await fees(ctx.db)
-    return { cardPercent: f.cardBps / 100, bnplPercent: f.bnplBps / 100, payoutDay: f.payoutDay, changedAt: f.changedAt }
+    return { cardPercent: f.cardBps / 100, bnplPercent: f.bnplBps / 100, payoutDay: f.payoutDay, bnplOn: f.bnplOn, bnplMinPounds: f.bnplMinPence / 100, changedAt: f.changedAt }
   }),
   // The payment fees taken from new orders, and the payout day; existing orders keep the fee they were booked with.
   set: adminProcedure('admin.finance.settings')
-    .input(z.object({ cardBps: z.number().int().min(0, 'Enter 0% to 10%.').max(1000, 'Enter 0% to 10%.'), bnplBps: z.number().int().min(0, 'Enter 0% to 15%.').max(1500, 'Enter 0% to 15%.'), payoutDay: z.number().int().min(1, 'Enter a day from 1 to 28.').max(28, 'Enter a day from 1 to 28.') }))
+    .input(z.object({ cardBps: z.number().int().min(0, 'Enter 0% to 10%.').max(1000, 'Enter 0% to 10%.'), bnplBps: z.number().int().min(0, 'Enter 0% to 15%.').max(1500, 'Enter 0% to 15%.'), payoutDay: z.number().int().min(1, 'Enter a day from 1 to 28.').max(28, 'Enter a day from 1 to 28.'), bnplOn: z.boolean(), bnplMinPence: z.number().int().min(100, 'Enter £1 to £8,000.').max(800000, 'Enter £1 to £8,000.') }))
     .mutation(async ({ ctx, input }) => {
       const before = await fees(ctx.db)
-      const value = { cardBps: input.cardBps, bnplBps: input.bnplBps, payoutDay: input.payoutDay }
+      const value = { cardBps: input.cardBps, bnplBps: input.bnplBps, payoutDay: input.payoutDay, bnplOn: input.bnplOn, bnplMinPence: input.bnplMinPence }
       await ctx.db.transaction(async (tx) => {
         await tx.insert(platformSettings).values({ key: FEES_KEY, value, updatedBy: ctx.user.id }).onConflictDoUpdate({ target: platformSettings.key, set: { value, updatedBy: ctx.user.id, updatedAt: new Date() } })
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.fees_changed', targetType: 'setting', targetId: FEES_KEY, metadata: { from: { card: before.cardBps / 100, bnpl: before.bnplBps / 100, payoutDay: before.payoutDay }, to: { card: input.cardBps / 100, bnpl: input.bnplBps / 100, payoutDay: input.payoutDay } }, ip: ctx.ip })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.fees_changed', targetType: 'setting', targetId: FEES_KEY, metadata: { from: { card: before.cardBps / 100, bnpl: before.bnplBps / 100, payoutDay: before.payoutDay, klarna: before.bnplOn, klarnaFrom: before.bnplMinPence / 100 }, to: { card: input.cardBps / 100, bnpl: input.bnplBps / 100, payoutDay: input.payoutDay, klarna: input.bnplOn, klarnaFrom: input.bnplMinPence / 100 } }, ip: ctx.ip })
       })
       return { ok: true, defaults: DEFAULT_FEES }
     }),

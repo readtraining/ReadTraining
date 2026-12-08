@@ -878,6 +878,8 @@ export const admin = {
     card: { label: "Card fee (%)", hint: "Also used for payment links." },
     bnpl: { label: "Klarna fee (%)", hint: "Buy now, pay later." },
     payoutDay: { label: "Payout day of the month", hint: "1 to 28 (or the next working day)." },
+    bnplMin: { label: "Klarna from (£)", hint: "The lowest booking total checkout offers Klarna on. Up to £8,000, Klarna’s own limit." },
+    bnplOn: "Offer Klarna (pay in 3) at checkout",
     saved: "Fees saved",
   },
 

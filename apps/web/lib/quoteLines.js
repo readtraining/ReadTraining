@@ -49,6 +49,8 @@ export function summaryOf(quote) {
     total: pounds(quote.totalPence),
     vatPaid: pounds(quote.vatPaidPence),
     signIn: quote.saverSignIn,
+    // Klarna's range in pounds when it is offered (M4-52): the basket's pay-later note and the checkout's payment form
+    payLater: quote.payLater ? { min: pounds(quote.payLater.minPence), max: pounds(quote.payLater.maxPence) } : null,
     ready: quote.ready,
   };
 }

@@ -41,8 +41,9 @@ const STAFF_DATE_PROBLEM: Record<DateProblem, (method: string) => string> = {
 }
 
 // ---- fees: the payment fee each method pays (platform setting `fees`; 3% card and 6% Klarna until changed) -----------
+// and whether checkout offers Klarna ("Pay in 3", M4-52, plan B12), from what amount (`bnplMinPence`, £70 until changed)
 export const FEES_KEY = 'fees'
-export const DEFAULT_FEES = { cardBps: 300, bnplBps: 600, payoutDay: 28 }
+export const DEFAULT_FEES = { cardBps: 300, bnplBps: 600, payoutDay: 28, bnplOn: true, bnplMinPence: 7000 }
 export async function fees(db: Writer) {
   const [row] = await db.execute<{ value: typeof DEFAULT_FEES; updated_at: string }>(sql`select value, updated_at from ${platformSettings} where key = ${FEES_KEY}`)
   return { ...DEFAULT_FEES, ...(row?.value ?? {}), changedAt: row ? new Date(row.updated_at).toISOString() : null }

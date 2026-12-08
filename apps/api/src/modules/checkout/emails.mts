@@ -57,6 +57,7 @@ export type PaidBooking = {
   buyer: { name: string; email: string; company: string | null; address: string }
   amountPence: number // what the card paid
   walletPence: number
+  klarna?: boolean // paid with Klarna (M4-52): its orders are 'bnpl'
   lines: Line[]
 }
 
@@ -156,7 +157,7 @@ export function receiptPayment(b: PaidBooking): string {
     ...(other ? [`${code ? `Discount code ${code}` : 'Discount'}: −${money(other)}`] : []),
     `Total: ${money(gross - saver - other)}`,
     ...(b.walletPence ? [`Paid from your wallet credit: ${money(b.walletPence)}`] : []),
-    ...(b.amountPence ? [`Paid by card: ${money(b.amountPence)}`] : []),
+    ...(b.amountPence ? [`${b.klarna ? 'Paid with Klarna' : 'Paid by card'}: ${money(b.amountPence)}`] : []),
     ...(vat ? [`Includes ${money(vat)} VAT`] : []),
     `Billed to ${[b.buyer.name, b.buyer.company, b.buyer.address].filter(Boolean).join(', ')}`,
   ].join('\n')
@@ -251,7 +252,7 @@ export const refundSentence = (cardPence: number, walletPence: number) =>
 // ---- loading a booking -----------------------------------------------------------------------------------------------------------
 type PaymentRow = { id: string; ref: string; status: string; buyer_email: string | null; amount_pence: number; wallet_pence: number; idempotency_key: string | null; paid_on: string | null }
 type OrderRow = {
-  id: string; ref: string; provider_id: string; course_title: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; coupon_code: string | null
+  id: string; ref: string; provider_id: string; course_title: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; method: string; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; coupon_code: string | null
   seller_name: string; seller_city: string | null; seller_vat_number: string | null; buyer_name: string; buyer_email: string; buyer_company: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null
   delivery: string; sessions: Session[] | null; starts_on: string | null; join_url: string | null; details: string | null; venue_name: string | null; street: string | null; venue_city: string | null; postcode: string | null
 }
@@ -262,7 +263,7 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
     from public.payments where id = ${paymentId}::uuid`)
   if (!p) return null
   const rows = await db.execute<OrderRow>(sql`
-    select o.id, o.ref, o.provider_id, o.course_title, o.package_name, o.package_includes, o.quantity, o.gross_pence, o.discount_pence, o.saver_pence, o.coupon_code,
+    select o.id, o.ref, o.provider_id, o.course_title, o.package_name, o.package_includes, o.method::text method, o.quantity, o.gross_pence, o.discount_pence, o.saver_pence, o.coupon_code,
            coalesce(o.seller_name, org.name) seller_name, o.seller_city, o.seller_vat_number, o.buyer_name, o.buyer_email, o.buyer_company,
            o.billing_line1, o.billing_city, o.billing_postcode,
            case when o.cohort_id is null then 'self-paced' else k.method end delivery, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
@@ -291,6 +292,7 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
     },
     amountPence: p.amount_pence,
     walletPence: p.wallet_pence,
+    klarna: rows.some((r) => r.method === 'bnpl'),
     lines: rows.map((r) => ({
       orderId: r.id,
       orderRef: r.ref,

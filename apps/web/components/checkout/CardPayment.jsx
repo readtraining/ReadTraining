@@ -11,8 +11,9 @@ import { checkout as copy } from "@/data/checkout";
 // pressed (M4-26: our server creates it, then Stripe confirms it here).
 // - The billing address is the checkout's own (Stripe doesn't ask for a country): M4-26 MUST pass it (with country GB) in
 //   confirmPayment's payment_method_data.billing_details, or Stripe refuses the payment.
-// - Methods: card only for now, which brings Apple Pay and Google Pay where the device offers them (plan B12); Stripe's Link is
-//   off (B12); Klarna comes with M4-52 (it is not offered until then, whatever the Stripe dashboard has on).
+// - Methods: card, which brings Apple Pay and Google Pay where the device offers them (plan B12), and Klarna's "Pay in 3" where it
+//   is offered for this amount (`klarna`, from the server's quote: payLater.mts; M4-52); Stripe's Link is off (B12). The one chosen
+//   is told to the checkout (`onMethod`), which sends it to Pay: Stripe's payment then allows only that one, with its fee.
 // - Its look follows the checkout's own fields (.rt-field: 52px, the pale fill, 10px corners, DM Sans), read from our design tokens
 //   at runtime (Stripe's frame can't read our CSS); DM Sans is served from /fonts for Stripe's frame (next.config.ts lets it).
 // - States: Stripe's own placeholder while it loads; "couldn't load" with Try again (offline, blocked); a copy without Stripe's
@@ -69,7 +70,7 @@ const appearanceOf = () => {
 const fontsOf = () => (typeof window === "undefined" || window.location.protocol !== "https:" ? [] : [{ family: "DM Sans", src: `url(${window.location.origin}/fonts/dm-sans-latin-wght-normal.woff2)`, weight: "100 1000" }]);
 
 // inside <Elements>: what the checkout's Pay asks for
-const Fields = forwardRef(function Fields({ onLoadError, onReady }, ref) {
+const Fields = forwardRef(function Fields({ onLoadError, onReady, onMethod }, ref) {
   const elements = useElements();
   const stripe = useStripe();
   useImperativeHandle(ref, () => ({
@@ -96,11 +97,12 @@ const Fields = forwardRef(function Fields({ onLoadError, onReady }, ref) {
       options={{ layout: "tabs", wallets: { applePay: "auto", googlePay: "auto", link: "never" }, fields: { billingDetails: { address: { country: "never" } } } }}
       onLoadError={onLoadError}
       onReady={onReady}
+      onChange={(e) => onMethod?.(e.value?.type === "klarna" ? "klarna" : "card")}
     />
   );
 });
 
-const CardPayment = forwardRef(function CardPayment({ amountPence }, ref) {
+const CardPayment = forwardRef(function CardPayment({ amountPence, klarna = false, onMethod }, ref) {
   const [stripe, setStripe] = useState(() => loadOnce());
   const [attempt, setAttempt] = useState(0); // Try again starts a fresh Elements (its Stripe can't be swapped once set)
   const [failed, setFailed] = useState(false);
@@ -124,11 +126,11 @@ const CardPayment = forwardRef(function CardPayment({ amountPence }, ref) {
   return (
     <div className={`rt-ck__card-element${shown ? "" : " -loading"}`}>
       <Elements
-        key={attempt}
+        key={`${attempt}${klarna ? ":klarna" : ""}`}
         stripe={stripe}
-        options={{ mode: "payment", amount: Math.round(amountPence), currency: "gbp", allowedPaymentMethodTypes: ["card"], locale: "en-GB", ...look }}
+        options={{ mode: "payment", amount: Math.round(amountPence), currency: "gbp", allowedPaymentMethodTypes: klarna ? ["card", "klarna"] : ["card"], locale: "en-GB", ...look }}
       >
-        <Fields ref={ref} onLoadError={() => setFailed(true)} onReady={() => setShown(true)} />
+        <Fields ref={ref} onLoadError={() => setFailed(true)} onReady={() => setShown(true)} onMethod={onMethod} />
       </Elements>
     </div>
   );

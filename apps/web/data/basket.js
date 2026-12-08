@@ -77,6 +77,11 @@ export const basket = {
   },
   // Skill Saver (/skill-saver): the signed-in learner's level discount on Skill Saver courses; never with a promo code on the same
   // course (the server gives each line whichever takes more off)
+  // the pay-later note (M4-52, the brief's step 3): shown only while Klarna is offered (Admin › Financial settings)
+  payLater: {
+    can: "You can pay in 3 interest-free instalments with Klarna at checkout.",
+    from: "Pay in 3 with Klarna on bookings of {min} or more.",
+  },
   skillSaver: {
     line: "Skill Saver Level {level} · {percent}% off",
     // a signed-out visitor with a Skill Saver course ticked; `afterZero` when signing in alone gives nothing (Level 1 at 0%), so only

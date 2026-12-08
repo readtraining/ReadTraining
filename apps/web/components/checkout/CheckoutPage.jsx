@@ -149,6 +149,11 @@ function CheckoutForm() {
   // the card (Stripe's Payment Element: card, Apple Pay, Google Pay); nothing to pay (a 100% discount) is booked without it
   const method = payable === 0 ? "wallet" : "card";
   const cardRef = useRef(null);
+  // Klarna ("Pay in 3", M4-52) beside the card where the server offers it for this amount (the quote's payLater); the way chosen in
+  // Stripe's form goes to Pay (its own fee, and Stripe's payment for that way only)
+  const klarnaOffered = Boolean(sums?.payLater && payable >= sums.payLater.min && payable <= sums.payLater.max);
+  const [chosen, setChosen] = useState("card");
+  const payWith = klarnaOffered && chosen === "klarna" ? "klarna" : "card";
   // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
   // a ticked line the server didn't price (past the 50 one quote reads) stops Pay too, as it stops the basket's Proceed: never left
   // out of the total
@@ -215,12 +220,13 @@ function CheckoutForm() {
     });
     const coupon = couponInput(promo);
     const seenTotalPence = Math.round(total * 100);
-    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence }));
+    // (the way of paying is part of the attempt: changing it starts a fresh one, so the fee and Stripe's payment always match it)
+    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith }));
     const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim().replace(/\s+/g, " ").toUpperCase() };
     try {
       // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
       const company = values.company ? { name: values.companyName.trim(), role: values.companyRole.trim(), size: values.companySize } : null;
-      const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: false, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
+      const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: false, method: payWith, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
       if (!started.paid && started.clientSecret) {
         const confirmed = await cardRef.current?.confirm(started.clientSecret, {
           billing: { name: `${buyer.firstName} ${buyer.lastName}`, email: buyer.email, phone: buyer.phone, address: { line1: buyer.street, city: buyer.city, postal_code: buyer.postcode, country: "GB" } },
@@ -414,7 +420,7 @@ function CheckoutForm() {
                     </div>
                   )}
                   {/* Stripe's own secure card fields: what is typed there never reaches our site */}
-                  {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} />}
+                  {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} klarna={klarnaOffered} onMethod={setChosen} />}
                   <TermsSentence lines={lines} lineOf={priced.lineOf} />
                   <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying"}>
                     {status === "paying" || status === "done" ? copy.paying : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}

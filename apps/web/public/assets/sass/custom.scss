@@ -8334,6 +8334,8 @@ html { scrollbar-gutter: stable; }
 .rt-pk__per { margin: 0; font-size: 13px; line-height: 19px; color: var(--cd-muted); }
 .rt-pk__save { font-weight: 600; color: var(--rt-c-success); }
 .rt-pk__tag { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); }
+/* the basket's pay-later note (M4-52) */
+.rt-bk__paylater { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
 /* what a package also includes and how it is arranged (M4-51) */
 .rt-bk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); overflow-wrap: anywhere; }
 .rt-pk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); overflow-wrap: anywhere; }

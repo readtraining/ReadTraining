@@ -7,7 +7,9 @@ import type { db as Db } from '../../lib/db.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
 import { ukToday } from '../provider/courses.mjs'
+import { fees } from '../admin/money.mjs'
 import { includedCourses, includedIds, siaCourse, type IncludedCourse, type Tier } from '../provider/plans.mjs'
+import { payLaterOf, type PayLater } from './payLater.mjs'
 
 type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
 
@@ -86,6 +88,7 @@ export type QuoteData = {
   saverOn: boolean // the Skill Saver programme is on (Admin › Financial settings)
   saverStart: number // Level 1's discount: what signing in alone gives (0 means nothing until a learner has a higher level)
   saver: { level: number; percent: number } | null // the signed-in learner's level and its discount (null signed out, or the programme off)
+  payLater?: PayLater // Klarna as the settings have it (M4-52; payLater.mts)
 }
 
 // a line's course: its title, provider and the facts a coupon checks
@@ -133,8 +136,10 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
   const today = ukToday()
   const settings = await loadSkillSaver(db)
   const status = settings.on && learner ? await learnerSkillSaver(db, learner, settings, today) : null
+  const payLater = payLaterOf(await fees(db))
   return {
     today,
+    payLater,
     saverOn: settings.on,
     saverStart: settings.levels[0].percent,
     saver: status ? { level: status.level, percent: status.percent } : null,
@@ -192,7 +197,9 @@ export type QuoteSaver = { level: number; percent: number; discountPence: number
 // discountPence is the coupon's, saver Skill Saver's; totalPence takes off both. saverSignIn: a signed-out visitor has a line
 // in Skill Saver that can be bought, so the basket asks them to log in, worded by `percent` (what signing in alone gives: above 0
 // "Log in to get your Skill Saver discount"; 0, only learners with a level get one, "Have a Skill Saver level? Log in").
-export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; saver: QuoteSaver | null; totalPence: number; vatPence: number; vatPaidPence: number; coupon: QuoteCouponResult | null; saverSignIn: { percent: number } | null; ready: boolean }
+// `payLater`: Klarna's range when it is offered (M4-52: the basket's pay-later note and the checkout's payment form read it; whether
+// a booking can use it is what the learner pays falling in it, after any wallet credit)
+export type Quote = { lines: QuoteLine[]; subtotalPence: number; discountPence: number; saver: QuoteSaver | null; totalPence: number; vatPence: number; vatPaidPence: number; coupon: QuoteCouponResult | null; saverSignIn: { percent: number } | null; payLater: PayLater; ready: boolean }
 
 // the learner's words for a date that can't be sold (lib/bookings.mts dateProblem)
 const DATE_WORDS: Record<DateProblem, (method: string) => string> = {
@@ -378,5 +385,6 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     vatPaidPence,
     coupon,
     saverSignIn: data.saverOn && !saver && lines.some((l) => l.skillSaver && buyable(l)) ? { percent: data.saverStart } : null,
+    payLater: data.payLater ?? null,
     ready: lines.length > 0 && lines.every((l) => !l.problem) }
 }

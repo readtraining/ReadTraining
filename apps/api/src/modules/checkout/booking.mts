@@ -49,7 +49,8 @@ export type BookingLine = {
 // a link to set one
 // `unsure`: not completed because its hold ran out, not because a card was refused: in the rare case Stripe took the money and we
 // never heard (QA 31-1), the daily tidy-up still books or refunds it, so the page doesn't say nothing was charged
-export type Booking = { ref: string; state: BookingState; unsure: boolean; yours: boolean; setPassword: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
+// `klarna`: paid with Klarna (M4-52), so the page says so rather than "Paid by card"
+export type Booking = { ref: string; state: BookingState; unsure: boolean; yours: boolean; setPassword: boolean; klarna: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
 
 const NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: 'We can’t find this booking. Check the link in your email, or sign in to the account you booked with.' })
 
@@ -70,8 +71,8 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
            (idempotency_key is not null and encode(sha256(convert_to('view:' || idempotency_key, 'UTF8')), 'hex') = ${input.view ?? null}) viewable
     from public.payments where ref = ${input.ref}`)
   if (!p || !(p.mine || p.viewable)) throw NOT_FOUND()
-  const rows = await db.execute<{ id: string; title: string; provider: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; method: string | null; starts_on: string | null; ends_on: string | null; place: string | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; learners: string[] | null }>(sql`
-    select o.id, o.course_title title, o.seller_name provider, o.package_name, o.package_includes, case when o.cohort_id is null then 'self-paced' else k.method::text end method,
+  const rows = await db.execute<{ id: string; title: string; provider: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; pay_method: string; method: string | null; starts_on: string | null; ends_on: string | null; place: string | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; learners: string[] | null }>(sql`
+    select o.id, o.course_title title, o.seller_name provider, o.package_name, o.package_includes, o.method::text pay_method, case when o.cohort_id is null then 'self-paced' else k.method::text end method,
            coalesce(k.starts_on, o.starts_on)::text starts_on, k.ends_on::text ends_on, coalesce(v.city, v.name) place,
            o.quantity, o.gross_pence, o.discount_pence, o.saver_pence,
            (select array_agg(d.first_name || ' ' || d.last_name order by d.created_at, d.id) from public.order_delegates d where d.order_id = o.id) learners
@@ -86,6 +87,7 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
     state: stateOf(p.status, p.lapsed),
     unsure: p.status === 'pending' && p.lapsed,
     yours: p.mine,
+    klarna: rows.some((r) => r.pay_method === 'bnpl'),
     setPassword: !p.mine && p.status === 'paid' && (await offersPassword(db, p.id)),
     paidPence: p.amount_pence,
     walletPence: p.wallet_pence,

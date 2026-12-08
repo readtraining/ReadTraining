@@ -189,7 +189,7 @@ function OrderConfirmation() {
                 ))}
               </ul>
               <div className="rt-bk__total">
-                <span>{data.paidPence > 0 ? c.paid.card : c.paid.nothing}</span>
+                <span>{data.paidPence > 0 ? (data.klarna ? c.paid.klarna : c.paid.card) : c.paid.nothing}</span>
                 <strong>{formatPrice(total)}</strong>
               </div>
             </section>

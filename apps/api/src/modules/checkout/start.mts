@@ -15,6 +15,7 @@ import { feeFor, fees, newRef } from '../admin/money.mjs'
 import { existingAccount } from './account.mjs'
 import { afterPayment } from './after.mjs'
 import { endOwnLapsed, giveWalletBack } from './holds.mjs'
+import { klarnaFits, payLaterOf } from './payLater.mjs'
 import { couponCode, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
 
 // Starting a payment (M4-26, the brief's steps 4–6): the learner pressed Pay. The browser sends what it is booking (each line's date
@@ -58,6 +59,8 @@ export const startInput = quoteInput.omit({ own: true }).extend({
   replaces: z.string().uuid().nullish(), // the browser's earlier attempt, when the basket changed since
   seenTotalPence: z.number().int().min(0), // the total the checkout showed (before any wallet credit)
   useWallet: z.boolean().default(false),
+  // how the learner pays what is left (M4-52): card (with Apple Pay and Google Pay), or Klarna's "Pay in 3" where it is offered
+  method: z.enum(['card', 'klarna']).default('card'),
   buyer: z.object({
     firstName: text(80, 'your first name'),
     lastName: text(80, 'your last name'),
@@ -129,12 +132,13 @@ async function cancelStripe(intentId: string | null) {
 // our ids on it so the webhook finds the booking (M4-28). Its id and mode are kept on the payment.
 async function stripeFor(db: typeof Db, p: { id: string; ref: string; amount_pence: number; stripe_payment_intent_id: string | null }): Promise<string> {
   const s = requireStripe()
+  // the way of paying chosen at Pay, as its orders were saved (Klarna's are 'bnpl', with Klarna's fee): Stripe's payment allows only
+  // that one, so what is paid always matches the fee frozen on the orders (card brings Apple Pay and Google Pay with it)
+  const [m] = await db.execute<{ klarna: boolean }>(sql`select coalesce(bool_or(method = 'bnpl'), false) klarna from public.orders where payment_id = ${p.id}::uuid`)
   const intent = p.stripe_payment_intent_id
     ? await s.paymentIntents.retrieve(p.stripe_payment_intent_id)
     : await s.paymentIntents.create(
-        // the same ways to pay as the card form allows (components/checkout/CardPayment.jsx allowedPaymentMethodTypes): Stripe confirms
-        // a payment only when the two lists match (card for now, Apple Pay and Google Pay riding on it; Klarna joins both with M4-52)
-        { amount: p.amount_pence, currency: 'gbp', allowed_payment_method_types: ['card'], description: `ReadTraining booking ${p.ref}`, metadata: { payment_id: p.id, ref: p.ref } },
+        { amount: p.amount_pence, currency: 'gbp', allowed_payment_method_types: [m?.klarna ? 'klarna' : 'card'], description: `ReadTraining booking ${p.ref}`, metadata: { payment_id: p.id, ref: p.ref } },
         { idempotencyKey: `checkout-${p.id}` },
       )
   if (!p.stripe_payment_intent_id) {
@@ -247,6 +251,9 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       // 1p–29p: Stripe can't charge it, so it is booked free and Read Training covers the pennies (M16), as part of its discount
       const pennies = charge > 0 && charge < STRIPE_MINIMUM_PENCE ? charge : 0
       charge -= pennies
+      // Klarna only where it is offered for what is left to pay (payLater.mts: switched on, from its minimum to Klarna's own most)
+      const klarna = input.method === 'klarna' && charge > 0
+      if (klarna && !klarnaFits(payLaterOf(settings), charge)) throw refused('Klarna isn’t available for this booking. Choose card to pay.')
 
       // each line's money: discount = the coupon's and Skill Saver's (and any pennies covered), all Read Training's (D4)
       const paidOf = q.lines.map((l) => l.totalPence! - l.discountPence - l.saverPence)
@@ -276,7 +283,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         // each line by what was paid for it (QA 5 Dec): nothing (a £0 course, or a discount covering it all) is free, with no card fee;
         // only wallet credit is wallet; otherwise the card
         const owes = l.totalPence! - (l.discountPence + l.saverPence + penniesOff[i])
-        const method = lineMethod(owes, walletOff[i])
+        const method = lineMethod(owes, walletOff[i], klarna)
         const [order] = await tx
           .insert(orders)
           .values({
@@ -372,7 +379,8 @@ const TOO_MANY_DECLINES = 'Too many cards were declined for this booking, so it 
 
 // how a line was paid, from what it still cost after its discounts (`owes`) and the wallet credit put on it (QA 5 Dec): nothing →
 // free (no card fee), all of it from the wallet → wallet, otherwise the card
-export const lineMethod = (owes: number, wallet: number): 'free' | 'wallet' | 'card' => (owes === 0 ? 'free' : owes === wallet ? 'wallet' : 'card')
+// (Klarna's lines are 'bnpl', with its own fee: admin/money.mts feeFor)
+export const lineMethod = (owes: number, wallet: number, klarna = false): 'free' | 'wallet' | 'card' | 'bnpl' => (owes === 0 ? 'free' : owes === wallet ? 'wallet' : klarna ? 'bnpl' : 'card')
 
 // one learner per place on each line, each with their own email on that date (the checkout's own rules, M4-24)
 export function checkLearners(input: Pick<StartInput, 'lines' | 'learners'>) {
