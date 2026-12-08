@@ -9,6 +9,7 @@ import { formatDay, formatWeekdayDate } from "@/lib/format";
 import { METHOD, PURCHASE_STATUS, calendarFile, courseDays, directionsHref, pounds, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
+import { includedList } from "@/lib/packages";
 
 const copy = account.detail;
 const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(at));
@@ -85,7 +86,7 @@ function PlaceLine({ place: p, line }) {
       <ul className="rt-bk__facts">
         <li><i className="icon-calendar" aria-hidden="true"></i><span>{whenText(p)}{time && time !== "Times vary by day" ? ` · ${time}` : ""}</span></li>
         <li><i className="icon-location" aria-hidden="true"></i><span>{p.venue ? venueAddress(p.venue) : whereText(p)}</span></li>
-        <li><i className="icon-person-3" aria-hidden="true"></i><span>Provided by {p.providerHref ? <Link href={p.providerHref}>{p.provider}</Link> : p.provider}{p.packageName ? ` · ${p.packageName}` : ""}</span></li>
+        <li><i className="icon-person-3" aria-hidden="true"></i><span>Provided by {p.providerHref ? <Link href={p.providerHref}>{p.provider}</Link> : p.provider}{p.packageName ? ` · ${p.packageName}` : ""}{p.packageIncludes?.length ? ` · Includes ${includedList(p.packageIncludes)}` : ""}</span></li>
       </ul>
       {time === "Times vary by day" && (
         <ul className="rt-acc__days">{days.map((d) => <li key={d.date}>{formatWeekdayDate(d.date)}: {d.from} to {d.to}</li>)}</ul>

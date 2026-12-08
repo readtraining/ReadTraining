@@ -929,6 +929,9 @@ export const orders = pgTable(
     couponId: uuid('coupon_id').references(() => coupons.id, { onDelete: 'set null' }),
     couponCode: text('coupon_code'),
     packageName: text('package_name'),
+    // the other courses its package included, as they were that day (M4-51): [{ id, name, dated }]; a `dated` one is arranged with the
+    // learner by the provider after booking (plan B11). Kept with the order, so a plan or course changed later never changes what was bought
+    packageIncludes: jsonb('package_includes').$type<{ id: number; name: string; dated: boolean }[]>(),
     buyerPhone: text('buyer_phone'),
     billingLine1: text('billing_line1'),
     billingCity: text('billing_city'),

@@ -19,6 +19,7 @@ import {
   vatPaid,
   viewCode,
   whenLines,
+  includesLines,
   type Line,
   type PaidBooking,
 } from './emails.mjs'
@@ -29,6 +30,7 @@ const line = (over: Partial<Line> = {}): Line => ({
   providerId: 'p1',
   title: 'Emergency First Aid at Work',
   packageName: null,
+  packageIncludes: null,
   quantity: 1,
   grossPence: 12000,
   discountPence: 0,
@@ -226,4 +228,20 @@ describe('every booking email’s sample renders for Admin › Emails, with no p
       for (const m of (t.words.subject + t.words.heading + t.words.body + t.words.button + t.footer).matchAll(/\{([a-zA-Z]+)\}/g)) assert.ok(t.placeholders.includes(m[1]), `${key}: {${m[1]}} isn’t listed`)
     })
   }
+})
+
+describe('includesLines: what a package also includes, for each reader (M4-51)', () => {
+  const inc = (dated: boolean) => line({ packageName: 'Course + first aid', packageIncludes: [{ id: 9, name: 'Emergency First Aid at Work', dated }] })
+  it('a course taught on dates: the provider arranges its date', () => {
+    assert.deepEqual(includesLines(inc(true), 'learner'), ['Your package also includes Emergency First Aid at Work: Harbour Training Group will contact you to arrange its date.'])
+    assert.deepEqual(includesLines(inc(true), 'buyer'), ['Includes Emergency First Aid at Work: Harbour Training Group will contact each learner to arrange its date.'])
+    assert.deepEqual(includesLines(inc(true), 'provider'), ['Includes Emergency First Aid at Work: contact each learner to arrange its date.'])
+  })
+  it('a self-paced one: the provider sends how to start', () => assert.deepEqual(includesLines(inc(false), 'provider'), ['Includes Emergency First Aid at Work: send each learner how to start.']))
+  it('nothing else included: nothing', () => assert.deepEqual(includesLines(line(), 'learner'), []))
+  it('the receipt and the learner’s and provider’s emails say it', () => {
+    assert.match(receiptCourse(inc(true)), /contact each learner to arrange its date/)
+    assert.match(joiningVars(booking([inc(true)]), inc(true), inc(true).learners[0]).sessions, /Also in your package\nYour package also includes Emergency First Aid at Work/)
+    assert.match(providerVars(booking([inc(true)]), [inc(true)], 'Harbour Training Group').bookings, /contact each learner to arrange its date/)
+  })
 })

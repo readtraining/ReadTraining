@@ -8,6 +8,7 @@ import { api } from "@/lib/trpc/react";
 import { formatDay } from "@/lib/format";
 import { METHOD, pounds, whenText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
+import { includedList } from "@/lib/packages";
 
 const copy = account.receipt;
 const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(at));
@@ -88,7 +89,7 @@ export default function BookingReceipt({ reference }) {
                     return (
                       <tr key={l.ref}>
                         <td>
-                          <b>{l.title}</b>{l.packageName ? ` (${l.packageName})` : ""}
+                          <b>{l.title}</b>{l.packageName ? ` (${l.packageName})` : ""}{l.packageIncludes?.length ? `, includes ${includedList(l.packageIncludes)}` : ""}
                           <small>{p ? whenText(p) : ""} · {copy.order} {l.ref}</small>
                           {off && <small>{off}</small>}
                           {l.givenPence > 0 && <small>{copy.refunded.replace("{amount}", pounds(l.givenPence))}</small>}

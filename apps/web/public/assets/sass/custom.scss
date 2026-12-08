@@ -8334,6 +8334,9 @@ html { scrollbar-gutter: stable; }
 .rt-pk__per { margin: 0; font-size: 13px; line-height: 19px; color: var(--cd-muted); }
 .rt-pk__save { font-weight: 600; color: var(--rt-c-success); }
 .rt-pk__tag { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); }
+/* what a package also includes and how it is arranged (M4-51) */
+.rt-bk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); overflow-wrap: anywhere; }
+.rt-pk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); overflow-wrap: anywhere; }
 .rt-pk__features { display: grid; gap: 8px; margin: 8px 0 4px; padding: 10px 0 0; border-top: 1px solid var(--cd-border); list-style: none; }
 .rt-pk__features li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-text); list-style: none; }
 /* a provider's own words (a long web address, a word with no spaces) break inside the card instead of running out of it */

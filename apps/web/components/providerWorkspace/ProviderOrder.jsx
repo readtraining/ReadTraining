@@ -12,6 +12,7 @@ import { dayRange, timeRange } from "./ProviderCohorts";
 import { pence } from "./ProviderOrders";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
+import { includedList } from "@/lib/packages";
 
 const copy = pw.orders;
 const pct = (bps) => `${(bps / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}%`;
@@ -61,6 +62,7 @@ export default function ProviderOrder({ reference }) {
         <dl className="rt-adm-dl">
           <div><dt>Course</dt><dd><Link href={link(`/provider/courses/${o.course.id}/overview`)} className="rt-pws-cohd__link">{o.course.title}</Link></dd></div>
           {o.packageName && <div><dt>Package</dt><dd>{o.packageName}</dd></div>}
+          {o.packageIncludes?.length > 0 && <div><dt>Includes</dt><dd>{includedList(o.packageIncludes, "provider")}</dd></div>}
           <div><dt>When</dt><dd>{o.date ? dateLine(o.date) : o.startsOn ? formatOrderDay(`${o.startsOn}T12:00:00Z`) : "No date: self-paced, or to be arranged"}</dd></div>
           {o.date && <div><dt>Where</dt><dd>{o.date.venue ? venueLine(o.date.venue) : o.date.methodName || "Live online"}</dd></div>}
           <div><dt>Places</dt><dd>{o.quantity} × {pence(o.unitPence)} = {pence(o.pricePence)}</dd></div>

@@ -7,7 +7,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
 import { ukToday } from '../provider/courses.mjs'
-import { includedCourses, includedIds, type IncludedCourse, type Tier } from '../provider/plans.mjs'
+import { includedCourses, includedIds, siaCourse, type IncludedCourse, type Tier } from '../provider/plans.mjs'
 
 type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
 
@@ -58,7 +58,7 @@ const CODE_FORMAT = /^[A-Z0-9][A-Z0-9-]{2,29}$/
 // the provider course behind a line: for a coupon that names courses or categories, its number and its shared page's, and the
 // category each is filed under (a coupon may name either, an admin picking from the catalogue); for VAT, whether its provider
 // is VAT registered
-type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean; skillSaver: boolean }
+type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean; skillSaver: boolean; sia?: boolean }
 // a date's days and times (cohorts.sessions) and its venue, as the course page shows them: the basket shows the date as it is now
 // (QA M4-16 #4: a provider may change a date nobody has booked)
 export type DateSession = { date: string; end: string; from: string; to: string }
@@ -91,9 +91,10 @@ export type QuoteData = {
 // a line's course: its title, provider and the facts a coupon checks
 const COURSE = sql`c.title, o.name provider, o.slug provider_slug, o.vat_registered, c.skill_saver, c.parent_id page_id,
   (select g.slug from public.categories g where g.id = c.category_id) category,
-  (select g.slug from public.courses p join public.categories g on g.id = p.category_id where p.id = c.parent_id) page_category`
-type CourseRow = { title: string; provider: string; provider_slug: string; vat_registered: boolean; skill_saver: boolean; page_id: number | null; category: string | null; page_category: string | null }
-const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered, skillSaver: r.skill_saver })
+  (select g.slug from public.courses p join public.categories g on g.id = p.category_id where p.id = c.parent_id) page_category,
+  coalesce(${siaCourse('c')}, false) sia`
+type CourseRow = { title: string; provider: string; provider_slug: string; vat_registered: boolean; skill_saver: boolean; page_id: number | null; category: string | null; page_category: string | null; sia: boolean }
+const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered, skillSaver: r.skill_saver, sia: Boolean(r.sia) })
 
 /** Everything the lines, the coupon code and Skill Saver need, read from the database; `learner` is the signed-in person, if any. */
 export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: string | null = null, learner: string | null = null, own: string | null = null): Promise<QuoteData> {
@@ -161,6 +162,8 @@ export type QuoteLine = {
   sessions: DateSession[] | null // a date's days and times now (null: self-paced, or a course not on sale)
   venue: DateVenue | null // a classroom date's venue now
   packageName: string | null // the package as its plan names it
+  // the other courses the package includes (M4-51): `dated` ones are arranged with the learner by the provider after booking
+  includes: { id: number; name: string; dated: boolean }[] | null
   quantity: number
   unitPence: number | null // what one place costs (null when the line can't say: not found, or a package to choose)
   wasPence: number | null // the price before its saving (the date's was-price, or the package's price plus its "Save £")
@@ -204,7 +207,8 @@ const PACKAGE_WORDS = {
   choose: 'Choose a package.',
   gone: 'This package is no longer offered. Choose a package.',
   flat: 'This is no longer sold in packages. Remove it and add it again.',
-  dated: 'This package can’t be booked online yet.',
+  // an SIA licence course's package including first aid not taught in a classroom (plan B11; the plan's save refuses it too)
+  siaFirstAid: 'This package can’t be booked: an SIA licence needs first aid taken in a classroom. Choose another package.',
 }
 const NO_PLACES = 'No places left'
 // the last places held by someone paying now, not sold: they come back if that payment isn't finished within its hold (M4-32)
@@ -220,20 +224,22 @@ export const COUPON_WORDS = {
   unavailable: 'This code applies only to courses that can’t be booked right now.',
 }
 
-type Price = { unitPence: number; wasPence: number | null; packageName: string | null } | { problem: string }
+type Price = { unitPence: number; wasPence: number | null; packageName: string | null; includes: QuoteLine['includes'] } | { problem: string }
 // the price of one place: the package chosen on a plan (Tiered), or the date's or course's own (Flat)
-function priceOf(tiers: Tier[] | null, own: { pricePence: number | null; wasPricePence: number | null }, chosen: string | undefined, included: Map<number, IncludedCourse>): Price {
+function priceOf(tiers: Tier[] | null, own: { pricePence: number | null; wasPricePence: number | null; sia?: boolean }, chosen: string | undefined, included: Map<number, IncludedCourse>): Price {
   if (tiers?.length) {
     if (!chosen) return { problem: PACKAGE_WORDS.choose }
     const tier = tiers.find((t) => t.name.trim().toLowerCase() === chosen.trim().toLowerCase())
     if (!tier) return { problem: PACKAGE_WORDS.gone }
-    // a package that includes a course taught on dates needs that course's date too (M4-51); until then, as the course page says
-    if ((tier.courses ?? []).some((id) => included.get(id)?.dated)) return { problem: PACKAGE_WORDS.dated }
-    return { unitPence: tier.pricePence, wasPence: tier.savePence ? tier.pricePence + tier.savePence : null, packageName: tier.name }
+    // a package that includes another course is booked as it is; a course of it taught on dates is arranged with the learner by the
+    // provider afterwards (M4-51, plan B11), never chosen here. An SIA licence course's first aid must be taught in a classroom.
+    const inc = (tier.courses ?? []).map((id) => included.get(id)).filter((c): c is IncludedCourse => Boolean(c))
+    if (own.sia && inc.some((c) => c.firstAid && !c.classroom)) return { problem: PACKAGE_WORDS.siaFirstAid }
+    return { unitPence: tier.pricePence, wasPence: tier.savePence ? tier.pricePence + tier.savePence : null, packageName: tier.name, includes: inc.length ? inc.map((c) => ({ id: c.id, name: c.name, dated: c.dated })) : null }
   }
   if (chosen) return { problem: PACKAGE_WORDS.flat }
   if (own.pricePence === null) return { problem: 'This course can’t be booked at the moment.' }
-  return { unitPence: own.pricePence, wasPence: own.wasPricePence, packageName: null }
+  return { unitPence: own.pricePence, wasPence: own.wasPricePence, packageName: null, includes: null }
 }
 
 // does the coupon cover this course? All courses; the categories it names (the course's own or its shared page's); or the
@@ -268,7 +274,7 @@ export function shareOut(amount: number, totals: number[]): number[] {
 export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
-    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
+    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
     // a course that isn't on sale (a draft, one in review or paused, or its provider not active) gives its reason and nothing else:
     // never its title, provider or dates, which anyone could otherwise read by trying course numbers one by one
     if (l.cohortId) {
@@ -289,7 +295,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     const known = { ...base, title: c.title, provider: c.provider, providerSlug: c.providerSlug, method: 'self-paced', skillSaver: data.saverOn && c.skillSaver }
     if (!c.offered) return { ...known, problem: 'This course isn’t offered self-paced any more.' }
     if (c.closed) return { ...known, problem: DATE_WORDS.option_closed(c.methodName ?? 'Self-paced') }
-    const price = priceOf(c.tiers, { pricePence: c.pricePence, wasPricePence: null }, l.package, data.included)
+    const price = priceOf(c.tiers, { pricePence: c.pricePence, wasPricePence: null, sia: c.sia }, l.package, data.included)
     return 'problem' in price ? { ...known, problem: price.problem } : { ...known, ...price }
   })
 

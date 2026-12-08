@@ -16,6 +16,7 @@ import { describedBy, field } from "./contentParts";
 import { DisputeForm, RefundDecision, RefundRequestForm, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
+import { includedList } from "@/lib/packages";
 
 const copy = A.orders;
 const d = copy.detail;
@@ -97,6 +98,7 @@ export default function AdminOrder({ reference }) {
             <div><dt>{d.course}</dt><dd>{o.course.found ? <PageLink href={`/admin/catalogue/${o.course.id}`} className="rt-adm-strong">{o.course.title}</PageLink> : o.course.title}{o.course.startsOn && <small className="rt-adm-dl__sub">{formatDate(o.course.startsOn)}</small>}</dd></div>
             <div><dt>Places</dt><dd>{d.places.replace("{n}", o.quantity).replace("{price}", formatPrice(o.unit))}</dd></div>
             {o.packageName && <div><dt>{d.package}</dt><dd>{o.packageName}</dd></div>}
+            {o.packageIncludes?.length > 0 && <div><dt>Includes</dt><dd>{includedList(o.packageIncludes)}</dd></div>}
             {o.coupon && <div><dt>{d.coupon}</dt><dd>{o.coupon}</dd></div>}
             <div><dt>Provider</dt><dd><PageLink href={`/admin/providers/${o.provider.slug}`} className="rt-adm-strong">{o.provider.name}</PageLink></dd></div>
             <div><dt>{d.buyer}</dt><dd>{o.buyer.accountId ? <PageLink href={`/admin/learners/${o.buyer.accountId}`} className="rt-adm-strong">{o.buyer.name}</PageLink> : o.buyer.name}<small className="rt-adm-dl__sub">{o.buyer.email}{o.buyer.company ? ` · ${[o.buyer.company, o.contact.companyRole, o.contact.companySize && `${o.contact.companySize} employees`].filter(Boolean).join(", ")}` : ""}</small></dd></div>

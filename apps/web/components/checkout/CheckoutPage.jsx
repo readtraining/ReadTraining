@@ -9,6 +9,7 @@ import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { confirmationHref, validPostcode } from "@/lib/checkout";
 import { attemptFor, forgetAttempt } from "@/lib/checkoutAttempt";
+import { includesNote } from "@/lib/packages";
 import CardPayment, { cardPaymentReady } from "./CardPayment";
 import TermsSentence from "./TermsSentence";
 import { sendForm } from "@/lib/forms";
@@ -380,6 +381,7 @@ function CheckoutForm() {
                     <div key={lineKey(item)} className="rt-ck__course">
                       <h3 className="rt-ck__h3">{item.title}{item.bundle?.name ? ` · ${item.bundle.name}` : ""}</h3>
                       <p className="rt-ck__meta">{when(item)} · {where(item)}</p>
+                      {includesNote(priced.lineOf(item)?.includes, item.provider) && <p className="rt-ck__meta">{includesNote(priced.lineOf(item)?.includes, item.provider)}</p>}
                       {delegateList.filter((d) => d.line === lineKey(item)).map((d) => (
                         <fieldset key={d.key} className="rt-ck__delegate">
                           {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS */}

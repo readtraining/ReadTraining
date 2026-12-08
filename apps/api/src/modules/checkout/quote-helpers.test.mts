@@ -201,7 +201,7 @@ describe('checkout.quote: places counted across the basket', () => {
 })
 
 describe('checkout.quote: packages', () => {
-  const firstAid: IncludedCourse = { id: 55, name: 'Emergency First Aid at Work', href: null, firstAid: true, dated: false }
+  const firstAid: IncludedCourse = { id: 55, name: 'Emergency First Aid at Work', href: null, firstAid: true, dated: false, classroom: true }
   const tiers: Tier[] = [
     { name: 'Course only', pricePence: 15000, features: [] },
     { name: 'Course + First Aid', pricePence: 22000, savePence: 3000, features: [], courses: [55] },
@@ -250,12 +250,20 @@ describe('checkout.quote: packages', () => {
     assert.equal(q.lines[0].wasPence, 18000)
     assert.equal(q.lines[0].packageName, null)
   })
-  it('a package including a course taught on dates can’t be booked online yet', () => {
+  it('a package including a course taught on dates is booked as it is; the line says what it includes (M4-51, plan B11)', () => {
     const q = priceQuote([{ cohortId: 'a', package: 'Course + First Aid', quantity: 1 }], data([plan()], null, withAid(true)))
-    assert.equal(q.lines[0].problem, 'This package can’t be booked online yet.')
-    // the plan's other package still can
-    const other = priceQuote([{ cohortId: 'a', package: 'Course only', quantity: 1 }], data([plan()], null, withAid(true)))
-    assert.equal(other.lines[0].problem, null)
+    assert.equal(q.lines[0].problem, null)
+    assert.equal(q.lines[0].unitPence, 22000)
+    assert.deepEqual(q.lines[0].includes, [{ id: 55, name: 'Emergency First Aid at Work', dated: true }])
+    assert.equal(priceQuote([{ cohortId: 'a', package: 'Course only', quantity: 1 }], data([plan()], null, withAid(true))).lines[0].includes, null)
+  })
+  it('an SIA licence course: a package whose first aid isn’t taught in a classroom can’t be booked; classroom first aid can', () => {
+    const online = { included: new Map([[55, { ...firstAid, dated: true, classroom: false }]]) }
+    const q = priceQuote([{ cohortId: 'a', package: 'Course + First Aid', quantity: 1 }], data([plan({ sia: true })], null, online))
+    assert.equal(q.lines[0].problem, 'This package can’t be booked: an SIA licence needs first aid taken in a classroom. Choose another package.')
+    assert.equal(priceQuote([{ cohortId: 'a', package: 'Course + First Aid', quantity: 1 }], data([plan({ sia: true })], null, withAid(true))).lines[0].problem, null)
+    // not an SIA course: any first aid
+    assert.equal(priceQuote([{ cohortId: 'a', package: 'Course + First Aid', quantity: 1 }], data([plan()], null, online)).lines[0].problem, null)
   })
 })
 

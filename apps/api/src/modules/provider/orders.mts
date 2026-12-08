@@ -140,7 +140,7 @@ export const providerOrdersRouter = createTRPCRouter({
           billing_postcode: string | null
           company_role: string | null
           company_size: string | null
-          package_name: string | null
+          package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null
           unit_pence: number
           discount_pence: number
           fee_bps: number
@@ -158,7 +158,7 @@ export const providerOrdersRouter = createTRPCRouter({
           booked_by_us: boolean
         }
       >(sql`
-        select ${ORDER}, o.buyer_phone, o.billing_line1, o.billing_city, o.billing_postcode, o.company_role, o.company_size, o.package_name,
+        select ${ORDER}, o.buyer_phone, o.billing_line1, o.billing_city, o.billing_postcode, o.company_role, o.company_size, o.package_name, o.package_includes,
           o.unit_pence, o.discount_pence, o.fee_bps, o.commission_bps, k.method k_method, dm.name method_name, k.sessions,
           coalesce(k.ends_on, o.starts_on)::text ends_on, k.join_url, k.cancelled_at is not null date_cancelled,
           v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode, o.booked_by is not null booked_by_us
@@ -181,6 +181,7 @@ export const providerOrdersRouter = createTRPCRouter({
         bookedByUs: !o.online,
         customer: { name: o.buyer_name, email: o.buyer_email, phone: o.buyer_phone, company: o.buyer_company, companyRole: o.company_role, companySize: o.company_size, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null },
         packageName: o.package_name,
+        packageIncludes: o.package_includes ?? null,
         unitPence: o.unit_pence,
         date: o.cohort_id
           ? { id: o.cohort_id, method: o.k_method, methodName: o.method_name, startsOn: o.starts_on, endsOn: o.ends_on, sessions: o.sessions ?? [], cancelled: o.date_cancelled, venue: o.venue_name ? { name: o.venue_name, street: o.venue_street, city: o.venue_city, postcode: o.venue_postcode } : null, joinUrl: o.join_url }
@@ -257,9 +258,9 @@ export const providerLearnersRouter = createTRPCRouter({
     .input(z.object({ cohortId: z.string().uuid() }))
     .query(async ({ ctx, input, path }) => {
       const scope = await learnerScope(ctx, input.organisationId, path)
-      const rows = await ctx.db.execute<{ key: string; first_name: string; last_name: string | null; email: string; phone: string | null; ref: string; status: string; package_name: string | null }>(sql`
+      const rows = await ctx.db.execute<{ key: string; first_name: string; last_name: string | null; email: string; phone: string | null; ref: string; status: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null }>(sql`
         with ${places(input.organisationId)}
-        select pl.key, pl.first_name, pl.last_name, pl.email, pl.phone, o.ref, o.status::text status, o.package_name
+        select pl.key, pl.first_name, pl.last_name, pl.email, pl.phone, o.ref, o.status::text status, o.package_name, o.package_includes
         from places pl join public.orders o on o.id = pl.order_id join public.cohorts k on k.id = o.cohort_id
         where o.cohort_id = ${input.cohortId}::uuid and ${scope}
         order by lower(pl.first_name), lower(coalesce(pl.last_name, '')), pl.key`)
@@ -269,7 +270,7 @@ export const providerLearnersRouter = createTRPCRouter({
         where o.cohort_id = ${input.cohortId}::uuid and o.provider_id = ${input.organisationId}::uuid and o.status in ('paid', 'part_refunded') and o.quantity > 1
           and not exists (select 1 from public.order_delegates d where d.order_id = o.id) and ${scope}`)
       return {
-        learners: rows.map((r) => ({ key: r.key, name: `${r.first_name} ${r.last_name ?? ''}`.trim(), email: r.email, phone: r.phone, orderRef: r.ref, status: r.status, packageName: r.package_name })),
+        learners: rows.map((r) => ({ key: r.key, name: `${r.first_name} ${r.last_name ?? ''}`.trim(), email: r.email, phone: r.phone, orderRef: r.ref, status: r.status, packageName: r.package_name, packageIncludes: r.package_includes ?? null })),
         unnamedPlaces: unnamed.places,
         // a tutor can't open orders
         orders: can(ctx.actor, 'provider.orders.view', { organisationId: input.organisationId }),
@@ -290,7 +291,7 @@ export const providerLearnersRouter = createTRPCRouter({
         ref: string
         at: string
         status: string
-        package_name: string | null
+        package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null
         course_id: number
         course_title: string
         cohort_id: string | null
@@ -307,7 +308,7 @@ export const providerLearnersRouter = createTRPCRouter({
       }>(sql`
         with ${places(input.organisationId)},
         who as (select pl.email from places pl join public.orders o on o.id = pl.order_id left join public.cohorts k on k.id = o.cohort_id where pl.key = ${input.key}::uuid and ${scope})
-        select pl.key, pl.email, pl.first_name, pl.last_name, pl.phone, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.package_name,
+        select pl.key, pl.email, pl.first_name, pl.last_name, pl.phone, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.package_name, o.package_includes,
           o.course_id, o.course_title, o.cohort_id, k.method, dm.name method_name, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
           coalesce(k.ends_on, o.starts_on)::text ends_on, k.cancelled_at is not null date_cancelled,
           v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode
@@ -327,6 +328,7 @@ export const providerLearnersRouter = createTRPCRouter({
           at: new Date(r.at).toISOString(),
           status: r.status,
           packageName: r.package_name,
+          packageIncludes: r.package_includes ?? null,
           course: { id: r.course_id, title: r.course_title },
           date: r.cohort_id
             ? { id: r.cohort_id, method: r.method, methodName: r.method_name, startsOn: r.starts_on, endsOn: r.ends_on, sessions: r.sessions ?? [], cancelled: r.date_cancelled, venue: r.venue_name ? { name: r.venue_name, street: r.venue_street, city: r.venue_city, postcode: r.venue_postcode } : null }

@@ -32,7 +32,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { IMAGE_TYPES, MEDIA_PATH, MIN_COURSE_IMAGE, copyMedia, mediaUploadUrl, mediaUrl, removeMedia, storedImageSize } from '../../lib/media.mjs'
 import { afterAnswer, notify, notifyApprovers, ownerOf, personOf } from '../../lib/notify.mjs'
 import { freeSlug, slugify } from '../../lib/slug.mjs'
-import { usablePlan } from './plans.mjs'
+import { siaFirstAidProblem, type Tier, usablePlan } from './plans.mjs'
 import { createTRPCRouter, limit, notBeforeApproval, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 
 // A provider's courses (Milestone 2): create one (under a shared course page or on its own), write its page, add images, send it
@@ -670,6 +670,9 @@ async function setLearningOptions(tx: Tx, now: Course, direct: Record<string, un
     else if (!selfPaced) throw bad('Only the self-paced option has a price plan of its own: dates choose theirs.', 'planId')
     else {
       const plan = await usablePlan(tx, organisationId, direct.planId as string, now.planId)
+      // an SIA licence course's packages may include only classroom first aid (plan B11)
+      const sia = plan.id !== now.planId ? await siaFirstAidProblem(tx, plan.tiers as Tier[], [now.id]) : null
+      if (sia) throw bad(sia, 'planId')
       Object.assign(directSet, { planId: plan.id, pricePence: plan.from.pricePence })
     }
   }

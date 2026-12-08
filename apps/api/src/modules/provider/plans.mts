@@ -68,8 +68,9 @@ export const firstAidCourse = (c: string) =>
   sql.raw(`(exists (select 1 from public.topics t where t.id = ${c}.topic_id and t.slug = 'emergency-first-aid-at-work') or ${c}.title ilike '%emergency first aid%')`)
 
 // a course a package includes, as learners see it: its name, linked to the page it is on while it is live and public;
-// `firstAid`: it is Emergency First Aid at Work; `dated`: it is taught on dates (the learner will choose its date when booking)
-export type IncludedCourse = { id: number; name: string; href: string | null; firstAid: boolean; dated: boolean }
+// `firstAid`: it is Emergency First Aid at Work; `dated`: it is taught on dates (the provider arranges its date with the learner
+// after booking: M4-51, plan B11); `classroom`: it is taught in a classroom (an SIA course's first aid must be: siaFirstAidProblem)
+export type IncludedCourse = { id: number; name: string; href: string | null; firstAid: boolean; dated: boolean; classroom: boolean }
 
 // the packages as learners see them (stored values are checked when saved; this keeps only what the page needs); `included`: the
 // courses the packages include (includedCourses), by id. First aid is included when one of them is a first aid course, or when set
@@ -100,16 +101,37 @@ export async function includedCourses(db: Writer, ids: number[]) {
   const out = new Map<number, IncludedCourse>()
   const list = ids.filter(Number.isInteger)
   if (!list.length) return out
-  const rows = await db.execute<{ id: number; title: string; slug: string; live: boolean; listed: boolean; page_slug: string | null; first_aid: boolean; dated: boolean }>(sql`
+  const rows = await db.execute<{ id: number; title: string; slug: string; live: boolean; listed: boolean; page_slug: string | null; first_aid: boolean; dated: boolean; classroom: boolean }>(sql`
     select c.id, c.title, c.slug, c.status = 'live' and c.is_public live, c.listed, p.slug page_slug, ${firstAidCourse('c')} first_aid,
-           c.methods && array['classroom', 'live-online']::text[] dated
+           c.methods && array['classroom', 'live-online']::text[] dated, 'classroom' = any(c.methods) classroom
     from public.courses c left join public.courses p on p.id = c.parent_id and p.kind = 'shared' and p.status = 'live'
     where c.id in ${sql.raw(`(${list.join(',')})`)} and c.kind = 'provider'`)
   for (const r of rows) {
     const href = r.live ? (r.page_slug ? `/course/${r.page_slug}` : r.listed ? `/course/${r.slug}` : null) : null
-    out.set(r.id, { id: r.id, name: r.title, href, firstAid: r.first_aid, dated: r.dated })
+    out.set(r.id, { id: r.id, name: r.title, href, firstAid: r.first_aid, dated: r.dated, classroom: r.classroom })
   }
   return out
+}
+
+// ---- SIA licence courses: their first aid is taken in a classroom (plan B11) --------------------------------------------------------
+// The SIA courses whose licence needs first aid (the booking's first-aid question asks on the same ones: apps/web/data/basket.js
+// firstAid.picks), by their topic, or their shared page's when they have none yet.
+export const SIA_TOPICS = ['door-supervisor', 'security-officer', 'door-supervisor-refresher', 'security-officer-refresher']
+export const siaCourse = (c: string) =>
+  sql.raw(`(select t.slug from public.topics t where t.id = coalesce(${c}.topic_id, (select p.topic_id from public.courses p where p.id = ${c}.parent_id))) in (${SIA_TOPICS.map((s) => `'${s}'`).join(', ')})`)
+
+/** The SIA rule for a plan's packages on these courses: a package on an SIA licence course may include only first aid taught in a
+ *  classroom (the SIA's rule). The reason, in the provider's words, or null. Read by the plan's save, a date or a self-paced
+ *  course put on a plan, and the checkout (quote.mts) as the last check. */
+export async function siaFirstAidProblem(db: Writer, tiers: Tier[] | null, courseIds: number[]): Promise<string | null> {
+  const ids = includedIds([tiers ?? []]).filter(Number.isInteger)
+  const on = courseIds.filter(Number.isInteger)
+  if (!ids.length || !on.length) return null
+  const [sia] = await db.execute<{ title: string }>(sql`select c.title from public.courses c where c.id in ${sql.raw(`(${on.join(',')})`)} and ${siaCourse('c')} limit 1`)
+  if (!sia) return null
+  const [fa] = await db.execute<{ title: string }>(sql`
+    select c.title from public.courses c where c.id in ${sql.raw(`(${ids.join(',')})`)} and ${firstAidCourse('c')} and not ('classroom' = any(c.methods)) limit 1`)
+  return fa ? `${sia.title} is an SIA licence course, so the first aid its packages include must be taught in a classroom. “${fa.title}” isn’t: include a classroom first aid course instead.` : null
 }
 
 // the courses a plan's packages include must be this provider's own
@@ -264,6 +286,13 @@ export const providerPlansRouter = createTRPCRouter({
         if (input.seen && p.updatedAt.getTime() > new Date(input.seen).getTime()) throw new TRPCError({ code: 'CONFLICT', message: PLAN_CHANGED })
         if (!prices && (input.name !== p.name || !onlyWording(input.tiers, p.tiers as Tier[]))) await refuse(ctx, 'provider.pricing.edit', input.organisationId, path)
         const changed = !sameTiers(input.tiers, p.tiers)
+        if (changed) {
+          const on = await tx.execute<{ id: number }>(sql`
+            select distinct k.course_id id from public.cohorts k where k.plan_id = ${p.id}::uuid and k.cancelled_at is null and k.ends_on >= ${ukToday()}::date
+            union select c.id from public.courses c where c.plan_id = ${p.id}::uuid`)
+          const sia = await siaFirstAidProblem(tx, input.tiers, on.map((r) => r.id))
+          if (sia) throw bad(sia, 'tiers')
+        }
         const [saved] = await tx.update(pricePlans).set({ name: input.name, tiers: input.tiers, updatedAt: new Date() }).where(eq(pricePlans.id, p.id)).returning()
         if (changed) await syncPlanPrices(tx, p.id)
         await log(tx, ctx, input.organisationId, 'plan.updated', p.id, { name: input.name, ...(changed ? { packagesChanged: true } : {}) })

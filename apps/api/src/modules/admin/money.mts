@@ -177,7 +177,7 @@ export const ordersRouter = createTRPCRouter({
   get: adminProcedure('admin.orders.view')
     .input(z.object({ ref: z.string().max(40) }))
     .query(async ({ ctx, input }) => {
-      const [o] = await ctx.db.execute<OrderRow & { vat_pence: number; coupon_code: string | null; package_name: string | null; buyer_email: string; buyer_company: string | null; buyer_user_id: string | null; course_id: number; starts_on: string | null; quantity: number; unit_pence: number; note: string | null; created_at: string; provider: string; provider_slug: string; booked_by: string | null; course_found: boolean
+      const [o] = await ctx.db.execute<OrderRow & { vat_pence: number; coupon_code: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; buyer_email: string; buyer_company: string | null; buyer_user_id: string | null; course_id: number; starts_on: string | null; quantity: number; unit_pence: number; note: string | null; created_at: string; provider: string; provider_slug: string; booked_by: string | null; course_found: boolean
         payment_id: string | null; saver_pence: number; wallet_pence: number; buyer_phone: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null; company_role: string | null; company_size: string | null
         seller_name: string | null; seller_vat_number: string | null; seller_city: string | null; provider_terms_id: string | null; cohort_id: string | null }>(sql`
         select o.*, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, g.name provider, g.slug provider_slug, ${who('o.booked_by')} booked_by,
@@ -232,6 +232,7 @@ export const ordersRouter = createTRPCRouter({
         vat: p(o.vat_pence),
         coupon: o.coupon_code,
         packageName: o.package_name,
+        packageIncludes: o.package_includes ?? null,
         rates: { feePercent: o.fee_bps / 100, commissionPercent: o.commission_bps / 100 },
         split: { gross: p(m.purchase.grossPence), fee: p(m.purchase.feePence), commission: p(m.purchase.commissionPence), provider: p(m.purchase.providerPence) },
         // given back: the money the buyer got back, and what came off the provider's share for it (on the full price, with the fee)

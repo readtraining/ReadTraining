@@ -11,6 +11,7 @@ import { dateLine, venueLine } from "./ProviderOrder";
 import { initials } from "./ProviderLearners";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
+import { includedList } from "@/lib/packages";
 
 const copy = pw.orders;
 const useLearner = (key) => {
@@ -85,6 +86,7 @@ export default function ProviderLearner({ learnerId }) {
                     <div><dt>Order number</dt><dd>{orders ? <Link href={link(`/provider/orders/${b.orderRef}`)}>{b.orderRef}</Link> : b.orderRef}</dd></div>
                     <div><dt>Booked</dt><dd>{formatOrderDay(b.at)}</dd></div>
                     {b.packageName && <div><dt>Package</dt><dd>{b.packageName}</dd></div>}
+                    {b.packageIncludes?.length > 0 && <div><dt>Includes</dt><dd>{includedList(b.packageIncludes, "provider")}</dd></div>}
                     {b.date?.cancelled && <div><dt>Dates</dt><dd>Cancelled</dd></div>}
                   </dl>
                 </article>

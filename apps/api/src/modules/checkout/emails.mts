@@ -33,6 +33,8 @@ export type Line = {
   providerId: string
   title: string
   packageName: string | null
+  // the other courses its package included, as they were when booked (M4-51): `dated` ones the provider arranges after booking
+  packageIncludes: { id: number; name: string; dated: boolean }[] | null
   quantity: number
   grossPence: number
   discountPence: number
@@ -97,6 +99,26 @@ export function whenLines(sessions: Session[]): string[] {
 }
 
 const titleOf = (l: Line) => (l.packageName ? `${l.title} (${l.packageName})` : l.title)
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+/** What a package also includes, for each reader (M4-51, plan B11): a course taught on dates is arranged by the provider after
+ *  booking; one that isn't (self-paced) the provider sets up. Empty when the package includes nothing else. */
+export function includesLines(l: Pick<Line, 'packageIncludes' | 'seller'>, reader: 'buyer' | 'learner' | 'provider'): string[] {
+  const inc = l.packageIncludes ?? []
+  if (!inc.length) return []
+  const dated = inc.filter((c) => c.dated).map((c) => c.name)
+  const other = inc.filter((c) => !c.dated).map((c) => c.name)
+  const out: string[] = []
+  if (reader === 'provider') {
+    if (dated.length) out.push(`Includes ${listOf(dated)}: contact each learner to arrange its date.`)
+    if (other.length) out.push(`Includes ${listOf(other)}: send each learner how to start.`)
+    return out
+  }
+  const who = reader === 'learner' ? 'you' : 'each learner'
+  const lead = reader === 'learner' ? 'Your package also includes' : 'Includes'
+  if (dated.length) out.push(`${lead} ${listOf(dated)}: ${l.seller.name} will contact ${who} to arrange its date.`)
+  if (other.length) out.push(`${lead} ${listOf(other)}: ${l.seller.name} will send ${who} how to start.`)
+  return out
+}
 const whenOf = (l: Line) => (l.sessions.length ? whenLines(l.sessions) : l.startsOn ? [`Starts ${dayText(l.startsOn)}`] : [])
 const address = (v: NonNullable<Line['venue']>) => [v.street, [v.city, v.postcode].filter(Boolean).join(', ')].filter(Boolean).join(', ')
 const paidFor = (l: Line) => l.grossPence - l.discountPence
@@ -114,6 +136,7 @@ export function receiptCourse(l: Line): string {
     ...whenOf(l),
     where,
     `${plural(l.quantity, 'place')}${l.learners.length ? `: ${names(l)}` : ''}`,
+    ...includesLines(l, 'buyer'),
     seller,
     `${money(paidFor(l))}${vat ? `, including ${money(vat)} VAT` : ''}`,
   ].join('\n')
@@ -171,6 +194,7 @@ export function joiningVars(b: PaidBooking, l: Line, who: Learner): Record<strin
   const items = [
     ...(when.length ? [['When', ...when]] : []),
     where,
+    ...(includesLines(l, 'learner').length ? [['Also in your package', ...includesLines(l, 'learner')]] : []),
     ...(l.details?.trim() ? [[`From ${l.seller.name}`, ...l.details.trim().split('\n')]] : []),
     ['Your booking', `Booking reference ${b.ref}`, ...(self ? [] : [`Booked by ${b.buyer.name}`])],
   ]
@@ -193,6 +217,7 @@ export function providerVars(b: PaidBooking, lines: Line[], provider: string): R
       ...whenOf(l),
       l.delivery === 'classroom' && l.venue ? [l.venue.name, l.venue.city].filter(Boolean).join(', ') : l.delivery === 'live-online' ? 'Live online' : 'Self-paced',
       `${plural(l.quantity, 'place')}${l.learners.length ? `: ${names(l)}` : ''}`,
+      ...includesLines(l, 'provider'),
       `Price: ${money(l.grossPence)}${l.quantity > 1 ? ` for ${plural(l.quantity, 'place')}` : ''}`,
       ...(l.delivery === 'live-online' && !l.joinUrl ? ['No joining link on this date yet: add it in your workspace before the course.'] : []),
       `Order ${l.orderRef}`,
@@ -226,7 +251,7 @@ export const refundSentence = (cardPence: number, walletPence: number) =>
 // ---- loading a booking -----------------------------------------------------------------------------------------------------------
 type PaymentRow = { id: string; ref: string; status: string; buyer_email: string | null; amount_pence: number; wallet_pence: number; idempotency_key: string | null; paid_on: string | null }
 type OrderRow = {
-  id: string; ref: string; provider_id: string; course_title: string; package_name: string | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; coupon_code: string | null
+  id: string; ref: string; provider_id: string; course_title: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; coupon_code: string | null
   seller_name: string; seller_city: string | null; seller_vat_number: string | null; buyer_name: string; buyer_email: string; buyer_company: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null
   delivery: string; sessions: Session[] | null; starts_on: string | null; join_url: string | null; details: string | null; venue_name: string | null; street: string | null; venue_city: string | null; postcode: string | null
 }
@@ -237,7 +262,7 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
     from public.payments where id = ${paymentId}::uuid`)
   if (!p) return null
   const rows = await db.execute<OrderRow>(sql`
-    select o.id, o.ref, o.provider_id, o.course_title, o.package_name, o.quantity, o.gross_pence, o.discount_pence, o.saver_pence, o.coupon_code,
+    select o.id, o.ref, o.provider_id, o.course_title, o.package_name, o.package_includes, o.quantity, o.gross_pence, o.discount_pence, o.saver_pence, o.coupon_code,
            coalesce(o.seller_name, org.name) seller_name, o.seller_city, o.seller_vat_number, o.buyer_name, o.buyer_email, o.buyer_company,
            o.billing_line1, o.billing_city, o.billing_postcode,
            case when o.cohort_id is null then 'self-paced' else k.method end delivery, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
@@ -272,6 +297,7 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
       providerId: r.provider_id,
       title: r.course_title,
       packageName: r.package_name,
+      packageIncludes: r.package_includes ?? null,
       quantity: r.quantity,
       grossPence: r.gross_pence,
       discountPence: r.discount_pence,

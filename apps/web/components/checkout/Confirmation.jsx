@@ -8,6 +8,7 @@ import { formatDateRange, formatPrice } from "@/lib/format";
 import { bookingSteps, isSelected } from "@/lib/basket";
 import { methodName } from "@/lib/taxonomy";
 import { forgetAttempt, openAttempt } from "@/lib/checkoutAttempt";
+import { includesNote } from "@/lib/packages";
 import { useContextElement } from "@/context/Context";
 import { api } from "@/lib/trpc/react";
 import BasketSteps from "@/components/basket/BasketSteps";
@@ -183,6 +184,7 @@ function OrderConfirmation() {
                     <div className="rt-ck__itemtop"><b>{l.title}{l.packageName ? ` (${l.packageName})` : ""}</b><span>{formatPrice(l.paidPence / 100)}</span></div>
                     <p>{[l.startsOn && l.method !== "self-paced" ? formatDateRange(l.startsOn, l.endsOn) : null, l.place ?? (l.method ? methodName(l.method) : null), l.provider ? `Provided by ${l.provider}` : null].filter(Boolean).join(" · ")}</p>
                     {l.learners.length > 0 && <p>Attending: {l.learners.join(", ")}</p>}
+                    {includesNote(l.packageIncludes, l.provider) && <p>{includesNote(l.packageIncludes, l.provider)}</p>}
                   </li>
                 ))}
               </ul>

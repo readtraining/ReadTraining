@@ -16,6 +16,7 @@ import { Empty, Loading, Pill, RowMenu, Toggle } from "./providerParts";
 import { CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, monthShort, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
 import { awaitingApproval } from "@readtraining/permissions";
 import { pw } from "@/data/providerWorkspace";
+import { includedList } from "@/lib/packages";
 
 // One run of a course (Manage cohort), from the API: its course, dates and times, venue or joining link, places, price,
 // whether it takes bookings and its tutor, with Edit, Move to another course, Cancel and Delete. Learners appear under it once booking opens (a later
@@ -242,6 +243,7 @@ function DateLearners({ cohortId, taken }) {
               <span>
                 {orders ? <Link href={link(`/provider/orders/${l.orderRef}`)}>{l.orderRef}</Link> : l.orderRef}
                 {l.packageName ? ` · ${l.packageName}` : ""}
+                {l.packageIncludes?.length ? ` · Includes ${includedList(l.packageIncludes, "provider")}` : ""}
                 {l.status !== "paid" && ` · ${copy.statuses[l.status]}`}
               </span>
             </li>

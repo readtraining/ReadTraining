@@ -61,7 +61,7 @@ type PlaceRow = {
   payment_ref: string | null
   course_id: number
   course_title: string
-  package_name: string | null
+  package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null
   quantity: number
   status: string
   created_at: string
@@ -88,7 +88,7 @@ type PlaceRow = {
 }
 
 const PLACE = sql`
-  o.id, o.ref, p.ref payment_ref, o.course_id, o.course_title, o.package_name, o.quantity, o.status::text status, o.created_at,
+  o.id, o.ref, p.ref payment_ref, o.course_id, o.course_title, o.package_name, o.package_includes, o.quantity, o.status::text status, o.created_at,
   o.starts_on::text order_starts_on, coalesce(o.seller_name, org.name) provider, case when org.status = 'active' then org.slug end provider_slug,
   k.method, dm.name method_name, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on, coalesce(k.ends_on, o.starts_on)::text ends_on,
   k.join_url, k.details, k.cancelled_at is not null date_cancelled,
@@ -128,6 +128,7 @@ function placeOf(r: PlaceRow, today: string, email: string | null) {
     title: r.course_title,
     href: r.course_public ? `/course/${r.course_id}` : null,
     packageName: r.package_name,
+    packageIncludes: r.package_includes ?? null,
     provider: r.provider,
     providerHref: r.provider_slug ? `/providers/${r.provider_slug}` : null,
     // classroom, live-online, self-paced, or null: a date still to be arranged by the provider (a staff booking without a date)
@@ -301,6 +302,7 @@ export const bookingsRouter = createTRPCRouter({
           ref: r.ref,
           title: r.course_title,
           packageName: r.package_name,
+          packageIncludes: r.package_includes ?? null,
           quantity: r.quantity,
           unitPence: r.unit_pence,
           grossPence: r.gross_pence,

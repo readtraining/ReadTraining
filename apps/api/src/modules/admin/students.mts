@@ -205,7 +205,7 @@ export const studentsRouter = createTRPCRouter({
       const [orders, learner, payments, wallet, basket, notifications, skillSaver, stripe] = await Promise.all([
         ctx.db.execute(sql`
           select ref, created_at, course_title, starts_on, quantity, gross_pence, discount_pence, method, status, buyer_name, buyer_email, buyer_phone,
-                 buyer_company, billing_line1, billing_city, billing_postcode, company_role, company_size, coupon_code, package_name
+                 buyer_company, billing_line1, billing_city, billing_postcode, company_role, company_size, coupon_code, package_name, package_includes
           from public.orders where buyer_user_id = ${input.userId}::uuid order by created_at`),
         email
           ? ctx.db.execute(sql`

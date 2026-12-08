@@ -12,6 +12,7 @@ import { RowMenu } from "@/components/admin/adminParts";
 import { QUOTE_HREF, coursePath } from "@/lib/routes";
 import { fixFor, linePrice } from "@/lib/quoteLines";
 import { providerHref } from "@/lib/providers";
+import { includesNote } from "@/lib/packages";
 
 // One course on one date. Top: the picture, the title, when and where it runs, the package chosen when the date is sold in
 // packages. On the right the delegates counter, the line's price and two icon buttons under it: Edit (a pencil: a
@@ -84,6 +85,8 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
                 {bundle && !pickPackage && <span className="rt-pill -accent"><span className="rt-sr">{copy.package.label}: </span>{bundle.name}</span>}
                 {saver && <SaverBadge />}
               </div>
+              {/* what its package also includes, and that the provider arranges it after booking (M4-51): the server's answer */}
+              {!pickPackage && includesNote(quoted?.includes, item.provider) && <p className="rt-bk__inc">{includesNote(quoted?.includes, item.provider)}</p>}
               {blocked && (
                 <div className="rt-bk__nodate" role="status">
                   <p>{blocked}</p>

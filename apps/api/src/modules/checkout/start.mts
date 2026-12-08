@@ -307,6 +307,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
             couponId: l.discountPence > 0 && coupon ? coupon.id : null,
             couponCode: l.discountPence > 0 && coupon ? coupon.code : null,
             packageName: l.packageName,
+            packageIncludes: l.includes, // what its package included, as it was today (M4-51)
             method,
             status: 'pending',
             feeBps: feeFor(method, settings),
