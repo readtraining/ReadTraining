@@ -97,6 +97,10 @@ export async function tidyHolds(conn: typeof db = db): Promise<Tidied> {
     if (await conn.transaction((tx) => endBooking(tx, p.id, 'hold_ended'))) {
       out.ended++
       if (conn === db) await afterPayment(db, p.id) // a card was refused before it ended: "your booking wasn't completed"
+    } else if (step === 'cancel_then_end') {
+      // Stripe's cancel event (sent by the cancel above) reached the webhook first and ended it there (QA M4-49 C3): still one this run ended
+      const [now] = await conn.execute<{ status: string }>(sql`select status::text status from public.payments where id = ${p.id}::uuid`)
+      if (now && now.status !== 'pending') out.ended++
     }
   }
   return out
