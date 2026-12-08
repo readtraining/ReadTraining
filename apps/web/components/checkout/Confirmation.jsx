@@ -188,8 +188,15 @@ function OrderConfirmation() {
                   </li>
                 ))}
               </ul>
+              {/* how it was paid (QA 44-1): the wallet's part and the card's (or Klarna's) each named when both paid, then the total */}
+              {data.paidPence > 0 && data.walletPence > 0 && (
+                <dl className="rt-bk__sums">
+                  <div><dt>{c.paid.wallet}</dt><dd>{formatPrice(data.walletPence / 100)}</dd></div>
+                  <div><dt>{data.klarna ? c.paid.klarna : c.paid.card}</dt><dd>{formatPrice(data.paidPence / 100)}</dd></div>
+                </dl>
+              )}
               <div className="rt-bk__total">
-                <span>{data.paidPence > 0 ? (data.klarna ? c.paid.klarna : c.paid.card) : c.paid.nothing}</span>
+                <span>{data.paidPence > 0 ? (data.walletPence > 0 ? c.paid.total : data.klarna ? c.paid.klarna : c.paid.card) : data.walletPence > 0 ? c.paid.wallet : c.paid.nothing}</span>
                 <strong>{formatPrice(total)}</strong>
               </div>
             </section>

@@ -80,7 +80,7 @@ export const checkout = {
     reference: "Your booking reference",
     // until the booking email exists (M4-37), the page doesn't say one was sent
     keep: "Keep this reference: you'll need it if you contact us or the training provider about this booking.",
-    paid: { card: "Paid by card", klarna: "Paid with Klarna", nothing: "Nothing to pay" },
+    paid: { card: "Paid by card", klarna: "Paid with Klarna", wallet: "Paid from your wallet", total: "Total paid", nothing: "Nothing to pay" },
     // booked without signing in (M4-55): the booking is saved to an account for the email; a link to set its password goes there
     account: {
       title: "Your booking is saved to an account",
