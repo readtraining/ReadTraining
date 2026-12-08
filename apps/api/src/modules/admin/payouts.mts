@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server'
+import type Stripe from 'stripe'
 import { z } from 'zod'
 
 import { ledgerEntries, organisations, payouts, platformSettings, sql } from '@readtraining/db'
@@ -219,10 +220,14 @@ export const payoutsRouter = createTRPCRouter({
     }),
 
   // Send an approved transfer payout with Stripe (M4-47): checked first (approved, the provider's account can be sent transfers by
-  // Stripe's own say, read now), then one Stripe transfer to its Connect account, outside any database transaction, with the
-  // payout's id as Stripe's idempotency key (pressed twice, or by two admins: one transfer); then saved as sent with the transfer's
-  // id and the "payout" ledger entry. A transfer Stripe refuses (not enough available balance yet, the account not ready) leaves the
-  // payout approved, with Stripe's reason.
+  // Stripe's own say, read now), then one Stripe transfer to its Connect account, outside any database transaction; then saved as
+  // sent with the transfer's id and the "payout" ledger entry. Sent once, however it is pressed:
+  //   - a transfer already made for this payout (its transfer_group is the payout's reference) is used, never a second one;
+  //   - Stripe's idempotency key is the payout's id and its attempt: pressed twice, or by two admins, one transfer. A transfer
+  //     Stripe refuses (not enough available balance yet, the account not ready) leaves the payout approved with Stripe's reason,
+  //     and is logged (admin.payout_send_failed), so the next send is a new attempt with a new key: Stripe keeps a key's answer,
+  //     refusals included, for 24 hours, so reusing it would refuse every retry for a day even once the cause is fixed (QA 47-1).
+  //     A send that never got Stripe's answer (the network) keeps its key, so a retry can't make a second transfer.
   send: adminProcedure('admin.payouts.manage')
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
@@ -239,14 +244,24 @@ export const payoutsRouter = createTRPCRouter({
       if (account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status !== 'active') {
         throw new TRPCError({ code: 'BAD_REQUEST', message: account ? 'Stripe can’t send transfers to this provider yet: they need to finish setting up payouts.' : 'We couldn’t reach Stripe. Try again in a moment.' })
       }
-      let transfer
-      try {
-        transfer = await s.transfers.create(
-          { amount: w.amount_pence, currency: 'gbp', destination: w.account, transfer_group: w.ref, description: `ReadTraining payout ${w.ref}`, metadata: { payout_id: w.id, payout_ref: w.ref } },
-          { idempotencyKey: `payout-${w.id}` },
-        )
-      } catch (e) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: `Stripe didn’t send it: ${(e as Error).message}` })
+      let transfer: Stripe.Transfer
+      const [made] = (await s.transfers.list({ transfer_group: w.ref, limit: 10 }).catch(() => ({ data: [] as Stripe.Transfer[] }))).data.filter((t) => t.metadata?.payout_id === w.id && !t.reversed)
+      if (made) transfer = made
+      else {
+        const [f] = await ctx.db.execute<{ n: number }>(sql`select count(*)::int n from public.activity_log where target_type = 'payout' and target_id = ${w.ref} and action = 'admin.payout_send_failed'`)
+        try {
+          transfer = await s.transfers.create(
+            { amount: w.amount_pence, currency: 'gbp', destination: w.account, transfer_group: w.ref, description: `ReadTraining payout ${w.ref}`, metadata: { payout_id: w.id, payout_ref: w.ref } },
+            { idempotencyKey: f.n ? `payout-${w.id}-${f.n}` : `payout-${w.id}` },
+          )
+        } catch (e) {
+          const err = e as Stripe.errors.StripeError
+          // Stripe answered with a refusal: the next send is a new attempt (a new key). No answer at all: the same key, kept.
+          if (err?.type !== 'StripeConnectionError') {
+            await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_send_failed', targetType: 'payout', targetId: w.ref, metadata: { reason: (err?.message ?? 'refused').slice(0, 200), attempt: f.n + 1 }, ip: ctx.ip })
+          }
+          throw new TRPCError({ code: 'BAD_REQUEST', message: err?.type === 'StripeConnectionError' ? 'We couldn’t reach Stripe. Try again in a moment: it will be sent once.' : `Stripe didn’t send it: ${err?.message ?? 'refused'}. Fix that, then send it again.` })
+        }
       }
       return ctx.db.transaction(async (tx) => {
         const now = await lockPayout(tx, w.id)

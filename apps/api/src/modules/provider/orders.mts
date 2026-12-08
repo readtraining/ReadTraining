@@ -100,7 +100,8 @@ const orderOf = (r: OrderRow) => ({
 type Session = { date: string; end: string; from: string; to: string }
 
 export const providerOrdersRouter = createTRPCRouter({
-  // Orders: the provider's own, newest first, 10 a page; found by order number, customer name or email; by status and channel;
+  // Orders: the provider's own, newest first, 10 a page; found by order number, the customer's booking reference (BK-…, the one
+  // on their confirmation and in the provider's new-booking email: QA 35-1), customer name or email; by status and channel;
   // for one course (the course overview's Orders tab) or one date
   list: orgProcedure('provider.orders.view')
     .input(listInput.extend({ status: z.enum(STATUS).optional(), channel: z.enum(['online', 'staff']).optional() }))
@@ -108,7 +109,7 @@ export const providerOrdersRouter = createTRPCRouter({
       const where = [
         sql`o.provider_id = ${input.organisationId}::uuid`,
         sql`o.status in ${SHOWN}`,
-        ...words(input.q).map((w) => sql`(o.ref ilike ${like(w)} or o.buyer_name ilike ${like(w)} or o.buyer_email ilike ${like(w)})`),
+        ...words(input.q).map((w) => sql`(o.ref ilike ${like(w)} or o.buyer_name ilike ${like(w)} or o.buyer_email ilike ${like(w)} or exists (select 1 from public.payments bp where bp.id = o.payment_id and bp.ref ilike ${like(w)}))`),
         input.status ? sql`o.status = ${input.status}::order_status` : sql`true`,
         input.channel ? (input.channel === 'online' ? sql`o.payment_id is not null` : sql`o.payment_id is null`) : sql`true`,
         input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`,

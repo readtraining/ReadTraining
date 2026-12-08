@@ -442,6 +442,7 @@ export const admin = {
       "admin.payout_held": "Held a payout",
       "admin.payout_released": "Released a held payout",
       "admin.payout_sent": "Marked a payout as sent",
+      "admin.payout_send_failed": "Stripe refused a payout (it can be sent again)",
       "admin.balance_adjusted": "Adjusted a provider's balance",
       "admin.provider_charged": "Charged a provider",
       "admin.fees_changed": "Changed the booking fees",

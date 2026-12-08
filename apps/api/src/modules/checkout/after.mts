@@ -1,14 +1,16 @@
 import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
+import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { accountForBookingSoon } from './account.mjs'
 import { sendBookingEmails, sendPaymentFailedEmail, type FailedWhy } from './emails.mjs'
 
 // What follows a change to a booking's payment, after the commit that made it (CLAUDE.md: emails go after the commit, and a failed
 // one never undoes a booking). Called by Stripe's webhook (paid, refunded, a card refused, a payment cancelled), a £0 booking at
 // Pay, and the daily tidy-up (settled, or ended). It looks at the booking as it is now, so each caller needs no rules of its own:
-//   - paid: a booking made without signing in goes into its email's account (M4-55, account.mts), then the booking emails: the
-//     buyer's confirmation and receipt, each learner's joining instructions, each provider's notice (M4-37 to M4-39);
+//   - paid: a booking made without signing in goes into its email's account (M4-55, account.mts), then the bell (M4-45: the
+//     buyer's "Booking confirmed" and each provider's "new booking", as a staff booking gives, QA 45-1), then the booking emails:
+//     the buyer's confirmation and receipt, each learner's joining instructions, each provider's notice (M4-37 to M4-39);
 //   - refunded in full because it could no longer be made (paid after its places went, a replaced attempt, its wallet credit given
 //     back, the wrong amount): "we've refunded your payment" (M4-40);
 //   - ended unpaid after a card was refused (cancelled after too many, or its hold ran out after one): "your booking wasn't
@@ -43,9 +45,40 @@ export async function afterPayment(db: typeof Db, paymentId: string): Promise<vo
       from public.payments p where p.id = ${paymentId}::uuid`)
     if (!b) return
     const step = nextStep({ status: b.status, declines: b.declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why })
-    if (step.do === 'booked') await sendBookingEmails(db, paymentId)
+    if (step.do === 'booked') {
+      await notifyBooked(db, paymentId).catch((e) => console.error(`booking notices for ${paymentId}: ${(e as Error)?.message ?? 'error'}`))
+      await sendBookingEmails(db, paymentId)
+    }
     if (step.do === 'failed') await sendPaymentFailedEmail(db, paymentId, step.why)
   } catch (e) {
     console.error(`after payment ${paymentId}: ${(e as Error)?.message ?? 'error'}`)
   }
+}
+
+// The bell for a paid online booking (M4-45, lib/notifications.mts), each order once however often this runs (a lock on the payment,
+// then a notice already there for the order is left as it is): the buyer's account, "Booking confirmed: …" (a guest's, made for the
+// booking, too), and the provider's team members who see orders, "…: new booking … booked online". The same words and pages as a
+// staff booking's (admin/money.mts).
+async function notifyBooked(db: typeof Db, paymentId: string) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`notices:${paymentId}`}))`)
+    const rows = await tx.execute<{ ref: string; buyer: string | null; provider_id: string; provider: string; title: string; starts_on: string | null; quantity: number }>(sql`
+      select o.ref, p.buyer_user_id buyer, o.provider_id, g.name provider, o.course_title title, o.starts_on::text starts_on, o.quantity
+      from public.orders o join public.payments p on p.id = o.payment_id join public.organisations g on g.id = o.provider_id
+      where o.payment_id = ${paymentId}::uuid and o.status = 'paid' order by o.created_at, o.id`)
+    for (const o of rows) {
+      const when = o.starts_on ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${o.starts_on}T00:00:00Z`))}` : ''
+      const had = async (kind: string, link: string) => (await tx.execute(sql`select 1 from public.notifications where kind = ${kind} and link = ${link} limit 1`)).length > 0
+      const mine = `/account/bookings/${o.ref}`
+      if (o.buyer && !(await had('learner.booking', mine))) await addNotice(tx, o.buyer, { kind: 'learner.booking', title: `Booking confirmed: ${o.title}${when}`, link: mine })
+      const theirs = `/provider/orders/${o.ref}`
+      if (!(await had('provider.booking', theirs))) {
+        await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), {
+          kind: 'provider.booking',
+          title: `${o.provider}: new booking ${o.ref} for ${o.title}${when}, ${o.quantity} ${o.quantity === 1 ? 'place' : 'places'}, booked online`,
+          link: theirs,
+        })
+      }
+    }
+  })
 }
