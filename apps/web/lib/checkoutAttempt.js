@@ -35,7 +35,9 @@ const viewOf = (key) => sha256(`view:${key}`);
  * The attempt for this basket (`print`: what is being paid for): { key, replaces } for checkout.start, and `view`, the code that
  * opens its booking's page (M4-33; it shows the booking only, it can't pay for or change it).
  */
-export async function attemptFor(print) {
+export async function attemptFor(details) {
+  // kept as a SHA-256, never as the details: they include the buyer's and learners' names and emails
+  const print = await sha256(details);
   const last = read();
   if (last?.print === print) {
     if (!last.own || !last.view) keep({ ...last, own: await sha256(last.key), view: await viewOf(last.key) }); // kept before M4-32/33

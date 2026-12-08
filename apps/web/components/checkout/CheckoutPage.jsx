@@ -241,12 +241,14 @@ function CheckoutForm() {
     });
     const coupon = couponInput(promo);
     const seenTotalPence = Math.round(total * 100);
-    // (the way of paying is part of the attempt: changing it starts a fresh one, so the fee and Stripe's payment always match it)
-    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith, walletPence }));
     const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim().replace(/\s+/g, " ").toUpperCase() };
+    // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
+    const company = values.company ? { name: values.companyName.trim(), role: values.companyRole.trim(), size: values.companySize } : null;
+    // everything the booking saves is part of the attempt: the way of paying (so the fee and Stripe's payment match it), and the
+    // buyer, company, learners and who is signed in, so details corrected after a declined card start a fresh booking in place of
+    // the old one instead of paying for the old details (code review, 8 Dec); Pay pressed again with nothing changed is the same one
+    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith, walletPence, buyer, company, learners: learners.map(({ key: _k, ...l }) => l), who: signedInId }));
     try {
-      // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
-      const company = values.company ? { name: values.companyName.trim(), role: values.companyRole.trim(), size: values.companySize } : null;
       const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: walletPence > 0, seenWalletPence: walletPence, method: payWith, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
       if (!started.paid && started.clientSecret) {
         const confirmed = await cardRef.current?.confirm(started.clientSecret, {
