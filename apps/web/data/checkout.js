@@ -58,6 +58,7 @@ export const checkout = {
     walletAll: "Your wallet covers the whole order. Nothing else to pay.",
     walletPart: "{used} from your wallet. Pay the remaining {rest} below.",
     declined: "Your card was declined. Check the details or try another card.",
+    unreachable: "We couldn't reach ReadTraining to start your payment. Nothing has been charged. Check your connection, then press Pay again.",
     failed: "We could not take your payment. Nothing has been charged. Please try again, or call us.",
     // the booking was cancelled after too many declined cards (M4-29): the next Pay starts a fresh one
     tooManyDeclines: "Too many cards were declined for this booking, so it was cancelled. Nothing has been charged. Check your card details, then press Pay to try again.",

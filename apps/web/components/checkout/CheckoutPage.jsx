@@ -49,6 +49,8 @@ function plainReason(err) {
   const z = err?.data?.zodError;
   if (z) return [...(z.formErrors ?? []), ...Object.values(z.fieldErrors ?? {}).flat()].find((m) => typeof m === "string" && !m.startsWith("[")) || PLAIN;
   const m = typeof err?.message === "string" ? err.message.trim() : "";
+  // our server couldn't be reached (no answer at all): the browser's own words ("Failed to fetch") are never shown (QA FT-3)
+  if (!err?.data && /fetch|network|load failed/i.test(m)) return copy.payment.unreachable;
   return m && !m.startsWith("[") && !m.startsWith("{") ? m : PLAIN;
 }
 
@@ -220,6 +222,12 @@ function CheckoutForm() {
     if (Object.keys(found).length) {
       setStatus("idle");
       focusFirstError(formRef.current);
+      // Stripe's own check can take the focus back a moment later (into its card field, or nowhere): the first of our fields with a
+      // message gets it again, so Enter on Pay always lands on what needs fixing (QA FT-5)
+      setTimeout(() => {
+        const at = document.activeElement;
+        if (!at || at === document.body || at.tagName === "IFRAME" || !at.closest?.(".rt-field, fieldset")) focusFirstError(formRef.current);
+      }, 300);
       return;
     }
     if (!card?.ok) {
