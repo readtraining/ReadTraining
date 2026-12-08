@@ -254,17 +254,21 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         return l?.cohortId ? [{ cohort: l.cohortId, email: x.email, name: `${x.firstName} ${x.lastName}`.trim() }] : []
       })
       if (onDates.length) {
-        const [taken] = await tx.execute<{ email: string; ref: string | null; held: boolean }>(sql`
-          select d.email, coalesce(p.ref, o.ref) ref, (o.status = 'pending') held
+        const [taken] = await tx.execute<{ email: string; ref: string | null; held: boolean; mine: boolean }>(sql`
+          select d.email, coalesce(p.ref, o.ref) ref, (o.status = 'pending') held,
+                 (lower(o.buyer_email) = ${buyerEmail} or (${who.userId}::uuid is not null and o.buyer_user_id = ${who.userId}::uuid)) mine
           from public.order_delegates d join public.orders o on o.id = d.order_id left join public.payments p on p.id = o.payment_id
           where (o.cohort_id, d.email) in (${sql.join(onDates.map((x) => sql`(${x.cohort}::uuid, ${x.email})`), sql`, `)})
             and (o.status in ('paid', 'part_refunded') or (o.status = 'pending' and p.hold_expires_at > now()))
           limit 1`)
         if (taken) {
-          const who = onDates.find((x) => x.email === taken.email)?.name || taken.email
+          const name = onDates.find((x) => x.email === taken.email)?.name || taken.email
+          // the buyer's own booking (another tab or window): what it is and its reference; someone else's: nothing about it, not
+          // even that it exists (QA FT-6: typing a person's email must not tell a stranger where they are booked)
+          if (!taken.mine) throw refused(`${name} can’t be booked on this date. Check their email address, or choose another date.`)
           throw refused(taken.held
-            ? `${who} already has a place on this date that is being paid for (booking ${taken.ref}). If that was you in another tab or window, check your email for its confirmation; otherwise try again in 15 minutes.`
-            : `${who} is already booked on this date (booking ${taken.ref}). Each person can be booked once on a date: choose another learner or date.`)
+            ? `${name} already has a place on this date that is being paid for (booking ${taken.ref}). If that was you in another tab or window, check your email for its confirmation; otherwise try again in 15 minutes.`
+            : `${name} is already booked on this date (booking ${taken.ref}). Each person can be booked once on a date: choose another learner or date.`)
         }
       }
 

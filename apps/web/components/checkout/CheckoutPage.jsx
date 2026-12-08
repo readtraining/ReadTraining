@@ -217,11 +217,13 @@ function CheckoutForm() {
   const pay = async () => {
     const found = validate(values, delegateList, delegates);
     setErrors(found);
+    // our own fields first: the cursor goes to the first one to fix at once, without waiting for Stripe's check (which can take
+    // seconds: QA FT-5)
+    if (Object.keys(found).length) focusFirstError(formRef.current);
     // the card fields are checked by Stripe (its own message under each), with ours, so every problem shows at once
     const card = method === "card" ? await cardRef.current?.submit() : { ok: true };
     if (Object.keys(found).length) {
       setStatus("idle");
-      focusFirstError(formRef.current);
       // Stripe's own check can take the focus back a moment later (into its card field, or nowhere): the first of our fields with a
       // message gets it again, so Enter on Pay always lands on what needs fixing (QA FT-5)
       setTimeout(() => {
