@@ -9,6 +9,7 @@ import { errorsFrom, useMe, errorText } from "@/lib/useMe";
 import { getSupabase } from "@/lib/supabase/client";
 import { PHOTO_ACCEPT, squarePhoto } from "@/lib/photo";
 import { validPostcode } from "@/lib/checkout";
+import { formatPrice } from "@/lib/format";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { leaveWithoutAsking, useUnsavedChanges } from "@/lib/unsavedChanges";
 import { loginWithProvider } from "@/lib/auth/authClient";
@@ -487,6 +488,9 @@ function CloseSection({ me }) {
   const request = api.me.requestClosure.useMutation();
   const withdraw = api.me.withdrawClosure.useMutation();
   const [open, setOpen] = useState(false);
+  // wallet credit still there is lost with the account (it can't be paid out, plan W4): said in the pop-up, before they ask
+  const wallet = api.me.wallet.get.useQuery(undefined, { enabled: open });
+  const credit = wallet.data?.balancePence ?? 0;
   const [values, setValues] = useState({ reason: "", currentPassword: "" });
   useUnsavedChanges(Boolean(values.reason.trim())); // a reason typed but not sent: leaving asks first
   const [errors, setErrors] = useState({});
@@ -560,6 +564,7 @@ function CloseSection({ me }) {
         ) : (
           <form method="post" className="rt-q__form rt-biz__sheetform" onSubmit={submit} noValidate ref={formRef}>
             {c.sheet.what.map((w) => <p key={w} className="rt-acc__note">{w}</p>)}
+            {credit > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.wallet.replace("{amount}", formatPrice(credit / 100))}</p>}
             <div className="rt-field">
               <label htmlFor="rt-pf-close-reason">{c.sheet.reason}</label>
               {errors.reason && <p className="rt-q__err" id="rt-pf-close-reason-e"><span className="rt-sr">Error: </span>{errors.reason}</p>}

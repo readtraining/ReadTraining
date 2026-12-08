@@ -10,6 +10,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
+import { returnWalletShare } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
@@ -97,11 +98,14 @@ const lockOrder = async (tx: Tx, id: string) => {
   return o
 }
 // Giving back `amount` of what the buyer paid (lib/money.mts reversalOf: the full-price split in the same share, the discount
-// undone in proportion, the card fee kept, plan M13) into the ledger, and the order's status from what has now been given back.
+// undone in proportion, the card fee kept, plan M13) into the ledger, and the order's status from what has now been given back. A
+// refund or cancellation of an order paid from the wallet puts the wallet's share back in it (M4-44, lib/wallet.mts); a lost dispute
+// is the card's money only.
 async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'dispute', amount: number, link: { refundId?: string; disputeId?: string }, note: string | null, by: string) {
   const m = await moneyOf(tx, o)
   const r = reversalOf(m.purchase, amount, m.back)
   await tx.insert(ledgerEntries).values({ type, providerId: o.provider_id, orderId: o.id, ...link, ...r, note, createdBy: by })
+  if (type !== 'dispute') await returnWalletShare(tx, o.id, paidOf(o), m.given, amount, `${type === 'cancel' ? 'Booking cancelled' : 'Refund'}: ${o.course_title}`)
   const status = type === 'cancel' ? 'cancelled' : m.given + amount >= paidOf(o) ? 'refunded' : 'part_refunded'
   await tx.execute(sql`update ${orders} set status = ${status}, updated_at = now() where id = ${o.id}::uuid`)
   return r

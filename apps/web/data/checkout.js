@@ -66,6 +66,7 @@ export const checkout = {
   terms: { before: "By booking you accept", ours: { label: "ReadTraining's terms", href: "/terms-and-conditions" }, and: "and", theirs: "{name}'s terms", termsOf: "the terms of", newTab: "(opens in a new tab)" },
   pay: "Pay",
   complete: "Complete booking", // when the wallet covers the whole order
+  covered: "Covered by ReadTraining", // 1p–29p left to pay, too little for a card (M16)
   paying: "Paying",
   trust: ["No booking fee", "Approved providers only"],
 

@@ -1,13 +1,16 @@
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
-import { sql } from '@readtraining/db'
+import { sql, walletEntries } from '@readtraining/db'
+import { can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { addNotice } from '../../lib/notifications.mjs'
 import { signedPhotoUrl, supabase } from '../../lib/supabase.mjs'
+import { walletOf } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
-import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
+import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 
 // Students (Part B, B1): every account on the site, from the real data. Every admin can find a person and open their record
 // (profile, how they sign in, their provider and business accounts, their activity). Blocking needs the "suspend" switch and
@@ -41,6 +44,36 @@ async function person(db: typeof Db, userId: string) {
 const STUDENT_SORT = { joined: sql`u.created_at`, name: sql`lower(coalesce(nullif(trim(concat_ws(' ', p.first_name, p.last_name)), ''), u.email))`, last: sql`u.last_sign_in_at` }
 
 export const studentsRouter = createTRPCRouter({
+  // A learner's wallet (M4-44, lib/wallet.mts): the balance and every movement, on their admin page
+  wallet: adminProcedure('admin.students.view')
+    .input(id)
+    // limitPence: how much this admin may add at once (null: no limit, a Full admin), the same limit as refunds
+    .query(async ({ ctx, input }) => ({ ...(await walletOf(ctx.db, input.userId)), limitPence: ctx.actor.admin?.preset === 'full' ? null : ctx.actor.admin?.refundLimitPence ?? 0 })),
+
+  // Wallet credit (plan W1: only an admin adds it, as goodwill, with a note the learner sees as its reason; Read Training pays for it,
+  // W2): with the wallet switch, a non-Full admin only up to their amount limit (the same limit as refunds); never on their own
+  // account. One line in the wallet, logged, and a notice in the learner's bell, together.
+  creditWallet: adminProcedure('admin.wallet.credit')
+    .input(id.extend({
+      amountPence: z.number().int().min(100, 'Enter £1 or more.').max(500_000, 'Enter £5,000 or less.'),
+      note: z.string().trim().min(3, 'Enter a note the learner will see, such as why the credit is given.').max(200, 'Keep the note to 200 characters or fewer.'),
+    }))
+    .mutation(async ({ ctx, input, path }) => {
+      if (input.userId === ctx.user.id) throw new TRPCError({ code: 'FORBIDDEN', message: 'You can’t add credit to your own account.' })
+      if (!can(ctx.actor, 'admin.wallet.credit', { amountPence: input.amountPence })) await refuse(ctx, 'admin.wallet.credit', null, path)
+      return ctx.db.transaction(async (tx) => {
+        const [u] = await tx.execute<{ id: string }>(sql`select u.id from auth.users u where u.id = ${input.userId}::uuid and u.deleted_at is null and ${NOT_STAFF_ONLY}`)
+        if (!u) throw new TRPCError({ code: 'NOT_FOUND', message: 'This account no longer exists.' })
+        // one learner's wallet at a time (Pay takes the same lock while it spends from it, checkout/start.mts)
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`wallet:${input.userId}`}))`)
+        await tx.insert(walletEntries).values({ userId: input.userId, amountPence: input.amountPence, kind: 'credit', note: input.note, createdBy: ctx.user.id })
+        const pounds = (input.amountPence / 100).toFixed(2)
+        await addNotice(tx, input.userId, { kind: 'learner.wallet', title: `£${pounds} credit added to your wallet: ${input.note}`, link: '/account/wallet' })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.wallet_credited', targetType: 'account', targetId: input.userId, metadata: { pounds, note: input.note }, ip: ctx.ip })
+        return { ok: true }
+      })
+    }),
+
   // Newest accounts first, a page at a time.
   list: adminProcedure('admin.students.view')
     .input(

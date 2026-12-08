@@ -44,7 +44,7 @@ export function CheckoutMiniSummary({ lines, sums, lineOf }) {
 // total, the Pay button (it submits the form) and what the customer can rely on. The basket's summary card (.rt-bk__summary),
 // sticky from 992px. The promo code is the one applied in the basket: shown when it takes something off, with its reason when it
 // is real but takes nothing off this booking. `state` { loading, error, retry }: Pay waits for the server's total.
-export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse = 0, payable, formId, paying }) {
+export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse = 0, covered = 0, payable, formId, paying }) {
   const due = payable ?? sums?.total ?? 0;
   const coupon = sums?.coupon && (sums.coupon.amount > 0 || ["elsewhere", "saver", "unavailable"].includes(sums.coupon.kind)) ? sums.coupon : null;
   const waiting = state.loading || state.error || !sums;
@@ -68,9 +68,10 @@ export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse 
             {sums.saver && <SaverLine saver={sums.saver} />}
             {coupon && <div className="-promo"><dt>{coupon.code}{coupon.problem && <span className="rt-bk__promowhy">{coupon.problem}</span>}</dt><dd>{coupon.amount > 0 ? `−${formatPrice(coupon.amount)}` : "£0.00"}</dd></div>}
             {walletUse > 0 && <div className="-promo"><dt>Wallet credit</dt><dd>−{formatPrice(walletUse)}</dd></div>}
+            {covered > 0 && <div className="-promo"><dt>{copy.covered}</dt><dd>−{formatPrice(covered)}</dd></div>}
           </dl>
           <div className="rt-bk__total">
-            <span>{walletUse > 0 ? "To pay" : "Total"}</span>
+            <span>{walletUse > 0 || covered > 0 ? "To pay" : "Total"}</span>
             <strong>{formatPrice(due)}</strong>
           </div>
           {sums.saved > 0 && <p className="rt-bk__saved"><span>{basketCopy.quote.saved}</span><strong>{formatPrice(sums.saved)}</strong></p>}

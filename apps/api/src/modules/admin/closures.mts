@@ -111,13 +111,15 @@ export const closuresRouter = createTRPCRouter({
         }
         // their Stripe customer (saved cards, M4-43) is read before the login goes (its row goes with it), and deleted at Stripe after
         const [cus] = who ? await tx.execute<{ id: string }>(sql`select stripe_customer_id id from public.stripe_customers where user_id = ${req.user_id}::uuid`) : []
+        // wallet credit left goes with the account (it can't be paid out, W4); its lines stay as the record, and the log says how much
+        const [w] = who ? await tx.execute<{ balance: number }>(sql`select coalesce(sum(amount_pence), 0)::int balance from public.wallet_entries where user_id = ${req.user_id}::uuid`) : []
         // the login goes (its profile, memberships and sessions with it); a login already gone just marks the request done
         if (who) await tx.execute(sql`delete from auth.users where id = ${req.user_id}::uuid`)
         // the reason is theirs and no longer needed; the email stays as the record of whom the request was for
         await tx.execute(sql`
           update public.account_closure_requests set status = 'done', closed_at = now(), closed_by = ${ctx.user.id}::uuid, reason = null
           where id = ${input.id}::uuid`)
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.account_closed', targetType: 'account', targetId: req.user_id, metadata: { requestId: input.id, alreadyGone: !who }, ip: ctx.ip })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.account_closed', targetType: 'account', targetId: req.user_id, metadata: { requestId: input.id, alreadyGone: !who, ...(w?.balance ? { walletLeft: (w.balance / 100).toFixed(2) } : {}) }, ip: ctx.ip })
         return { userId: req.user_id, email: req.email, firstName: who?.first_name ?? '', photo: who?.avatar_url ?? null, stripeCustomer: cus?.id ?? null }
       })
 

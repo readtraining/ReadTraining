@@ -7,7 +7,7 @@ import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
-import { confirmationHref, validPostcode } from "@/lib/checkout";
+import { STRIPE_MINIMUM_PENCE, confirmationHref, validPostcode } from "@/lib/checkout";
 import { attemptFor, forgetAttempt } from "@/lib/checkoutAttempt";
 import { includesNote } from "@/lib/packages";
 import CardPayment, { cardPaymentReady } from "./CardPayment";
@@ -93,7 +93,7 @@ function validate(v, delegateList, delegates) {
 // until M4-27): it saves the booking, holds its places and makes Stripe's payment, which the card form then confirms. A declined
 // card keeps everything entered and the same payment (Pay again tries again); a basket changed since starts a new one in place of
 // the old. On success the booking's reference is kept for the confirmation page, the booked courses leave the basket and the
-// confirmation opens. Wallet credit comes with the real wallet (M4-44); the demo wallet is gone (QA W1).
+// confirmation opens. Wallet credit (M4-44) is the learner's real wallet, ticked under Payment and spent by the server.
 function CheckoutForm() {
   const router = useRouter();
   const { cartCourses, setCartCourses } = useContextElement();
@@ -146,9 +146,22 @@ function CheckoutForm() {
   const priced = useQuote(cartCourses, promo);
   const sums = summaryOf(priced.quote);
   const total = sums?.total ?? 0;
-  const payable = total;
-  // the card (Stripe's Payment Element: card, Apple Pay, Google Pay); nothing to pay (a 100% discount) is booked without it
-  const method = payable === 0 ? "wallet" : "card";
+  // wallet credit (M4-44, plan W1–W6): a signed-in learner with a balance can tick "Use my wallet balance"; it pays for all of the
+  // booking or part of it, the card the rest. The server takes it from the wallet itself at Pay (checkout.start), never this figure,
+  // and refuses if the balance changed since it was shown here.
+  const signedInId = account?.id ?? null;
+  const wallet = api.me.wallet.get.useQuery(undefined, { enabled: Boolean(signedInId) });
+  const balancePence = signedInId ? wallet.data?.balancePence ?? 0 : 0;
+  const [useWallet, setUseWallet] = useState(false);
+  const totalPence = Math.round(total * 100);
+  const walletPence = useWallet && balancePence > 0 ? Math.min(balancePence, totalPence) : 0;
+  // 1p–29p left: Stripe can't charge it, so Read Training covers it and nothing is asked of the card (as the server books it, M16)
+  const leftPence = totalPence - walletPence;
+  const coveredPence = leftPence > 0 && leftPence < STRIPE_MINIMUM_PENCE ? leftPence : 0;
+  const payPence = leftPence - coveredPence;
+  const payable = payPence / 100;
+  // the card (Stripe's Payment Element: card, Apple Pay, Google Pay); nothing to pay (a 100% discount, or the wallet) is booked without it
+  const method = payPence === 0 ? "none" : "card";
   const cardRef = useRef(null);
   // Klarna ("Pay in 3", M4-52) beside the card where the server offers it for this amount (the quote's payLater): chosen with our own
   // choice above Stripe's form, which then shows that one way; Pay makes Stripe's payment for the same one (QA 52-1);
@@ -159,7 +172,6 @@ function CheckoutForm() {
   // a signed-in learner's saved cards in the payment form, and the offer to save a new one (M4-43): Stripe's session for their own
   // customer, asked for once the page knows who is signed in (a guest's form has none)
   const cardSession = api.me.cards.checkoutSession.useMutation();
-  const signedInId = account?.id ?? null;
   useEffect(() => {
     if (signedInId && !cardSession.data && !cardSession.isPending && !cardSession.isError) cardSession.mutate();
   }, [signedInId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -230,12 +242,12 @@ function CheckoutForm() {
     const coupon = couponInput(promo);
     const seenTotalPence = Math.round(total * 100);
     // (the way of paying is part of the attempt: changing it starts a fresh one, so the fee and Stripe's payment always match it)
-    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith }));
+    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith, walletPence }));
     const buyer = { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim().toLowerCase(), phone: values.phone.trim(), street: values.line1.trim(), city: values.city.trim(), postcode: values.postcode.trim().replace(/\s+/g, " ").toUpperCase() };
     try {
       // no card details here, ever: they stay in Stripe's fields; the company's details only when the tick box is ticked
       const company = values.company ? { name: values.companyName.trim(), role: values.companyRole.trim(), size: values.companySize } : null;
-      const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: false, method: payWith, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
+      const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: walletPence > 0, seenWalletPence: walletPence, method: payWith, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
       if (!started.paid && started.clientSecret) {
         const confirmed = await cardRef.current?.confirm(started.clientSecret, {
           billing: { name: `${buyer.firstName} ${buyer.lastName}`, email: buyer.email, phone: buyer.phone, address: { line1: buyer.street, city: buyer.city, postal_code: buyer.postcode, country: "GB" } },
@@ -276,6 +288,7 @@ function CheckoutForm() {
       if (code === "PRECONDITION_FAILED") forgetAttempt();
       // and the lines are asked about again, so one that can't be booked any more (its last place gone) says so with its fix (M4-32)
       priced.retry();
+      if (signedInId) wallet.refetch();
       setPayMessage(plainReason(err));
       setStatus("failed");
       requestAnimationFrame(() => payErrorRef.current?.focus());
@@ -430,6 +443,19 @@ function CheckoutForm() {
                       <p>{payMessage || (status === "declined" ? copy.payment.declined : copy.payment.failed)}</p>
                     </div>
                   )}
+                  {balancePence > 0 && totalPence > 0 && (
+                    <div className="rt-ck__wallet">
+                      <label className="rt-bk__check" htmlFor="ck-wallet">
+                        <input id="ck-wallet" type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} disabled={status === "paying"} aria-describedby={useWallet ? "rt-ck-wallet-note" : undefined} />
+                        <span>{copy.payment.wallet.replace("{amount}", formatPrice(balancePence / 100))}</span>
+                      </label>
+                      {useWallet && (
+                        <p className="rt-ck__walletnote" id="rt-ck-wallet-note">
+                          {payPence === 0 ? copy.payment.walletAll : copy.payment.walletPart.replace("{used}", formatPrice(walletPence / 100)).replace("{rest}", formatPrice(payable))}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {/* Stripe's own secure card fields: what is typed there never reaches our site */}
                   {method === "card" && <>
                     {klarnaOffered && (
@@ -451,7 +477,7 @@ function CheckoutForm() {
                   </button>
                 </section>
               </form>
-              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry }} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
+              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
             </div>
           )}
         </div>

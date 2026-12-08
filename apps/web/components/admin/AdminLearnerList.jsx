@@ -70,7 +70,7 @@ export default function AdminLearnerList() {
       { label: d.open, href: `/admin/learners/${st.id}` },
       ...(can("export") ? [{ label: d.exportData, onClick: () => download.run(st) }] : []),
       ...(can("suspend") && !mine && !st.admin ? [st.status === "blocked" ? { label: d.unblock, onClick: () => setBlocking({ learner: st, kind: "unblock" }) } : { label: d.block, danger: true, onClick: () => setBlocking({ learner: st, kind: "block" }) }] : []),
-      ...(can("suspend") && !mine && st.closureId ? [{ label: d.closeAccount, danger: true, onClick: () => setClosing({ id: st.closureId, name: st.name, email: st.email }) }] : []),
+      ...(can("suspend") && !mine && st.closureId ? [{ label: d.closeAccount, danger: true, onClick: () => setClosing({ id: st.closureId, userId: st.id, name: st.name, email: st.email }) }] : []),
     ];
   };
 

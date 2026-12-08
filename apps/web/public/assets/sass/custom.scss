@@ -8344,6 +8344,9 @@ html { scrollbar-gutter: stable; }
 .rt-ck__way span { display: grid; gap: 2px; }
 .rt-ck__way b { font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
 .rt-ck__way small { font-size: 13px; line-height: 18px; color: var(--color-light-1); }
+/* the checkout's "Use my wallet balance" (M4-44): above the way of paying, with what it pays under it */
+.rt-ck__wallet { margin: 0 0 16px; }
+.rt-ck__walletnote { margin: 4px 0 0 30px; font-size: 14px; line-height: 20px; color: var(--cd-text); }
 .rt-bk__paylater { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
 /* what a package also includes and how it is arranged (M4-51) */
 .rt-bk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); overflow-wrap: anywhere; }

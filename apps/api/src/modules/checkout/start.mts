@@ -60,6 +60,7 @@ export const startInput = quoteInput.omit({ own: true }).extend({
   replaces: z.string().uuid().nullish(), // the browser's earlier attempt, when the basket changed since
   seenTotalPence: z.number().int().min(0), // the total the checkout showed (before any wallet credit)
   useWallet: z.boolean().default(false),
+  seenWalletPence: z.number().int().min(0).optional(), // the wallet credit the checkout showed being used (M4-44)
   // how the learner pays what is left (M4-52): card (with Apple Pay and Google Pay), or Klarna's "Pay in 3" where it is offered
   method: z.enum(['card', 'klarna']).default('card'),
   buyer: z.object({
@@ -250,6 +251,10 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       if (input.useWallet && who.userId && q.totalPence > 0) {
         const [w] = await tx.execute<{ balance: number }>(sql`select coalesce(sum(amount_pence), 0)::int balance from public.wallet_entries where user_id = ${who.userId}::uuid`)
         walletPence = Math.max(0, Math.min(w.balance, q.totalPence))
+      }
+      // the balance changed since the checkout read it (credit added, or spent in another tab): asked again, never a surprise amount
+      if (input.useWallet && input.seenWalletPence !== undefined && walletPence !== input.seenWalletPence) {
+        throw new TRPCError({ code: 'CONFLICT', message: `Your wallet balance has changed since you opened the checkout: £${(walletPence / 100).toFixed(2)} of it can be used now. Check the total, then press Pay again.` })
       }
       let charge = q.totalPence - walletPence
       // 1p–29p: Stripe can't charge it, so it is booked free and Read Training covers the pennies (M16), as part of its discount

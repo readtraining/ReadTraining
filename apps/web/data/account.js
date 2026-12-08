@@ -4,7 +4,7 @@ import { contactHref } from "@/lib/forms";
 // Structured as the large booking sites do it and as Baymard's account research recommends: a short menu of a few clear pages,
 // the next booking first, and every booking task (details, receipt, change of date, cancellation) one step from the booking.
 // A learner's account sits behind its log-in ("Access your courses, bookings, and dashboard"); the wording here is ours.
-// Bookings are real (lib/myBookings.js, API me.bookings.*); the saved cards and wallet are still demo (lib/account.js).
+// Bookings (lib/myBookings.js, API me.bookings.*), saved cards (API me.cards) and the wallet (API me.wallet) are real.
 
 export const account = {
   title: "My account",
@@ -192,20 +192,30 @@ export const account = {
 
   wallet: {
     title: "Wallet",
-    lead: "Credit you can spend on any course. It is used automatically at checkout when you choose to.",
+    lead: "Credit you can spend on any course. Tick \"Use my wallet balance\" at checkout to use it.",
     balance: "Wallet balance",
     use: "Use it at checkout: tick \"Use my wallet balance\" before you pay.",
     history: "Transactions",
     columns: ["Date", "Details", "Amount", "Balance"],
+    kinds: {
+      credit: "Credit from ReadTraining",
+      creditWhy: "Credit from ReadTraining: {note}",
+      spend: "Used on booking {ref}",
+      return: "Credit returned",
+      returnWhy: "Credit returned: {note}",
+    },
     how: {
       title: "How wallet credit works",
       items: [
-        "Refunds go back the way you paid: to your card, or to your wallet for a booking paid from it.",
-        "Gift and goodwill credit from our team is added here.",
-        "Wallet credit can pay for all or part of any booking.",
+        "Credit is added by our team, for example as goodwill, with the reason shown here.",
+        "Wallet credit can pay for all or part of a booking. Your card pays the rest.",
+        "If a booking paid from your wallet isn't completed, or is refunded, that credit comes back here.",
+        "Wallet credit doesn't expire and can't be withdrawn as cash.",
       ],
     },
-    none: "No transactions yet.",
+    none: { title: "Your wallet is empty", text: "Credit from our team, and credit returned from bookings paid from your wallet, shows here." },
+    loading: "Loading your wallet…",
+    loadFailed: "We couldn't load your wallet. Reload the page to try again.",
   },
 
   bookings: { view: "View booking" }, // the booking card's link (components/account/BookingRow)
@@ -288,6 +298,7 @@ export const account = {
       sheet: {
         title: "Close your account",
         what: ["We close your account and delete your personal details within one month, and email you when it’s done.", "We keep the booking and payment records the law asks us to keep, without your login.", "Until then you can still sign in, and withdraw the request here."],
+        wallet: "You have {amount} of wallet credit. It can't be paid out as cash, and it goes when your account is closed, so spend it on a booking first if you'd like to use it.",
         reason: "Why are you leaving? (optional)",
         password: "Current password",
         submit: "Send request",
@@ -319,10 +330,4 @@ export const account = {
     empty: { title: "No saved courses yet", text: "Tap the heart on any course to save it here.", cta: { label: "Browse courses", href: CATALOGUE_HREF } },
   },
 
-  // ---- demo data (until accounts exist) ----
-  // wallet transactions, days ago (credit +, spend -)
-  demoWallet: [
-    { id: "w1", daysAgo: 88, label: "Welcome credit for your first booking", amount: 25 },
-    { id: "w2", daysAgo: 40, label: "Goodwill credit from our team", amount: 15 },
-  ],
 };

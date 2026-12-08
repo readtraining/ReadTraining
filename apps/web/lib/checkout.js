@@ -5,6 +5,8 @@
 // The booking's own page (M4-33, components/checkout/Confirmation.jsx): its reference and view code (lib/checkoutAttempt.js), read
 // from the server, so a reload, a bank's check returning or a link opened later shows the same booking.
 export const confirmationHref = (ref, view) => `/checkout/confirmation?payment=${encodeURIComponent(ref)}${view ? `&v=${view}` : ""}`;
+// Stripe can't charge less than 30p: 1p–29p left to pay is covered by Read Training and booked without the card (M16, checkout.start).
+export const STRIPE_MINIMUM_PENCE = 30;
 // UK postcodes: the outward and inward parts, the space optional.
 // Pay pressed (M4-26): the server saves the booking, holds its places 15 minutes and creates Stripe's payment (API checkout.start).
 // It answers { ref, paid, clientSecret, chargePence, holdExpiresAt }: paid already (nothing for the card to pay), or Stripe's client
