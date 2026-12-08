@@ -87,7 +87,7 @@ const lockPayout = async (tx: Tx, id: string) => {
 export const payoutsRouter = createTRPCRouter({
   // What a run up to `periodEnd` would pay each provider, by kind: payable now, held back for an open refund request or dispute,
   // not delivered yet; what is already waiting in unsent payouts; and whether its payout account can be sent transfers.
-  preview: adminProcedure('admin.orders.view')
+  preview: adminProcedure('admin.payouts.view')
     .input(z.object({ periodEnd: day }))
     .query(async ({ ctx, input }) => {
       const list = await due(ctx.db, input.periodEnd)
@@ -95,7 +95,7 @@ export const payoutsRouter = createTRPCRouter({
       return list.map((r) => ({ providerId: r.id, name: r.name, slug: r.slug, status: r.status, account: accountOf(r), waiting: p(r.waiting), transfer: side(r.transfer), recorded: side(r.recorded), payable: p(Math.max(0, r.transfer.payable) + Math.max(0, r.recorded.payable)) }))
     }),
 
-  list: adminProcedure('admin.orders.view')
+  list: adminProcedure('admin.payouts.view')
     .input(z.object({ status: z.enum(STATUS).optional(), providerId: z.string().uuid().optional() }))
     .query(async ({ ctx, input }) => {
       const where = [sql`true`]
@@ -117,7 +117,7 @@ export const payoutsRouter = createTRPCRouter({
     }),
 
   // One payout and the ledger entries it pays (payout_items: each entry is paid once)
-  get: adminProcedure('admin.orders.view')
+  get: adminProcedure('admin.payouts.view')
     .input(z.object({ id: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
       const [w] = await ctx.db.execute<{ id: string; ref: string; provider_id: string; period_end: string; amount_pence: number; status: string; provider: string; kind: Kind; stripe_transfer_id: string | null }>(sql`
@@ -279,7 +279,7 @@ const TYPES = ['purchase', 'refund', 'cancel', 'dispute', 'charge', 'adjust', 'p
 export const ledgerRouter = createTRPCRouter({
   // Every entry in numbered pages, newest or oldest first by date (an entry can be dated earlier than it was saved, like a
   // payout up to a past day); by provider and type. Totals for everything that matches, and how many of each type.
-  list: adminProcedure('admin.orders.view')
+  list: adminProcedure('admin.ledger.view')
     .input(z.object({ providerId: z.string().uuid().optional(), type: z.enum(TYPES).optional(), ...paging }))
     .query(async ({ ctx, input }) => {
       const where = [sql`true`]

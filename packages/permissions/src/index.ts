@@ -184,6 +184,8 @@ const ADMIN_RULES = {
   'admin.refunds.decide': { permission: 'refunds', limited: true, notOwnRequest: true },
   'admin.wallet.credit': { permission: 'wallet', limited: true },
   'admin.disputes.manage': { permission: 'disputes' },
+  'admin.payouts.view': { permission: 'payouts' }, // the Payouts page's reads (preview, list, one payout): its own switch, as the page (QA FT-1)
+  'admin.ledger.view': { permission: ['adjustments', 'payouts'] }, // Transactions, as its page
   'admin.payouts.manage': { permission: 'payouts' },
   'admin.payouts.approve': { permission: 'payouts', notOwnRequest: true },
   'admin.adjustments.create': { permission: 'adjustments' },

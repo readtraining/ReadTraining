@@ -204,6 +204,8 @@ export const admin = {
       "admin.orders.book": "book an order",
       "admin.orders.bookFree": "book a free order",
       "admin.orders.view": "open orders",
+      "admin.payouts.view": "open payouts",
+      "admin.ledger.view": "open transactions",
       "admin.payouts.approve": "approve a payout",
       "admin.payouts.manage": "change a payout",
       "admin.platform.settings": "change platform settings",
