@@ -126,7 +126,9 @@ function AddCard({ onDone, onCancel }) {
   const stripe = useMemo(() => loadOnce(), []);
   const look = useMemo(() => ({ appearance: appearanceOf(), fonts: fontsOf() }), []);
   return (
-    <Elements stripe={stripe} options={{ mode: "setup", currency: "gbp", allowedPaymentMethodTypes: ["card"], locale: "en-GB", ...look }}>
+    // on-session, as the server's SetupIntent is (me.cards.setup): a saved card is used at checkout with the learner there, and Stripe
+    // confirms only when the form and the SetupIntent say the same (QA 43-1; the form's own default is off-session)
+    <Elements stripe={stripe} options={{ mode: "setup", currency: "gbp", setupFutureUsage: "on_session", allowedPaymentMethodTypes: ["card"], locale: "en-GB", ...look }}>
       <AddCardForm onDone={onDone} onCancel={onCancel} />
     </Elements>
   );
@@ -165,7 +167,8 @@ function AddCardForm({ onDone, onCancel }) {
       if (typeof setupIntent?.payment_method === "string") await added.mutateAsync({ id: setupIntent.payment_method });
       onDone();
     } catch (err) {
-      setError(err?.message || copy.notAdded);
+      // a card refused or a field Stripe flags: Stripe's words, written for the learner; anything else our own (QA 43-1)
+      setError(err?.type === "card_error" || err?.type === "validation_error" ? err.message || copy.notAdded : copy.notAdded);
     } finally {
       setBusy(false);
     }
