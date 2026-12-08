@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/states/States";
 import FormGate from "@/components/forms/FormGate";
 
 const POLL_MS = 3000; // while Stripe's word is on its way
+const ACCOUNT_WAIT_MS = 30_000; // a guest's account, made just after the payment is recorded (M4-55)
 const SLOW_MS = 120_000; // after this the page says it is taking longer than usual (and checks less often)
 
 // The booking's own page (M4-33 and M4-34): /checkout/confirmation?payment=<ref>&v=<view code>, read from the server (API
@@ -35,6 +36,9 @@ function OrderConfirmation() {
   const { setCartCourses } = useContextElement();
   const [params, setParams] = useState(undefined); // undefined while reading the address
   const [slow, setSlow] = useState(false);
+  // when this page first saw the booking confirmed (QA 49-1): a guest's account is made just after the payment is recorded, so for a
+  // short while the page keeps asking until "Set your password" can be offered
+  const confirmedAt = useRef(null);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -47,7 +51,13 @@ function OrderConfirmation() {
     {
       enabled: Boolean(ref),
       retry: (n, e) => e?.data?.code !== "NOT_FOUND" && n < 2,
-      refetchInterval: (q) => (q.state.data?.state === "confirming" && !params?.returnedFailed ? (slow ? POLL_MS * 4 : POLL_MS) : false),
+      refetchInterval: (q) => {
+        const d = q.state.data;
+        if (d?.state === "confirming" && !params?.returnedFailed) return slow ? POLL_MS * 4 : POLL_MS;
+        if (d?.state !== "confirmed" || d.yours || d.setPassword) return false;
+        confirmedAt.current ??= Date.now();
+        return Date.now() - confirmedAt.current < ACCOUNT_WAIT_MS ? POLL_MS : false;
+      },
     },
   );
   const data = booking.data;
