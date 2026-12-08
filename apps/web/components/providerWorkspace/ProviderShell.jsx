@@ -9,7 +9,7 @@ import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import FilterScrollPill from "@/components/courses/FilterScrollPill";
 import { AdminPage, Empty, RowMenu } from "@/components/admin/adminParts";
 import NavIcon from "@/components/admin/navIcons";
-import { DrawerHead, FoldChevron, MenuButton, SideMenuButton, SideResizer, sideWidthStyle, useFoldedGroups, useNameTip, useRailOpen, useRailTip, useSideMenu, useSideShortcut, useKeptScroll, useWorkDrawer } from "@/components/admin/workNav";
+import { DrawerHead, FoldChevron, MenuButton, SideMenuButton, SideResizer, sideWidthStyle, useFoldedGroups, useRailOpen, useRailTip, useSideMenu, useSideShortcut, useKeptScroll, useWorkDrawer } from "@/components/admin/workNav";
 import { pw } from "@/data/providerWorkspace";
 import { signOut } from "@/lib/auth/authClient";
 import { actAs } from "@/lib/providerWorkspace";
@@ -18,7 +18,6 @@ import { useSwitchAccount } from "@/lib/useSwitchAccount";
 import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
 import { useWorkspace } from "@/lib/workspaceContext";
 import { useProviderAccess } from "@/lib/providerAccess";
-import { SHOW_DEMO } from "@/lib/demo";
 import { api } from "@/lib/trpc/react";
 import ProviderAccountStatus from "./ProviderAccountStatus";
 import { NewCourseProvider, NewCourseSheet } from "./NewCourse";
@@ -54,7 +53,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
   useSideShortcut();
   const [tipProps, railTip] = useRailTip(rail);
   const openRail = useRailOpen(); // a click on the folded rail's empty space opens the menu
-  const [nameTipProps, nameTip] = useNameTip(); // the account card's name, when it is cut short
   const access = useProviderAccess();
   // each role sees only its pages (`can` on each menu item and page, data/providerWorkspace.js), and a page opened by its address
   // without the permission says so instead of showing it
@@ -63,8 +61,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
   const pageItem = pw.nav.find((x) => x.key === current);
   const pageIcon = pageItem ? pageItem.navIcon || pageItem.key : null;
   const barred = !access.sees(need ?? PAGE_NEEDS[current] ?? pw.nav.find((x) => x.key === current)?.can);
-  const demoText = !SHOW_DEMO || !demo ? null : demo === true ? pw.demo.all : demo === "partly" ? pw.demo.partly : { label: pw.demo.all.label, note: demo };
-  const demoTag = demoText && <span className="rt-demo-tag" title={demoText.note}>{demoText.label}<span className="rt-sr">: {demoText.note}</span></span>;
   useEffect(() => setSearch(window.location.search), [path]);
   // New course: a pop-up over this page (NewCourse.jsx), from any New course button, or from a link with ?newcourse=1 (the set-up
   // checklist, the old /provider/courses/new address), which is taken off the address at once (replaceState, which Next's router
@@ -166,10 +162,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
           <div className="rt-adm__sidetools">
             <SideMenuButton controls="rt-pws-side" />
           </div>
-          <div className="rt-pws__org">
-            <span className="rt-pws__orgmark" aria-hidden="true">{org ? initials(org) : ""}</span>
-            <span className="rt-pws__orgname"><strong {...nameTipProps}>{org || " "}</strong><span>{roleName}</span></span>
-          </div>
           <ul className="rt-pws__nav">
             {nav.map((x) => {
               const here = x.key === current;
@@ -232,7 +224,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
         </nav>
         <SideResizer rootRef={rootRef} sideRef={sideRef} controls="rt-pws-side" />
         {railTip}
-        {nameTip}
 
         <main id="rt-pws-main" className="rt-adm__main" tabIndex={-1}>
           <ProviderAccountStatus />
@@ -241,7 +232,6 @@ export default function ProviderShell({ current, need = null, title, actions = n
             <div>
               <div className="rt-adm__titlerow">
                 <h1 className="rt-adm__h1">{title}</h1>
-                {demoTag}
               </div>
             </div>
             <div className="rt-adm__actions" id="rt-adm-actions">{barred ? null : actions}</div>

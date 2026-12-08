@@ -7,7 +7,6 @@ import { businessAccount } from "@/data/businessAccount";
 import { EmptyState } from "@/components/states/States";
 import { SHOW_DEMO } from "@/lib/demo";
 
-const DEMO = { label: "Demo data", note: "These records are examples for now. Your real bookings and payments show here once booking goes live." };
 const BROWSE = { label: "Browse courses", href: "/courses" };
 // what a demo page shows on the live site instead of made-up records (lib/demo.js): [title, text]
 const DEMO_OFF = {
@@ -43,7 +42,6 @@ export default function AccountShell({ area = "account", current, title, lead, a
                 <div>
                   <div className="rt-acc__eyebrowrow">
                     <p className="rt-acc__eyebrow">{area === "business" ? businessAccount.title : "My account"}</p>
-                    {demo && SHOW_DEMO && <span className="rt-demo-tag" title={DEMO.note}>{DEMO.label}<span className="rt-sr">: {DEMO.note}</span></span>}
                   </div>
                   <h1 className="rt-bk__h1">{title}</h1>
                   {lead && <p className="rt-acc__lead">{lead}</p>}

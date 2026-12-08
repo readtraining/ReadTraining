@@ -1879,6 +1879,9 @@ a.rt-card__title-link:hover, a.rt-card__title-link:focus-visible { color: var(--
 /* checked radio: brand circle with an inset surface-coloured ring; what is left inside the ring is the dot, always centred */
 .rt-fp__radio:checked { background: var(--fp-brand); border-color: var(--fp-brand); box-shadow: inset 0 0 0 3px var(--fp-surface); }
 .rt-fp__check:checked::after { content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid var(--color-white); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* part ticked (a group with some of its options on): a dash */
+.rt-fp__check:indeterminate { background: var(--fp-brand); border-color: var(--fp-brand); }
+.rt-fp__check:indeterminate::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 2px; border-radius: 1px; background: var(--color-white); transform: translate(-50%, -50%); }
 .rt-fp__check:focus-visible, .rt-fp__radio:focus-visible { outline: 2px solid var(--fp-brand); outline-offset: 2px; }
 
 /* Text button + price range */
@@ -5040,8 +5043,6 @@ button.rt-adm__link { width: 100%; border: 0; background: none; text-align: left
 @media (max-width: 575px) { .rt-adm__toprow { padding: 0 16px; } .rt-adm__logo img { width: 120px; } .rt-adm__mewho { display: none; } }
 /* page head: the title with its "Demo data" tag; a record's breadcrumb */
 .rt-adm__titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.rt-demo-tag { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--color-orange-6); border-radius: var(--rt-radius-pill); background: var(--color-orange-7); font-size: var(--rt-text-xs); font-weight: 600; white-space: nowrap; color: var(--rt-c-text); cursor: help; }
-.rt-demo-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--color-orange-6); }
 .rt-adm__crumbrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
 .rt-adm__crumbstart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
 /* a record's page: the back link (the provider workspace's, lib/backLink.js) where the breadcrumb was */
@@ -5447,8 +5448,34 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-team__count { margin: 0; }
 /* the switches' heading is a field label, the same as "Access" above it */
 .rt-adm-team__fieldset legend { float: none; width: auto; margin: 0 0 8px; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.4; color: var(--rt-c-text); }
-.rt-adm-team__switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-@media (max-width: 575px) { .rt-adm-team__switches { grid-template-columns: minmax(0, 1fr); } }
+/* Custom access: "Permissions *" with "X of 18 chosen" on the right, then a collapsible card per area (AdminTeam.jsx PermissionGroup) */
+/* the refund and credit limit: its hint close under its label (the field's row gap left it far below), a 160px box with £ in it */
+.rt-field.rt-adm-team__limit > .rt-field__hint { margin-top: -4px; line-height: 1.5; }
+.rt-adm-team__limit .rt-adm-rate .rt-adm-num { width: 160px !important; }
+.rt-adm-team__fieldset .rt-adm-team__legend { display: flex; align-items: baseline; gap: 8px; width: 100%; }
+.rt-adm-team__chosen { margin-left: auto; font-size: var(--rt-text-xs); font-weight: 500; color: var(--rt-c-muted); font-variant-numeric: tabular-nums; }
+.rt-adm-perms { display: grid; gap: 8px; }
+.rt-adm-perm { border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); transition: border-color 0.15s ease, background-color 0.15s ease; }
+.rt-adm-perm.is-open { border-color: color-mix(in srgb, var(--rt-c-brand) 35%, var(--rt-c-line)); background: color-mix(in srgb, var(--rt-c-brand-soft) 45%, var(--rt-c-surface)); }
+.rt-adm-perm__head { display: flex; align-items: center; gap: 12px; padding: 0 0 0 14px; cursor: pointer; }
+.rt-adm-perm__toggle { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 0 14px 0 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.rt-adm-perm .rt-adm-perm__toggle:focus-visible { outline: none; } /* over the pop-up's .rt-dd button:focus-visible */
+.rt-adm-perm:has(.rt-adm-perm__toggle:focus-visible) { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
+.rt-adm-perm__name { font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
+.rt-adm-perm__count { font-variant-numeric: tabular-nums; }
+.rt-adm-perm__count:not(.-accent) { background: var(--rt-c-soft); border-color: var(--rt-c-soft); color: var(--rt-c-muted); }
+.rt-adm-perm__chev { flex: none; margin-left: auto; color: var(--rt-c-muted); transition: transform 0.15s ease; }
+.rt-adm-perm.is-open .rt-adm-perm__chev { transform: rotate(180deg); }
+/* each permission under the area's name (14px padding + 18px box + 12px gap), a thin line between rows */
+.rt-adm-perm__list { padding: 0 14px 6px 44px; }
+.rt-adm-perm__row { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 0; border-top: 1px solid var(--rt-c-line); cursor: pointer; }
+/* smaller than the area's box; specific enough to win over the admin pop-up's 18px (:is(.rt-adm, .rt-dd) .rt-field input…) */
+.rt-field .rt-adm-perms .rt-adm-perm__row input.rt-fp__check { width: 16px; height: 16px; margin-top: 1px; }
+/* the smaller box's tick, centred in it (a little above the middle, so the tick's weight sits centred) */
+.rt-adm-perm__row .rt-fp__check:checked::after { left: 50%; top: 45%; width: 4px; height: 8px; transform: translate(-50%, -50%) rotate(45deg); }
+.rt-adm-perm__row b { display: block; font-size: var(--rt-text-sm); font-weight: 600; line-height: 1.35; color: var(--rt-c-text); }
+.rt-adm-perm__row small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
+@media (prefers-reduced-motion: reduce) { .rt-adm-perm, .rt-adm-perm__chev { transition: none; } }
 .rt-adm-fees__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; width: 100%; }
 /* Financial settings › Skill Saver: one group per level (its discount, and the courses and years that unlock it) */
 .rt-adm-saver__level { display: grid; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--rt-c-line); }
@@ -5907,7 +5934,6 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws, body.rt-pws-open .rt-dd, body.rt-adm-open .rt-dd { --fp-text: var(--rt-c-text); --fp-muted: var(--rt-c-muted); --fp-border: var(--rt-c-line); --fp-border-strong: var(--color-border-strong); --fp-brand: var(--rt-c-brand); --fp-surface: var(--rt-c-surface); }
 /* the page head's buttons line up with the title, so a description on two lines doesn't move them (Cohorts and Calendar share a switch) */
 .rt-pws .rt-adm__head { align-items: flex-start; }
-.rt-pws__org { display: flex; align-items: center; gap: 10px; margin: 4px 4px 0; padding: 10px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
 /* cohorts: List / Calendar switch */
 /* top bar: New course, Student, the bell and the account menu */
 .rt-pws__nav { display: grid; gap: 2px; margin: 16px 0 0; padding: 0; list-style: none; }
@@ -5943,15 +5969,11 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 }
 @media (max-width: 575px) { .rt-adm__tag { display: none; } }
 @media (prefers-reduced-motion: reduce) { .rt-pws__bell { transition: none; } }
-.rt-pws__orgmark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--rt-radius-sm); background: var(--rt-c-brand); font-size: var(--rt-text-xs); font-weight: 700; color: var(--rt-c-surface); }
-.rt-pws__orgname { flex: 1 1 auto; min-width: 0; }
 /* the fold button shows only on the folded rail, at its top, to open the menu again; the open menu folds with Ctrl+B or its edge
    (both sidebars, from 992px; the drawer below that has its own close) */
 @media (min-width: 992px) {
   :is(.rt-pws, .rt-adm--platform):not(.is-sideclosed) .rt-adm__sidetools { display: none; }
 }
-.rt-pws__orgname strong { display: block; overflow: hidden; font-size: var(--rt-text-sm); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; color: var(--rt-c-text); }
-.rt-pws__orgname span { display: block; overflow: hidden; font-size: var(--rt-text-xs); text-overflow: ellipsis; white-space: nowrap; color: var(--rt-c-muted); }
 /* "← Orders" above a page title: the arrow and words centred on one line */
 .rt-pws__back { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; margin: 0 0 8px -6px; padding: 0 10px 0 6px; border-radius: var(--rt-radius-sm); font-size: var(--rt-text-sm); font-weight: 600; line-height: 1; text-decoration: none; color: var(--rt-c-muted) !important; transition: background-color 150ms ease, color 150ms ease; }
 .rt-pws__demo { margin: 0 0 16px; }
@@ -7644,7 +7666,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
      open menu's list is hidden) */
   :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__side { padding: 12px 8px 32px; overflow-x: hidden; }
   :is(.rt-pws, .rt-adm--platform).is-sideclosed .rt-adm__sidetools { position: sticky; top: -12px; z-index: 2; justify-content: center; margin: -12px -8px 4px; padding: 12px 0 4px; background: var(--rt-c-surface); }
-  .rt-pws.is-sideclosed :is(.rt-pws__org, .rt-pws__nav) { display: none; }
+  .rt-pws.is-sideclosed .rt-pws__nav { display: none; }
   .rt-pws__rail { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
   .rt-pws__rail li { list-style: none; }
   .rt-pws__rail .rt-adm__link { justify-content: center; padding: 10px 0; }
@@ -8555,8 +8577,6 @@ html { scrollbar-gutter: stable; }
 .rt-adm--platform .rt-acc__cardhead .rt-datefield__btn { height: 40px; }
 /* C12: an empty state's line stays short and balanced (no lone last word) */
 .rt-adm--platform .rt-state__text { max-width: 420px; text-wrap: balance; }
-/* C15: the Demo data tag is a 22px tag like the others */
-.rt-adm--platform .rt-demo-tag { padding: 1px 10px; line-height: 18px; }
 /* N6: a notice is always the full width of its column */
 .rt-adm--platform .rt-acc__notice { align-self: stretch; }
 /* G7: the page content stops growing on wide screens, and sits centred beside the menu, with the same room left and right (as the

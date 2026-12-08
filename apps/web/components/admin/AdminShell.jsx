@@ -76,10 +76,8 @@ export default function AdminShell({ current, title, actions = null, detail = nu
   const here = useHere();
   const back = backTo(here.includes("?") ? here.slice(here.indexOf("?")) : "", here, parent ?? { label: page?.label ?? title, href: page?.href ?? "/admin" });
   const barred = !page && A.nav.some((g) => g.items.some((x) => x.key === current));
-  const demo = SHOW_DEMO && page?.demo && !real ? A.demo[page.demo === true ? "all" : page.demo] : null;
   // on the live site a page made only of demo records shows an honest empty state instead (lib/demo.js)
   const demoOff = !SHOW_DEMO && page?.demo === true ? A.demoOff[current] : null;
-  const demoTag = demo && <span className="rt-demo-tag" title={demo.note}>{demo.label}<span className="rt-sr">: {demo.note}</span></span>;
   // The account menu (the avatar, as in the provider workspace): who is signed in and their access, View site, Switch account
   // for an admin who also has a provider account (their own workspace with their own role, their student account), Sign out.
   const switcher = useSwitchAccount({ kind: "admin" });
@@ -174,7 +172,6 @@ export default function AdminShell({ current, title, actions = null, detail = nu
             <div className="rt-adm__crumbrow">
               <div className="rt-adm__crumbstart">
                 <Link href={back.href} className="rt-pws__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{back.label}</Link>
-                {demoTag}
               </div>
               {/* a record's page has its main action here too (a provider's Price plans: Create price plan, as staff) */}
               <div className="rt-adm__actions" id="rt-adm-actions">{actions}</div>
@@ -184,7 +181,6 @@ export default function AdminShell({ current, title, actions = null, detail = nu
               <div>
                 <div className="rt-adm__titlerow">
                   <h1 className="rt-adm__h1">{title}</h1>
-                  {demoTag}
                 </div>
               </div>
               {/* the page's main action, top right (adminParts HeaderAction puts it here) */}
