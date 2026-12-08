@@ -150,7 +150,8 @@ function CheckoutForm() {
   // the card (Stripe's Payment Element: card, Apple Pay, Google Pay); nothing to pay (a 100% discount) is booked without it
   const method = payable === 0 ? "wallet" : "card";
   const cardRef = useRef(null);
-  // Klarna ("Pay in 3", M4-52) beside the card where the server offers it for this amount (the quote's payLater); the way chosen in
+  // Klarna ("Pay in 3", M4-52) beside the card where the server offers it for this amount (the quote's payLater): chosen with our own
+  // choice above Stripe's form, which then shows that one way; Pay makes Stripe's payment for the same one (QA 52-1);
   // Stripe's form goes to Pay (its own fee, and Stripe's payment for that way only)
   const klarnaOffered = Boolean(sums?.payLater && payable >= sums.payLater.min && payable <= sums.payLater.max);
   const [chosen, setChosen] = useState("card");
@@ -251,7 +252,9 @@ function CheckoutForm() {
             requestAnimationFrame(() => payErrorRef.current?.focus());
             return;
           }
-          setPayMessage(e?.message || "");
+          // a card refused or a field Stripe flags: Stripe's own words, written for the learner; anything else (a payment Stripe
+          // couldn't start) our own, never a developer's message (QA 52-1)
+          setPayMessage(e?.type === "card_error" || e?.type === "validation_error" ? e?.message || "" : "");
           setStatus(e?.type === "card_error" ? "declined" : "failed");
           requestAnimationFrame(() => payErrorRef.current?.focus());
           return;
@@ -428,7 +431,20 @@ function CheckoutForm() {
                     </div>
                   )}
                   {/* Stripe's own secure card fields: what is typed there never reaches our site */}
-                  {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} klarna={klarnaOffered} onMethod={setChosen} customerSecret={cardSession.data?.clientSecret ?? null} />}
+                  {method === "card" && <>
+                    {klarnaOffered && (
+                      <fieldset className="rt-ck__ways">
+                        <legend className="rt-sr">{copy.payment.ways.legend}</legend>
+                        {["card", "klarna"].map((w) => (
+                          <label key={w} className={`rt-ck__way${payWith === w ? " is-on" : ""}`}>
+                            <input type="radio" name="rt-ck-way" value={w} checked={payWith === w} onChange={() => setChosen(w)} disabled={status === "paying"} />
+                            <span><b>{copy.payment.ways[w].title}</b><small>{copy.payment.ways[w].text}</small></span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    )}
+                    <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} method={payWith} customerSecret={payWith === "card" ? cardSession.data?.clientSecret ?? null : null} />
+                  </>}
                   <TermsSentence lines={lines} lineOf={priced.lineOf} />
                   <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying"}>
                     {status === "paying" || status === "done" ? copy.paying : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}

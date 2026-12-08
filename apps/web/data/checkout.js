@@ -42,7 +42,13 @@ export const checkout = {
   },
   payment: {
     title: "Payment",
-    // the card form (components/checkout/CardPayment.jsx: Stripe's own secure fields); Klarna joins it with M4-52
+    // where Klarna is offered (M4-52), the way of paying is chosen first; Stripe's form below then shows that one way
+    ways: {
+      legend: "How would you like to pay?",
+      card: { title: "Card", text: "Debit or credit card, Apple Pay or Google Pay" },
+      klarna: { title: "Klarna", text: "Pay in 3 interest-free instalments" },
+    },
+    // the payment form (components/checkout/CardPayment.jsx: Stripe's own secure fields)
     card: {
       failed: "Card payment couldn't load. Check your connection, or turn off anything blocking it, then try again.",
       retry: "Try again",

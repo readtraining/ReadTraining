@@ -8335,6 +8335,15 @@ html { scrollbar-gutter: stable; }
 .rt-pk__save { font-weight: 600; color: var(--rt-c-success); }
 .rt-pk__tag { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); }
 /* the basket's pay-later note (M4-52) */
+/* the checkout's way of paying, where Klarna is offered (M4-52): two choices above Stripe's form */
+.rt-ck__ways { display: grid; gap: 10px; margin: 0 0 16px; padding: 0; border: 0; }
+@media (min-width: 576px) { .rt-ck__ways { grid-template-columns: 1fr 1fr; } }
+.rt-ck__way { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 12px 14px; border: 1px solid var(--color-light-5); border-radius: 10px; cursor: pointer; }
+.rt-ck__way.is-on { border-color: var(--color-purple-1); box-shadow: inset 0 0 0 1px var(--color-purple-1); }
+.rt-ck__way input { margin-top: 3px; accent-color: var(--color-purple-1); }
+.rt-ck__way span { display: grid; gap: 2px; }
+.rt-ck__way b { font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
+.rt-ck__way small { font-size: 13px; line-height: 18px; color: var(--color-light-1); }
 .rt-bk__paylater { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
 /* what a package also includes and how it is arranged (M4-51) */
 .rt-bk__inc { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); overflow-wrap: anywhere; }

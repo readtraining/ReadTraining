@@ -11,9 +11,10 @@ import { checkout as copy } from "@/data/checkout";
 // pressed (M4-26: our server creates it, then Stripe confirms it here).
 // - The billing address is the checkout's own (Stripe doesn't ask for a country): M4-26 MUST pass it (with country GB) in
 //   confirmPayment's payment_method_data.billing_details, or Stripe refuses the payment.
-// - Methods: card, which brings Apple Pay and Google Pay where the device offers them (plan B12), and Klarna's "Pay in 3" where it
-//   is offered for this amount (`klarna`, from the server's quote: payLater.mts; M4-52); Stripe's Link is off (B12). The one chosen
-//   is told to the checkout (`onMethod`), which sends it to Pay: Stripe's payment then allows only that one, with its fee.
+// - Methods: one at a time, the way the checkout's own choice picked (`method`, M4-52): card, which brings Apple Pay and Google Pay
+//   where the device offers them (plan B12), or Klarna's "Pay in 3" where it is offered. Pay makes Stripe's payment for the same
+//   one way, and Stripe confirms only when the form's list and the payment's are the same (QA 52-1), so the fee on the orders
+//   (card 3%, Klarna 6%) is always the way paid. Stripe's Link is off (B12).
 // - Its look follows the checkout's own fields (.rt-field: 52px, the pale fill, 10px corners, DM Sans), read from our design tokens
 //   at runtime (Stripe's frame can't read our CSS); DM Sans is served from /fonts for Stripe's frame (next.config.ts lets it).
 // - States: Stripe's own placeholder while it loads; "couldn't load" with Try again (offline, blocked); a copy without Stripe's
@@ -70,7 +71,7 @@ export const appearanceOf = () => {
 export const fontsOf = () => (typeof window === "undefined" || window.location.protocol !== "https:" ? [] : [{ family: "DM Sans", src: `url(${window.location.origin}/fonts/dm-sans-latin-wght-normal.woff2)`, weight: "100 1000" }]);
 
 // inside <Elements>: what the checkout's Pay asks for
-const Fields = forwardRef(function Fields({ onLoadError, onReady, onMethod }, ref) {
+const Fields = forwardRef(function Fields({ onLoadError, onReady }, ref) {
   const elements = useElements();
   const stripe = useStripe();
   useImperativeHandle(ref, () => ({
@@ -97,14 +98,13 @@ const Fields = forwardRef(function Fields({ onLoadError, onReady, onMethod }, re
       options={{ layout: "tabs", wallets: { applePay: "auto", googlePay: "auto", link: "never" }, fields: { billingDetails: { address: { country: "never" } } } }}
       onLoadError={onLoadError}
       onReady={onReady}
-      onChange={(e) => onMethod?.(e.value?.type === "klarna" ? "klarna" : "card")}
     />
   );
 });
 
 // `customerSecret`: a signed-in learner's Stripe session (M4-43, API me.cards.checkoutSession): the form then shows their saved
 // cards to pick from and offers to save a new one; Pay makes Stripe's payment for the same customer
-const CardPayment = forwardRef(function CardPayment({ amountPence, klarna = false, onMethod, customerSecret = null }, ref) {
+const CardPayment = forwardRef(function CardPayment({ amountPence, method = "card", customerSecret = null }, ref) {
   const [stripe, setStripe] = useState(() => loadOnce());
   const [attempt, setAttempt] = useState(0); // Try again starts a fresh Elements (its Stripe can't be swapped once set)
   const [failed, setFailed] = useState(false);
@@ -128,11 +128,11 @@ const CardPayment = forwardRef(function CardPayment({ amountPence, klarna = fals
   return (
     <div className={`rt-ck__card-element${shown ? "" : " -loading"}`}>
       <Elements
-        key={`${attempt}${klarna ? ":klarna" : ""}${customerSecret ? ":saved" : ""}`}
+        key={`${attempt}:${method}${customerSecret ? ":saved" : ""}`}
         stripe={stripe}
-        options={{ mode: "payment", amount: Math.round(amountPence), currency: "gbp", allowedPaymentMethodTypes: klarna ? ["card", "klarna"] : ["card"], locale: "en-GB", ...(customerSecret ? { customerSessionClientSecret: customerSecret } : {}), ...look }}
+        options={{ mode: "payment", amount: Math.round(amountPence), currency: "gbp", allowedPaymentMethodTypes: [method === "klarna" ? "klarna" : "card"], locale: "en-GB", ...(customerSecret ? { customerSessionClientSecret: customerSecret } : {}), ...look }}
       >
-        <Fields ref={ref} onLoadError={() => setFailed(true)} onReady={() => setShown(true)} onMethod={onMethod} />
+        <Fields ref={ref} onLoadError={() => setFailed(true)} onReady={() => setShown(true)} />
       </Elements>
     </div>
   );
