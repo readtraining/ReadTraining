@@ -91,8 +91,11 @@ export async function learnerSkillSaver(db: Writer, userId: string, settings: Sk
   const status = skillSaverStatus(done.get(userId) ?? [], settings, today, kept?.level ?? 1)
   if (status.level > (kept?.level ?? 1)) {
     // a level reached for the first time: kept for life, and written to the activity log with the courses that reached it, once
-    // (only by the request whose save raised it)
-    if (await keepLevel(db, userId, status.level)) await logActivity(db, { actorUserId: userId, actorIdentity: 'student', action: 'skill_saver.level_reached', targetType: 'user', targetId: userId, metadata: { level: status.level, from: kept?.level ?? 1, completed: status.completed } })
+    // (only by the request whose save raised it). The level and its log line are saved together or not at all (CLAUDE.md's rule:
+    // code review #4): its own transaction, or a savepoint inside the caller's (the checkout's quote runs inside one)
+    await db.transaction(async (tx) => {
+      if (await keepLevel(tx, userId, status.level)) await logActivity(tx, { actorUserId: userId, actorIdentity: 'student', action: 'skill_saver.level_reached', targetType: 'user', targetId: userId, metadata: { level: status.level, from: kept?.level ?? 1, completed: status.completed } })
+    })
   }
   return status
 }
@@ -101,9 +104,12 @@ export async function learnerSkillSaver(db: Writer, userId: string, settings: Sk
 export async function keepEveryonesLevel(db: Writer, settings: SkillSaverSettings, today: string) {
   const all = await completedCourses(db, 'all', today, settings.minPence)
   const raised = [...all].map(([userId, done]) => ({ userId, level: levelReached(done, settings) })).filter((x) => x.level >= 2)
+  // one statement with two array parameters, however many learners (code review #7: one value per learner hit Postgres's 65,535
+  // parameter limit at about 32,700 learners on Level 2 or above)
   if (raised.length)
     await db.execute(sql`
-      insert into ${skillSaverLevels} (user_id, level) values ${sql.join(raised.map((x) => sql`(${x.userId}::uuid, ${x.level})`), sql`, `)}
+      insert into ${skillSaverLevels} (user_id, level)
+      select u, l from unnest(${`{${raised.map((x) => x.userId).join(',')}}`}::uuid[], ${`{${raised.map((x) => x.level).join(',')}}`}::int[]) as t(u, l)
       on conflict (user_id) do update set level = excluded.level, reached_at = now() where ${skillSaverLevels.level} < excluded.level`)
   return raised.length
 }

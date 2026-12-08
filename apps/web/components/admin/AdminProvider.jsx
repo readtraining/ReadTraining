@@ -134,6 +134,7 @@ export default function AdminProvider({ slug }) {
               {["order", "refund", "dispute"].map((k) => (
                 <div key={k}><dt>{f[k]}</dt><dd>{p.noticeEmails[k] || (owner ? <>{owner.email} <span className="rt-adm-muted">{d.noticeOwner}</span></> : <span className="rt-adm-muted">–</span>)}</dd></div>
               ))}
+              <div><dt>{d.payouts.label}</dt><dd>{d.payouts[p.payouts || "none"]}</dd></div>
               <div><dt>{f.terms}</dt><dd>{p.termsAcceptedAt ? d.termsAccepted.replace("{v}", p.termsVersion || "").replace("{date}", formatDate(p.termsAcceptedAt.slice(0, 10))) : <span className="rt-adm-muted">{d.termsMissing}</span>}</dd></div>
               <div><dt>{f.applied}</dt><dd>{formatWhen(Date.parse(p.appliedAt))}</dd></div>
             </dl>

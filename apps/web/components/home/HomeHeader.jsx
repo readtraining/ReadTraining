@@ -3,6 +3,7 @@ import React, { useRef } from "react";
 
 import HomeSearch, { SEARCH_WIDTH } from "./HomeSearch";
 import CartToggle from "@/components/layout/component/CartToggle";
+import NoticeBell from "@/components/account/NoticeBell";
 import HomeMenu from "./HomeMenu";
 import Link from "next/link";
 import Image from "next/image";
@@ -91,6 +92,8 @@ export default function HomeHeader() {
                   the old spacing when signed out (custom.scss) */}
               <div className="header-right rt-hactions text-white d-flex items-center">
                 <HomeSearch onOpenChange={searchOpened} width={searchWidth} />
+
+                <NoticeBell />
 
                 <CartToggle
                   parentClassess={"relative"}

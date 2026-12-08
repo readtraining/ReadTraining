@@ -1072,10 +1072,18 @@ export const payouts = pgTable(
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     sentBy: uuid('sent_by').references(() => authUsers.id, { onDelete: 'set null' }),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    // M4-47: how it is paid. transfer: a Stripe transfer to the provider's payout account (its online bookings' share); recorded:
+    // paid another way and recorded here (staff bookings, and every payout made before Stripe)
+    kind: text('kind').notNull().default('recorded'),
+    // the Stripe transfer that paid it (a transfer payout once sent)
+    stripeTransferId: text('stripe_transfer_id'),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex('payouts_ref_key').on(t.ref),
+    uniqueIndex('payouts_stripe_transfer_key').on(t.stripeTransferId),
+    check('payouts_kind', sql`${t.kind} in ('transfer', 'recorded')`),
+    check('payouts_transfer_id', sql`${t.stripeTransferId} is null or (${t.kind} = 'transfer' and ${t.status} = 'sent')`),
     index('payouts_provider_idx').on(t.providerId, t.createdAt.desc()),
     index('payouts_status_idx').on(t.status),
     index('payouts_created_by_idx').on(t.createdBy),
@@ -1085,6 +1093,25 @@ export const payouts = pgTable(
     check('payouts_second_approver', sql`${t.approvedBy} is null or ${t.createdBy} is null or ${t.approvedBy} <> ${t.createdBy}`),
     apiOnly('payouts'),
   ],
+).enableRLS()
+
+// M4-47: what each payout pays, one ledger entry each (a booking's purchase, a refund, cancellation or lost dispute on it, an
+// adjustment or charge): an entry is paid out once (its own unique key), so a booking is never paid twice and a refund made after
+// its booking was paid out is taken off the next payout. The entry's share is copied at the time, as the payout's record.
+// Read and written by the API only.
+export const payoutItems = pgTable(
+  'payout_items',
+  {
+    payoutId: uuid('payout_id')
+      .notNull()
+      .references(() => payouts.id, { onDelete: 'restrict' }),
+    ledgerEntryId: bigint('ledger_entry_id', { mode: 'number' })
+      .notNull()
+      .references(() => ledgerEntries.id, { onDelete: 'restrict' }),
+    providerPence: integer('provider_pence').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('payout_items_entry_key').on(t.ledgerEntryId), index('payout_items_payout_idx').on(t.payoutId), apiOnly('payout_items')],
 ).enableRLS()
 
 // The ledger: one row per money movement, never changed or removed (a trigger blocks it), so a provider's balance and every

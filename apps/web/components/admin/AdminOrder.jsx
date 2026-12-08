@@ -77,8 +77,10 @@ export default function AdminOrder({ reference }) {
           </div>
           <dl className="rt-adm-dl">
             <div><dt>{d.gross}</dt><dd><strong>{formatPrice(s.gross)}</strong></dd></div>
-            {o.discount > 0 && <div><dt>{d.discount}</dt><dd>−{formatPrice(o.discount)}</dd></div>}
+            {o.saver > 0 && <div><dt>{d.saver}</dt><dd>−{formatPrice(o.saver)}</dd></div>}
+            {o.couponOff > 0 && <div><dt>{o.saver > 0 || o.coupon ? d.couponOff : d.discount}</dt><dd>−{formatPrice(o.couponOff)}</dd></div>}
             {o.discount > 0 && <div><dt>{d.paid}</dt><dd><strong>{formatPrice(o.paid)}</strong></dd></div>}
+            {o.wallet > 0 && <div><dt>{d.wallet}</dt><dd>{formatPrice(o.wallet)}</dd></div>}
             {o.vat > 0 && <div><dt>{d.vat}</dt><dd>{formatPrice(o.vat)}</dd></div>}
             <div><dt><i className="rt-adm-key -fee" aria-hidden="true"></i>{d.fee}</dt><dd>{formatPrice(s.fee)}</dd></div>
             <div><dt><i className="rt-adm-key -commission" aria-hidden="true"></i>{d.commission}</dt><dd>{formatPrice(s.commission)}</dd></div>
@@ -97,11 +99,39 @@ export default function AdminOrder({ reference }) {
             {o.packageName && <div><dt>{d.package}</dt><dd>{o.packageName}</dd></div>}
             {o.coupon && <div><dt>{d.coupon}</dt><dd>{o.coupon}</dd></div>}
             <div><dt>Provider</dt><dd><PageLink href={`/admin/providers/${o.provider.slug}`} className="rt-adm-strong">{o.provider.name}</PageLink></dd></div>
-            <div><dt>{d.buyer}</dt><dd>{o.buyer.accountId ? <PageLink href={`/admin/learners/${o.buyer.accountId}`} className="rt-adm-strong">{o.buyer.name}</PageLink> : o.buyer.name}<small className="rt-adm-dl__sub">{o.buyer.email}{o.buyer.company ? ` · ${o.buyer.company}` : ""}</small></dd></div>
+            <div><dt>{d.buyer}</dt><dd>{o.buyer.accountId ? <PageLink href={`/admin/learners/${o.buyer.accountId}`} className="rt-adm-strong">{o.buyer.name}</PageLink> : o.buyer.name}<small className="rt-adm-dl__sub">{o.buyer.email}{o.buyer.company ? ` · ${[o.buyer.company, o.contact.companyRole, o.contact.companySize && `${o.contact.companySize} employees`].filter(Boolean).join(", ")}` : ""}</small></dd></div>
+            {(o.contact.phone || o.contact.address) && <div><dt>{d.contact}</dt><dd>{[o.contact.phone, o.contact.address].filter(Boolean).join(" · ")}</dd></div>}
             {o.note && <div><dt>Note</dt><dd>{o.note}</dd></div>}
           </dl>
         </section>
       </div>
+
+      {(o.payment || o.learners.length > 0 || o.seller) && (
+        <div className="rt-adm-grid2">
+          {o.payment && <PaymentCard payment={o.payment} />}
+          <section className="rt-acc__card" aria-labelledby="rt-ord-lrn-h">
+            <h2 className="rt-acc__h2" id="rt-ord-lrn-h">{d.learners}</h2>
+            {o.learners.length ? (
+              <dl className="rt-adm-dl">
+                {o.learners.map((l) => <div key={l.email}><dt>{l.name}</dt><dd>{l.email}{l.phone && <small className="rt-adm-dl__sub">{l.phone}</small>}</dd></div>)}
+              </dl>
+            ) : (
+              <p className="rt-acc__note">{d.noLearners}</p>
+            )}
+            {o.seller && (
+              <>
+                <h3 className="rt-adm-h3 rt-adm-mt">{d.seller}</h3>
+                <p className="rt-acc__note">{d.sellerNote}</p>
+                <dl className="rt-adm-dl">
+                  <div><dt>Name</dt><dd>{o.seller.name}{o.seller.city ? `, ${o.seller.city}` : ""}</dd></div>
+                  {o.seller.vatNumber && <div><dt>VAT number</dt><dd>{o.seller.vatNumber}</dd></div>}
+                  <div><dt>Terms</dt><dd>{o.seller.ownTerms ? d.terms.own.replace("{date}", o.seller.termsAt ? formatWhen(Date.parse(o.seller.termsAt)) : "") : d.terms.ours}</dd></div>
+                </dl>
+              </>
+            )}
+          </section>
+        </div>
+      )}
 
       <section className="rt-acc__card" aria-labelledby="rt-ord-rf-h">
         <h2 className="rt-acc__h2" id="rt-ord-rf-h">{d.refunds}</h2>
@@ -213,5 +243,39 @@ export function CancelForm({ order, onDone }) {
       {field("rt-cn-reason", <>{d.cancelReason}<Req /></>, null, error, <TextArea id="rt-cn-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={describedBy("rt-cn-reason", null, error)} />)}
       <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={cancel.isPending}>{d.cancel}</button>
     </form>
+  );
+}
+
+const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short", timeZone: "Europe/London" });
+// The online payment (M4-36): the whole basket's one payment, its reference and status, what the card was charged and the wallet
+// credit used, Stripe's ids with a link to them in Stripe's dashboard (test or live, as the payment was), a pending one's hold, and
+// the other courses (orders) in the same payment.
+function PaymentCard({ payment: pm }) {
+  const c = d.payment;
+  const stripeUrl = (kind, id) => `https://dashboard.stripe.com/${pm.livemode ? "" : "test/"}${kind}/${id}`;
+  const held = pm.status === "pending" && pm.holdUntil;
+  const over = held && Date.parse(pm.holdUntil) < Date.now();
+  return (
+    <section className="rt-acc__card" aria-labelledby="rt-ord-pay-h">
+      <h2 className="rt-acc__h2" id="rt-ord-pay-h">{c.title}</h2>
+      <p className="rt-acc__note rt-adm-cardnote">{c.note}</p>
+      {held && <p className={`rt-acc__notice${over ? "" : " -warn"}`} role="status">{(over ? c.holdOver : c.holdUntil).replace("{time}", clock.format(new Date(pm.holdUntil)))}</p>}
+      <dl className={`rt-adm-dl${held ? " rt-adm-mt" : ""}`}>
+        <div><dt>{c.ref}</dt><dd><strong>{pm.ref}</strong></dd></div>
+        <div><dt>{c.status}</dt><dd>{over ? c.expired : c.statuses[pm.status] || pm.status}{pm.paidAt && <small className="rt-adm-dl__sub">{c.paidAt} {formatWhen(Date.parse(pm.paidAt))}</small>}</dd></div>
+        <div><dt>{["pending", "failed"].includes(pm.status) ? c.toCharge : c.charged}</dt><dd>{formatPrice(pm.charged)}{pm.charged === 0 && <small className="rt-adm-dl__sub">{c.none}</small>}</dd></div>
+        {pm.wallet > 0 && <div><dt>{c.wallet}</dt><dd>{formatPrice(pm.wallet)}</dd></div>}
+        {pm.intentId && <div><dt>{c.intent}{pm.livemode != null && ` (${c.mode[String(pm.livemode)]})`}</dt><dd><code>{pm.intentId}</code><small className="rt-adm-dl__sub"><a href={stripeUrl("payments", pm.intentId)} target="_blank" rel="noopener noreferrer">{c.openStripe}</a></small></dd></div>}
+        {pm.chargeId && <div><dt>{c.charge}</dt><dd><code>{pm.chargeId}</code></dd></div>}
+      </dl>
+      {pm.others.length > 0 && (
+        <>
+          <h3 className="rt-adm-h3 rt-adm-mt">{c.others}</h3>
+          <dl className="rt-adm-dl">
+            {pm.others.map((x) => <div key={x.ref}><dt><PageLink href={`/admin/orders/${x.ref}`} className="rt-adm-strong">{x.ref}</PageLink></dt><dd>{x.course} · {x.provider}<small className="rt-adm-dl__sub">{formatPrice(x.paid)} · {copy.statuses[x.status]}</small></dd></div>)}
+          </dl>
+        </>
+      )}
+    </section>
   );
 }

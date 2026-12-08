@@ -18,6 +18,7 @@ import { Field, aria, isEmail } from "./settingsForm";
 import { InfoTab, TermsTab } from "./SettingsProfile";
 import { QaTab } from "./SettingsPeople";
 import { FaqsTab } from "./SettingsFaqs";
+import { PayoutsTab } from "./SettingsPayouts";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
 import { Confirm } from "./settingsForm";
 
@@ -35,6 +36,7 @@ const TAB_TEXT = {
   terms: "Your cancellation and refund policy, and booking terms. Learners see them on your course pages.",
   faqs: "Questions learners ask about booking and training with you. Shown on your public profile and on courses that have their own page.",
   vat: "If you are VAT registered, your number shows on learners' receipts.",
+  payouts: "Where we pay your earnings from bookings on ReadTraining, through Stripe.",
   affiliate: "Share this link. Bookings made through it count as yours.",
   emails: "Where we send refund requests, card disputes and new orders.",
   qa: "Questions learners ask about your courses, and ones you answer up front.",
@@ -42,7 +44,7 @@ const TAB_TEXT = {
 };
 // a tab that works only in part (DemoTag beside the tab's heading); the tabs that don't save yet show "coming soon" (NOT_SAVED)
 const DEMO_TABS = { affiliate: "This link works, but bookings made through it aren't counted yet: that comes with booking." };
-const PANELS = { info: InfoTab, terms: TermsTab, faqs: FaqsTab, vat: VatTab, affiliate: AffiliateTab, emails: EmailsTab, qa: QaTab, integrations: IntegrationsTab };
+const PANELS = { info: InfoTab, terms: TermsTab, faqs: FaqsTab, vat: VatTab, payouts: PayoutsTab, affiliate: AffiliateTab, emails: EmailsTab, qa: QaTab, integrations: IntegrationsTab };
 const hrefFor = (key) => `/provider/settings?tab=${key}`;
 // the tabs that would only save in this browser: behind the "coming soon" switch (lib/forms.js) until they save through the API
 const NOT_SAVED = new Set(["qa", "integrations"]);
@@ -50,7 +52,7 @@ const NOT_SAVED = new Set(["qa", "integrations"]);
 export default function ProviderSettings() {
   const { can } = useProviderAccess();
   // the accounts role opens Settings for the VAT and Emails tabs only
-  if (!can("provider.settings.view") && !can("provider.vat.view") && !can("provider.emails.view")) return <Empty title="Settings aren't part of your role" text="Ask your provider's owner or an admin if something here needs changing." />;
+  if (!can("provider.settings.view") && !can("provider.vat.view") && !can("provider.emails.view") && !can("provider.finance.view")) return <Empty title="Settings aren't part of your role" text="Ask your provider's owner or an admin if something here needs changing." />;
   return (
     <Suspense fallback={<Loading rows={2} />}>
       <Settings />
@@ -59,7 +61,7 @@ export default function ProviderSettings() {
 }
 
 // the tabs this role opens: VAT for owner, admins and accounts; the rest with the settings switch
-const tabNeeds = (key) => ({ vat: "provider.vat.view", emails: "provider.emails.view" })[key] ?? "provider.settings.view";
+const tabNeeds = (key) => ({ vat: "provider.vat.view", emails: "provider.emails.view", payouts: "provider.finance.view" })[key] ?? "provider.settings.view";
 
 function Settings() {
   const { can } = useProviderAccess();

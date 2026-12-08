@@ -105,9 +105,32 @@ export const pw = {
     },
   },
 
-  // payouts (Milestone 4, Stripe): the dashboard's banner and the checklist's last step stay until the payout account is
-  // connected. Until then `connect` is null, so their button says "Coming soon"; Milestone 4 puts the connect address there.
-  payouts: { banner: "Connect your payout account to get paid", connect: null, soon: "Coming soon", label: "Set up payouts" },
+  // payouts (M4-46, Stripe Connect): the dashboard's banner and the checklist's last step stay until the payout account can be
+  // paid; `connect` is the Payouts tab, where the owner sets it up in Stripe's own onboarding
+  payouts: {
+    banner: "Connect your payout account to get paid",
+    bannerUnfinished: "Finish setting up payouts to get paid",
+    connect: "/provider/settings?tab=payouts",
+    soon: "Coming soon",
+    label: "Set up payouts",
+    tab: {
+      title: "Payouts",
+      intro: "Each month ReadTraining pays your share of the bookings made on ReadTraining into your bank account, through Stripe. Stripe checks your business and keeps your bank details: they're never entered or stored on ReadTraining.",
+      states: {
+        none: { title: "Not set up yet", text: "Set up payouts with Stripe so we can pay you. It takes about 10 minutes: have your business details and bank account to hand.", action: "Set up payouts" },
+        incomplete: { title: "Not finished", text: "Stripe still needs a few details before we can pay you.", action: "Continue with Stripe" },
+        checking: { title: "Being checked by Stripe", text: "You've given Stripe your details and it is checking them. This usually takes a few minutes, sometimes a day or two.", action: "Check your details with Stripe" },
+        restricted: { title: "Not accepted by Stripe", text: "Stripe can't send payouts to this account. Contact us and we'll help you sort it out.", action: "See what Stripe says" },
+        enabled: { title: "Ready to be paid", text: "Your payout account is set up. Your monthly earnings go to it on the payout day.", action: "Open your Stripe dashboard" },
+      },
+      due: (n) => `${n} ${n === 1 ? "thing" : "things"} for you to add or check with Stripe.`,
+      ownerOnly: "Your provider's owner sets up payouts.",
+      notApproved: "You can set up payouts once our team has approved your provider account.",
+      back: "Welcome back. We've checked with Stripe:",
+      opening: "Opening Stripe…",
+      offline: "We couldn't reach Stripe just now, so this shows what we last knew.",
+    },
+  },
 
   // the sidebar: our dashboard, then the sections in order. Courses and Cohorts open to show their pages (the group heading
   // is a button, not a link); Orders and Performance are plain links because their pages already offer Create order and the
@@ -245,6 +268,16 @@ export const pw = {
     { key: "red", label: "Red" },
   ],
   cohortStatuses: { upcoming: "Upcoming", progress: "In progress", completed: "Completed", partial: "Partly certificated", certificated: "Certificated", cancelled: "Cancelled" },
+  // the real orders and learners (M4-35; API provider.orders / provider.learners): statuses, how an order came in, how it was paid
+  orders: {
+    statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
+    tones: { paid: "ok", part_refunded: "warn", refunded: "muted", cancelled: "muted" },
+    channels: { online: "Booked online", staff: "Booked by ReadTraining" },
+    methods: { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" },
+    none: { title: "No orders yet", text: "Bookings learners make on ReadTraining, and the ones our team makes for you, appear here." },
+    noLearners: { title: "No learners yet", text: "Once people book your courses, you can see them and their bookings here." },
+    help: "To change, move or refund a booking, contact us: we look after payments and refunds for bookings made on ReadTraining.",
+  },
   orderStatuses: { paid: "Paid", incomplete: "Incomplete", cancelled: "Cancelled", refunded: "Refunded", partial: "Partially refunded", dispute: "In dispute", lost: "Disputed" },
   channels: { marketplace: "ReadTraining", website: "Website", manual: "Manual" },
   // how an order was paid, as the orders list and order page show it
@@ -304,6 +337,7 @@ export const pw = {
     { key: "terms", label: "Cancellation and terms" },
     { key: "faqs", label: "FAQs" },
     { key: "vat", label: "VAT" },
+    { key: "payouts", label: "Payouts" },
     { key: "affiliate", label: "Affiliate" },
     { key: "emails", label: "Emails" },
     { key: "qa", label: "Q&A" },

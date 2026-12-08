@@ -1,16 +1,8 @@
 import { account } from "@/data/account";
-import { demoCourse, demoCourseImage } from "@/data/demoCourses";
 
-// The customer account's bookings, cancellations, cards and wallet. The profile is real (me.* in apps/api, lib/useMe.js); there are no
-// booking endpoints yet, so these live in this browser (localStorage): the demo bookings from data/account.js, plus every booking made at
-// checkout (saveBooking). Swap the bodies for API calls later; the pages only depend on these shapes. Browser-only: call from effects.
-//
-// A booking: { reference, bookedAt, method: "card" | "klarna", status: "confirmed" | "cancelled", total, company?, cancelledAt?, refund?,
-//   cancellation?: { reference, requestedAt, lines: [index], reason }, demo?: true,
-//   lines: [{ courseId, title, slug, imageSrc, mode, date, endDate, time, venue, city, postcode, provider, quantity, unit, total, delegates, certificate? }] }
+// The customer account's saved cards and wallet, still demo until M4-43 (saved cards) and M4-44 (wallet): they live in this browser
+// (localStorage). Bookings are real (lib/myBookings.js, API me.bookings.*). Browser-only: call from effects.
 
-const BOOKINGS_KEY = "rt-bookings"; // bookings made at checkout, newest first
-const UPDATES_KEY = "rt-booking-updates"; // cancellation requests, by reference
 const DAY = 86400000;
 
 const read = (key, fallback) => {
@@ -29,58 +21,8 @@ const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 const today = () => isoDay(Date.now());
 
 
-// ---- bookings ----
-// the demo bookings with real dates (days from today) and the demo course's title and picture (data/demoCourses.js)
-function demoBookings() {
-  const now = Date.now();
-  return account.demoBookings.map((b) => {
-    const lines = b.lines.map((l) => {
-      const course = demoCourse(l.courseId);
-      const start = now + l.startIn * DAY;
-      return {
-        courseId: l.courseId,
-        title: course?.title || "Course",
-        imageSrc: demoCourseImage(l.courseId),
-        mode: l.mode,
-        date: isoDay(start),
-        endDate: isoDay(start + (l.days - 1) * DAY),
-        time: l.time,
-        venue: l.venue,
-        city: l.city,
-        postcode: l.postcode,
-        provider: l.provider,
-        quantity: l.delegates.length,
-        unit: l.unit,
-        total: Math.round(l.unit * l.delegates.length * 100) / 100,
-        delegates: l.delegates,
-        certificate: l.certificate ? { number: l.certificate.number, issued: isoDay(start + (l.days - 1) * DAY), expires: isoDay(now + l.certificate.expiresInDays * DAY), provider: l.provider } : undefined,
-      };
-    });
-    return {
-      reference: b.reference,
-      bookedAt: isoDay(now - b.bookedDaysAgo * DAY),
-      method: b.method,
-      status: b.status,
-      cancelledAt: b.cancelledDaysAgo ? isoDay(now - b.cancelledDaysAgo * DAY) : undefined,
-      refund: b.refund,
-      total: lines.reduce((s, l) => s + l.total, 0),
-      lines,
-      demo: true,
-    };
-  });
-}
-
-export function getBookings() {
-  const updates = read(UPDATES_KEY, {});
-  return [...read(BOOKINGS_KEY, []), ...demoBookings()].map((b) => (updates[b.reference] ? { ...b, ...updates[b.reference] } : b));
-}
-export const getBooking = (reference) => getBookings().find((b) => b.reference === reference) || null;
-
-// A booking made at checkout, kept for the account (newest first).
-export function saveBooking(booking) {
-  write(BOOKINGS_KEY, [booking, ...read(BOOKINGS_KEY, []).filter((b) => b.reference !== booking.reference)]);
-}
-
+// ---- the booking card's status (components/account/BookingRow), for the Business account's demo purchases ----
+// (the learner's own bookings are real: lib/myBookings.js, API me.bookings.*)
 // Where a booking sits: cancelled, waiting on a cancellation, still to come (a course has not finished) or past.
 export function bookingState(b) {
   if (b.status === "cancelled") return "cancelled";
@@ -89,55 +31,6 @@ export function bookingState(b) {
 }
 export const statusOf = (b) => ({ cancelled: "cancelled", requested: "requested", upcoming: "confirmed", past: "completed" })[bookingState(b)];
 export const firstDate = (b) => b.lines.map((l) => l.date).sort()[0];
-
-// The lines that can still be cancelled online: confirmed, not started yet (on demand: not started is unknown, so allowed).
-export const cancellableLines = (b) => (b.status !== "confirmed" || b.cancellation ? [] : b.lines.map((l, i) => ({ ...l, index: i })).filter((l) => l.mode === "ondemand" || l.date > today()));
-
-// Sends a cancellation request (simulated): the booking shows "Cancellation requested" until the provider decides.
-export async function requestCancellation(reference, { lines, reason, details }) {
-  await new Promise((r) => setTimeout(r, 800));
-  const request = { reference: `CR-${String(Math.floor(100000 + Math.random() * 900000))}`, requestedAt: today(), lines, reason, details };
-  write(UPDATES_KEY, { ...read(UPDATES_KEY, {}), [reference]: { cancellation: request } });
-  return request;
-}
-
-// ---- certificates (from completed courses) ----
-// "valid", "renew" (within 90 days of expiry) or "expired"
-export function getCertificates() {
-  const now = today();
-  const soon = isoDay(Date.now() + 90 * DAY);
-  return getBookings()
-    .flatMap((b) => b.lines.filter((l) => l.certificate).map((l) => ({ ...l.certificate, title: l.title, courseId: l.courseId })))
-    .map((c) => ({ ...c, state: c.expires < now ? "expired" : c.expires <= soon ? "renew" : "valid" }))
-    .sort((a, b) => (a.expires < b.expires ? -1 : 1));
-}
-
-// ---- add to calendar: an .ics file for one course ----
-export function calendarFile(booking, line) {
-  const d = (iso) => iso.replace(/-/g, "");
-  const end = isoDay(new Date(`${line.endDate || line.date}T00:00:00Z`).getTime() + DAY); // all-day events end the day after
-  const where = line.venue ? `${line.venue}, ${line.city} ${line.postcode}` : line.mode === "online" ? "Live online" : "Online";
-  const body = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ReadTraining//Bookings//EN", "BEGIN:VEVENT",
-    `UID:${booking.reference}-${line.courseId}@readtraining.co.uk`,
-    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`,
-    `DTSTART;VALUE=DATE:${d(line.date)}`, `DTEND;VALUE=DATE:${d(end)}`,
-    `SUMMARY:${line.title}`, `LOCATION:${where}`,
-    `DESCRIPTION:Booking ${booking.reference}. ${line.time}. Provided by ${line.provider}.`,
-    "END:VEVENT", "END:VCALENDAR",
-  ].join("\r\n");
-  return `data:text/calendar;charset=utf-8,${encodeURIComponent(body)}`;
-}
-
-// ---- my learning: every course booked (not cancelled), one entry per course ----
-// "upcoming" until the course has finished (on demand: until 365 days after booking), then "completed"
-export function getLearning() {
-  const now = today();
-  return getBookings()
-    .filter((b) => b.status !== "cancelled")
-    .flatMap((b) => b.lines.map((l, i) => ({ ...l, key: `${b.reference}-${i}`, reference: b.reference, demo: Boolean(b.demo), requested: Boolean(b.cancellation), state: (l.endDate || l.date) >= now ? "upcoming" : "completed" })))
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-}
 
 // ---- payment methods: saved cards (the payment provider keeps the card; we keep its brand, last 4 digits and expiry) ----
 // The demo's sample cards only: a card is never typed into our own pages (it will be saved in the payment provider's secure form,

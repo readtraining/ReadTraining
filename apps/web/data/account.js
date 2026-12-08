@@ -4,7 +4,7 @@ import { contactHref } from "@/lib/forms";
 // Structured as the large booking sites do it and as Baymard's account research recommends: a short menu of a few clear pages,
 // the next booking first, and every booking task (details, receipt, change of date, cancellation) one step from the booking.
 // A learner's account sits behind its log-in ("Access your courses, bookings, and dashboard"); the wording here is ours.
-// The demo profile and bookings are dummy data until accounts exist (see lib/account.js); bookings made at checkout are real ones.
+// Bookings are real (lib/myBookings.js, API me.bookings.*); the saved cards and wallet are still demo (lib/account.js).
 
 export const account = {
   title: "My account",
@@ -14,6 +14,7 @@ export const account = {
     { key: "dashboard", label: "Dashboard", href: "/account", icon: "icon-bar-chart-2" },
     { key: "learning", label: "My learning", href: "/account/learning", icon: "icon-online-learning" },
     { key: "purchases", label: "Purchase history", href: "/account/purchases", icon: "icon-document" },
+    { key: "notifications", label: "Notifications", href: "/account/notifications", icon: "icon-notification" },
     { key: "payments", label: "Payment methods", href: "/account/payment-methods", icon: "icon-badge" },
     { key: "wallet", label: "Wallet", href: "/account/wallet", icon: "icon-basket" },
     { key: "saved", label: "Saved courses", href: "/account/saved", icon: "icon-bookmark" },
@@ -70,7 +71,7 @@ export const account = {
 
   dashboard: {
     greeting: "Hello, {name}",
-    lead: "Your courses, bookings and certificates in one place.",
+    lead: "Your courses and bookings in one place.",
     next: { title: "Your next course", none: "You have no upcoming courses.", cta: { label: "Find a course", href: CATALOGUE_HREF } },
     // the page head's main button
     action: { label: "Find a course", href: CATALOGUE_HREF },
@@ -78,12 +79,11 @@ export const account = {
     stats: {
       upcoming: { label: "Upcoming courses", hint: (next) => (next ? `Next on ${next}` : "Nothing booked yet") },
       completed: { label: "Completed courses", hint: "See them in My learning" },
-      certificates: { label: "Certificates", hint: (renew) => (renew ? `${renew} to renew soon` : "All up to date") },
+      purchases: { label: "Purchases", hint: "Receipts in Purchase history" },
       saved: { label: "Saved courses", hint: (n) => (n ? "Ready to compare" : "Tap the heart on a course") },
     },
     // the courses after the next one (the next one has its own card above)
     upcoming: { title: "Also coming up", all: "View my learning" },
-    certificates: { title: "Certificates and renewals", text: "Your training provider issues certificates after the course. Renew before the expiry date to stay qualified.", renew: "Renew", none: "Certificates from completed courses show here." },
     help: {
       title: "Need to change something?",
       items: [
@@ -95,31 +95,68 @@ export const account = {
     },
   },
 
-  // My learning: every course booked, as one card each
+  // My learning: every course booked, as the buyer or as one of its learners, one card each (API me.bookings.learning)
   learning: {
     title: "My learning",
-    lead: "Your courses, upcoming and completed, with certificates and online learning.",
+    lead: "Your courses, upcoming and completed, with when and where they run.",
     tabs: { upcoming: "Upcoming", completed: "Completed" },
-    start: "Start learning",
     view: "View booking",
-    certificate: "Certificate {number}, valid until {date}",
+    loading: "Loading your courses…",
+    failed: "We couldn't load your courses right now.",
+    // shown while the account's email isn't confirmed: bookings made for this email by someone else, or before signing in, show once it is
+    confirmEmail: "Confirm your email address to see courses booked for you by someone else. We sent you a link when you signed up.",
+    dateCancelled: "The training provider cancelled this date. We will contact you about moving to another date or a refund.",
+    join: { text: "This course runs live online.", link: "Join the session" },
+    selfPaced: "{provider} emails your log-in for the online course.",
     empty: {
       upcoming: { title: "No upcoming courses", text: "Courses you book show here until they finish." },
-      completed: { title: "No completed courses yet", text: "Courses show here once you have finished them, with their certificates." },
+      completed: { title: "No completed courses yet", text: "Courses show here once you have finished them." },
     },
   },
 
-  // Purchase history: every order, with its receipt
+  // Notifications: the header's bell (M4-45)
+  notifications: { title: "Notifications", lead: "Updates on your bookings, newest first." },
+
+  // Purchase history: every booking paid for, with its receipt (API me.bookings.purchases)
   purchases: {
     title: "Purchase history",
-    lead: "Every order, what you paid and how, and any refund.",
-    columns: ["Order", "Date", "Courses", "Paid", "Status"],
+    lead: "Every booking you paid for, what you paid and how, and any refund.",
+    columns: ["Booking", "Date", "Courses", "Paid", "Status"],
     view: "View",
-    // Receipt opens the booking with the print window, where "Save as PDF" downloads it
+    // the receipt page (Print there, where "Save as PDF" downloads it)
     receipt: "Receipt",
-    status: { paid: "Paid", refunded: "Refunded", requested: "Cancellation requested" },
-    paidWith: { card: "Card", klarna: "Klarna", wallet: "Wallet" },
-    empty: { title: "No purchases yet", text: "Orders you place show here with their receipts." },
+    staff: "Booked by our team",
+    loading: "Loading your purchases…",
+    failed: "We couldn't load your purchases right now.",
+    empty: { title: "No purchases yet", text: "Bookings you pay for show here with their receipts." },
+  },
+
+  // The payment receipt of an online booking (plan R1): ReadTraining took the payment as booking agent; each provider is the seller
+  receipt: {
+    title: "Payment receipt",
+    back: "Back to booking",
+    reference: "Booking reference",
+    paidOn: "Paid on",
+    paidBy: "Paid by",
+    agentLabel: "Received by",
+    agent: "ReadTraining, as booking and payment agent for the training providers named below.",
+    soldBy: "Sold by",
+    vatNumber: "VAT number",
+    order: "Order",
+    cols: { course: "Course", places: "Places", price: "Price", paid: "Paid" },
+    saver: "Skill Saver",
+    coupon: "Code",
+    discount: "Discount",
+    refunded: "{amount} refunded",
+    vatIn: "The price includes VAT of {amount} charged by {seller}, on the full price.",
+    noVat: "{seller} doesn't charge VAT on this booking.",
+    terms: { own: "Booked under {seller}'s terms.", ours: "Booked under ReadTraining's terms." },
+    totals: { subtotal: "Full price", paid: "Total paid", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", how: "Paid", given: "Refunded to you" },
+    notInvoice: "This is a payment receipt, not a VAT invoice. Each training provider is the seller of its courses; ask the provider if you need a VAT invoice.",
+    discountNote: "Discounts were given by ReadTraining. They don't change the price the provider charged.",
+    print: "Print or save as PDF",
+    staff: { title: "No receipt for this booking", text: "Our team made this booking for you. Contact us if you need its paperwork." },
+    notFound: { title: "We could not find that receipt", text: "Check the reference, or open the booking from your purchase history.", cta: "Go to purchase history" },
   },
 
   payments: {
@@ -165,40 +202,25 @@ export const account = {
 
   detail: {
     back: "Purchase history",
+    backLearning: "My learning",
     booked: "Booked on {date}",
-    paid: { card: "Paid by card", klarna: "Paid with Klarna", wallet: "Paid from your wallet" },
+    loading: "Loading your booking…",
+    course: "Your course",
     courses: "Your courses",
     attending: "Attending",
-    joining: "Joining instructions: the training provider emails each delegate before the course.",
-    actions: { calendar: "Add to calendar", map: "Get directions", receipt: "Print receipt", change: "Request a date change", cancel: "Cancel booking" },
-    requested: "We have your cancellation request {ref} and will reply within 2 working days. Refunds follow the training provider's policy.",
-    cancelled: "This booking was cancelled on {date}.",
+    // a learner on a booking someone else paid for sees only their own place
+    asLearner: "Someone booked this place for you. They have the payment details and the receipt.",
+    joining: "Joining instructions: the training provider emails each learner before the course.",
+    manage: "Manage this booking",
+    actions: { calendar: "Add to calendar", map: "Get directions", receipt: "View receipt", change: "Request a date change" },
     refunded: "{amount} refunded to your original payment method.",
+    lineRefunded: "{amount} of this course was refunded.",
+    staffBooking: "Our team made this booking for you, so it has no online receipt. Contact us if you need its paperwork.",
+    pay: { subtotal: "Full price", saver: "Skill Saver", discount: "Discount", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", total: "Total paid" },
     help: { text: "Questions about this booking? Call us on", or: "or", message: "send us a message" },
-    notFound: { title: "We could not find that booking", text: "Check the reference, or find it in your bookings.", cta: { label: "Go to purchase history", href: "/account/purchases" } },
+    notFound: { title: "We could not find that booking", text: "Check the reference, or find it in your purchase history or My learning.", cta: { label: "Go to purchase history", href: "/account/purchases" } },
   },
 
-  cancel: {
-    title: "Cancel booking",
-    lead: "Tell us what you want to cancel. Nothing changes until the training provider confirms.",
-    instead: { title: "Would another date work?", text: "You can ask to move to another date instead. The training provider’s terms say what applies.", cta: "Request a date change instead" },
-    which: "Which courses do you want to cancel?",
-    reasons: {
-      label: "Why are you cancelling?",
-      options: ["I can no longer attend", "I booked the wrong course or date", "I found another course", "My employer is arranging training", "Something else"],
-    },
-    details: "Anything else we should know? (optional)",
-    refund: {
-      title: "Your refund",
-      text: "Refunds follow the training provider's refund policy, shown at checkout when you booked. We will tell you the amount before anything is final, and refund it to your original payment method.",
-      fee: "CITB tests, CSCS card applications and Personal Licence applications have a 50% cancellation fee, and are non-refundable once the test is booked or the application sent.",
-    },
-    confirm: "I understand the refund depends on the training provider's policy.",
-    submit: "Send cancellation request",
-    sending: "Sending",
-    done: { title: "Cancellation requested", text: "Your request {ref} is with us. We will reply to {email} within 2 working days with the provider's decision and any refund due.", back: "Back to booking" },
-    closed: { title: "This booking cannot be cancelled online", text: "It has already started, finished or been cancelled. Contact us if you need help with it." },
-  },
 
   profile: {
     title: "Account settings",
@@ -289,13 +311,5 @@ export const account = {
   demoWallet: [
     { id: "w1", daysAgo: 88, label: "Welcome credit for your first booking", amount: 25 },
     { id: "w2", daysAgo: 40, label: "Goodwill credit from our team", amount: 15 },
-  ],
-  // dates are days from today, so the demo always has upcoming and past courses; `courseId` is a demo course (data/demoCourses.js)
-  demoBookings: [
-    { reference: "RT-2026-104512", bookedDaysAgo: 18, method: "card", status: "confirmed", lines: [{ courseId: 1, mode: "classroom", startIn: 12, days: 6, time: "09:30 to 17:00", venue: "Manchester Training Centre", city: "Manchester", postcode: "M1 1AE", provider: "ClearView Learning", unit: 193.02, delegates: ["You"] }] },
-    { reference: "RT-2026-098731", bookedDaysAgo: 9, method: "klarna", status: "confirmed", lines: [{ courseId: 5, mode: "online", startIn: 33, days: 1, time: "10:00 to 16:00", venue: "", city: "", postcode: "", provider: "Pinnacle Compliance Training", unit: 63.2, delegates: ["You", "Jo Patel"] }] },
-    { reference: "RT-2026-071204", bookedDaysAgo: 75, method: "card", status: "confirmed", lines: [{ courseId: 20, mode: "ondemand", startIn: -70, days: 1, time: "Start any time", venue: "", city: "", postcode: "", provider: "Beacon Training Services", unit: 19.99, delegates: ["You"], certificate: { number: "RT-2026-004815", expiresInDays: 1025 } }] },
-    { reference: "RT-2023-530118", bookedDaysAgo: 1140, method: "card", status: "confirmed", lines: [{ courseId: 16, mode: "classroom", startIn: -1110, days: 1, time: "09:30 to 16:30", venue: "Manchester Training Centre", city: "Manchester", postcode: "M1 1AE", provider: "Northstar Training", unit: 29.99, delegates: ["You"], certificate: { number: "RT-2023-001992", expiresInDays: 40 } }] },
-    { reference: "RT-2026-066420", bookedDaysAgo: 96, method: "card", status: "cancelled", cancelledDaysAgo: 88, refund: 295, lines: [{ courseId: 13, mode: "classroom", startIn: -60, days: 4, time: "09:00 to 17:00", venue: "Leeds Training Centre", city: "Leeds", postcode: "LS1 4AP", provider: "Pinnacle Compliance Training", unit: 295, delegates: ["You"] }] },
   ],
 };
