@@ -10,6 +10,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { splitOf } from '../../lib/money.mjs'
 import { requireStripe, stripe } from '../../lib/stripe.mjs'
+import { customerFor } from '../../lib/stripeCustomer.mjs'
 import { defaultCommission } from '../admin/commission.mjs'
 import { feeFor, fees, newRef } from '../admin/money.mjs'
 import { existingAccount } from './account.mjs'
@@ -130,7 +131,8 @@ async function cancelStripe(intentId: string | null) {
 
 // Stripe's payment for a pending booking: made once (Stripe's idempotency key is the payment's id), for what the card pays, with
 // our ids on it so the webhook finds the booking (M4-28). Its id and mode are kept on the payment.
-async function stripeFor(db: typeof Db, p: { id: string; ref: string; amount_pence: number; stripe_payment_intent_id: string | null }): Promise<string> {
+// `customer`: a signed-in learner's Stripe customer (M4-43), so the form can pay with a saved card and save a new one
+async function stripeFor(db: typeof Db, p: { id: string; ref: string; amount_pence: number; stripe_payment_intent_id: string | null }, customer: string | null = null): Promise<string> {
   const s = requireStripe()
   // the way of paying chosen at Pay, as its orders were saved (Klarna's are 'bnpl', with Klarna's fee): Stripe's payment allows only
   // that one, so what is paid always matches the fee frozen on the orders (card brings Apple Pay and Google Pay with it)
@@ -138,7 +140,7 @@ async function stripeFor(db: typeof Db, p: { id: string; ref: string; amount_pen
   const intent = p.stripe_payment_intent_id
     ? await s.paymentIntents.retrieve(p.stripe_payment_intent_id)
     : await s.paymentIntents.create(
-        { amount: p.amount_pence, currency: 'gbp', allowed_payment_method_types: [m?.klarna ? 'klarna' : 'card'], description: `ReadTraining booking ${p.ref}`, metadata: { payment_id: p.id, ref: p.ref } },
+        { amount: p.amount_pence, currency: 'gbp', allowed_payment_method_types: [m?.klarna ? 'klarna' : 'card'], ...(customer ? { customer } : {}), description: `ReadTraining booking ${p.ref}`, metadata: { payment_id: p.id, ref: p.ref } },
         { idempotencyKey: `checkout-${p.id}` },
       )
   if (!p.stripe_payment_intent_id) {
@@ -147,9 +149,11 @@ async function stripeFor(db: typeof Db, p: { id: string; ref: string; amount_pen
   if (!intent.client_secret) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t start the card payment. Please try again.' })
   return intent.client_secret
 }
-const stripeOrSay = async (db: typeof Db, p: Parameters<typeof stripeFor>[1]) => {
+const stripeOrSay = async (db: typeof Db, p: Parameters<typeof stripeFor>[1], userId: string | null = null) => {
   try {
-    return await stripeFor(db, p)
+    // a signed-in learner's own Stripe customer (their saved cards: M4-43); a guest's payment has none
+    const customer = userId && !p.stripe_payment_intent_id ? await customerFor(db, userId).catch(() => null) : null
+    return await stripeFor(db, p, customer)
   } catch (e) {
     if (e instanceof TRPCError) throw e
     // Stripe out of reach: the booking stays pending (its places held) and Pay again tries again, with the same key
@@ -181,7 +185,7 @@ async function termsVersion(tx: Tx, organisationId: string, cancellation: string
 export async function startCheckout(db: typeof Db, input: StartInput, who: { userId: string | null; email: string | null; ip: string | null }): Promise<StartResult> {
   // the same attempt again (Pay pressed twice, a retry after Stripe was out of reach): its payment as it is
   const [again] = await db.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where idempotency_key = ${input.key}`)
-  if (again) return resume(db, again)
+  if (again) return resume(db, again, who.userId)
 
   // a signed-in learner's booking is theirs: their account's email (plan B2); a guest's is the email typed
   const buyerEmail = who.userId && who.email ? who.email.toLowerCase() : input.buyer.email
@@ -350,7 +354,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
     // the same key sent twice at the same moment: the other request saved it; answer with that one
     if ((e as { cause?: { code?: string; constraint_name?: string } })?.cause?.code === '23505' && /idempotency/.test(String((e as { cause?: { constraint_name?: string } }).cause?.constraint_name))) {
       const [same] = await db.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where idempotency_key = ${input.key}`)
-      if (same) return resume(db, same)
+      if (same) return resume(db, same, who.userId)
     }
     throw e
   }
@@ -358,11 +362,11 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
   // booked at once (nothing to charge): its account, if made without signing in, and its emails (after.mts)
   if (result.paidNow) await afterPayment(db, result.payment.id)
   if (result.paidNow || result.payment.amount_pence === 0) return answer(result.payment, null)
-  return answer(result.payment, await stripeOrSay(db, result.payment))
+  return answer(result.payment, await stripeOrSay(db, result.payment, who.userId))
 }
 
 // the attempt's payment as it is now: paid (the confirmation), still held (Stripe's payment for it), or ended (start again)
-async function resume(db: typeof Db, p: PaymentRow): Promise<StartResult> {
+async function resume(db: typeof Db, p: PaymentRow, userId: string | null = null): Promise<StartResult> {
   if (p.status === 'paid') return answer(p, null)
   // PRECONDITION_FAILED: the browser drops this attempt's key, so its next Pay starts a new one. A booking cancelled after too many
   // refused cards (M4-29, paid.mts) says so, and that nothing was charged (QA 29-1); any other ended attempt says it has ended.
@@ -372,7 +376,7 @@ async function resume(db: typeof Db, p: PaymentRow): Promise<StartResult> {
       : []
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: declined ? TOO_MANY_DECLINES : 'This payment attempt has ended. Your basket is as it was: press Pay to start again.' })
   }
-  return answer(p, p.amount_pence > 0 ? await stripeOrSay(db, p) : null)
+  return answer(p, p.amount_pence > 0 ? await stripeOrSay(db, p, userId) : null)
 }
 // the same words as the checkout's own (apps/web/data/checkout.js payment.tooManyDeclines), for when Stripe tells the page first
 const TOO_MANY_DECLINES = 'Too many cards were declined for this booking, so it was cancelled. Nothing has been charged. Check your card details, then press Pay to try again.'

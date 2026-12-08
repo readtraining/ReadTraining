@@ -22,6 +22,7 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import { EmptyState } from "@/components/states/States";
 import FormGate from "@/components/forms/FormGate";
 import { useMe } from "@/lib/useMe";
+import { api } from "@/lib/trpc/react";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { AUTH_ROUTES, CHECKOUT_HREF } from "@/lib/routes";
 
@@ -154,6 +155,13 @@ function CheckoutForm() {
   const klarnaOffered = Boolean(sums?.payLater && payable >= sums.payLater.min && payable <= sums.payLater.max);
   const [chosen, setChosen] = useState("card");
   const payWith = klarnaOffered && chosen === "klarna" ? "klarna" : "card";
+  // a signed-in learner's saved cards in the payment form, and the offer to save a new one (M4-43): Stripe's session for their own
+  // customer, asked for once the page knows who is signed in (a guest's form has none)
+  const cardSession = api.me.cards.checkoutSession.useMutation();
+  const signedInId = account?.id ?? null;
+  useEffect(() => {
+    if (signedInId && !cardSession.data && !cardSession.isPending && !cardSession.isError) cardSession.mutate();
+  }, [signedInId]); // eslint-disable-line react-hooks/exhaustive-deps
   // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
   // a ticked line the server didn't price (past the 50 one quote reads) stops Pay too, as it stops the basket's Proceed: never left
   // out of the total
@@ -420,7 +428,7 @@ function CheckoutForm() {
                     </div>
                   )}
                   {/* Stripe's own secure card fields: what is typed there never reaches our site */}
-                  {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} klarna={klarnaOffered} onMethod={setChosen} />}
+                  {method === "card" && <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} klarna={klarnaOffered} onMethod={setChosen} customerSecret={cardSession.data?.clientSecret ?? null} />}
                   <TermsSentence lines={lines} lineOf={priced.lineOf} />
                   <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying"}>
                     {status === "paying" || status === "done" ? copy.paying : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}

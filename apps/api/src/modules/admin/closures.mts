@@ -6,6 +6,7 @@ import { sql } from '@readtraining/db'
 import { logActivity } from '../../lib/activity.mjs'
 import { closureBlockers } from '../../lib/closureBlockers.mjs'
 import { notify } from '../../lib/notify.mjs'
+import { forgetCustomer } from '../../lib/stripeCustomer.mjs'
 import { AVATARS, supabase } from '../../lib/supabase.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
 
@@ -108,6 +109,8 @@ export const closuresRouter = createTRPCRouter({
             where buyer_user_id = ${req.user_id}::uuid`)
           if (who.email) await tx.execute(sql`update public.order_delegates set phone = null where email = ${who.email}`)
         }
+        // their Stripe customer (saved cards, M4-43) is read before the login goes (its row goes with it), and deleted at Stripe after
+        const [cus] = who ? await tx.execute<{ id: string }>(sql`select stripe_customer_id id from public.stripe_customers where user_id = ${req.user_id}::uuid`) : []
         // the login goes (its profile, memberships and sessions with it); a login already gone just marks the request done
         if (who) await tx.execute(sql`delete from auth.users where id = ${req.user_id}::uuid`)
         // the reason is theirs and no longer needed; the email stays as the record of whom the request was for
@@ -115,10 +118,15 @@ export const closuresRouter = createTRPCRouter({
           update public.account_closure_requests set status = 'done', closed_at = now(), closed_by = ${ctx.user.id}::uuid, reason = null
           where id = ${input.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.account_closed', targetType: 'account', targetId: req.user_id, metadata: { requestId: input.id, alreadyGone: !who }, ip: ctx.ip })
-        return { userId: req.user_id, email: req.email, firstName: who?.first_name ?? '', photo: who?.avatar_url ?? null }
+        return { userId: req.user_id, email: req.email, firstName: who?.first_name ?? '', photo: who?.avatar_url ?? null, stripeCustomer: cus?.id ?? null }
       })
 
-      // after the commit: their stored photo (not a Google or Facebook picture address) and the "it's done" email
+      // after the commit: their Stripe customer and the cards saved on it (plan C1–C2; one Stripe couldn't delete is logged for our
+      // team to delete in Stripe's dashboard), their stored photo (not a Google or Facebook picture address) and the "it's done" email
+      if (done.stripeCustomer && !(await forgetCustomer(done.stripeCustomer))) {
+        console.error('account closure: the Stripe customer could not be deleted')
+        await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.stripe_customer_left', targetType: 'account', targetId: done.userId, metadata: { customer: done.stripeCustomer }, ip: ctx.ip })
+      }
       if (done.photo && !/^https:\/\//.test(done.photo) && supabase) {
         const { error } = await supabase.storage.from(AVATARS).remove([done.photo])
         if (error) console.error('account closure: the photo file could not be removed:', error.message)

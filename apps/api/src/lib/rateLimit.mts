@@ -20,6 +20,8 @@ export const LIMITS = {
   uploadDay: { requests: 100, window: '1 d', message: 'You have reached today’s upload limit. Please try again tomorrow.' },
   closure: { requests: 5, window: '1 h', message: 'Too many requests in a short time. Please wait and try again later.' },
   setPassword: { requests: 5, window: '1 h', message: 'Too many tries in a short time. Please wait and try again later.' },
+  // adding a saved card (M4-43): a few an hour per person, so Account › Payment methods can't be used to try stolen cards
+  cardAdd: { requests: 5, window: '1 h', message: 'You’ve added several cards in a short time. Please wait a while and try again.' },
   plans: { requests: 30, window: '1 h', message: 'Too many new price plans in a short time. Please wait and try again later.' },
   // coupon codes tried, per connection (checkout.quote): every new code counts, right or wrong, so trying codes until one works
   // gains nothing; a code already tried isn't counted again, so a basket asking for its price again never reaches the limit

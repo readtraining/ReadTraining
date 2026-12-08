@@ -162,15 +162,32 @@ export const account = {
   payments: {
     title: "Payment methods",
     lead: "Cards saved for faster checkout. Card details are kept by our payment provider, never on our servers.",
+    heading: "Saved cards",
+    // the cards are kept by Stripe (M4-43); the card field is Stripe's own, in its secure frame
+    note: "Your default card is shown first when you pay. You can also save a card when you pay.",
+    add: "Add a card",
+    addTitle: "Add a card",
+    addLead: "Card details go straight to our payment provider’s secure form and are never stored on our servers.",
+    nameLabel: "Name on card",
+    nameMissing: "Enter the name on the card.",
+    save: "Save card",
+    saving: "Saving…",
+    added: "Your card has been saved.",
+    notAdded: "We couldn’t save that card. Check the details, or try another card.",
     default: "Default",
     makeDefault: "Make default",
+    madeDefault: "{card} is now your default card.",
     remove: "Remove",
+    removeTitle: "Remove this card?",
+    removeText: "{card} comes off your account. You can add it again at any time.",
+    removeConfirm: "Remove card",
     expires: "Expires {date}",
     expired: "Expired {date}",
-    // no card is ever typed into our own pages: it is saved in the payment provider's secure form when online payment opens
-    soon: "Saving a card comes with online payment. You’ll save it when you pay, in our payment provider’s secure form.",
     removed: "Card ending {last4} removed.",
-    none: { title: "No saved cards", text: "Cards you choose to save when you pay will show here." },
+    failed: "That didn’t work. Please try again.",
+    loading: "Loading your cards…",
+    loadFailed: "We couldn’t load your saved cards. Check your connection, then reload the page.",
+    none: { title: "No saved cards", text: "Add a card here, or tick “save” when you pay, and it shows here." },
   },
 
   wallet: {
@@ -303,10 +320,6 @@ export const account = {
   },
 
   // ---- demo data (until accounts exist) ----
-  demoCards: [
-    { id: "c1", brand: "Visa", last4: "4242", exp: "08/28", name: "S Carter", default: true },
-    { id: "c2", brand: "Mastercard", last4: "4444", exp: "03/27", name: "S Carter" },
-  ],
   // wallet transactions, days ago (credit +, spend -)
   demoWallet: [
     { id: "w1", daysAgo: 88, label: "Welcome credit for your first booking", amount: 25 },

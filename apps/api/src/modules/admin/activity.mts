@@ -36,6 +36,8 @@ const ROUTINE = [
   'checkout.hold_ended',
   // booked without signing in (M4-55): the account made for the email once paid, or the booking put into the email's own account
   'account.created_from_booking', 'checkout.booking_linked',
+  // a learner's own saved cards (M4-43): added, removed, made default
+  'account.card_added', 'account.card_removed', 'account.card_default',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [

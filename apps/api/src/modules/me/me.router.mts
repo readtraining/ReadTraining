@@ -19,6 +19,7 @@ import { newPassword, personName } from '../../lib/rules.mjs'
 import { AVATARS, requestEmailChange, setFirstPasswordAsUser, signedPhotoUrl, siteUrl, supabase, updatePasswordAsUser } from '../../lib/supabase.mjs'
 import { createTRPCRouter, limit, protectedProcedure } from '../../trpc/trpc.mjs'
 import { bookingsRouter } from './bookings.mjs'
+import { cardsRouter } from './cards.mjs'
 import { notificationsRouter } from './notifications.mjs'
 
 // Account settings, in four parts: basic information, address, email (needs the current password) and password
@@ -79,6 +80,8 @@ export const meRouter = createTRPCRouter({
   bookings: bookingsRouter,
   // the notifications bell: the learner's and the provider workspace's (M4-45)
   notifications: notificationsRouter,
+  // the learner's saved cards, kept by Stripe (M4-43, cards.mts)
+  cards: cardsRouter,
   basket: createTRPCRouter({
     // the account's basket ([] when none has been saved)
     get: protectedProcedure.query(async ({ ctx }) => {

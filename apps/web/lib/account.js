@@ -1,7 +1,7 @@
 import { account } from "@/data/account";
 
-// The customer account's saved cards and wallet, still demo until M4-43 (saved cards) and M4-44 (wallet): they live in this browser
-// (localStorage). Bookings are real (lib/myBookings.js, API me.bookings.*). Browser-only: call from effects.
+// The customer account's wallet, still demo until M4-44: it lives in this browser (localStorage). Bookings (lib/myBookings.js, API
+// me.bookings.*) and saved cards (API me.cards, M4-43) are real. Browser-only: call from effects.
 
 const DAY = 86400000;
 
@@ -31,30 +31,6 @@ export function bookingState(b) {
 }
 export const statusOf = (b) => ({ cancelled: "cancelled", requested: "requested", upcoming: "confirmed", past: "completed" })[bookingState(b)];
 export const firstDate = (b) => b.lines.map((l) => l.date).sort()[0];
-
-// ---- payment methods: saved cards (the payment provider keeps the card; we keep its brand, last 4 digits and expiry) ----
-// The demo's sample cards only: a card is never typed into our own pages (it will be saved in the payment provider's secure form,
-// Milestone 4). The old "Add a card" kept what was typed (last 4 digits, expiry, name) under "rt-cards", shared by everyone on
-// the browser: that is cleared the first time this runs.
-const CARDS_KEY = "rt-cards-demo";
-export const getCards = () => {
-  try {
-    window.localStorage.removeItem("rt-cards");
-  } catch {}
-  return read(CARDS_KEY, account.demoCards);
-};
-export function removeCard(id) {
-  const rest = getCards().filter((c) => c.id !== id);
-  if (rest.length && !rest.some((c) => c.default)) rest[0] = { ...rest[0], default: true }; // there is always a default
-  write(CARDS_KEY, rest);
-}
-export const setDefaultCard = (id) => write(CARDS_KEY, getCards().map((c) => ({ ...c, default: c.id === id })));
-// "MM/YY" in the past
-export const cardExpired = (exp) => {
-  const [mm, yy] = exp.split("/").map(Number);
-  const d = new Date();
-  return 2000 + yy < d.getFullYear() || (2000 + yy === d.getFullYear() && mm < d.getMonth() + 1);
-};
 
 // ---- wallet: credit (refunds to the wallet, goodwill and gift credit) spent at checkout ----
 const WALLET_KEY = "rt-wallet"; // transactions added in this browser (spends at checkout)

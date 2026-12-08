@@ -23,7 +23,7 @@ import { checkout as copy } from "@/data/checkout";
 
 const KEY = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || "";
 let stripeOnce = null; // one Stripe.js for the visit (loaded only when a checkout is shown)
-const loadOnce = (fresh = false) => {
+export const loadOnce = (fresh = false) => {
   if (!KEY) return null;
   // a script that can't load (offline, blocked) answers null rather than failing the page
   if (!stripeOnce || fresh) stripeOnce = loadStripe(KEY).catch(() => null);
@@ -36,7 +36,7 @@ const token = (name, fallback) => {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
 };
-const appearanceOf = () => {
+export const appearanceOf = () => {
   const text = token("--color-dark-1", "#140342");
   const muted = token("--color-light-1", "#4F547B");
   const line = token("--color-light-5", "#EDEDED");
@@ -67,7 +67,7 @@ const appearanceOf = () => {
   };
 };
 // Stripe takes a font only from an https address (the preview and live sites); on a local http copy its own fallback is used
-const fontsOf = () => (typeof window === "undefined" || window.location.protocol !== "https:" ? [] : [{ family: "DM Sans", src: `url(${window.location.origin}/fonts/dm-sans-latin-wght-normal.woff2)`, weight: "100 1000" }]);
+export const fontsOf = () => (typeof window === "undefined" || window.location.protocol !== "https:" ? [] : [{ family: "DM Sans", src: `url(${window.location.origin}/fonts/dm-sans-latin-wght-normal.woff2)`, weight: "100 1000" }]);
 
 // inside <Elements>: what the checkout's Pay asks for
 const Fields = forwardRef(function Fields({ onLoadError, onReady, onMethod }, ref) {
@@ -102,7 +102,9 @@ const Fields = forwardRef(function Fields({ onLoadError, onReady, onMethod }, re
   );
 });
 
-const CardPayment = forwardRef(function CardPayment({ amountPence, klarna = false, onMethod }, ref) {
+// `customerSecret`: a signed-in learner's Stripe session (M4-43, API me.cards.checkoutSession): the form then shows their saved
+// cards to pick from and offers to save a new one; Pay makes Stripe's payment for the same customer
+const CardPayment = forwardRef(function CardPayment({ amountPence, klarna = false, onMethod, customerSecret = null }, ref) {
   const [stripe, setStripe] = useState(() => loadOnce());
   const [attempt, setAttempt] = useState(0); // Try again starts a fresh Elements (its Stripe can't be swapped once set)
   const [failed, setFailed] = useState(false);
@@ -126,9 +128,9 @@ const CardPayment = forwardRef(function CardPayment({ amountPence, klarna = fals
   return (
     <div className={`rt-ck__card-element${shown ? "" : " -loading"}`}>
       <Elements
-        key={`${attempt}${klarna ? ":klarna" : ""}`}
+        key={`${attempt}${klarna ? ":klarna" : ""}${customerSecret ? ":saved" : ""}`}
         stripe={stripe}
-        options={{ mode: "payment", amount: Math.round(amountPence), currency: "gbp", allowedPaymentMethodTypes: klarna ? ["card", "klarna"] : ["card"], locale: "en-GB", ...look }}
+        options={{ mode: "payment", amount: Math.round(amountPence), currency: "gbp", allowedPaymentMethodTypes: klarna ? ["card", "klarna"] : ["card"], locale: "en-GB", ...(customerSecret ? { customerSessionClientSecret: customerSecret } : {}), ...look }}
       >
         <Fields ref={ref} onLoadError={() => setFailed(true)} onReady={() => setShown(true)} onMethod={onMethod} />
       </Elements>
