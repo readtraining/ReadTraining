@@ -294,7 +294,8 @@ export const bookingsRouter = createTRPCRouter({
           name: first.buyer_name,
           email: first.buyer_email,
           company: first.buyer_company,
-          address: [first.billing_line1, first.billing_city, first.billing_postcode].filter(Boolean).join(', ') || null,
+          // the billing address one part a line (street, town, postcode), as the receipt prints it
+          address: [first.billing_line1, first.billing_city, first.billing_postcode].filter(Boolean),
         },
         // one line per course, as the checkout saved it: full price, the Skill Saver and coupon parts of the discount (Read Training's,
         // plan D4), what was paid, the VAT inside the full price for a VAT-registered seller (M8), and the seller as on the day (R1)

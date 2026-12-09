@@ -17,7 +17,8 @@ const known = (v) => (v && !/^\[.*\]$/.test(v) ? v : null);
 
 // The payment receipt of an online booking (/account/bookings/<BK-…>/receipt, M4-42, plan R1 and M9): from ReadTraining as the
 // booking and payment agent, naming each training provider as the seller of its courses with its name, town and VAT number as
-// they stood on the day (saved on the order at checkout), what was paid for each course and how, and the VAT inside a
+// they stood on the day (saved on the order at checkout), each course's places, price each and amount with its discounts as lines,
+// what was paid and how, and the VAT inside a
 // VAT-registered provider's prices (on the full price, M8). It is a payment receipt, not a VAT invoice. The buyer only; Print opens
 // the browser's print window, where "Save as PDF" downloads it.
 export default function BookingReceipt({ reference }) {
@@ -44,6 +45,11 @@ export default function BookingReceipt({ reference }) {
   }
   const agent = [company.name, known(company.number) && `Company number ${company.number}`, known(company.office)].filter(Boolean).join(" · ");
   const discounts = m.saverPence > 0 || m.couponPence > 0;
+  // every table on the receipt has these columns, so the figures line up from one provider's courses to the next and the totals
+  const columns = <colgroup><col /><col className="-places" /><col className="-money" /><col className="-money" /></colgroup>;
+  // how it was paid, in a word or two: the card or Klarna, the wallet, both, or nothing to pay
+  const outside = m.chargedPence > 0 ? (m.method === "bnpl" ? METHOD.bnpl : METHOD.card) : null;
+  const methodWords = m.paidPence === 0 ? METHOD.free : outside && m.walletPence > 0 ? copy.summary.both.replace("{a}", outside).replace("{b}", METHOD.wallet.toLowerCase()) : outside || METHOD.wallet;
 
   return (
     <div className="rt-acc__stack">
@@ -53,7 +59,6 @@ export default function BookingReceipt({ reference }) {
           <div>
             <h2 className="rt-acc__h2" id="rt-receipt-h">{copy.title}</h2>
             <p className="rt-receipt__ref">{copy.reference} <b>{b.ref}</b></p>
-            <p className="rt-receipt__ref">{copy.paidOn} <b>{formatDay(ukDay(m.paidAt))}</b></p>
           </div>
           <div className="rt-receipt__from">
             <b>{company.tradingName}</b>
@@ -62,69 +67,90 @@ export default function BookingReceipt({ reference }) {
           </div>
         </div>
 
+        {/* the summary first, as receipts open: what was paid, when and how */}
+        <dl className="rt-receipt__summary">
+          <div><dt>{copy.summary.amount}</dt><dd>{pounds(m.paidPence)}</dd></div>
+          <div><dt>{copy.summary.date}</dt><dd>{formatDay(ukDay(m.paidAt))}</dd></div>
+          <div><dt>{copy.summary.method}</dt><dd>{methodWords}</dd></div>
+        </dl>
+
+        {/* who paid and who received it, each a block: a name in bold first, then one part a line (the buyer's company, street,
+            town, postcode and email; ReadTraining's role) */}
         <div className="rt-receipt__parties">
           <div>
             <h3 className="rt-receipt__label">{copy.paidBy}</h3>
-            <p>{m.buyer.name}{m.buyer.company ? <><br />{m.buyer.company}</> : null}{m.buyer.address ? <><br />{m.buyer.address}</> : null}<br />{m.buyer.email}</p>
+            <p><b>{m.buyer.name}</b>{[m.buyer.company, ...(m.buyer.address ?? []), m.buyer.email].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</p>
           </div>
           <div>
             <h3 className="rt-receipt__label">{copy.agentLabel}</h3>
-            <p>{copy.agent}</p>
+            <p><b>{company.tradingName}</b><span>{copy.agent}</span></p>
           </div>
         </div>
 
+        {/* each provider's courses: its "Sold by" block (its name, town and VAT number as they stood on the day), then its own table
+            (a receipt's usual Course | Places | Each | Amount, the headings right above the items), its discounts as lines with a
+            minus amount, its VAT and terms under them, and its own total only when the booking has more than one provider. Every
+            table, the totals' too, has the same columns, so the figures stand in one Amount column down the receipt */}
         {sellers.map((s) => {
           const vat = s.lines.reduce((n, l) => n + l.vatPence, 0);
+          const paid = s.lines.reduce((n, l) => n + l.paidPence, 0);
           return (
             <section key={s.key} className="rt-receipt__seller" aria-label={`${copy.soldBy} ${s.seller.name}`}>
               <h3 className="rt-receipt__label">{copy.soldBy}</h3>
-              <p className="rt-receipt__sellername"><b>{s.seller.name}</b>{s.seller.city ? `, ${s.seller.city}` : ""}{s.seller.vatNumber ? ` · ${copy.vatNumber} ${s.seller.vatNumber}` : ""}</p>
+              <p className="rt-receipt__sellername"><b>{s.seller.name}</b>{s.seller.city ? ` · ${s.seller.city}` : ""}{s.seller.vatNumber ? ` · ${copy.vatNumber} ${s.seller.vatNumber}` : ""}</p>
               <table className="rt-receipt__table">
-                <colgroup><col /><col className="-places" /><col className="-money" /><col className="-money" /></colgroup>
-                <thead><tr><th scope="col">{copy.cols.course}</th><th scope="col" className="-num">{copy.cols.places}</th><th scope="col" className="-num">{copy.cols.price}</th><th scope="col" className="-num">{copy.cols.paid}</th></tr></thead>
-                <tbody>
+                {columns}
+                <thead><tr><th scope="col">{copy.cols.course}</th><th scope="col" className="-num">{copy.cols.places}</th><th scope="col" className="-num">{copy.cols.each}</th><th scope="col" className="-num">{copy.cols.amount}</th></tr></thead>
+                <tbody className="rt-receipt__group">
                   {s.lines.map((l) => {
                     const p = placeOf.get(l.ref);
-                    const off = [l.saverPence > 0 && `${copy.saver} −${pounds(l.saverPence)}`, l.couponPence > 0 && `${l.couponCode ? `${copy.coupon} ${l.couponCode}` : copy.discount} −${pounds(l.couponPence)}`].filter(Boolean).join(" · ");
                     return (
-                      <tr key={l.ref}>
-                        <td>
-                          <b>{l.title}</b>{l.packageName ? ` (${l.packageName})` : ""}{l.packageIncludes?.length ? `, includes ${includedList(l.packageIncludes)}` : ""}
-                          <small>{p ? whenText(p) : ""} · {copy.order} {l.ref}</small>
-                          {off && <small>{off}</small>}
-                          {l.givenPence > 0 && <small>{copy.refunded.replace("{amount}", pounds(l.givenPence))}</small>}
-                        </td>
-                        <td className="-num">{l.quantity} × {pounds(l.unitPence)}</td>
-                        <td className="-num">{pounds(l.grossPence)}</td>
-                        <td className="-num"><b>{pounds(l.paidPence)}</b></td>
-                      </tr>
+                      <React.Fragment key={l.ref}>
+                        <tr className="-line">
+                          <td>
+                            <b>{l.title}</b>{l.packageName ? ` (${l.packageName})` : ""}{l.packageIncludes?.length ? `, includes ${includedList(l.packageIncludes)}` : ""}
+                            <small>{p ? whenText(p) : ""} · {copy.order} {l.ref}</small>
+                            {l.givenPence > 0 && <small>{copy.refunded.replace("{amount}", pounds(l.givenPence))}</small>}
+                          </td>
+                          <td className="-num -places">{l.quantity}</td>
+                          <td className="-num -each">{pounds(l.unitPence)}</td>
+                          <td className="-num">{pounds(l.grossPence)}</td>
+                        </tr>
+                        {l.saverPence > 0 && <tr className="-off"><td>{copy.saver}</td><td colSpan={2}></td><td className="-num">−{pounds(l.saverPence)}</td></tr>}
+                        {l.couponPence > 0 && <tr className="-off"><td>{l.couponCode ? `${copy.coupon} ${l.couponCode}` : copy.discount}</td><td colSpan={2}></td><td className="-num">−{pounds(l.couponPence)}</td></tr>}
+                      </React.Fragment>
                     );
                   })}
+                  <tr className="-note">
+                    <td colSpan={4}>
+                      {vat > 0 ? copy.vatIn.replace("{amount}", pounds(vat)).replace("{seller}", s.seller.name) : copy.noVat.replace("{seller}", s.seller.name)}{" "}
+                      {s.lines.some((l) => l.seller.recorded) && (s.lines[0].seller.ownTerms ? copy.terms.own.replace("{seller}", s.seller.name) : copy.terms.ours)}
+                    </td>
+                  </tr>
+                  {sellers.length > 1 && <tr className="-subtotal"><td></td><th scope="row" colSpan={2}>{copy.sellerTotal.replace("{seller}", s.seller.name)}</th><td className="-num">{pounds(paid)}</td></tr>}
                 </tbody>
               </table>
-              <p className="rt-receipt__note">
-                {vat > 0 ? copy.vatIn.replace("{amount}", pounds(vat)).replace("{seller}", s.seller.name) : copy.noVat.replace("{seller}", s.seller.name)}{" "}
-                {s.lines.some((l) => l.seller.recorded) && (s.lines[0].seller.ownTerms ? copy.terms.own.replace("{seller}", s.seller.name) : copy.terms.ours)}
-              </p>
             </section>
           );
         })}
 
-        <dl className="rt-receipt__totals">
-          {discounts && <div><dt>{copy.totals.subtotal}</dt><dd>{pounds(m.grossPence)}</dd></div>}
-          {m.saverPence > 0 && <div><dt>{copy.saver}</dt><dd>−{pounds(m.saverPence)}</dd></div>}
-          {m.couponPence > 0 && <div><dt>{copy.discount}</dt><dd>−{pounds(m.couponPence)}</dd></div>}
-          <div className="-total"><dt>{copy.totals.paid}</dt><dd>{pounds(m.paidPence)}</dd></div>
-          {m.walletPence > 0 && <div><dt>{copy.totals.wallet}</dt><dd>{pounds(m.walletPence)}</dd></div>}
-          {m.chargedPence > 0 && <div><dt>{m.method === "bnpl" ? copy.totals.klarna : copy.totals.card}</dt><dd>{pounds(m.chargedPence)}</dd></div>}
-          {m.paidPence === 0 && <div><dt>{copy.totals.how}</dt><dd>{METHOD.free}</dd></div>}
-          {m.givenPence > 0 && <div><dt>{copy.totals.given}</dt><dd>−{pounds(m.givenPence)}</dd></div>}
-        </dl>
+        <table className="rt-receipt__table rt-receipt__totals">
+          {columns}
+          <tbody>
+            {discounts && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.subtotal}</th><td className="-num">{pounds(m.grossPence)}</td></tr>}
+            {m.saverPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.saver}</th><td className="-num">−{pounds(m.saverPence)}</td></tr>}
+            {m.couponPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.discount}</th><td className="-num">−{pounds(m.couponPence)}</td></tr>}
+            <tr className="-total"><td></td><th scope="row" colSpan={2}>{copy.totals.paid}</th><td className="-num">{pounds(m.paidPence)}</td></tr>
+            {m.walletPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.wallet}</th><td className="-num">{pounds(m.walletPence)}</td></tr>}
+            {m.chargedPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{m.method === "bnpl" ? copy.totals.klarna : copy.totals.card}</th><td className="-num">{pounds(m.chargedPence)}</td></tr>}
+            {m.paidPence === 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.how}</th><td className="-num">{METHOD.free}</td></tr>}
+            {m.givenPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.given}</th><td className="-num">−{pounds(m.givenPence)}</td></tr>}
+          </tbody>
+        </table>
 
-        <p className="rt-receipt__note">{copy.notInvoice}</p>
-        {discounts && <p className="rt-receipt__note">{copy.discountNote}</p>}
       </article>
-      <div className="rt-acc__actions">
+      {/* under the receipt's right edge, as a page's main action sits on the right */}
+      <div className="rt-acc__actions rt-receipt__actions">
         <button type="button" className="button -md -purple-1 text-white" onClick={() => window.print()}>{copy.print}</button>
       </div>
     </div>

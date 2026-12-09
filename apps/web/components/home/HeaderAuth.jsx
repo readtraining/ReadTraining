@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import { account } from "@/data/account";
 import { signOut, useAuthUser } from "@/lib/auth/authClient";
+import { useMe } from "@/lib/useMe";
 import { useSwitchAccount } from "@/lib/useSwitchAccount";
 import { useWorkspace } from "@/lib/workspaceContext";
 import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
@@ -20,7 +21,13 @@ const initials = (p) => (p.firstName ? `${p.firstName[0]}${p.lastName?.[0] || ""
 // on a click outside, Escape, or choosing an item). `mobile`:
 // the mobile menu's row (plain links). While the session is being read nothing is shown, so the buttons never flash.
 export default function HeaderAuth({ mobile = false, pathname = "" }) {
-  const person = useAuthUser();
+  const signedIn = useAuthUser();
+  // the name as the account saved it (the profile, as the account's side menu, the provider workspace and the admin show it), once
+  // loaded (Switch account loads it anyway): the sign-in record's own name can differ, as Google puts the Google account's name
+  // there at every Google sign-in; until then the sign-in record's
+  const { data: me } = useMe();
+  const saved = me ? [me.profile.firstName, me.profile.lastName].filter(Boolean) : null;
+  const person = signedIn && saved ? { ...signedIn, firstName: saved[0] || "", lastName: saved[1] || "", name: saved.join(" ") || signedIn.email } : signedIn;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false); // Switch account opens like a dropdown inside the menu, closed each time

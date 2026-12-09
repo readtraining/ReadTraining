@@ -57,8 +57,17 @@ export const METHOD = { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", f
 // The page a place opens: the buyer's whole booking (BK-…, or a staff booking's RT-…), a learner their own place (RT-…)
 export const bookingHref = (p) => `/account/bookings/${p.bought && p.paymentRef ? p.paymentRef : p.ref}`;
 
-// Add to calendar: an .ics file with one event per day the course meets, at its hours (UK time, written as local time, so a calendar
-// in the UK shows it as the provider set it)
+// The UK's time zone as a calendar file describes it (GMT, and BST from the last Sunday of March to the last Sunday of October),
+// so each course time is read as UK time wherever the learner's calendar is set
+const LONDON = [
+  "BEGIN:VTIMEZONE", "TZID:Europe/London",
+  "BEGIN:DAYLIGHT", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0100", "TZNAME:BST", "DTSTART:19700329T010000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
+  "BEGIN:STANDARD", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0000", "TZNAME:GMT", "DTSTART:19701025T020000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD",
+  "END:VTIMEZONE",
+];
+
+// Add to calendar: an .ics file with one event per day the course meets, at its hours in UK time (TZID=Europe/London: the provider
+// sets them as UK times, so a calendar set to another zone shows them at the right moment in its own time)
 export function calendarFile(p) {
   const days = courseDays(p);
   if (!days.length) return null;
@@ -69,13 +78,13 @@ export function calendarFile(p) {
     "BEGIN:VEVENT",
     `UID:${p.ref}-${i + 1}@readtraining.co.uk`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`,
-    `DTSTART:${at(d.date, d.from)}`,
-    `DTEND:${at(d.date, d.to)}`,
+    `DTSTART;TZID=Europe/London:${at(d.date, d.from)}`,
+    `DTEND;TZID=Europe/London:${at(d.date, d.to)}`,
     `SUMMARY:${esc(p.title)}`,
     `LOCATION:${esc(where)}`,
     `DESCRIPTION:${esc(`Booking ${p.ref}. Provided by ${p.provider}.`)}`,
     "END:VEVENT",
   ]);
-  const body = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ReadTraining//Bookings//EN", ...events, "END:VCALENDAR"].join("\r\n");
+  const body = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ReadTraining//Bookings//EN", ...LONDON, ...events, "END:VCALENDAR"].join("\r\n");
   return `data:text/calendar;charset=utf-8,${encodeURIComponent(body)}`;
 }

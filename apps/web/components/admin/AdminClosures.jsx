@@ -101,8 +101,11 @@ export function CloseAccountSheet({ request, onClose, onDone }) {
           {c.sheet.what.map((w) => <p key={w} className="rt-acc__note">{w}</p>)}
           {credit > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.wallet.replace("{amount}", formatPrice(credit / 100))}</p>}
           {error && <p className="rt-q__err rt-acc__formerr" role="alert">{error}</p>}
-          <button type="button" className="button -md -purple-1 text-white rt-btn-block" onClick={confirm} disabled={close.isPending} aria-busy={close.isPending}>{close.isPending ? c.sheet.closing : c.sheet.confirm}</button>
-          <button type="button" className="button -md -outline-purple-1 text-purple-1 rt-btn-block" onClick={shut}>{c.sheet.cancel}</button>
+          {/* the site's pop-up button row: on the right, the main action last (first in the markup) */}
+          <div className="rt-pws-set__actions">
+            <button type="button" className="button -md -purple-1 text-white" onClick={confirm} disabled={close.isPending} aria-busy={close.isPending}>{close.isPending ? c.sheet.closing : c.sheet.confirm}</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={shut}>{c.sheet.cancel}</button>
+          </div>
         </div>
       )}
     </Sheet>

@@ -7,6 +7,7 @@ import { api } from "@/lib/trpc/react";
 import { cardExpired, cardExpiry } from "@/lib/cards";
 import { appearanceOf, cardPaymentReady, fontsOf, loadOnce } from "@/components/checkout/CardPayment";
 import { EmptyState } from "@/components/states/States";
+import Toast from "@/components/courses/Toast";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
 import Sheet from "@/components/testPrep/runner/Sheet";
 
@@ -18,6 +19,11 @@ const RETURN_PATH = "/account/payment-methods";
 // Remove (asked first). "Add a card" opens the name on the card and Stripe's own card field: Stripe saves it without a payment (a
 // bank's check shows where the bank asks for one; one that leaves the page comes back here and is finished). The default card is
 // the one the checkout's payment form shows first, beside the others saved.
+// a bank card in outline, for the empty list
+const CARD_ICON = (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></svg>
+);
+
 export default function AccountPayments() {
   const utils = api.useUtils();
   const list = api.me.cards.list.useQuery();
@@ -57,7 +63,8 @@ export default function AccountPayments() {
   const cards = list.data?.cards ?? null;
   return (
     <div className="rt-acc__stack">
-      {announce && <p className="rt-acc__banner -done" role="status">{announce}</p>}
+      {/* a done action is said in the site's toast, gone after a few seconds (the list itself shows the change) */}
+      <Toast toast={announce ? { message: announce } : null} onDone={() => setAnnounce("")} />
       {error && <p className="rt-acc__notice -critical" role="alert">{error}</p>}
       <section className="rt-acc__card" aria-labelledby="rt-pm-h">
         <div className="rt-acc__cardhead">
@@ -66,7 +73,6 @@ export default function AccountPayments() {
             <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" ref={addRef} onClick={() => setAdding(true)}>{copy.add}</button>
           )}
         </div>
-        <p className="rt-acc__note">{copy.note}</p>
         {list.isError ? (
           <p className="rt-acc__notice -critical" role="alert">{copy.loadFailed}</p>
         ) : cards === null ? (
@@ -76,8 +82,9 @@ export default function AccountPayments() {
             {cards.map((c) => {
               const expired = cardExpired(c);
               const name = `${c.brand} ending ${c.last4}`;
+              // every saved card looks the same; the default one carries only its "Default" badge (a highlight would read as chosen)
               return (
-                <li key={c.id} className={c.isDefault ? "is-default" : undefined}>
+                <li key={c.id}>
                   <span className="rt-acc__cardmark" aria-hidden="true">{{ Visa: "VISA", Mastercard: "MC", "American Express": "AMEX" }[c.brand] || "CARD"}</span>
                   <div className="rt-acc__cardinfo">
                     <b>{name}</b>
@@ -92,14 +99,17 @@ export default function AccountPayments() {
                         {copy.makeDefault}<span className="rt-sr"> {name}</span>
                       </button>
                     )}
-                    <button type="button" className="rt-biz__remove" aria-haspopup="dialog" onClick={() => setRemoving(c)}>{copy.remove}<span className="rt-sr"> {name}</span></button>
+                    {/* the bin, as the basket's lines and the workspace's rows remove things: its name for screen readers, "Remove"
+                        on hover; it asks first */}
+                    <button type="button" className="rt-bk__icon -danger" title={copy.remove} aria-haspopup="dialog" onClick={() => setRemoving(c)}><i className="icon-bin" aria-hidden="true"></i><span className="rt-sr">{copy.remove} {name}</span></button>
                   </div>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <EmptyState inCard title={copy.none.title} text={copy.none.text} />
+          // nothing saved: a quiet card icon and one line (Add a card is in the card's head; the checkout offers to save one)
+          <EmptyState inCard icon={CARD_ICON} title={copy.none} />
         )}
       </section>
       <Confirm
@@ -183,9 +193,10 @@ function AddCardForm({ onDone, onCancel }) {
       {/* Stripe's own secure card field: what is typed there never reaches our site */}
       <PaymentElement options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never", link: "never" }, fields: { billingDetails: { name: "never", address: { country: "never" } } } }} />
       {error && <p className="rt-acc__notice -critical" role="alert">{error}</p>}
-      <div className="rt-acc__actions">
-        <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={onCancel} disabled={busy}>Cancel</button>
+      {/* the site's pop-up button row: on the right, Save card last (first in the markup) */}
+      <div className="rt-pws-set__actions">
         <button type="submit" className="button -md -purple-1 text-white" disabled={busy || !stripe} aria-busy={busy}>{busy ? copy.saving : copy.save}</button>
+        <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={onCancel} disabled={busy}>Cancel</button>
       </div>
     </form>
   );

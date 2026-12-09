@@ -7,6 +7,7 @@ import SaverStatus from "./SaverStatus";
 import { useAuthUser } from "@/lib/auth/authClient";
 import { displayStatus } from "@/lib/skillSaver";
 import { api } from "@/lib/trpc/react";
+import { useMe } from "@/lib/useMe";
 
 // "Your level" on the learner Skill Saver page: the rules beside the learner's own level. Signed in, the level comes from the
 // API (me.skillSaver: worked out from the courses they really completed, kept for life); signed out, a prompt to log in or
@@ -16,6 +17,8 @@ export default function SaverProgress({ progress: p, initialPerson, levels }) {
   const live = useAuthUser();
   const person = live === undefined ? initialPerson : live;
   const mine = api.me.skillSaver.useQuery(undefined, { enabled: Boolean(person) });
+  // the first name the account saved (the header's own menu loads it), not the sign-in record's, which Google sign-ins overwrite
+  const firstName = useMe().data?.profile.firstName || person?.firstName;
   const status = person && mine.data ? displayStatus(mine.data.status) : null;
 
   return (
@@ -49,7 +52,7 @@ export default function SaverProgress({ progress: p, initialPerson, levels }) {
               </ProductFrame>
             )}
             {person && status && (
-              <SaverStatus title={p.frame} greeting={person.firstName ? `Hi ${person.firstName}, here's your level` : "Here's your level"} status={status} levels={levels}>
+              <SaverStatus title={p.frame} greeting={firstName ? `Hi ${firstName}, here's your level` : "Here's your level"} status={status} levels={levels}>
                 <div className="rt-sv__actions">
                   <Link href={p.find.href} className="button -md -purple-1 text-white">{p.find.label}</Link>
                   <Link href={p.learning.href} className="button -md -outline-purple-1 text-purple-1">{p.learning.label}</Link>

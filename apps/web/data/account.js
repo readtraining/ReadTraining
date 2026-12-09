@@ -136,14 +136,17 @@ export const account = {
     title: "Payment receipt",
     back: "Back to booking",
     reference: "Booking reference",
-    paidOn: "Paid on",
+    // the summary at the top: what was paid, when and how
+    summary: { amount: "Amount paid", date: "Date paid", method: "Payment method", both: "{a} and {b}" },
     paidBy: "Paid by",
     agentLabel: "Received by",
-    agent: "ReadTraining, as booking and payment agent for the training providers named below.",
+    agent: "Booking and payment agent for the training providers below",
     soldBy: "Sold by",
     vatNumber: "VAT number",
     order: "Order",
-    cols: { course: "Course", places: "Places", price: "Price", paid: "Paid" },
+    cols: { course: "Course", places: "Places", each: "Each", amount: "Amount" },
+    // a provider's own total, shown only when the booking has more than one provider
+    sellerTotal: "Total for {seller}",
     saver: "Skill Saver",
     coupon: "Code",
     discount: "Discount",
@@ -152,9 +155,8 @@ export const account = {
     noVat: "{seller} doesn't charge VAT on this booking.",
     terms: { own: "Booked under {seller}'s terms.", ours: "Booked under ReadTraining's terms." },
     totals: { subtotal: "Full price", paid: "Total paid", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", how: "Paid", given: "Refunded to you" },
-    notInvoice: "This is a payment receipt, not a VAT invoice. Each training provider is the seller of its courses; ask the provider if you need a VAT invoice.",
-    discountNote: "Discounts were given by ReadTraining. They don't change the price the provider charged.",
-    print: "Print or save as PDF",
+    // the button opens the browser's print window (window.print); the site makes no PDF file itself
+    print: "Print receipt",
     staff: { title: "No receipt for this booking", text: "Our team made this booking for you. Contact us if you need its paperwork." },
     notFound: { title: "We could not find that receipt", text: "Check the reference, or open the booking from your purchase history.", cta: "Go to purchase history" },
   },
@@ -164,7 +166,6 @@ export const account = {
     lead: "Cards saved for faster checkout. Card details are kept by our payment provider, never on our servers.",
     heading: "Saved cards",
     // the cards are kept by Stripe (M4-43); the card field is Stripe's own, in its secure frame
-    note: "Your default card is shown first when you pay. You can also save a card when you pay.",
     add: "Add a card",
     addTitle: "Add a card",
     addLead: "Card details go straight to our payment provider’s secure form and are never stored on our servers.",
@@ -187,7 +188,7 @@ export const account = {
     failed: "That didn’t work. Please try again.",
     loading: "Loading your cards…",
     loadFailed: "We couldn’t load your saved cards. Check your connection, then reload the page.",
-    none: { title: "No saved cards", text: "Add a card here, or tick “save” when you pay, and it shows here." },
+    none: "No saved cards",
   },
 
   wallet: {

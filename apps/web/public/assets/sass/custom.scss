@@ -3827,6 +3827,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__facts { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; color: var(--color-light-1); }
 .rt-bk__facts li { display: flex; gap: 8px; list-style: none; }
 .rt-bk__facts i { flex: none; margin-top: 3px; font-size: 12px; color: var(--color-purple-1); }
+/* the provider's name is a link inside the sentence: inline, without the 44px tap height of a link on its own (a link in a sentence
+   needs none), which pushed "Provided by" a line below its icon */
+.rt-bk__facts .rt-cd__link { display: inline; min-height: 0; }
 .rt-bk__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; }
 .rt-bk__nodate { margin-top: 12px; padding: 14px 16px; border: 1px dashed var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-bk__nodate p { margin: 0 0 10px; font-size: 14px; color: var(--color-dark-1); }
@@ -3920,9 +3923,12 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__promoopen { padding: 4px 0; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--color-purple-1); cursor: pointer; }
 .rt-bk__promoopen:hover { text-decoration: underline; }
 .rt-bk__promorow { display: flex; align-items: stretch; gap: 8px; }
-.rt-bk .rt-bk__promorow .button { flex: none; height: 46px; margin: 0; padding: 0 20px; } /* level with the code box (not the basket buttons' 14px top gap) */
-.rt-bk__promorow input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--color-light-5); border-radius: 10px; font-size: 15px; text-transform: uppercase; }
-.rt-bk__promorow input:focus-visible { outline: 2px solid var(--color-purple-1); outline-offset: 1px; }
+/* a compact row in the summary card: a 40px code box (typed in capitals, its placeholder as written) and a small Apply level with
+   it; focused, the box's own border turns purple (no ring around it) */
+.rt-bk .rt-bk__promorow .button { flex: none; height: 40px; margin: 0; padding: 0 16px; font-size: var(--rt-text-sm); } /* level with the code box (not the basket buttons' 14px top gap) */
+.rt-bk__promorow input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--color-light-5); border-radius: 8px; font-size: var(--rt-text-sm); text-transform: uppercase; }
+.rt-bk__promorow input::placeholder { text-transform: none; color: var(--color-light-1); }
+.rt-bk__promorow input:focus { outline: none; border-color: var(--rt-c-brand); box-shadow: 0 0 0 1px var(--rt-c-brand); }
 .rt-bk__promoerr { margin: 0 0 8px; }
 .rt-bk__total { display: flex; align-items: baseline; justify-content: space-between; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-light-5); }
 .rt-bk__total span { font-size: 16px; font-weight: 600; color: var(--color-dark-1); }
@@ -4310,39 +4316,74 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-pws-ord__learners > li:first-child { border-top: 0; padding-top: 0; }
 .rt-pws-ord__learners > li > span { color: var(--rt-c-muted); }
 .rt-receipt { display: grid; gap: 24px; color: var(--rt-c-text); }
+/* the head: the receipt's own details on the left and ReadTraining's on the right, row for row (the title beside the name, then two
+   22px lines each side) */
 .rt-receipt__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--rt-c-line); }
-.rt-receipt__ref { margin: 4px 0 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
+.rt-receipt__head > div { display: grid; gap: 4px; align-content: start; }
+.rt-receipt__head .rt-acc__h2 { margin: 0; line-height: 28px; }
+.rt-receipt__ref { margin: 0; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); }
 .rt-receipt__ref b { color: var(--rt-c-text); }
-.rt-receipt__from { display: grid; gap: 2px; max-width: 320px; font-size: var(--rt-text-sm); color: var(--rt-c-muted); text-align: right; }
-.rt-receipt__from b { font-size: var(--rt-text); color: var(--rt-c-text); }
+.rt-receipt__from { max-width: 320px; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); text-align: right; }
+.rt-receipt__from b { font-size: var(--rt-text); line-height: 28px; color: var(--rt-c-text); }
+/* the summary under the title: what was paid, when and how, side by side (one under the other on a phone) */
+.rt-receipt__summary { display: grid; gap: 12px 24px; margin: 0; padding-bottom: 20px; border-bottom: 1px solid var(--rt-c-line); }
+@media (min-width: 576px) { .rt-receipt__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.rt-receipt__summary dt { margin: 0 0 4px; font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rt-c-muted); }
+.rt-receipt__summary dd { margin: 0; font-size: var(--rt-text); font-weight: 700; color: var(--rt-c-text); }
 .rt-receipt__parties { display: grid; gap: 16px; }
-@media (min-width: 768px) { .rt-receipt__parties { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.rt-receipt__parties p { margin: 0; font-size: var(--rt-text-sm); line-height: 22px; }
+/* on the summary's three columns, so "Received by" starts under "Date paid" (Paid by in the first column, Received by across the other
+   two) */
+@media (min-width: 576px) { .rt-receipt__parties { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; } .rt-receipt__parties > :last-child { grid-column: span 2; } }
+.rt-receipt__parties p { display: grid; margin: 0; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); overflow-wrap: anywhere; }
+.rt-receipt__parties p b { color: var(--rt-c-text); }
 .rt-receipt__label { margin: 0 0 4px; font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rt-c-muted); }
-.rt-receipt__sellername { margin: 0 0 8px; font-size: var(--rt-text-sm); }
+/* the courses and totals: one table, every figure in the Amount column; a provider's group starts with its "Sold by" row, a
+   discount is its own line with a minus amount, the totals stand under the Amount column with their names to the left of it */
 .rt-receipt__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--rt-text-sm); }
-.rt-receipt__table col.-places { width: 120px; }
-.rt-receipt__table col.-money { width: 96px; }
-.rt-receipt__table th { padding: 8px 0; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); text-align: left; }
-.rt-receipt__table td { padding: 10px 0; border-bottom: 1px solid var(--rt-c-line); vertical-align: top; }
-.rt-receipt__table .-num { padding-left: 12px; text-align: right; white-space: nowrap; }
+.rt-receipt__table col.-places { width: 80px; }
+.rt-receipt__table col.-money { width: 112px; }
+/* the column headings read as the receipt's other labels (PAID BY, SOLD BY): small grey capitals right above their values, no line
+   between them */
+.rt-receipt__table thead th { padding: 0 0 2px; font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rt-c-muted); text-align: left; }
+.rt-receipt__table td, .rt-receipt__table tbody th, .rt-receipt__table tfoot th { padding: 6px 0; vertical-align: top; text-align: left; font-weight: 400; }
+.rt-receipt__table .-num { padding-left: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rt-receipt__table small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
-.rt-receipt__note { margin: 8px 0 0; font-size: var(--rt-text-xs); line-height: 18px; color: var(--rt-c-muted); }
-.rt-receipt__totals { display: grid; gap: 6px; justify-self: end; width: min(100%, 360px); margin: 0; font-size: var(--rt-text-sm); }
-.rt-receipt__totals > div { display: flex; justify-content: space-between; gap: 16px; }
-.rt-receipt__totals dt { font-weight: 400; color: var(--rt-c-muted); }
-.rt-receipt__totals dd { margin: 0; }
-.rt-receipt__totals .-total { padding-top: 8px; border-top: 1px solid var(--rt-c-line); font-size: 18px; font-weight: 700; }
-.rt-receipt__totals .-total dt { font-weight: 700; color: var(--rt-c-text); }
+/* a provider's block: "Sold by" and its name, then its table */
+.rt-receipt__seller { display: grid; padding-top: 20px; border-top: 1px solid var(--rt-c-line); }
+.rt-receipt__sellername { margin: 0 0 12px; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); }
+.rt-receipt__sellername b { color: var(--rt-c-text); }
+.rt-receipt__group tr.-line td { padding-top: 8px; }
+.rt-receipt__group tr.-off td { padding-top: 0; color: var(--rt-c-muted); }
+.rt-receipt__group tr.-note td { padding: 6px 0 14px; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-xs); line-height: 18px; color: var(--rt-c-muted); }
+.rt-receipt__group tr.-subtotal :is(th, td) { padding: 10px 0 14px; border-bottom: 1px solid var(--rt-c-line); font-weight: 600; }
+.rt-receipt__group tr.-subtotal .-num { padding-left: 12px; }
+.rt-receipt__totals th { padding-left: 12px !important; color: var(--rt-c-muted); }
+.rt-receipt__totals tr:first-child :is(th, td) { padding-top: 16px; }
+/* the line above Total paid runs under the totals only, not across the course column */
+.rt-receipt__totals tr.-total > * { padding-top: 10px; font-size: 18px; font-weight: 700; color: var(--rt-c-text); }
+.rt-receipt__totals tr.-total > :not(:first-child) { border-top: 1px solid var(--rt-c-line); }
+.rt-receipt__totals tr:first-child.-total > * { border-top: 0; }
+.rt-receipt__actions { justify-content: flex-end; }
+/* a phone: each course on its own lines, its places and price each under its name ("2 × £100.00") and the amount on the right;
+   discounts, notes and totals as label and amount */
 @media (max-width: 575px) {
   .rt-receipt__from { text-align: left; }
   .rt-receipt__table thead { display: none; }
-  .rt-receipt__table, .rt-receipt__table tbody { display: block; }
-  .rt-receipt__table tr { display: grid; grid-template-columns: 1fr auto auto; column-gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--rt-c-line); }
-  .rt-receipt__table td { padding: 0; border: 0; }
-  .rt-receipt__table td:first-child { grid-column: 1 / -1; margin-bottom: 6px; }
-  .rt-receipt__table td.-num { padding-left: 0; }
-  .rt-receipt__table td.-num:nth-child(2) { text-align: left; }
+  .rt-receipt__table, .rt-receipt__table :is(tbody, tfoot) { display: block; }
+  .rt-receipt__table tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: 4px; align-items: baseline; }
+  .rt-receipt__table :is(td, th) { padding: 0 !important; }
+  .rt-receipt__table td:empty { display: none; }
+  .rt-receipt__group tr.-note { display: block; }
+  .rt-receipt__group tr.-note { padding: 6px 0 12px !important; }
+  .rt-receipt__group tr.-line { padding-top: 8px; }
+  .rt-receipt__group tr.-line td:first-child { grid-column: 1 / -1; margin-bottom: 4px; }
+  .rt-receipt__group tr.-line td.-places::after { content: " ×"; }
+  .rt-receipt__group tr.-line td.-each { text-align: left; color: var(--rt-c-muted); }
+  .rt-receipt__group tr:is(.-off, .-subtotal), .rt-receipt__totals tr { grid-template-columns: minmax(0, 1fr) auto; padding-top: 4px; }
+  .rt-receipt__group tr.-subtotal { padding: 8px 0 12px; border-bottom: 1px solid var(--rt-c-line); }
+  .rt-receipt__totals tr:first-child { padding-top: 14px; }
+  .rt-receipt__totals tr.-total { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--rt-c-line); }
+  .rt-receipt__totals tr.-total :is(th, td) { border: 0; }
 }
 @media print {
   body:has(.rt-receipt) .rt-acc__head { display: none !important; }
@@ -4525,7 +4566,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__learn:focus-within { outline: none; }
 .rt-acc__cards { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .rt-acc__cards li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--color-light-5); border-radius: 12px; list-style: none; }
-.rt-acc__cards li.is-default { border-color: var(--color-purple-1); box-shadow: inset 0 0 0 1px var(--color-purple-1); background: var(--color-purple-3); }
 .rt-acc__cardmark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 36px; border-radius: 6px; background: var(--color-dark-1); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #fff; }
 .rt-acc__cardinfo { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .rt-acc__cardinfo b { font-size: 15px; color: var(--color-dark-1); }
@@ -7366,6 +7406,10 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__form { --rt-pws-field-h: 44px; }
 .rt-pws-set__form .rt-field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select), .rt-pws-set__form .rt-field-dd .rt-cat-dd__trigger { height: var(--rt-pws-field-h); font-size: var(--rt-text-sm); }
 .rt-pws-set__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+/* one button row for every pop-up on the site (Confirm in settingsForm.jsx, the basket's Added panel, the workspace's and the
+   admin's forms): on the right, the main action last (it comes first in the markup, so Tab reaches it first); wrapped on a phone,
+   the main one on top */
+.rt-dd .rt-pws-set__actions { flex-direction: row-reverse; justify-content: flex-start; }
 /* New course pop-up (NewCourse.jsx): two groups divided by a line, what the course is (title; category and sub-category side by
    side from 576px; topic) and how learners get it (how it is taught, where they find it, Skill Saver); the title's character
    count sits on its label's row */
