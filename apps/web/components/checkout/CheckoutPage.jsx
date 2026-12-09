@@ -71,17 +71,17 @@ function validate(v, delegateList, delegates) {
   if (!v.postcode.trim()) e.postcode = "Enter your postcode.";
   else if (!validPostcode(v.postcode)) e.postcode = "Enter a real postcode, like SW1A 1AA.";
   const seen = new Map(); // a course line's learners' emails: one person can't take two places on one date
-  delegateList.forEach(({ key, n, title, date }) => {
+  // short words: the field's own block already names the delegate and the course
+  delegateList.forEach(({ key, date }) => {
     const d = { ...NO_DELEGATE, ...delegates[key] };
-    const who = `delegate ${n} on ${title}`;
-    if (!d.firstName.trim()) e[`d-${key}-firstName`] = `Enter the first name of ${who}.`;
-    if (!d.lastName.trim()) e[`d-${key}-lastName`] = `Enter the last name of ${who}.`;
+    if (!d.firstName.trim()) e[`d-${key}-firstName`] = "Enter a first name.";
+    if (!d.lastName.trim()) e[`d-${key}-lastName`] = "Enter a last name.";
     const email = d.email.trim().toLowerCase();
-    if (!email) e[`d-${key}-email`] = `Enter the email address of ${who}.`;
-    else if (!EMAIL_RE.test(email)) e[`d-${key}-email`] = `Enter the email address of ${who} in the correct format.`;
-    else if (seen.get(date)?.has(email)) e[`d-${key}-email`] = `Each place on this date needs a different person: change the email of ${who}.`;
+    if (!email) e[`d-${key}-email`] = "Enter an email address.";
+    else if (!EMAIL_RE.test(email)) e[`d-${key}-email`] = "Enter an email address in the correct format, like name@example.com.";
+    else if (seen.get(date)?.has(email)) e[`d-${key}-email`] = "Each place on this date needs a different person. Use another email.";
     else seen.set(date, new Set([...(seen.get(date) ?? []), email]));
-    if (digits(d.phone).length < 10) e[`d-${key}-phone`] = `Enter a phone number for ${who}, like 07700 900 982.`;
+    if (digits(d.phone).length < 10) e[`d-${key}-phone`] = "Enter a phone number, like 07700 900 982.";
   });
   return e;
 }
@@ -194,6 +194,17 @@ function CheckoutForm() {
     setValues((v) => ({ ...v, [k]: value }));
   };
   const setDelegate = (key, patch) => setDelegates((all) => ({ ...all, [key]: { ...NO_DELEGATE, ...all[key], ...patch } }));
+  // a message shown after Pay goes as soon as its field is put right (or changes to what is still wrong); no new ones appear
+  // before the next Pay
+  useEffect(() => {
+    setErrors((shown) => {
+      const keys = Object.keys(shown);
+      if (!keys.length) return shown;
+      const now = validate(values, delegateList, delegates);
+      const still = keys.filter((k) => now[k]);
+      return still.length === keys.length && still.every((k) => now[k] === shown[k]) ? shown : Object.fromEntries(still.map((k) => [k, now[k]]));
+    });
+  }, [values, delegates, delegateList]);
   // the brief's "Copy from billing details": the billing name, email and phone into this one block (they can be changed after)
   const copyBilling = (key) => {
     setDelegate(key, { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim(), phone: values.phone.trim() });

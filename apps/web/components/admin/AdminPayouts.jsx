@@ -88,8 +88,8 @@ export function AdminPayouts() {
                 const carried = r.transfer.carried + r.recorded.carried;
                 return (
                   <tr key={r.providerId}>
-                    <td data-label={c.provider}><PageLink href={`/admin/providers/${r.slug}`} className="rt-adm-strong">{r.name}</PageLink>{r.status !== "active" && <small>{A.providers.statuses[r.status]}</small>}</td>
-                    <td data-label={c.transfer} className="rt-adm-num-cell">{r.transfer.payable ? <strong>{formatPrice(r.transfer.payable)}</strong> : "–"}{carried < 0 && <small>{P.carried.replace("{n}", formatPrice(carried))}</small>}</td>
+                    <td data-label={c.provider}><PageLink href={`/admin/providers/${r.slug}`} className="rt-adm-strong">{r.name}</PageLink>{r.status !== "active" && <small>{A.providers.statuses[r.status]}</small>}{carried < 0 && <small>{P.carried.replace("{n}", formatPrice(carried))}</small>}</td>
+                    <td data-label={c.transfer} className="rt-adm-num-cell">{r.transfer.payable ? <strong>{formatPrice(r.transfer.payable)}</strong> : "–"}</td>
                     <td data-label={c.recorded} className="rt-adm-num-cell">{r.recorded.payable ? <strong>{formatPrice(r.recorded.payable)}</strong> : "–"}</td>
                     <td data-label={c.held} className="rt-adm-num-cell">{held ? formatPrice(held) : "–"}</td>
                     <td data-label={c.later} className="rt-adm-num-cell">{later ? formatPrice(later) : "–"}</td>

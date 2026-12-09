@@ -804,7 +804,7 @@ export const admin = {
     amount: "Amount (£)",
     amountHint: "Up to {left}: what is left on the order.",
     reason: "Reason",
-    requested: "Refund asked for",
+    requested: "Refund request saved",
     emptyTabs: {
       requested: ["No refunds to decide", "A request shows here when a customer, a provider or your team asks for one."],
       approved: ["No approved refunds yet", "Approved refunds show here with who approved them."],

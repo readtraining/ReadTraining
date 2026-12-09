@@ -3433,7 +3433,8 @@ a.rt-tr__filter.is-on { color: var(--color-white) !important; }
 .rt-contact__privacy a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
 /* the checkout's payment declined / not taken message: a box in the site's error colour that takes focus */
 .rt-ck__payerr { margin: 0 0 20px; padding: 16px 18px; border: 2px solid var(--color-red-3); border-radius: 12px; }
-.rt-ck__payerr:focus { outline: 3px solid var(--color-purple-1); outline-offset: 2px; }
+/* it takes the focus only so screen readers read it out: no ring on top of its red border */
+.rt-ck__payerr:focus { outline: none; }
 .rt-ck__payerr h3 { margin: 0 0 8px; font-size: 16px; font-weight: var(--rt-heading-weight); color: var(--color-dark-1); }
 /* sent */
 .rt-contact__done .rt-contact__form-title { margin: 16px 0 8px; }
