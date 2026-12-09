@@ -13,7 +13,7 @@ import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { DetailSkeleton, Said, SortTh, formatWhen, Empty, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { DisputeForm, RefundDecision, RefundRequestForm, useMoneyRefresh } from "./moneyParts";
+import { DisputeForm, HowBackNote, RefundDecision, RefundRequestForm, howBackSaid, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { includedList } from "@/lib/packages";
@@ -144,6 +144,7 @@ export default function AdminOrder({ reference }) {
                 <div>
                   <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={r.status}>{A.refunds.statuses[r.status]}</AdminStatus>
                   <small>{r.reason} · {A.refunds.by.replace("{name}", r.requestedBy || "an admin")}, {formatWhen(Date.parse(r.at))}</small>
+                  <HowBackNote back={r.back} kind="approve" />
                   {r.decidedBy && <small>{A.refunds.decidedBy.replace("{status}", A.refunds.statuses[r.status]).replace("{name}", r.decidedBy)}{r.decisionNote ? `: ${r.decisionNote}` : ""}</small>}
                 </div>
                 <div className="rt-adm-list__side"><RefundDecision refund={r} limitPence={refunds.data?.limitPence} onDone={setSaid} /></div>
@@ -229,9 +230,9 @@ export function CancelForm({ order, onDone }) {
       return focusFirstError(ref.current);
     }
     try {
-      await cancel.mutateAsync({ orderId: order.id, reason: reason.trim() });
+      const res = await cancel.mutateAsync({ orderId: order.id, reason: reason.trim() });
       await refresh();
-      onDone(d.cancelled);
+      onDone(howBackSaid(res?.back, "cancelled", d.cancelled));
     } catch (err) {
       const { fields, general } = errorsFrom(err);
       setError(fields.reason || (err?.data?.code === "FORBIDDEN" ? "Above your refund limit: a Full admin cancels this booking." : general));
@@ -240,7 +241,8 @@ export function CancelForm({ order, onDone }) {
   };
   return (
     <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={submit}>
-      <p className="rt-acc__note">{d.cancelText} {A.recordOnly}</p>
+      <p className="rt-acc__note">{d.cancelText}</p>
+      <HowBackNote back={order.cancelBack} kind="cancel" />
       <p className="rt-adm-strong">{order.ref} · {formatPrice(order.left)} left</p>
       {field("rt-cn-reason", <>{d.cancelReason}<Req /></>, null, error, <TextArea id="rt-cn-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={describedBy("rt-cn-reason", null, error)} />)}
       <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={cancel.isPending}>{d.cancel}</button>

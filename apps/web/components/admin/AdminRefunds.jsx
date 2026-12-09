@@ -8,12 +8,13 @@ import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
 import { Said, TableSkeleton, Tabs, formatWhen, Empty, PageLink } from "./adminParts";
-import { RefundDecision, useMoneyRefresh } from "./moneyParts";
+import { HowBackNote, RefundDecision, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 
 // Refunds (Part B, B4; API admin.refunds): every refund asked for, the ones to decide first. Each shows the order, who asked and
 // why; Approve and Decline appear only where this admin may decide (not their own request, within their limit), and say why
-// not otherwise. Approving records the refund in the ledger; no money moves until a payment provider is connected.
+// not otherwise. Approving records the refund in the ledger and moves no money: each request still to decide says how our team pays
+// it back (HowBackNote).
 export function AdminRefunds() {
   const [tab, setTab] = useState("requested");
   const [said, setSaid] = useState("");
@@ -43,6 +44,7 @@ export function AdminRefunds() {
                 <p className="rt-adm-strong rt-adm-review__title">{formatPrice(r.amount)} <span className="rt-adm-muted">of {formatPrice(r.order.paid)}</span></p>
                 <p className="rt-acc__note"><PageLink href={`/admin/orders/${r.order.ref}`} className="rt-adm-strong">{r.order.ref}</PageLink> · {r.order.buyer} · {r.order.course} · {r.provider}</p>
                 <p className="rt-adm-item__reason">{r.reason}</p>
+                <HowBackNote back={r.back} kind="approve" />
                 {r.decidedBy && <p className="rt-acc__note">{c.decidedBy.replace("{status}", c.statuses[r.status]).replace("{name}", r.decidedBy)}{r.decisionNote ? `: ${r.decisionNote}` : ""}</p>}
               </div>
               <div className="rt-adm-item__actions"><RefundDecision refund={r} limitPence={limit} onDone={setSaid} /></div>

@@ -11,6 +11,7 @@ import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { DEFAULT_FEES, FEES_KEY, fees, newRef } from './money.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
+import { refreshPayoutAccounts } from '../provider/payouts.mjs'
 
 // Payouts, the ledger and the fee settings (Part B, B4; M4-47). A payout run pays each provider for what has been delivered: each
 // ledger entry (a booking's purchase, a refund, cancellation or lost dispute on it, an adjustment or a charge) goes into one payout
@@ -90,6 +91,8 @@ export const payoutsRouter = createTRPCRouter({
   preview: adminProcedure('admin.payouts.view')
     .input(z.object({ periodEnd: day }))
     .query(async ({ ctx, input }) => {
+      // an account Stripe made ready since we last looked (the owner never came back to our site) shows as ready
+      await refreshPayoutAccounts(ctx.db, false)
       const list = await due(ctx.db, input.periodEnd)
       const side = (d: Due) => ({ payable: p(Math.max(0, d.payable)), carried: p(Math.min(0, d.payable)), held: p(d.held), later: p(d.later) })
       return list.map((r) => ({ providerId: r.id, name: r.name, slug: r.slug, status: r.status, account: accountOf(r), waiting: p(r.waiting), transfer: side(r.transfer), recorded: side(r.recorded), payable: p(Math.max(0, r.transfer.payable) + Math.max(0, r.recorded.payable)) }))
@@ -142,6 +145,9 @@ export const payoutsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
       if (input.periodEnd > today) throw fieldError('periodEnd', 'Choose today or an earlier day.')
+      // each payout account as Stripe has it now, before the transaction (no Stripe call inside one): ready ones are not held for a
+      // switch we never updated, and one Stripe has restricted since is held
+      await refreshPayoutAccounts(ctx.db, true)
       return ctx.db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext('readtraining.payouts.run'))`)
         let created = 0

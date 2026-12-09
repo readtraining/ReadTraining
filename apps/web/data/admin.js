@@ -666,9 +666,22 @@ export const admin = {
     },
   },
 
-  // Money (Part B, B4): real (API admin.orders / refunds / disputes / payouts / ledger / fees). No payment provider is connected
-  // yet, so refunds and payouts are recorded, not paid: the screens say so wherever money would move.
-  recordOnly: "Recorded only: no money moves here yet. Pay by bank transfer.",
+  // Money (Part B, B4): real (API admin.orders / refunds / disputes / payouts / ledger / fees). A refund or cancellation is
+  // recorded here and moves no money (plan M13): our team pays it back themselves, and each one says how (API howBack: in Stripe for
+  // a booking paid online, by bank transfer for a staff booking; a wallet part goes back by itself).
+  recordOnly: "Approving records a refund here; it moves no money. Refund a booking paid online in Stripe, and pay a staff booking back by bank transfer. Any part paid from the wallet goes back to the learner’s wallet by itself.",
+  back: {
+    stripe: "refund {amount} in Stripe",
+    bank: "pay {amount} back by bank transfer",
+    wallet: "{amount} goes back to their wallet by itself",
+    walletDone: "{amount} went back to their wallet",
+    approve: "When you approve, {steps}.",
+    cancel: "When you cancel, {steps}.",
+    approved: "Refund approved. Now {steps}.",
+    approvedWallet: "Refund approved: {wallet}.",
+    cancelled: "Booking cancelled. Now {steps}.",
+    cancelledWallet: "Booking cancelled: {wallet}.",
+  },
   // the Payouts page (M4-47): online bookings' share goes by Stripe transfer, staff bookings' is paid outside and recorded
   payoutsMoney: "Online bookings are paid with a Stripe transfer to the provider’s payout account. Staff bookings are paid by bank transfer and marked as sent here.",
   orders: {
@@ -775,7 +788,7 @@ export const admin = {
       openDispute: "Record a dispute",
       cancel: "Cancel booking",
       cancelTitle: "Cancel this booking?",
-      cancelText: "Everything not already given back is reversed in the ledger, and the booking shows as cancelled.",
+      cancelText: "Everything not already given back is reversed in the ledger, and the booking shows as cancelled. No money moves here.",
       cancelReason: "Why is it cancelled?",
       cancelled: "Booking cancelled",
       notFound: "This order was not found",

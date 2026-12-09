@@ -41,6 +41,25 @@ export function useRefundRule() {
 }
 
 // Approve / Decline for one request; Decline asks for the reason in a sheet.
+// How the money given back reaches the buyer (API howBack): approving or cancelling only records it, so our team refunds the part
+// paid online in Stripe, or pays a staff booking back by bank transfer; a wallet part goes back by itself. `back` is null when there
+// is nothing to say (a refund already decided).
+const outsideStep = (back) => (back.outside > 0 && back.via !== "none" ? A.back[back.via].replace("{amount}", formatPrice(back.outside)) : null);
+/** Before deciding: "When you approve, refund £40.00 in Stripe; £10.00 goes back to their wallet by itself." */
+export function HowBackNote({ back, kind }) {
+  if (!back) return null;
+  const steps = [outsideStep(back), back.wallet > 0 ? A.back.wallet.replace("{amount}", formatPrice(back.wallet)) : null].filter(Boolean);
+  return steps.length ? <p className="rt-acc__note">{A.back[kind].replace("{steps}", steps.join("; "))}</p> : null;
+}
+/** After it is recorded, what is left for the admin to do (`kind`: approved or cancelled), else `plain` */
+export function howBackSaid(back, kind, plain) {
+  if (!back) return plain;
+  const outside = outsideStep(back);
+  const wallet = back.wallet > 0 ? A.back.walletDone.replace("{amount}", formatPrice(back.wallet)) : null;
+  if (outside) return A.back[kind].replace("{steps}", [outside, wallet].filter(Boolean).join("; "));
+  return wallet ? A.back[`${kind}Wallet`].replace("{wallet}", wallet) : plain;
+}
+
 export function RefundDecision({ refund, limitPence, onDone }) {
   const rule = useRefundRule()(refund, limitPence);
   const decide = api.admin.refunds.decide.useMutation();
@@ -57,10 +76,10 @@ export function RefundDecision({ refund, limitPence, onDone }) {
       return focusFirstError(ref.current);
     }
     try {
-      await decide.mutateAsync({ id: refund.id, decision, note: decision === "decline" ? note.trim() : undefined });
+      const res = await decide.mutateAsync({ id: refund.id, decision, note: decision === "decline" ? note.trim() : undefined });
       // said at once; the money lists read again behind it (that can take a few seconds)
       setDeclining(false);
-      onDone(decision === "approve" ? c.approved : c.declined);
+      onDone(decision === "approve" ? howBackSaid(res?.back, "approved", c.approved) : c.declined);
       refresh().catch(() => {});
     } catch (err) {
       const { fields, general } = errorsFrom(err);

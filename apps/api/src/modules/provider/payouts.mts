@@ -19,7 +19,8 @@ import { createTRPCRouter, notForStaff, orgProcedure, refuse } from '../../trpc/
 // packages/permissions BEFORE_APPROVAL), never ReadTraining staff working in the workspace (notForStaff). The owner, admins and the
 // roles that view finance see where it stands.
 //
-// Where it stands is read from Stripe when the owner comes back from onboarding and whenever the Payouts tab opens, and kept in
+// Where it stands is read from Stripe when the owner comes back from onboarding, whenever the Payouts tab opens and before the admin's
+// payout run and its preview (refreshPayoutAccounts), and kept in
 // `stripe_accounts.payouts_enabled`: true once its stripe_balance.stripe_transfers capability is active (Stripe's own test of
 // "can be sent transfers"; M4-47 reads it, and checks Stripe again, before paying). Stripe's account events can keep it too: the
 // webhook (stream 1's file) only needs to call syncStripeAccountById. No Stripe call is made inside a database transaction.
@@ -60,6 +61,26 @@ export async function syncStripeAccount(db: Reader, account: V2Account): Promise
 export async function syncStripeAccountById(db: Reader, accountId: string): Promise<boolean> {
   const account = await requireStripe().v2.core.accounts.retrieve(accountId, { include: INCLUDE })
   return syncStripeAccount(db, account)
+}
+
+/**
+ * Reads payout accounts from Stripe again and keeps what Stripe says, for the admin's payout run and its preview: the saved switch is
+ * otherwise only updated when the owner comes back from onboarding or opens the Payouts tab, so an owner who finished Stripe's
+ * onboarding and closed the tab would be held as "not set up". `all`: every account of a provider with ledger entries (the run, so a
+ * restricted one is held too); otherwise only those not marked ready (the preview, read on every visit). A few at a time; an account
+ * Stripe can't be asked about keeps what we last knew (sending a transfer checks Stripe again anyway).
+ */
+export async function refreshPayoutAccounts(db: Reader, all: boolean): Promise<void> {
+  if (!stripe) return
+  const rows = await db.execute<{ stripe_account_id: string }>(sql`
+    select s.stripe_account_id from public.stripe_accounts s
+    where ${all ? sql`exists (select 1 from public.ledger_entries l where l.provider_id = s.organisation_id)` : sql`not s.payouts_enabled`}`)
+  for (let i = 0; i < rows.length; i += 8) {
+    await Promise.all(rows.slice(i, i + 8).map(async (r) => {
+      const account = await stripe!.v2.core.accounts.retrieve(r.stripe_account_id, { include: INCLUDE }).catch(() => null)
+      if (account) await syncStripeAccount(db, account)
+    }))
+  }
 }
 
 async function rowOf(db: Reader, organisationId: string): Promise<AccountRow | null> {

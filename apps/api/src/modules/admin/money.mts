@@ -10,7 +10,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
-import { returnWalletShare } from '../../lib/wallet.mjs'
+import { returnWalletShare, walletShareOf } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
@@ -97,6 +97,25 @@ const lockOrder = async (tx: Tx, id: string) => {
   if (!o) throw notFound('order')
   return o
 }
+// How `amount` (pence) given back on an order reaches the buyer. In M4 a refund or cancellation is recorded here and no money moves
+// (plan M13): the wallet's share goes back by itself (giveBack, returnWalletShare), and our team pays the rest themselves: refunded
+// in Stripe when Stripe charged the online payment (card or Klarna), paid back by bank transfer for a staff booking. `none`: an
+// online booking Stripe charged nothing for (all from the wallet, or the 1p–29p Read Training covered), so nothing is paid outside.
+export type HowBack = { via: 'stripe' | 'bank' | 'none'; outside: number; wallet: number }
+export async function howBack(db: Writer, orderId: string, amount: number): Promise<HowBack> {
+  const [r] = await db.execute<{ wallet_pence: number; paid: number; online: boolean; spent: boolean; returned: number; given: number; charged: boolean }>(sql`
+    select o.wallet_pence, o.gross_pence - o.discount_pence paid, o.payment_id is not null online,
+      exists (select 1 from public.wallet_entries s where s.payment_id = o.payment_id and s.kind = 'spend') spent,
+      (select coalesce(sum(w.amount_pence), 0) from public.wallet_entries w where w.order_id = o.id and w.kind = 'return')::int returned,
+      (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))::int given,
+      exists (select 1 from public.payments y where y.id = o.payment_id and y.stripe_payment_intent_id is not null and y.amount_pence > 0) charged
+    from ${orders} o where o.id = ${orderId}::uuid`)
+  if (!r) return { via: 'bank', outside: amount / 100, wallet: 0 }
+  const wallet = r.online && r.spent ? walletShareOf(r.wallet_pence, r.returned, r.paid, r.given, amount) : 0
+  const via = !r.online ? 'bank' : r.charged ? 'stripe' : 'none'
+  return { via, outside: via === 'none' ? 0 : (amount - wallet) / 100, wallet: wallet / 100 }
+}
+
 // Giving back `amount` of what the buyer paid (lib/money.mts reversalOf: the full-price split in the same share, the discount
 // undone in proportion, the card fee kept, plan M13) into the ledger, and the order's status from what has now been given back. A
 // refund or cancellation of an order paid from the wallet puts the wallet's share back in it (M4-44, lib/wallet.mts); a lost dispute
@@ -275,7 +294,9 @@ export const ordersRouter = createTRPCRouter({
             }
           : null,
         ledger: ledger.map((l) => ({ id: Number(l.id), at: new Date(l.at).toISOString(), type: l.type, gross: p(l.gross_pence), discount: p(l.discount_pence), fee: p(l.fee_pence), commission: p(l.commission_pence), provider: p(l.provider_pence), note: l.note, by: l.by })),
-        refunds: refundRows.map((r) => ({ id: r.id, amount: p(r.amount_pence), reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, decidedBy: r.decided_by })),
+        // a refund still to decide says how its money would reach the buyer (howBack); so does cancelling what is left
+        refunds: await Promise.all(refundRows.map(async (r) => ({ id: r.id, amount: p(r.amount_pence), reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, o.id, r.amount_pence) : null }))),
+        cancelBack: tookMoney(o) && m.paid > m.given ? await howBack(ctx.db, o.id, m.paid - m.given) : null,
         disputes: disputeRows.map((d) => ({ id: d.id, amount: p(d.amount_pence), reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString() })),
       }
     }),
@@ -394,10 +415,12 @@ export const ordersRouter = createTRPCRouter({
         if (m.openRefunds || m.openDisputes) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Decide the open refund request or dispute first.' })
         const amount = m.paid - m.given
         if (!can(ctx.actor, 'admin.refunds.decide', { amountPence: amount })) await refuse(ctx, 'admin.refunds.decide', o.provider_id, path)
+        // how the money reaches the buyer, read before it is given back (the admin pays the part outside: howBack)
+        const back = await howBack(tx, o.id, amount)
         if (m.purchase.grossPence + m.back.grossPence > 0) await giveBack(tx, o, 'cancel', amount, {}, input.reason, ctx.user.id)
         else await tx.execute(sql`update ${orders} set status = 'cancelled', updated_at = now() where id = ${o.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.order_cancelled', targetType: 'order', targetId: o.ref, metadata: { pounds: (amount / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
-        return { ok: true }
+        return { ok: true, back }
       })
     }),
 })
@@ -407,8 +430,8 @@ export const refundsRouter = createTRPCRouter({
   list: adminProcedure('admin.orders.view')
     .input(z.object({ status: z.enum(REFUND_STATUS).optional() }))
     .query(async ({ ctx, input }) => {
-      const rows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; created_at: string; decided_at: string | null; decision_note: string | null; ref: string; buyer_name: string; course_title: string; gross_pence: number; paid_pence: number; provider: string; requested_by_id: string | null; requested_by: string | null; decided_by: string | null }>(sql`
-        select r.id, r.amount_pence, r.reason, r.status, r.created_at, r.decided_at, r.decision_note, o.ref, o.buyer_name, o.course_title, o.gross_pence, o.gross_pence - o.discount_pence paid_pence, g.name provider,
+      const rows = await ctx.db.execute<{ id: string; order_id: string; amount_pence: number; reason: string; status: string; created_at: string; decided_at: string | null; decision_note: string | null; ref: string; buyer_name: string; course_title: string; gross_pence: number; paid_pence: number; provider: string; requested_by_id: string | null; requested_by: string | null; decided_by: string | null }>(sql`
+        select r.id, r.order_id, r.amount_pence, r.reason, r.status, r.created_at, r.decided_at, r.decision_note, o.ref, o.buyer_name, o.course_title, o.gross_pence, o.gross_pence - o.discount_pence paid_pence, g.name provider,
                r.requested_by requested_by_id, ${who('r.requested_by')} requested_by, ${who('r.decided_by')} decided_by
         from ${refunds} r join ${orders} o on o.id = r.order_id join ${organisations} g on g.id = o.provider_id
         ${input.status ? sql`where r.status = ${input.status}` : sql``}
@@ -418,7 +441,8 @@ export const refundsRouter = createTRPCRouter({
       return {
         counts,
         limitPence: ctx.actor.admin?.preset === 'full' ? null : ctx.actor.admin?.refundLimitPence ?? 0,
-        refunds: rows.map((r) => ({ id: r.id, amount: r.amount_pence / 100, reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, order: { ref: r.ref, buyer: r.buyer_name, course: r.course_title, gross: r.gross_pence / 100, paid: r.paid_pence / 100 }, provider: r.provider, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, decidedBy: r.decided_by })),
+        // one still to decide says how its money would reach the buyer (howBack)
+        refunds: await Promise.all(rows.map(async (r) => ({ id: r.id, amount: r.amount_pence / 100, reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, order: { ref: r.ref, buyer: r.buyer_name, course: r.course_title, gross: r.gross_pence / 100, paid: r.paid_pence / 100 }, provider: r.provider, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, r.order_id, r.amount_pence) : null }))),
       }
     }),
 
@@ -437,8 +461,8 @@ export const refundsRouter = createTRPCRouter({
       })
     }),
 
-  // Approve (the ledger records the refund; no money moves yet) or decline (with a reason). Not your own request; above your
-  // limit only a Full admin.
+  // Approve (the ledger records the refund; no money moves here: the answer says how the admin pays it, howBack) or decline (with
+  // a reason). Not your own request; above your limit only a Full admin.
   decide: adminProcedure('admin.refunds.decide')
     .input(z.object({ id: z.string().uuid(), decision: z.enum(['approve', 'decline']), note: z.string().trim().max(500).optional() }))
     .mutation(async ({ ctx, input, path }) => {
@@ -451,10 +475,11 @@ export const refundsRouter = createTRPCRouter({
         if (!can(ctx.actor, 'admin.refunds.decide', { amountPence: r.amount_pence, createdBy: r.requested_by })) await refuse(ctx, 'admin.refunds.decide', o.provider_id, path)
         // a request made on an order that took no money (one asked for before this rule) can only be declined
         if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was never paid, so it can’t be refunded. Decline the request.' })
+        const back = input.decision === 'approve' ? await howBack(tx, o.id, r.amount_pence) : null
         if (input.decision === 'approve') await giveBack(tx, o, 'refund', r.amount_pence, { refundId: r.id }, input.note || null, ctx.user.id)
         await tx.execute(sql`update ${refunds} set status = ${input.decision === 'approve' ? 'approved' : 'declined'}, decided_by = ${ctx.user.id}::uuid, decided_at = now(), decision_note = ${input.note ?? null} where id = ${r.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: input.decision === 'approve' ? 'admin.refund_approved' : 'admin.refund_declined', targetType: 'order', targetId: o.ref, metadata: { pounds: (r.amount_pence / 100).toFixed(2), ...(input.note ? { reason: input.note } : {}) }, ip: ctx.ip })
-        return { ok: true }
+        return { ok: true, back }
       })
     }),
 })
