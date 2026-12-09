@@ -58,9 +58,10 @@ export function RefundDecision({ refund, limitPence, onDone }) {
     }
     try {
       await decide.mutateAsync({ id: refund.id, decision, note: decision === "decline" ? note.trim() : undefined });
-      await refresh();
+      // said at once; the money lists read again behind it (that can take a few seconds)
       setDeclining(false);
       onDone(decision === "approve" ? c.approved : c.declined);
+      refresh().catch(() => {});
     } catch (err) {
       const { fields, general } = errorsFrom(err);
       if (decision === "decline") setError(fields.note || general);
@@ -103,8 +104,8 @@ export function RefundRequestForm({ order, onDone }) {
     if (Object.keys(found).length) return focusFirstError(ref.current);
     try {
       await request.mutateAsync({ orderId: order.id, amountPence: pence, reason: v.reason.trim() });
-      await refresh();
       onDone(c.requested);
+      refresh().catch(() => {});
     } catch (err) {
       const { fields, general } = errorsFrom(err);
       setErrors({ ...fields, form: general });
@@ -141,8 +142,8 @@ export function DisputeForm({ order, onDone }) {
     if (Object.keys(found).length) return focusFirstError(ref.current);
     try {
       await open.mutateAsync({ orderId: order.id, amountPence: pence, reason: v.reason.trim(), evidenceDue: v.due });
-      await refresh();
       onDone(c.opened);
+      refresh().catch(() => {});
     } catch (err) {
       const { fields, general } = errorsFrom(err);
       setErrors({ ...fields, form: general });
