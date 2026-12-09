@@ -10,7 +10,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
-import { returnWalletShare, walletShareOf } from '../../lib/wallet.mjs'
+import { howBackOf, returnWalletShare, type HowBack } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
@@ -101,7 +101,6 @@ const lockOrder = async (tx: Tx, id: string) => {
 // (plan M13): the wallet's share goes back by itself (giveBack, returnWalletShare), and our team pays the rest themselves: refunded
 // in Stripe when Stripe charged the online payment (card or Klarna), paid back by bank transfer for a staff booking. `none`: an
 // online booking Stripe charged nothing for (all from the wallet, or the 1p–29p Read Training covered), so nothing is paid outside.
-export type HowBack = { via: 'stripe' | 'bank' | 'none'; outside: number; wallet: number }
 export async function howBack(db: Writer, orderId: string, amount: number): Promise<HowBack> {
   const [r] = await db.execute<{ wallet_pence: number; paid: number; online: boolean; spent: boolean; returned: number; given: number; charged: boolean }>(sql`
     select o.wallet_pence, o.gross_pence - o.discount_pence paid, o.payment_id is not null online,
@@ -111,9 +110,7 @@ export async function howBack(db: Writer, orderId: string, amount: number): Prom
       exists (select 1 from public.payments y where y.id = o.payment_id and y.stripe_payment_intent_id is not null and y.amount_pence > 0) charged
     from ${orders} o where o.id = ${orderId}::uuid`)
   if (!r) return { via: 'bank', outside: amount / 100, wallet: 0 }
-  const wallet = r.online && r.spent ? walletShareOf(r.wallet_pence, r.returned, r.paid, r.given, amount) : 0
-  const via = !r.online ? 'bank' : r.charged ? 'stripe' : 'none'
-  return { via, outside: via === 'none' ? 0 : (amount - wallet) / 100, wallet: wallet / 100 }
+  return howBackOf({ online: r.online, charged: r.charged, spent: r.spent, walletPence: r.wallet_pence, returnedPence: r.returned, paidPence: r.paid, givenPence: r.given }, amount)
 }
 
 // Giving back `amount` of what the buyer paid (lib/money.mts reversalOf: the full-price split in the same share, the discount

@@ -40,6 +40,18 @@ export function walletShareOf(walletPence: number, returnedPence: number, paidPe
   return Math.min(out, Math.round((amount * walletPence) / paidPence))
 }
 
+/**
+ * How `amount` (pence) given back on an order reaches the buyer (admin money: howBack, which reads the order). The wallet's share
+ * goes back by itself; the rest our team pays: in Stripe when Stripe charged the online payment, by bank transfer for a staff
+ * booking (not online), and nothing outside for an online booking Stripe charged nothing for. Amounts in pounds, for the screens.
+ */
+export type HowBack = { via: 'stripe' | 'bank' | 'none'; outside: number; wallet: number }
+export function howBackOf(o: { online: boolean; charged: boolean; spent: boolean; walletPence: number; returnedPence: number; paidPence: number; givenPence: number }, amount: number): HowBack {
+  const wallet = o.online && o.spent ? walletShareOf(o.walletPence, o.returnedPence, o.paidPence, o.givenPence, amount) : 0
+  const via = !o.online ? 'bank' : o.charged ? 'stripe' : 'none'
+  return { via, outside: via === 'none' ? 0 : (amount - wallet) / 100, wallet: wallet / 100 }
+}
+
 /** Puts the wallet's share of a refund or cancellation of `amount` (pence) on order `orderId` back in the buyer's wallet. */
 export async function returnWalletShare(tx: Tx, orderId: string, paidPence: number, givenPence: number, amount: number, note: string): Promise<number> {
   const [o] = await tx.execute<{ wallet_pence: number; payment_id: string | null; user_id: string | null; returned: number }>(sql`
