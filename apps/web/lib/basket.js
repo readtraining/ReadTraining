@@ -137,8 +137,13 @@ export function lineParts(item) {
 // (data/basket.js quote.tooMany)
 export const BASKET_LINES = 100;
 
-// a dated line's day, times and place as one line ("Fri, 5 Feb 2027 · 09:00 to 17:00 · London"): the changed-date notice
+// a dated line's day, times and place as one line ("Fri, 5 Feb 2027 · 09:00 to 17:00 · Leeds Centre, 1 Park Row, Leeds, LS1 5HN";
+// "… · Live online"): the changed-date notice. It names every detail the notice is raised for (lib/quoteLines.js DATE_FACTS), so a
+// change to the venue's street or postcode shows, never "changed" with the same words twice (QA, 10 Dec)
 export const whenWhere = (item) =>
+  [formatDateRange(item.date, item.endDate), item.time, [item.venue, item.city, item.postcode].filter(Boolean).join(", ") || modeLabel(item.mode)].filter(Boolean).join(" · ");
+// the notice's words before 10 December (the town only), which a line saved then keeps as what it was added for
+export const whenWhereShort = (item) =>
   [formatDateRange(item.date, item.endDate), item.time, item.city || item.venue || modeLabel(item.mode)].filter(Boolean).join(" · ");
 
 export function lineIssues(item) {

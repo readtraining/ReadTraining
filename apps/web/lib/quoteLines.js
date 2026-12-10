@@ -1,4 +1,4 @@
-import { basketIssues, lineName, whenWhere } from "@/lib/basket";
+import { basketIssues, lineName, whenWhere, whenWhereShort } from "@/lib/basket";
 import { timetable } from "@/lib/catalogueData";
 
 // What the server needs to price one basket line (API checkout.quote): its date, or its self-paced course, the package chosen and
@@ -116,7 +116,13 @@ export function dateUpdate(item, q) {
   const now = serverDateOf(q);
   if (!now || q.stale || item.sessionId !== q.cohortId) return null;
   const differs = DATE_FACTS.filter((k) => (item[k] ?? "") !== now[k]);
-  if (!differs.length) return null;
-  const seen = differs.some((k) => (item[k] ?? "") !== "");
+  const after = { ...item, ...now };
+  // a notice whose date reads again as what the learner added it for (changed, then changed back, or a detail the notice never
+  // showed) has nothing to say: it goes, and nothing waits to be confirmed
+  const settled = Boolean(item.changed) && [whenWhere(after), whenWhereShort(after)].includes(item.changed.was);
+  if (!differs.length) return settled ? { changed: undefined } : null;
+  if (settled) return { ...now, changed: undefined };
+  // only a change the learner can read in the notice raises it
+  const seen = differs.some((k) => (item[k] ?? "") !== "") && whenWhere(after) !== whenWhere(item);
   return { ...now, ...(seen && !q.problem && !item.changed ? { changed: { was: whenWhere(item) } } : {}) };
 }
