@@ -160,9 +160,14 @@ export function CardChoice({ name, legend, value, onChange, options, error, hide
   );
 }
 
-// "Tue 20 Oct" from an ISO day, and a range from a date-time in ms
+// "Tue 20 Oct" from an ISO day, with its year when it isn't this year ("Wed 20 Oct 2027", as Courses does), so a date years ahead
+// never reads as a past one (QA UI-24); and a range from a date-time in ms
 const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-export const shortDay = (iso) => dayFmt.format(new Date(`${iso}T00:00:00Z`));
+const dayYearFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export const shortDay = (iso) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return (d.getUTCFullYear() === new Date().getFullYear() ? dayFmt : dayYearFmt).format(d).replace(",", ""); // the year adds a comma
+};
 const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
 export const formatDay = (ms) => dateFmt.format(new Date(ms));
 

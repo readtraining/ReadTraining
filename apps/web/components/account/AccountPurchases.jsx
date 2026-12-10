@@ -29,7 +29,7 @@ export default function AccountPurchases() {
 
   return (
     <div className="rt-acc__card rt-biz__tablecard">
-      <table className="rt-biz__table">
+      <table className="rt-biz__table rt-acc__purch">
         <thead><tr>{copy.columns.map((c) => <th key={c} scope="col">{c}</th>)}<th scope="col"><span className="rt-sr">Actions</span></th></tr></thead>
         <tbody>
           {purchases.map((o) => {

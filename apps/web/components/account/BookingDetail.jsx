@@ -127,12 +127,15 @@ function refundNote(m) {
   return r[kind].replace("{amount}", pounds(m.givenPence)).replace("{way}", r.way[m.method] || r.way.card);
 }
 
-// what the buyer paid: the full prices, the discounts Read Training gave, wallet credit, and the card or Klarna part
+// what the buyer paid, in the receipt's order: the full price and the discounts Read Training gave, the total, then how it was paid
+// (wallet credit, then the card or Klarna part) under the total, so those never read as more money on top (QA UI-16)
 function PaymentSummary({ money: m }) {
   const rows = [
     m.saverPence > 0 || m.couponPence > 0 ? [copy.pay.subtotal, pounds(m.grossPence)] : null,
     m.saverPence > 0 ? [copy.pay.saver, `−${pounds(m.saverPence)}`] : null,
     m.couponPence > 0 ? [copy.pay.discount, `−${pounds(m.couponPence)}`] : null,
+  ].filter(Boolean);
+  const paidWith = [
     m.walletPence > 0 ? [copy.pay.wallet, pounds(m.walletPence)] : null,
     m.chargedPence > 0 ? [m.method === "bnpl" ? copy.pay.klarna : copy.pay.card, pounds(m.chargedPence)] : null,
   ].filter(Boolean);
@@ -147,6 +150,11 @@ function PaymentSummary({ money: m }) {
         <span>{m.paidPence === 0 ? METHOD.free : m.online ? copy.pay.total : `${copy.pay.total} (${METHOD[m.method] || m.method})`}</span>
         <strong>{pounds(m.paidPence)}</strong>
       </div>
+      {paidWith.length > 0 && (
+        <dl className="rt-acc__paylines -paidwith" aria-label={copy.pay.how}>
+          {paidWith.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+      )}
     </>
   );
 }

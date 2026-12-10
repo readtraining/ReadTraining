@@ -705,7 +705,7 @@ export const admin = {
     channel: { label: "Channel", all: "All channels", online: "Booked online", staff: "Booked by our team" },
     bookSheet: {
       title: "Book for a customer",
-      note: "For phone and email sales. The order uses today’s payment fee and the provider’s commission rate.",
+      intro: "For phone and email sales. The order uses today’s payment fee and the provider’s commission rate.",
       buyerName: "Customer’s name",
       buyerEmail: "Customer’s email",
       buyerEmailHint: "If they have an account with this email, the order shows in it.",

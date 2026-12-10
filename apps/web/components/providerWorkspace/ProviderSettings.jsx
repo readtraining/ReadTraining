@@ -221,6 +221,8 @@ function EmailsTab({ say }) {
   };
   return (
     <form className="rt-acc__card rt-q__form rt-pws-set__form" onSubmit={submit} noValidate ref={formRef}>
+      {/* none saved yet: say where the notices go meanwhile (the admin's provider page says the same; QA UI-26) */}
+      {!saved.data.order && !saved.data.refund && !saved.data.dispute && <p className="rt-acc__notice" role="status">Until you save these, order, refund and dispute notices go to the account owner’s email.</p>}
       {EMAILS.map((m) => (
         <Field required key={m.key} id={`rt-set-em-${m.key}`} label={m.label} hint={m.hint} error={errors[m.key]}>
           <input {...aria(`rt-set-em-${m.key}`, errors[m.key], true)} type="email" autoComplete="off" spellCheck={false} maxLength={254} className="rt-pws-set__mid" value={f[m.key]} disabled={locked} onChange={(e) => { setF((x) => ({ ...x, [m.key]: e.target.value })); setErrors((x) => ({ ...x, [m.key]: "" })); }} />

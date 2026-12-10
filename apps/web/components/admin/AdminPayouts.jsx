@@ -179,7 +179,9 @@ function Covered({ id }) {
   const q = api.admin.payouts.get.useQuery({ id });
   if (q.isLoading) return <TableSkeleton rows={3} />;
   if (q.error) return <ErrorState inCard onRetry={() => q.refetch()} />;
-  return <div className="rt-biz__tablecard"><LedgerTable entries={q.data.entries.map((e) => ({ ...e, orderRef: e.ref }))} showOrder /></div>;
+  // the pop-up sits outside the admin's page, so its table takes the admin's table look (money columns on the right, the type as a
+  // pill) from this scope, as on Transactions (QA UI-29)
+  return <div className="rt-adm--platform rt-biz__tablecard"><LedgerTable entries={q.data.entries.map((e) => ({ ...e, orderRef: e.ref }))} showOrder /></div>;
 }
 
 // Transactions (API admin.ledger): the whole ledger in numbered pages, newest or oldest first, by provider and type, with totals; "Adjust a balance" (the

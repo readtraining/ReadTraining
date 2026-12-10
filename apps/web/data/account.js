@@ -253,7 +253,7 @@ export const account = {
     },
     lineRefunded: "{amount} of this course was refunded.",
     staffBooking: "Our team made this booking for you, so it has no online receipt. Contact us if you need its paperwork.",
-    pay: { subtotal: "Full price", saver: "Skill Saver", discount: "Discount", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", total: "Total paid" },
+    pay: { how: "How it was paid", subtotal: "Full price", saver: "Skill Saver", discount: "Discount", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", total: "Total paid" },
     help: { text: "Questions about this booking? Call us on", or: "or", message: "send us a message" },
     notFound: { title: "We could not find that booking", text: "Check the reference, or find it in your purchase history or My learning.", cta: { label: "Go to purchase history", href: "/account/purchases" } },
   },

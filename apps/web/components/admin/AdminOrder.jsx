@@ -202,9 +202,9 @@ export function LedgerTable({ entries, showOrder = false, sorter = null }) {
       <tbody>
         {entries.map((e) => (
           <tr key={e.id}>
-            <td data-label={c.when}>{formatWhen(Date.parse(e.at))}{e.by && <small>{e.by}</small>}</td>
+            <td data-label={c.when}><span className="rt-nowrap">{formatWhen(Date.parse(e.at))}</span>{e.by && <small>{e.by}</small>}</td>
             <td data-label={c.type}><AdminTag>{L.types[e.type]}</AdminTag>{e.note && <small>{e.note}</small>}</td>
-            {showOrder && <td data-label={c.what}>{e.orderRef ? <Link href={link(`/admin/orders/${e.orderRef}`)} className="rt-adm-strong">{e.orderRef}</Link> : e.payoutRef ? <span className="rt-adm-strong">{e.payoutRef}</span> : <span className="rt-adm-muted">–</span>}<small>{e.providerName}</small></td>}
+            {showOrder && <td data-label={c.what}>{e.orderRef ? <Link href={link(`/admin/orders/${e.orderRef}`)} className="rt-adm-strong rt-nowrap">{e.orderRef}</Link> : e.payoutRef ? <span className="rt-adm-strong">{e.payoutRef}</span> : <span className="rt-adm-muted">–</span>}<small>{e.providerName}</small></td>}
             <td data-label={c.gross} className="rt-adm-num-cell">{e.gross ? sign(e.gross) : "–"}</td>
             {discounts && <td data-label={c.discount} className="rt-adm-num-cell">{e.discount ? sign(e.discount) : "–"}</td>}
             <td data-label={c.fee} className="rt-adm-num-cell">{e.fee ? sign(e.fee) : "–"}</td>

@@ -991,6 +991,9 @@ body:has(.header-menu.-is-el-visible) .rt-utility { z-index: auto; }
 .bz-masthead .img-el { white-space: nowrap; }
 .bz-masthead .img-el .size-50 { flex: 0 0 44px; width: 44px; height: 44px; }
 .bz-masthead .masthead-image__el2 { bottom: 4px; left: -24px; }
+/* the learner Skill Saver page's level card ends in text: its chip sits on the card's edge, never over that last line (QA UI-2;
+   measured from 320 to 1920px: 11px onto the card, nothing covered) */
+#rt-sv-hero .masthead-image__el2 { bottom: -12px; }
 .bz-masthead .masthead-image__shape > img { top: -10vw; right: -14vw; width: 44vw; opacity: 0.9; }
 @media (max-width: 1199px) { .bz-masthead .masthead-image__el1 { right: 0; } }
 
@@ -4310,6 +4313,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__paylines { display: grid; gap: 6px; margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); }
 .rt-acc__paylines > div { display: flex; justify-content: space-between; gap: 16px; }
 .rt-acc__paylines dt { font-weight: 400; color: var(--rt-c-muted); }
+.rt-acc__paylines.-paidwith { margin-top: 10px; padding-top: 0; border-top: 0; color: var(--rt-c-muted); } /* how the total was paid, under it */
 .rt-acc__paylines dd { margin: 0; color: var(--rt-c-text); }
 /* the payment receipt (plan R1): a document in a card, printed on its own */
 /* the provider's real orders (M4-35): an order's or a date's learners, one row each (name, contact, order) */
@@ -7346,6 +7350,15 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
   .rt-pws-ord__table td { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 0; border: 0; text-align: right; overflow-wrap: anywhere; }
   .rt-pws-ord__table td:has(.rt-rowmenu) { flex-wrap: nowrap; }
   .rt-pws-ord__table td::before { content: attr(data-label); flex: none; font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); text-align: left; }
+}
+/* stacked rows with a second line (Orders, Purchase history): the label on the left, the value and its second line together on the
+   right, never spread to opposite edges (QA UI-17, UI-22) */
+@media (max-width: 767px) {
+  :is(.rt-pws-ord__table td:not(:has(.rt-rowmenu)), .rt-biz__table.rt-acc__purch td:not(:first-child):not(.rt-biz__act)) {
+    display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: baseline; justify-items: end;
+  }
+  :is(.rt-pws-ord__table td:not(:has(.rt-rowmenu)), .rt-biz__table.rt-acc__purch td:not(:first-child):not(.rt-biz__act))::before { grid-row: span 3; justify-self: start; }
+  :is(.rt-pws-ord__table, .rt-biz__table.rt-acc__purch) td small { display: block; margin: 2px 0 0; }
 }
 /* order details: one card per booking */
 .rt-pws-ord__bookings { display: grid; gap: 16px; margin-top: 12px; }
