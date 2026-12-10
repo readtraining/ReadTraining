@@ -391,9 +391,9 @@ function CheckoutForm() {
                     </div>
                     <div className="rt-contact__pair">
                       {emailLocked
-                        ? field("email", "Email address", { type: "email", readOnly: true, autoComplete: "email", className: "rt-ck__locked" }, copy.details.accountEmail)
+                        ? field("email", "Email address", { type: "email", readOnly: true, autoComplete: "email", className: "rt-ck__locked" })
                         : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false, maxLength: 254 }, "We send your confirmation here.")}
-                      {field("phone", "Phone number", { type: "tel", autoComplete: "tel", maxLength: 30 }, "In case we need to reach you about the course.")}
+                      {field("phone", "Phone number", { type: "tel", autoComplete: "tel", maxLength: 30 })}
                     </div>
                     <label className="rt-bk__check rt-ck__company" htmlFor="ck-company">
                       <input id="ck-company" type="checkbox" checked={values.company} onChange={(e) => tickCompany(e.target.checked)} aria-controls="ck-company-fields" aria-expanded={values.company} />
@@ -403,7 +403,7 @@ function CheckoutForm() {
                       <div className="rt-ck__fields rt-ck__companyfields" id="ck-company-fields">
                         {field("companyName", copy.details.company.name, { type: "text", autoComplete: "organization", maxLength: 120 })}
                         <div className="rt-contact__pair">
-                          {field("companyRole", copy.details.company.role, { type: "text", autoComplete: "organization-title", maxLength: 80 }, copy.details.company.roleHint)}
+                          {field("companyRole", copy.details.company.role, { type: "text", autoComplete: "organization-title", maxLength: 80 })}
                           <div className="rt-field">
                             <label htmlFor="ck-companySize">{copy.details.company.size}</label>
                             {errors.companySize && <p className="rt-q__err" id="ck-companySize-e"><span className="rt-sr">Error: </span>{errors.companySize}</p>}
