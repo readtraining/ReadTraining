@@ -40,6 +40,7 @@ export default function ProviderOrders({ courseId = null }) {
   const [status, setStatus] = useState("");
   const [channel, setChannel] = useState("");
   const [page, setPage] = useState(1);
+  const [showFilters, setShowFilters] = useState(false); // phones: the filters fold behind one button, as on Cohorts
   useEffect(() => {
     if (!inPage) return;
     setQ(getQuery("q") || "");
@@ -70,12 +71,16 @@ export default function ProviderOrders({ courseId = null }) {
   if (!any) return <Empty title={copy.none.title} text={courseId ? "Orders for this course appear here once learners book." : copy.none.text} />;
   const pages = Math.max(1, Math.ceil(total / perPage));
   const filtered = Boolean(term || status || channel);
+  const filterCount = (status ? 1 : 0) + (channel ? 1 : 0);
 
   return (
     <div className="rt-acc__stack">
       <div className="rt-cx" role="search" aria-label="Find orders">
-        <div className="rt-cx__bar">
+        <div className={`rt-cx__bar${showFilters ? " is-open" : ""}`}>
           <Search value={q} onChange={search} label="Order number, name or email" />
+          <button type="button" className="rt-cx__filters" aria-expanded={showFilters} onClick={() => setShowFilters((o) => !o)}>
+            Filters{filterCount > 0 && <span className="rt-tr__filter-n">{filterCount}</span>}
+          </button>
           <ToolSelect id={`rt-ord-status${courseId ? "-c" : ""}`} label="Status" value={status} onChange={(v) => { setStatus(v); keep("status", v); goTo(1); }} options={STATUSES} />
           <ToolSelect id={`rt-ord-channel${courseId ? "-c" : ""}`} label="Channel" value={channel} onChange={(v) => { setChannel(v); keep("channel", v); goTo(1); }} options={CHANNELS} />
           {filtered && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
