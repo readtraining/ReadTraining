@@ -855,9 +855,7 @@ export const admin = {
     title: "Payouts",
     lead: "What each provider is owed from the ledger, the payout runs, and their approval by a second admin.",
     tabs: { draft: "To approve", approved: "Approved", held: "Held", sent: "Sent" },
-    statuses: { draft: "To approve", approved: "Approved", held: "Held", sent: "Sent" },
     owed: "Owed now",
-    owedNote: "What each provider has earned up to the day and not been paid yet: bookings whose course was delivered (or that were refunded or cancelled), adjustments and charges. Online bookings are paid by Stripe transfer, staff bookings are recorded. A booking with an open refund request or dispute waits, and so does one not delivered yet.",
     // a provider's payout account (M4-46), as payouts read it
     account: { none: "Not set up", started: "Not finished", ready: "Ready" },
     carried: "{n} carried to the next payout",

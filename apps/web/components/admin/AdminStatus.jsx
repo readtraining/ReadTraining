@@ -13,7 +13,6 @@ const TONES = {
   order: { paid: "success", part_refunded: "neutral", refunded: "neutral", cancelled: "neutral", pending: "warning", failed: "neutral" },
   refund: { requested: "warning", approved: "success", declined: "neutral" },
   dispute: { open: "danger", won: "success", lost: "neutral" },
-  payout: { draft: "warning", approved: "info", held: "danger", sent: "success" },
   coupon: { live: "success", scheduled: "neutral", ended: "neutral", off: "neutral" },
   provider: { pending: "warning", changes_requested: "info", active: "success", suspended: "danger", rejected: "neutral", invited: "info" },
   offering: { live: "success", paused: "neutral" },

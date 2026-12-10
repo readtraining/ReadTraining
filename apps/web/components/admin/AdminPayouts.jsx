@@ -16,7 +16,6 @@ import { describedBy, field } from "./contentParts";
 import { LedgerTable } from "./AdminOrder";
 import { toPence, useMoneyRefresh } from "./moneyParts";
 import DateField from "./DateField";
-import { AdminStatus } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 
 const P = A.payouts;
@@ -76,8 +75,8 @@ export function AdminPayouts() {
             {perms.includes("payouts") && <button type="button" className="button -md -purple-1 text-white" disabled={run.isPending || !payable} title={owed.data && !payable ? P.nothingPayable : undefined} onClick={() => act(async () => { const r = await run.mutateAsync({ periodEnd: day }); if (!r.created) throw new Error(P.runNone); setTab("draft"); return r; }, P.runDone.replace("{n}", payableRows.length))}>{P.run}{payable ? ` (${formatPrice(payable)})` : ""}</button>}
           </div>
         </div>
-        {/* why Create payouts is off is part of the card's line (and the button's tooltip), not a loose line under it */}
-        <p className="rt-acc__note rt-adm-cardnote">{P.owedNote}{perms.includes("payouts") && owed.data && !payable ? ` ${P.nothingPayable}` : ""}</p>
+        {/* the columns say what is owed and why some waits; the card's only line is why Create payouts is off (also its tooltip) */}
+        {perms.includes("payouts") && owed.data && !payable && <p className="rt-acc__note rt-adm-cardnote">{P.nothingPayable}</p>}
         {owed.error ? <ErrorState inCard onRetry={() => owed.refetch()} /> : owed.isLoading ? <TableSkeleton rows={3} /> : owed.data.length ? (
           <table className="rt-biz__table rt-adm-table">
             <thead><tr><SortTh label={c.provider} col="provider" sorter={sorter} /><SortTh label={c.transfer} col="transfer" sorter={sorter} numeric right /><SortTh label={c.recorded} col="recorded" sorter={sorter} numeric right /><SortTh label={c.held} col="held" sorter={sorter} numeric right /><SortTh label={c.later} col="later" sorter={sorter} numeric right /><th scope="col">{c.account}</th></tr></thead>
@@ -110,7 +109,6 @@ export function AdminPayouts() {
             <li key={w.id} className="rt-acc__card rt-adm-item">
               <div className="rt-adm-item__body">
                 <div className="rt-adm-item__top">
-                  <AdminStatus kind="payout" status={w.status}>{P.statuses[w.status]}</AdminStatus>
                   <span className="rt-adm-item__when">{w.ref} · {P.kinds[w.kind]} · {c.period} {formatDate(w.periodEnd)}</span>
                 </div>
                 <p className="rt-adm-strong rt-adm-review__title">{formatPrice(w.amount)} <span className="rt-adm-muted">to {w.provider}</span></p>

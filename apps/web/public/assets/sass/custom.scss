@@ -5159,7 +5159,7 @@ button.rt-adm__link { width: 100%; border: 0; background: none; text-align: left
 @media (min-width: 992px) { .rt-adm-item__actions .button.-purple-1 { order: 2; } } /* the main action on the right; first on phones */
 .rt-adm-item__block { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--color-red-3); border-radius: 8px; background: #fff; font-size: var(--rt-text-sm); line-height: 1.5; color: var(--color-dark-1); }
 .rt-adm-hero__actions .rt-adm-item__block { margin: 0; max-width: 340px; }
-.rt-adm-item__hint { flex-basis: 100%; font-size: var(--rt-text-xs); text-align: right; color: var(--color-light-1); }
+.rt-adm-item__hint { order: 3; flex-basis: 100%; font-size: var(--rt-text-xs); text-align: right; color: var(--color-light-1); } /* under the buttons, never between them */
 .rt-adm-danger { color: var(--color-red-3) !important; }
 /* below 992px the actions go under the text; only a card with a tick box (Approvals) indents them to line up past the box */
 @media (max-width: 991px) { .rt-adm-item { flex-wrap: wrap; } .rt-adm-item__actions { justify-content: flex-start; width: 100%; max-width: none; } .rt-adm-item:has(.rt-adm-item__pick) .rt-adm-item__actions { padding-left: 34px; } .rt-adm-item__hint { text-align: left; } }
