@@ -1784,7 +1784,7 @@ function PricingSection({ draft, setDraft, errors, access, course, onSaved, savi
             <input name="skillSaver" type="checkbox" className="rt-fp__check" checked={draft.skillSaver} disabled={locked} onChange={(e) => set("skillSaver")(e.target.checked)} aria-describedby={errors.skillSaver ? "rt-pws-ce-saver-e" : undefined} />
             <span>Include this course in the Skill Saver loyalty programme</span>
           </label>
-          <Link href="/skill-saver" className="rt-cd__link" target="_blank" rel="noopener noreferrer">Learn more</Link>
+          <Link href="/provider-skill-saver" className="rt-cd__link" target="_blank" rel="noopener noreferrer">Learn more</Link>
         </div>
         {/* the main way's part first: Dates when the course is mainly taught on dates, else the self-paced price */}
         {isDatedMethod(draft.method) ? <>{datesPart}{selfPart}</> : <>{selfPart}{datesPart}</>}

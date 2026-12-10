@@ -1,7 +1,7 @@
 import { AUTH_ROUTES, CATALOGUE_HREF } from "@/lib/routes";
 import { yearsText } from "@/lib/skillSaver";
 
-// Skill Saver Programme for learners (/skill-saver, the footer's For providers > Skill Saver Programme). The programme's
+// Skill Saver Programme for learners (/skill-saver, the footer's Resources & company > Skill Saver Programme). The programme's
 // functions follow Hurak's Skill Saver page (hurak.com/skill-saver): three levels, the discount applied automatically on courses
 // with the Skill Saver badge, levels kept for life, cancelled courses not counting. The layout and wording are ours. The numbers
 // are an admin's (Admin › Financial settings; Hurak's 10% / 15% / 20% are only the starting placeholders), so the copy is built

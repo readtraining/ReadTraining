@@ -270,7 +270,7 @@ function NewCourseForm({ onCancel, onDirty }) {
           <input id="rt-pws-nc-saver" name="skillSaver" type="checkbox" className="rt-fp__check" checked={inSaver} onChange={(e) => set({ skillSaver: e.target.checked })} aria-describedby="rt-pws-nc-saver-h" />
           <div>
             <label htmlFor="rt-pws-nc-saver">Include in Skill Saver</label>
-            <p id="rt-pws-nc-saver-h">Learners get money off their next course, and yours shows the badge. <Link href="/skill-saver" className="rt-cd__link" target="_blank" rel="noopener noreferrer">Learn more</Link></p>
+            <p id="rt-pws-nc-saver-h">Learners get money off their next course, and yours shows the badge. <Link href="/provider-skill-saver" className="rt-cd__link" target="_blank" rel="noopener noreferrer">Learn more</Link></p>
           </div>
         </div>
       </div>

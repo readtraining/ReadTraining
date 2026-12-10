@@ -17,12 +17,13 @@ export const skillSaver = (levels, minPence = 0) => {
     title: "Provider Skill Saver | ReadTraining for training providers",
     description: "Skill Saver puts your courses in front of loyal ReadTraining learners. Discounts are applied automatically and funded from our commission, so your price stays the same.",
     hero: {
-      eyebrow: "Provider Skill Saver",
+      eyebrow: "For training providers",
       title: "Reach learners who keep coming back.",
       text: "Skill Saver is our loyalty programme for training providers. Your courses carry the Skill Saver badge, loyal learners get a discount for their level, and we fund it from our commission.",
       primary: JOIN,
       secondary: { label: "See the learner levels", href: "#rt-ss-levels" },
       points: ["Free to join", "Discount funded from our commission", "Applied automatically"],
+      other: { text: "Booking a course?", label: "See Skill Saver for learners", href: "/skill-saver" },
       listing: {
         frame: "Course listing · Learner view",
         course: "Door Supervisor Course",
@@ -36,10 +37,10 @@ export const skillSaver = (levels, minPence = 0) => {
     steps: {
       eyebrow: "How it works",
       title: "Four steps. No extra admin.",
-      text: "Join once and Skill Saver runs on its own. Learners see their discount at checkout and you are paid as normal.",
+      text: "Turn it on for your courses and Skill Saver runs on its own. Learners see their discount at checkout and you are paid as normal.",
       steps: [
-        { title: "Join the programme", text: "Sign up or log in, then join Skill Saver from your provider account.", icon: "icon-person-2" },
-        { title: "Get the badge", text: "Your eligible courses carry the Skill Saver badge across the marketplace.", icon: "icon-star" },
+        { title: "Include your courses", text: "Sign up or log in, then tick Include in Skill Saver on each course you want in it.", icon: "icon-person-2" },
+        { title: "Get the badge", text: "The courses you include carry the Skill Saver badge across the marketplace.", icon: "icon-star" },
         { title: "Learners save", text: "A learner's level discount is applied automatically when they book.", icon: "icon-basket" },
         { title: "You're paid as normal", text: "We fund the discount from our commission, so your price stays the same.", icon: "icon-check" },
       ],
@@ -88,7 +89,7 @@ export const skillSaver = (levels, minPence = 0) => {
       eyebrow: "Questions providers ask",
       title: "Skill Saver questions.",
       items: [
-        { q: "How do I join Skill Saver?", a: "Select Join Skill Saver, then sign up or log in to your provider account. Once you have joined, your eligible courses carry the Skill Saver badge." },
+        { q: "How do I join Skill Saver?", a: "Select Join Skill Saver, then sign up or log in to your provider account. Skill Saver is chosen course by course: tick Include in Skill Saver when you create a course, or in its Price step. While the programme is running, the courses you include carry the Skill Saver badge." },
         { q: "Who pays for the learner's discount?", a: "We do. ReadTraining funds Skill Saver discounts by reducing its own commission, so the price you list counts in full." },
         { q: "Can I choose the amount my course is discounted by?", a: `No. The discount is set by the learner's level: ${L1.discount > 0 ? `up to ${pct(L1)}` : "nothing"} at Level 1, ${L2.discount > 0 ? pct(L2) : "nothing"} at Level 2 and ${L3.discount > 0 ? pct(L3) : "nothing"} at Level 3. It is applied automatically at checkout.` },
         { q: "How does a learner reach a higher level?", a: `By completing courses: ${L2.courses} courses in ${yearsText(L2.years)} for Level 2 and ${L3.courses} courses in ${yearsText(L3.years)} for Level 3. Cancelled courses do not count${minPence > 0 ? `, nor courses under £${minPence / 100}` : ""}, and learners keep a level once they reach it.` },

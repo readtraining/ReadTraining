@@ -242,7 +242,6 @@ export const footer = {
       title: "For providers",
       links: [
         { href: "/for-providers", label: "List Your Course" },
-        { href: "/skill-saver", label: "Skill Saver Programme" },
         { href: "/provider-skill-saver", label: "Provider Skill Saver" },
         { href: "/providers", label: "Listed Training Providers" },
         { href: "/security-jobs", label: "Security Jobs" },
@@ -254,6 +253,7 @@ export const footer = {
         { href: "/help-centre", label: "Help Centre" },
         { href: "/blog", label: "Blog" },
         { href: "/test-prep", label: "Test Prep" },
+        { href: "/skill-saver", label: "Skill Saver Programme" },
         { href: "/certificate-checker", label: "Verify Certificate" },
         { href: "/customer-reviews", label: "Customer reviews" },
         { href: "/about-us", label: "About ReadTraining" },
