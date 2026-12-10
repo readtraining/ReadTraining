@@ -951,7 +951,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
           {booked > 0 ? (
             <section className="rt-pws-coh__booked" aria-labelledby="rt-cf-slots-h">
               <h3 className="rt-pws-coh__h3" id="rt-cf-slots-h">Dates</h3>
-              <p className="rt-acc__notice" role="status">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, cancel this cohort and create a new one.</p>
+              <p className="rt-acc__notice" role="status">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, {staff ? "move or refund each booking first (Admin › Orders), then cancel it." : "contact us: we’ll arrange a move or a refund for each learner."}</p>
               <ol className="rt-pws-coh__bookedlist">
                 {ordered.map(({ s }) => <li key={s.date}><b>{daySpan(s)}</b> {s.from} to {s.to}</li>)}
               </ol>
