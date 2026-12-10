@@ -1199,7 +1199,7 @@ export const admin = {
         title: "Wallet",
         balance: "Balance",
         add: "Add wallet credit",
-        lead: "Goodwill credit from ReadTraining. They can spend it on any booking; ReadTraining pays for it, and providers are paid in full. It can't be taken back once added.",
+        lead: "Credit they can spend on any booking. It can't be taken back once added.",
         kinds: { credit: "Credit added", spend: "Spent", return: "Returned" },
         none: "No wallet credit yet.",
         failed: "We couldn't load their wallet. Reload the page to try again.",

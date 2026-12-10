@@ -75,7 +75,7 @@ export default function AdminLearnerList() {
   };
 
   return (
-    <>
+    <div className="rt-acc__stack">
       <Said text={said} />
       <div className="rt-adm-toolbar">
         <Tabs tabs={FILTERS.map((key) => ({ key, label: copy.filters[key] }))} value={filter} onChange={(k) => { setFilter(k); paging.restart(); }} label="Show learners" />
@@ -117,6 +117,6 @@ export default function AdminLearnerList() {
       )}
       <BlockSheet learner={blocking?.learner ?? { id: "", name: "" }} kind={blocking?.kind ?? null} onClose={() => setBlocking(null)} onDone={changed} />
       <CloseAccountSheet request={closing} onClose={() => setClosing(null)} onDone={() => setSaid(A.closures.closed)} />
-    </>
+    </div>
   );
 }
