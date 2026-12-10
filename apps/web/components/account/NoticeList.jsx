@@ -24,7 +24,10 @@ const EMPTY = {
 // unread ones are marked. Opening one marks it read and goes to its page, whose back link returns here (lib/backLink.js); one
 // with no page is marked read by its own button. "Mark all as read" clears the bell.
 export default function NoticeList({ space }) {
-  const link = useFromLink();
+  const fromHere = useFromLink();
+  // its page's back link returns here: the provider workspace through ?from= (lib/backLink.js); a learner's booking page through
+  // ?from=notifications (the account's own marker, as My learning's)
+  const link = (href) => (space === "learner" ? (href.startsWith("/account/bookings/") ? `${href}${href.includes("?") ? "&" : "?"}from=notifications` : href) : fromHere(href));
   const utils = api.useUtils();
   const [show, setShow] = useState("all");
   const [page, setPage] = useState(1);

@@ -29,15 +29,16 @@ export default function BookingDetail({ reference, from }) {
   const money = b.money;
   const lineOf = new Map((money?.lines || []).map((l) => [l.ref, l]));
   const toCome = b.places.some(goingAhead);
-  const learning = from === "learning" || !money;
+  // back where it was opened from: My learning or Notifications (?from=), a learner who didn't buy it My learning, otherwise
+  // Purchase history
+  const back = from === "notifications" ? ["/account/notifications", copy.backNotifications] : from === "learning" || !money ? ["/account/learning", copy.backLearning] : ["/account/purchases", copy.back];
   const change = contactHref("booking", { reference: b.ref });
   const tel = topBar.phone.replace(/\s+/g, "");
   const [tone, words] = money ? PURCHASE_STATUS[money.status] || PURCHASE_STATUS.paid : statusOf(b.places[0]);
 
   return (
     <div className="rt-acc__stack">
-      {/* back where it was opened from: My learning (?from=learning, or a learner who didn't buy it), otherwise Purchase history */}
-      <Link href={learning ? "/account/learning" : "/account/purchases"} className="rt-pws__back rt-acc__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{learning ? copy.backLearning : copy.back}</Link>
+      <Link href={back[0]} className="rt-pws__back rt-acc__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{back[1]}</Link>
 
       <section className="rt-acc__card rt-acc__summary" aria-label="Booking summary">
         <div className="rt-acc__sumtop">

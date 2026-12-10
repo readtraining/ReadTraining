@@ -118,6 +118,7 @@ export default function AccountPayments() {
         title={copy.removeTitle}
         text={removing ? copy.removeText.replace("{card}", `${removing.brand} ending ${removing.last4}`) : ""}
         confirmLabel={copy.removeConfirm}
+        danger
         onConfirm={() => {
           const c = removing;
           setRemoving(null);

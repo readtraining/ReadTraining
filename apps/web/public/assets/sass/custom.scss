@@ -4431,8 +4431,10 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-biz__name:hover { color: var(--color-purple-1); text-decoration: underline; text-underline-offset: 3px; }
 .rt-biz__name:focus-visible, .rt-biz__linkbtn:focus-visible, .rt-biz__remove:focus-visible { outline: 2px solid var(--color-purple-1); outline-offset: 2px; border-radius: 4px; }
 .rt-biz__act { text-align: right; }
-.rt-acc__phoneonly { display: none; } /* Purchase history's View booking: on a computer the reference is the link */
-@media (max-width: 767px) { .rt-acc__phoneonly { display: inline; } }
+/* Purchase history's View booking: on a computer the reference is the link. The `a` outweighs .fb-page .fb-textlink, which
+   pages/_landing.scss sets later */
+.fb-page a.rt-acc__phoneonly { display: none; }
+@media (max-width: 767px) { .fb-page a.rt-acc__phoneonly { display: inline-flex; } }
 .rt-biz__namerow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .rt-biz__linkbtn { padding: 0; border: 0; background: none; cursor: pointer; }
 @media (max-width: 767px) {

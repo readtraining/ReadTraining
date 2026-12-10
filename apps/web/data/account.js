@@ -231,6 +231,7 @@ export const account = {
   detail: {
     back: "Purchase history",
     backLearning: "My learning",
+    backNotifications: "Notifications",
     booked: "Booked on {date}",
     loading: "Loading your booking…",
     course: "Your course",
