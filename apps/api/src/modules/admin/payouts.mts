@@ -127,11 +127,11 @@ export const payoutsRouter = createTRPCRouter({
         select w.id, w.ref, w.provider_id, to_char(w.period_end, 'YYYY-MM-DD') period_end, w.amount_pence, w.status, g.name provider, w.kind, w.stripe_transfer_id
         from ${payouts} w join ${organisations} g on g.id = w.provider_id where w.id = ${input.id}::uuid`)
       if (!w) throw new TRPCError({ code: 'NOT_FOUND', message: 'That payout no longer exists.' })
-      const entries = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; provider_pence: number; note: string | null; ref: string | null }>(sql`
-        select l.id, l.at, l.type, l.gross_pence, l.discount_pence, i.provider_pence, l.note, o.ref
+      const entries = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; ref: string | null }>(sql`
+        select l.id, l.at, l.type, l.gross_pence, l.discount_pence, l.fee_pence, l.commission_pence, i.provider_pence, l.note, o.ref
         from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id left join public.orders o on o.id = l.order_id
         where i.payout_id = ${w.id}::uuid order by l.at, l.id`)
-      return { id: w.id, ref: w.ref, provider: w.provider, periodEnd: w.period_end, amount: p(w.amount_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, entries: entries.map((e) => ({ id: Number(e.id), at: new Date(e.at).toISOString(), type: e.type, gross: p(e.gross_pence), discount: p(e.discount_pence), provider: p(e.provider_pence), note: e.note, ref: e.ref })) }
+      return { id: w.id, ref: w.ref, provider: w.provider, periodEnd: w.period_end, amount: p(w.amount_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, entries: entries.map((e) => ({ id: Number(e.id), at: new Date(e.at).toISOString(), type: e.type, gross: p(e.gross_pence), discount: p(e.discount_pence), fee: p(e.fee_pence), commission: p(e.commission_pence), provider: p(e.provider_pence), note: e.note, ref: e.ref })) }
     }),
 
   // Draft payouts for every provider with something payable up to the day: one for its online bookings (a Stripe transfer) and one

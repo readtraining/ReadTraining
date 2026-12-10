@@ -8162,7 +8162,8 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 .rt-adm-book__total strong { font-size: 20px; color: var(--rt-c-text); font-variant-numeric: tabular-nums; }
 .rt-adm-labelled { display: flex; align-items: center; gap: 10px; margin: 0; }
 .rt-adm-labelled label { margin: 0; font-size: var(--rt-text-sm); font-weight: 600; white-space: nowrap; color: var(--rt-c-text); }
-.rt-adm-widesheet .rt-dd__panel { max-width: 860px; }
+/* a pop-up holding a table (a payout's ledger lines): wide enough for its columns on a computer; a phone keeps the full-screen sheet */
+@media (min-width: 768px) { .rt-adm-widesheet .rt-dd__panel { width: 900px; max-width: 94vw; } }
 /* Prices and packages on the admin's course review (AdminCoursePrices): the dates and their prices, then each price plan's packages
    side by side, as learners compare them; one under another on phones */
 /* one part for each way the course is taught (self-paced, classroom dates, live online dates), each under its own heading */
