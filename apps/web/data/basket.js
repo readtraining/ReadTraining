@@ -26,7 +26,7 @@ export const basket = {
   removeAsk: { title: "Remove {title} from your basket?", confirm: "Remove", done: "{title} removed from your basket." },
   // the panel after Book now (components/basket/AddedPanel.jsx); a date already in the basket gets the new delegates on its line
   added: { title: "Added to your basket", already: "Already in your basket", // `places` is the date's places LEFT (M4-19), so it is worded as the quote words it
-    capped: { many: "Only {n} places are left on this date, so your basket keeps {n} delegates.", one: "Only 1 place is left on this date, so your basket keeps 1 delegate." }, count: "Your basket: {n} course{s}", full: { title: "Your basket is full", text: "It holds up to {n} courses and dates. Book or remove some, then add this one." }, go: "Go to basket", more: "Continue shopping" },
+    capped: { many: "Only {n} places are left on this date, so your basket keeps {n} delegates.", one: "Only 1 place is left on this date, so your basket keeps 1 delegate." }, count: ", {n} course{s} in your basket", full: { title: "Your basket is full", text: "It holds up to {n} courses and dates. Book or remove some, then add this one." }, go: "Go to basket", more: "Continue shopping" },
   changeDate: "Change date",
   // a date the provider changed after it was added (lib/quoteLines.js dateUpdate): the line's notice, and what blocks payment
   changed: { title: "The provider changed this date.", now: "It’s now {when}.", was: "You added it for {was}.", keep: "Keep the new date", issue: "Check the new date" },

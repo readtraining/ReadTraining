@@ -14,7 +14,7 @@ import { BASKET_HREF } from "@/lib/routes";
 // already in the basket gets its delegates added to that line, and the panel says so; when the date had no room for every place asked
 // for (its places are all in the basket), it says so instead of a success tick. No price: the basket shows the server's,
 // with the learner's own discounts (M4-16), so the panel never shows a second figure. Continue shopping, × and Esc close it and
-// focus goes back to the button that booked; Go to basket opens the basket. One panel for the course page and the course cards.
+// focus goes back to the button that booked; Go to basket opens the basket, with the number of courses in it as a badge. One panel for the course page and the course cards.
 // `added`: { line, merged, quantity, capped, places, full } from addCourseToCart (context/Context.js), or null when closed; `full`:
 // the basket already holds its BASKET_LINES, so nothing went in.
 export default function AddedPanel({ added, onClose }) {
@@ -45,10 +45,12 @@ export default function AddedPanel({ added, onClose }) {
             {a.capped && <p className="rt-added__capped">{a.places === 1 ? w.capped.one : w.capped.many.replaceAll("{n}", a.places)}</p>}
           </div>
         </div>
-        {n > 0 && <p className="rt-added__count">{w.count.replace("{n}", n).replace("{s}", n === 1 ? "" : "s")}</p>}
-        <div className="rt-pws-set__actions">
-          <Link href={BASKET_HREF} className="button -md -purple-1 text-white">{w.go}</Link>
+        <div className="rt-added__actions">
           <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={onClose}>{w.more}</button>
+          <Link href={BASKET_HREF} className="button -md -purple-1 text-white">
+            {w.go}
+            {n > 0 && <><span className="rt-added__n" aria-hidden="true">{n}</span><span className="rt-sr">{w.count.replace("{n}", n).replace("{s}", n === 1 ? "" : "s")}</span></>}
+          </Link>
         </div>
       </div>
     </Sheet>
