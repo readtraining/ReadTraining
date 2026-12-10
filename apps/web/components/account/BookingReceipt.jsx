@@ -21,7 +21,7 @@ const known = (v) => (v && !/^\[.*\]$/.test(v) ? v : null);
 // what was paid and how, and the VAT inside a
 // VAT-registered provider's prices (on the full price, M8). It is a payment receipt, not a VAT invoice. The buyer only; Print opens
 // the browser's print window, where "Save as PDF" downloads it.
-export default function BookingReceipt({ reference }) {
+export default function BookingReceipt({ reference, from }) {
   const booking = api.me.bookings.get.useQuery({ ref: reference }, { retry: (n, e) => e?.data?.code !== "NOT_FOUND" && e?.data?.code !== "BAD_REQUEST" && n < 1 });
   if (booking.isLoading) return <p className="rt-acc__note" role="status">{account.detail.loading}</p>;
   const missing = (booking.error && ["NOT_FOUND", "BAD_REQUEST"].includes(booking.error.data?.code)) || (booking.data && !booking.data.money);
@@ -30,7 +30,7 @@ export default function BookingReceipt({ reference }) {
 
   const b = booking.data;
   const m = b.money;
-  const back = <Link href={`/account/bookings/${b.ref}`} className="fb-textlink rt-acc__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.back}</Link>;
+  const back = <Link href={`/account/bookings/${b.ref}${from ? `?from=${from}` : ""}`} className="rt-pws__back rt-acc__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{copy.back}</Link>;
   if (!m.receipt) {
     return <div className="rt-acc__stack">{back}<EmptyState large icon="icon-document" headingLevel={2} title={copy.staff.title} text={copy.staff.text} /></div>;
   }

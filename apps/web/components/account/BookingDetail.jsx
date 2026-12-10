@@ -6,7 +6,7 @@ import { account } from "@/data/account";
 import { topBar } from "@/data/home";
 import { api } from "@/lib/trpc/react";
 import { formatDay, formatWeekdayDate } from "@/lib/format";
-import { METHOD, PURCHASE_STATUS, calendarFile, courseDays, directionsHref, pounds, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
+import { METHOD, PURCHASE_STATUS, calendarFile, courseDays, directionsHref, goingAhead, pounds, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
 import { includedList } from "@/lib/packages";
@@ -18,7 +18,7 @@ const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Londo
 // course with when, where (directions), the provider, the package, who attends, the joining link and Add to calendar, what was paid
 // and how, and the receipt. A learner who didn't buy it sees only their own place on each course, never the price or the others.
 // Changing a date goes through us (the contact form with the reference filled in); asking for a refund online is Milestone 5.
-export default function BookingDetail({ reference }) {
+export default function BookingDetail({ reference, from }) {
   const booking = api.me.bookings.get.useQuery({ ref: reference }, { retry: (n, e) => e?.data?.code !== "NOT_FOUND" && e?.data?.code !== "BAD_REQUEST" && n < 1 });
   if (booking.isLoading) return <p className="rt-acc__note" role="status">{copy.loading}</p>;
   const missing = booking.error && ["NOT_FOUND", "BAD_REQUEST"].includes(booking.error.data?.code);
@@ -28,14 +28,16 @@ export default function BookingDetail({ reference }) {
   const b = booking.data;
   const money = b.money;
   const lineOf = new Map((money?.lines || []).map((l) => [l.ref, l]));
-  const toCome = b.places.some((p) => p.state !== "completed" && !p.dateCancelled);
+  const toCome = b.places.some(goingAhead);
+  const learning = from === "learning" || !money;
   const change = contactHref("booking", { reference: b.ref });
   const tel = topBar.phone.replace(/\s+/g, "");
   const [tone, words] = money ? PURCHASE_STATUS[money.status] || PURCHASE_STATUS.paid : statusOf(b.places[0]);
 
   return (
     <div className="rt-acc__stack">
-      <Link href={money ? "/account/purchases" : "/account/learning"} className="fb-textlink rt-acc__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{money ? copy.back : copy.backLearning}</Link>
+      {/* back where it was opened from: My learning (?from=learning, or a learner who didn't buy it), otherwise Purchase history */}
+      <Link href={learning ? "/account/learning" : "/account/purchases"} className="rt-pws__back rt-acc__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{learning ? copy.backLearning : copy.back}</Link>
 
       <section className="rt-acc__card rt-acc__summary" aria-label="Booking summary">
         <div className="rt-acc__sumtop">
@@ -43,7 +45,7 @@ export default function BookingDetail({ reference }) {
           <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>
         </div>
         {!money && <p className="rt-acc__note">{copy.asLearner}</p>}
-        {money?.givenPence > 0 && <p className="rt-acc__banner -cancelled">{copy.refunded.replace("{amount}", pounds(money.givenPence))}</p>}
+        {money?.givenPence > 0 && <p className="rt-acc__banner -cancelled">{refundNote(money)}</p>}
       </section>
 
       <section className="rt-acc__card" aria-labelledby="rt-acc-courses-h">
@@ -58,7 +60,7 @@ export default function BookingDetail({ reference }) {
         <h2 className="rt-acc__h2" id="rt-acc-manage-h">{copy.manage}</h2>
         <div className="rt-acc__actions">
           {toCome && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
-          {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
+          {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt${from ? `?from=${from}` : ""}`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
         </div>
         {money && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
         <p className="rt-acc__note">
@@ -74,14 +76,20 @@ function PlaceLine({ place: p, line }) {
   const [tone, words] = statusOf(p);
   const time = timeText(p);
   const days = courseDays(p);
-  const toCome = p.state !== "completed" && !p.dateCancelled;
+  const toCome = goingAhead(p);
   const ics = toCome ? calendarFile(p) : null;
   const map = toCome ? directionsHref(p.venue) : null;
   return (
     <article className="rt-acc__line">
       <div className="rt-acc__linetop">
         <h3 className="rt-acc__h3">{p.href ? <Link href={p.href}>{p.title}</Link> : p.title}</h3>
-        {line ? <strong>{pounds(line.paidPence)}</strong> : <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>}
+        {/* the buyer sees what they paid, and a cancelled or refunded course says so beside it */}
+        {line ? (
+          <span className="rt-acc__linestatus">
+            {tone === "cancelled" && <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>}
+            <strong>{pounds(line.paidPence)}</strong>
+          </span>
+        ) : <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>}
       </div>
       <ul className="rt-bk__facts">
         <li><i className="icon-calendar" aria-hidden="true"></i><span>{whenText(p)}{time && time !== "Times vary by day" ? ` · ${time}` : ""}</span></li>
@@ -109,6 +117,13 @@ function PlaceLine({ place: p, line }) {
       )}
     </article>
   );
+}
+
+// what was given back and where it goes, from how the booking was paid
+function refundNote(m) {
+  const r = copy.refunded;
+  const kind = !m.online ? "staff" : m.chargedPence > 0 ? (m.walletPence > 0 ? "mixed" : "card") : "wallet";
+  return r[kind].replace("{amount}", pounds(m.givenPence)).replace("{way}", r.way[m.method] || r.way.card);
 }
 
 // what the buyer paid: the full prices, the discounts Read Training gave, wallet credit, and the card or Klarna part

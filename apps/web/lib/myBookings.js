@@ -41,14 +41,21 @@ export function courseDays(p) {
   return out;
 }
 
-// A place's status pill: [tone, words]. Its date cancelled by the provider shows first; a part refund says so.
+// A place's status pill: [tone, words]. A course our team cancelled or refunded says so first, then its date cancelled by the
+// provider; a part refund says so.
 export function statusOf(p) {
+  if (p.status === "cancelled") return ["cancelled", "Cancelled"];
+  if (p.status === "refunded") return ["cancelled", "Refunded"];
   if (p.dateCancelled) return ["cancelled", "Date cancelled"];
   if (p.status === "part_refunded") return ["requested", "Part refunded"];
   if (p.state === "completed") return ["completed", "Completed"];
   if (p.state === "in_progress") return ["confirmed", "In progress"];
   return ["confirmed", "Booked"];
 }
+
+// A place still going ahead: its order still paid (or part refunded), its date not cancelled and not over. Only such a place
+// offers Add to calendar, directions, joining details and a date change (My learning and a booking's page alike)
+export const goingAhead = (p) => (p.status === "paid" || p.status === "part_refunded") && !p.dateCancelled && p.state !== "completed";
 
 // a purchase's status pill
 export const PURCHASE_STATUS = { paid: ["completed", "Paid"], part_refunded: ["requested", "Part refunded"], refunded: ["cancelled", "Refunded"], cancelled: ["cancelled", "Cancelled"] };

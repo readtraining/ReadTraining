@@ -4220,6 +4220,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__line:first-child { padding-top: 0; border-top: 0; }
 .rt-acc__linetop { display: flex; justify-content: space-between; gap: 12px; }
 .rt-acc__linetop strong { flex: none; font-size: 15px; color: var(--color-dark-1); }
+.rt-acc__linestatus { display: inline-flex; flex: none; align-items: center; gap: 8px; } /* a cancelled course's label beside what was paid */
 .rt-acc__attending { margin: 10px 0 0; font-size: 14px; color: var(--color-dark-1); }
 .rt-acc__lineactions { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; }
 .rt-acc__cancelbtn { margin-left: auto; }

@@ -241,7 +241,15 @@ export const account = {
     joining: "Joining instructions: the training provider emails each learner before the course.",
     manage: "Manage this booking",
     actions: { calendar: "Add to calendar", map: "Get directions", receipt: "View receipt", change: "Request a date change" },
-    refunded: "{amount} refunded to your original payment method.",
+    // what was given back and where it goes, by how the booking was paid (refundNote in BookingDetail): our team refunds the card
+    // or Klarna part in Stripe, the wallet's share goes back by itself, a staff booking is paid back by bank
+    refunded: {
+      card: "{amount} refunded. It goes back to the {way} you paid with and can take 5 to 10 working days to show.",
+      mixed: "{amount} refunded. Your wallet credit's share is back in your wallet; the rest goes back to the {way} you paid with and can take 5 to 10 working days to show.",
+      wallet: "{amount} refunded to your wallet.",
+      staff: "{amount} refunded to your original payment method.",
+      way: { card: "card", bnpl: "Klarna account" },
+    },
     lineRefunded: "{amount} of this course was refunded.",
     staffBooking: "Our team made this booking for you, so it has no online receipt. Contact us if you need its paperwork.",
     pay: { subtotal: "Full price", saver: "Skill Saver", discount: "Discount", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", total: "Total paid" },

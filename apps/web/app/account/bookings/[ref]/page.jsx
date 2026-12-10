@@ -11,9 +11,11 @@ export async function generateMetadata(props) {
 
 export default async function Page(props) {
   const { ref } = await props.params;
+  // opened from My learning (?from=learning): the menu and the back link say so; anything else is Purchase history's
+  const from = (await props.searchParams)?.from === "learning" ? "learning" : null;
   return (
-    <AccountShell current="purchases" title={`Booking ${ref}`}>
-      <BookingDetail reference={ref} />
+    <AccountShell current={from || "purchases"} title={`Booking ${ref}`}>
+      <BookingDetail reference={ref} from={from} />
     </AccountShell>
   );
 }

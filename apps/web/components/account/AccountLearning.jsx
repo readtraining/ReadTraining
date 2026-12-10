@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
-import { bookingHref, calendarFile, directionsHref, statusOf, timeText, whenText, whereText } from "@/lib/myBookings";
+import { bookingHref, calendarFile, directionsHref, goingAhead, statusOf, timeText, whenText, whereText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 
 const copy = account.learning;
@@ -70,7 +70,7 @@ export default function AccountLearning() {
 export function PlaceCard({ place: p }) {
   const [tone, words] = statusOf(p);
   const time = timeText(p);
-  const toCome = p.state !== "completed" && !p.dateCancelled;
+  const toCome = goingAhead(p);
   const ics = toCome ? calendarFile(p) : null;
   const map = toCome ? directionsHref(p.venue) : null;
   return (
@@ -87,7 +87,7 @@ export function PlaceCard({ place: p }) {
         )}
         {toCome && <p className="rt-acc__note">{p.mode === "self-paced" ? copy.selfPaced.replace("{provider}", p.provider) : account.detail.joining}</p>}
         <div className="rt-acc__lineactions">
-          <Link href={bookingHref(p)} className="fb-textlink">{copy.view}<span className="rt-sr"> {p.title}</span></Link>
+          <Link href={`${bookingHref(p)}?from=learning`} className="fb-textlink">{copy.view}<span className="rt-sr"> {p.title}</span></Link>
           {ics && <a href={ics} download={`${p.ref}.ics`} className="fb-textlink">{account.detail.actions.calendar}<span className="rt-sr"> for {p.title}</span></a>}
           {map && <a href={map} target="_blank" rel="noopener" className="fb-textlink">{account.detail.actions.map}<span className="rt-sr"> to {p.venue.name}</span></a>}
         </div>
