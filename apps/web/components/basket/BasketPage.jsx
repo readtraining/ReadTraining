@@ -4,7 +4,7 @@ import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { basketIssues, bookingOf, bookingSteps, choosePackage, isSelected, lineFor, lineKey, maxDelegates, mergeLines, needsFirstAid } from "@/lib/basket";
+import { basketIssues, bookingOf, bookingSteps, choosePackage, isSelected, lineFor, lineKey, maxDelegates, mergeLines, needsFirstAid, needsPackage } from "@/lib/basket";
 import { serverIssues, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { bookableModes, defaultMode, formatShortDate } from "@/lib/courses";
@@ -75,8 +75,9 @@ export default function BasketPage({ recommended }) {
   const pickDate = (id) => {
     const session = dates.detail.sessions.find((s) => s.id === id);
     if (!session) return;
-    // delegates, first aid and the tick stay as they were; so does the package when the new date has one of the same name (a
-    // date without it asks for a package on the line)
+    // delegates, first aid and the tick stay as they were; so does the package when the new date has one of the same name. A
+    // date sold in packages without it asks "Choose your package" at once, as the course page's Book now does (the line's own
+    // "Choose a package" stays for a learner who closes it without choosing)
     const was = cartCourses.find((i) => lineKey(i) === dates.key);
     const next = lineFor(dates.detail, session, was?.bundle?.key);
     if (was) next.quantity = Math.min(Math.max(1, Number(was.quantity) || 1), maxDelegates(next)); // the new date may have fewer places
@@ -85,6 +86,8 @@ export default function BasketPage({ recommended }) {
     change(dates.key, next);
     setDatesOpen(false);
     setAnnounce(copy.dateChanged.replace("{date}", session.mode === "ondemand" ? session.time.toLowerCase() : formatShortDate(session.date)).replace("{place}", session.location));
+    const line = { ...was, ...next };
+    if (needsPackage(line)) setPkg({ open: true, key: lineKey(line), item: line });
   };
   // "Change package" / "Choose a package" on a line sold in packages: the packages it keeps, with its own date and delegates
   const [pkg, setPkg] = useState({ open: false, key: null, item: null });

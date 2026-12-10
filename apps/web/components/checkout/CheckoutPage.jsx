@@ -111,6 +111,18 @@ function CheckoutForm() {
   const payingRef = useRef(false); // a press of Pay being handled (set before anything is awaited)
   const baseTitle = useRef("");
 
+  // Klarna or a bank's check takes the browser away mid-Pay; Back brings this page out of the browser's memory exactly as it
+  // was left, still "Paying". Pay works again (the same details continue the same booking, so no place is held twice)
+  useEffect(() => {
+    const back = (e) => {
+      if (!e.persisted) return;
+      payingRef.current = false;
+      setStatus((s) => (s === "paying" ? "idle" : s));
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+
   useEffect(() => {
     try {
       setPromo(window.sessionStorage.getItem("rt-promo") || null);

@@ -2449,9 +2449,10 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 /* M4-19: who provides the date, its places left, and a full date (listed, greyed, "Full" where Book now was) */
 .rt-dd__prov { color: var(--cd-muted); }
 .rt-dd__left { margin-top: 2px; font-size: var(--rt-text-xs); font-weight: 600; color: var(--cd-muted); white-space: nowrap; }
-.rt-dd__left.-none, .rt-dd__vfrom.-full { color: var(--rt-alert-critical); }
-.rt-dd__full { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--rt-radius-sm); background: var(--rt-alert-critical-bg); color: var(--rt-alert-critical); font-size: 13px; font-weight: 700; }
-.rt-dd__slot.is-full :is(.rt-dd__tile, .rt-dd__slot-main strong, .rt-dd__price-line, .rt-dd__slot-price > strong) { opacity: .6; }
+.rt-dd__left.-none { color: var(--rt-alert-critical); }
+.rt-dd__vfrom.-full { color: var(--color-light-1); } /* a sold-out date is grey, not red: nothing went wrong, and the open dates keep the eye */
+.rt-dd__full { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--rt-radius-sm); background: var(--color-light-10); color: var(--color-light-1); font-size: 13px; font-weight: 700; }
+.rt-dd__slot.is-full :is(.rt-dd__tile, .rt-dd__slot-main strong, .rt-dd__price-line, .rt-dd__per, .rt-dd__slot-price > strong) { opacity: .6; }
 .rt-dd__slot.is-full:disabled { cursor: not-allowed; }
 .rt-dd__total { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--cd-text); white-space: nowrap; } /* the total for more than one, here so the counter never moves */
 .rt-dd__actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
