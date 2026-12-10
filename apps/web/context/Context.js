@@ -71,6 +71,7 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
     const retryTimer = useRef(null)
     const savePending = useRef(false) // a change not yet saved: this browser's copy is the newer one
     const fromAccount = useRef(false) // the basket was just set from the account: nothing to save back
+    const fromOtherTab = useRef(false) // the basket was just set from another tab's change: that tab saves it, this one keeps quiet
     const latest = useRef([]) // the basket as it is now (what a save sends)
     const saveSeq = useRef(0) // the latest change's number: only its save, succeeding, marks the basket saved
     const inFlight = useRef(false) // one save at a time
@@ -155,7 +156,8 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
             })
             .catch(() => {}) // not reachable: this browser's basket keeps working, and nothing is saved to the account this visit
     }, [person, utils])
-    // a tab coming back into view: the account's basket again (unless this tab has a change still to save)
+    // a tab coming back into view, or its window clicked into (two windows side by side never hide): the account's basket again
+    // (unless this tab has a change still to save), so a basket changed on another device isn't saved back over from here
     useEffect(() => {
         if (!person) return
         const onShow = () => {
@@ -170,8 +172,39 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
                 .catch(() => {})
         }
         document.addEventListener("visibilitychange", onShow)
-        return () => document.removeEventListener("visibilitychange", onShow)
+        window.addEventListener("focus", onShow)
+        return () => {
+            document.removeEventListener("visibilitychange", onShow)
+            window.removeEventListener("focus", onShow)
+        }
     }, [person, utils])
+    // Another tab of this browser changed the basket (its copy in localStorage, the same person's or both signed out): this tab takes
+    // it at once, hidden or not, and drops any save of its own, so an old tab never shows courses removed or booked in another one,
+    // nor saves them back to the account (QA, 10 Dec: three courses removed and one booked in a second tab came back from the first).
+    // The tab that made the change saves it; a sign-in or sign-out is left to the auth change above.
+    useEffect(() => {
+        const onStorage = (e) => {
+            if (e.key !== CART_KEY || e.storageArea !== window.localStorage || !cartLoaded.current) return
+            let saved = null
+            try {
+                saved = JSON.parse(e.newValue || "null")
+            } catch {
+                return
+            }
+            const whose = typeof saved?.owner === "string" ? saved.owner : null
+            if (whose !== owner.current) return
+            const courses = cleanLines(saved?.courses)
+            if (JSON.stringify(courses) === JSON.stringify(latest.current)) return
+            clearTimeout(saveTimer.current)
+            clearTimeout(retryTimer.current)
+            saveSeq.current++ // a save of this tab's on its way is no longer the latest: it isn't tried again
+            savePending.current = false
+            fromOtherTab.current = true
+            setCartCourses(courses)
+        }
+        window.addEventListener("storage", onStorage)
+        return () => window.removeEventListener("storage", onStorage)
+    }, [])
 
     useEffect(() => {
         if (!cartLoaded.current) return
@@ -180,6 +213,11 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
             if (!cartCourses.length) return
         }
         latest.current = cartCourses
+        // taken from another tab: it is already in localStorage and that tab saves it to the account
+        if (fromOtherTab.current) {
+            fromOtherTab.current = false
+            return
+        }
         persist()
         if (!account.current.ready) return
         // the basket was just set from the account: it already holds this, so nothing is sent back
