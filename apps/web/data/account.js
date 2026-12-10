@@ -122,7 +122,7 @@ export const account = {
     title: "Purchase history",
     lead: "Every booking you paid for, what you paid and how, and any refund.",
     columns: ["Booking", "Date", "Courses", "Paid", "Status"],
-    view: "View",
+    view: "View booking", // phones only: the reference is the link
     // the receipt page (Print there, where "Save as PDF" downloads it)
     receipt: "Receipt",
     staff: "Booked by our team",

@@ -14,8 +14,9 @@ const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Londo
 
 // Purchase history (the client's "Purchase history", M4-42): every booking the person paid for (API me.bookings.purchases; never one
 // they are only a learner on), newest first, as a table (cards on phones): the reference, when it was paid, its courses, what was paid
-// and how, and its status (Paid, Part refunded, Refunded, Cancelled) with what was given back. A booking opens its page; an online
-// booking also has its receipt (a staff booking, made by our team, has none: ask us for its paperwork).
+// and how, and its status (Paid, Part refunded, Refunded, Cancelled) with what was given back. Its reference opens its page (as in the
+// admin's tables; phones, with no hover, also get View booking on the card); an online booking also has its receipt (a staff booking,
+// made by our team, has none: ask us for its paperwork).
 export default function AccountPurchases() {
   const list = api.me.bookings.purchases.useQuery(undefined, { staleTime: 30_000 });
   if (list.isLoading) return <p className="rt-acc__note" role="status">{copy.loading}</p>;
@@ -35,14 +36,14 @@ export default function AccountPurchases() {
             const [tone, words] = PURCHASE_STATUS[o.status] || PURCHASE_STATUS.paid;
             return (
               <tr key={o.ref}>
-                <td data-label={copy.columns[0]}><b>{o.ref}</b>{!o.online && <small>{copy.staff}</small>}</td>
+                <td data-label={copy.columns[0]}><Link href={`/account/bookings/${o.ref}`} className="rt-biz__name">{o.ref}</Link>{!o.online && <small>{copy.staff}</small>}</td>
                 <td data-label={copy.columns[1]}>{formatDay(ukDay(o.at))}</td>
                 <td data-label={copy.columns[2]}>{o.titles[0]}{o.titles.length > 1 && <small>+ {o.titles.length - 1} more</small>}</td>
                 <td data-label={copy.columns[3]}><b>{pounds(o.paidPence)}</b><small>{paidWith(o)}{o.givenPence > 0 ? ` · ${pounds(o.givenPence)} refunded` : ""}</small></td>
                 <td data-label={copy.columns[4]}><span className={`rt-pill rt-acc__status -${tone}`}>{words}</span></td>
                 <td className="rt-biz__act">
                   <span className="rt-biz__rowacts">
-                    <Link href={`/account/bookings/${o.ref}`} className="fb-textlink">{copy.view}<span className="rt-sr"> booking {o.ref}</span></Link>
+                    <Link href={`/account/bookings/${o.ref}`} className="fb-textlink rt-acc__phoneonly" tabIndex={-1} aria-hidden="true">{copy.view}</Link>
                     {o.receipt && <Link href={`/account/bookings/${o.ref}/receipt`} className="fb-textlink rt-biz__print"><PrintIcon />{copy.receipt}<span className="rt-sr"> for booking {o.ref}</span></Link>}
                   </span>
                 </td>
