@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
-import { formatDay, formatPrice } from "@/lib/format";
+import { formatDay, formatPrice, ukDay } from "@/lib/format";
 import { EmptyState } from "@/components/states/States";
 
 const copy = account.wallet;
@@ -44,7 +44,7 @@ export default function AccountWallet() {
             <tbody>
               {rows.map((t, i) => (
                 <tr key={`${t.at}-${i}`}>
-                  <td data-label={copy.columns[0]}>{formatDay(t.at.slice(0, 10))}</td>
+                  <td data-label={copy.columns[0]}>{formatDay(ukDay(t.at))}</td>
                   <td data-label={copy.columns[1]}>{labelOf(t)}</td>
                   <td data-label={copy.columns[2]}><b className={t.amountPence > 0 ? "rt-acc__credit" : undefined}>{t.amountPence > 0 ? "+" : "−"}{formatPrice(Math.abs(t.amountPence) / 100)}</b></td>
                   <td data-label={copy.columns[3]}>{formatPrice(t.after / 100)}</td>

@@ -3476,6 +3476,8 @@ a.rt-tr__filter.is-on { color: var(--color-white) !important; }
 .rt-help__links li { list-style: none; min-width: 0; }
 /* the summary is the useful part of a help link, so it wraps instead of ending in "…" */
 .rt-help__links .rt-helpcard__meta { white-space: normal; overflow: visible; text-overflow: clip; }
+/* phones: the home page's opening hours wrap instead of being cut mid-word ("Mon to Sat, 8:00am to 6": QA UI-7, the user's OK 10 Dec) */
+@media (max-width: 575px) { .rt-helpcta .rt-helpcard__meta { white-space: normal; overflow: visible; text-overflow: clip; } }
 .fb-section .rt-help__links { margin-top: 40px; }
 @media (min-width: 768px) { .rt-help__links.-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-help__list, .rt-help__article { margin-top: 28px; }
@@ -4130,6 +4132,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-state__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 8px; }
 .rt-acc__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .rt-acc__back { justify-self: start; }
+.rt-receipt__legal { margin-top: 16px; } /* the receipt's "not a VAT invoice" line, under its totals */
 /* dashboard: the next course, counts, two cards side by side */
 .rt-acc__next { border-color: color-mix(in srgb, var(--color-purple-1) 30%, var(--color-white)); }
 .rt-acc__nextbody { display: grid; gap: 18px; }
@@ -4282,6 +4285,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__notice { position: relative; margin: 0; padding: 12px 16px 12px calc(var(--rt-alert-tile) + 26px); border: 1px solid var(--rt-alert-border); border-radius: var(--rt-radius-control); background: var(--rt-alert-bg); font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-text); }
 .rt-acc__notice::before, .rt-acc__notice::after { content: ""; position: absolute; left: 14px; top: var(--rt-alert-top, 12px); width: var(--rt-alert-tile); height: var(--rt-alert-tile); }
 .rt-acc__notice::before { border-radius: 6px; background: var(--rt-alert-tone); }
+/* an order whose date is still to be arranged: the words, then Set its date under them */
+.rt-adm-arrange { display: grid; gap: 10px; justify-items: start; }
+.rt-adm-arrange p { margin: 0; }
 .rt-acc__notice::after { background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; }
 /* a form field straight after a note in a card keeps the room fields keep between them (a grid card's gap does that already) */
 .rt-acc__card:not(.rt-acc__form) > .rt-acc__notice + .rt-field { margin-top: 20px; }
@@ -4424,6 +4430,24 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 @media (max-width: 575px) { .rt-biz__toolbar { grid-template-columns: minmax(0, 1fr); } .rt-biz__toolbar > .button { width: 100%; } }
 /* tables (learners, invoices): rows split by lines; from 767px down each row becomes a card with labels */
 .rt-biz__tablecard { padding: 8px 24px; }
+/* a wide table with no row menus (Transactions, Owed now, a payout's lines) scrolls sideways inside its card instead of pushing the
+   page wide (QA UI-30); a table with ⋯ menus doesn't, as a scroll area would cut its menus off */
+.rt-adm-scroll { overflow-x: auto; }
+/* admin Orders (seven columns, each with a second line, and a ⋯ menu a scroll area would cut off) stacks into labelled rows below
+   1280px, as the workspace's wide tables do (decision D4), instead of pushing the page wide or breaking words (QA UI-30, F2; at
+   1200px the table still ended past its card, B2-7) */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .rt-adm-orders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rt-adm-orders, .rt-adm-orders tbody, .rt-adm-orders tr { display: block; width: 100%; }
+  .rt-adm-orders colgroup { display: none; }
+  .rt-adm-orders tr { position: relative; padding: 14px 0; border-bottom: 1px solid var(--color-light-5); }
+  .rt-adm-orders tr:last-child { border-bottom: 0; }
+  .rt-adm-orders td { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: baseline; justify-items: end; width: 100%; padding: 4px 0; border: 0; text-align: right; }
+  .rt-adm-orders td::before { content: attr(data-label); grid-row: span 3; justify-self: start; font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); text-align: left; }
+  .rt-adm-orders td small { display: block; margin: 2px 0 0; }
+  .rt-adm-orders td.rt-biz__act { position: absolute; top: 10px; right: 0; display: block; width: auto; padding: 0; }
+  .rt-adm-orders td.rt-biz__act::before { content: none; }
+}
 .rt-biz__tablecard .rt-acc__h2 { margin: 16px 0 6px; }
 .rt-biz__table { width: 100%; border-collapse: collapse; font-size: 14px; color: var(--color-dark-1); }
 .rt-biz__table th { padding: 14px 12px 10px 0; border-bottom: 1px solid var(--color-light-5); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-align: left; text-transform: uppercase; color: var(--color-light-1); }
@@ -5170,7 +5194,9 @@ button.rt-adm__link { width: 100%; border: 0; background: none; text-align: left
 .rt-adm-item__block { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--color-red-3); border-radius: 8px; background: #fff; font-size: var(--rt-text-sm); line-height: 1.5; color: var(--color-dark-1); }
 .rt-adm-hero__actions .rt-adm-item__block { margin: 0; max-width: 340px; }
 .rt-adm-item__hint { order: 3; flex-basis: 100%; font-size: var(--rt-text-xs); text-align: right; color: var(--color-light-1); } /* under the buttons, never between them */
-.rt-adm-danger { color: var(--color-red-3) !important; }
+/* a stop or removal action (Hold, Cancel booking, Mark as lost, Decline…): red everywhere, also where the workspace and the admin
+   make every text link purple (that rule's :is() outweighed this one: decided 10 Dec) */
+.rt-adm-danger, :is(.rt-pws, .rt-adm--platform) .rt-adm-danger { color: var(--color-red-3) !important; }
 /* below 992px the actions go under the text; only a card with a tick box (Approvals) indents them to line up past the box */
 @media (max-width: 991px) { .rt-adm-item { flex-wrap: wrap; } .rt-adm-item__actions { justify-content: flex-start; width: 100%; max-width: none; } .rt-adm-item:has(.rt-adm-item__pick) .rt-adm-item__actions { padding-left: 34px; } .rt-adm-item__hint { text-align: left; } }
 @media (max-width: 575px) { .rt-adm-item__actions { padding-left: 0; } .rt-adm-item__actions .button { flex: 1 1 auto; } }
@@ -5622,6 +5648,21 @@ html:has(.rt-adm--platform) { scrollbar-gutter: stable; }
 .rt-hicon { display: inline-flex !important; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 50%; transition: background-color 0.15s ease; }
 @media (hover: hover) { .rt-hicon:hover { background-color: color-mix(in srgb, var(--color-white) 12%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .rt-hicon { transition: none; } }
+/* Phones under 576px: the logo and the header's icons on one row (they wrapped under the logo, the header 125px tall: QA UI-1, the
+   user's OK 10 Dec). The grid's gutters go, the logo is a little smaller and the icons a little closer; under 375px the logo and
+   icons a little smaller again. Measured from 320 to 575px: one row, 77–81px tall; 576px and up unchanged. */
+@media (max-width: 575px) {
+  .header .header__container > .row { margin-left: 0; margin-right: 0; }
+  .header .header__container > .row > .col-auto { padding-left: 0; padding-right: 0; }
+  .header .header__logo img { width: 132px; height: auto; }
+  .header .rt-hactions { gap: 6px; }
+}
+@media (max-width: 374px) {
+  .header.-type-1 .header__container { padding-left: 16px; padding-right: 16px; } /* the template's own padding rule's weight */
+  .header .header__logo img { width: 108px; }
+  .header .rt-hactions { gap: 4px; }
+  .header .rt-hactions .rt-hicon { width: 36px; height: 36px; }
+}
 /* the basket's count sits on the top-right edge of its own circle, so it never reaches into the gap before the next button */
 .rt-hicon .cartProductCount { top: 0; right: 0; transform: none; }
 /* ---------- HEADER ACCOUNT MENU (components/home/HeaderAuth): signed in, the person's initials and first name open their account's

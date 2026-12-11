@@ -10,7 +10,7 @@ import { button, escape, page, quote } from './layout.mjs'
 // who gets it stay in code. Words are plain text: a blank line starts a new paragraph, a line starting "- " is a bullet, and
 // {placeholders} are filled in when the email is sent. A paragraph that is only {message} shows as the team's quoted note.
 //
-// `status`: 'live' emails are sent today; 'later' ones are ready and start when bookings and payments are connected;
+// `status`: 'live' emails are sent today; 'later' ones have their words ready but no sender yet (each starts with its own later feature);
 // 'auth' ones are sent by Supabase sign-in (their wording is in supabase/templates), listed so the team sees every email.
 
 export type Words = { subject: string; heading: string; body: string; button: string }
@@ -313,6 +313,7 @@ export const TEMPLATES: Record<string, Template> = {
   // names its seller as it stood on the day, with VAT only for a VAT-registered one. {courses}, {payment} and {account} are made in
   // code (modules/checkout/emails.mts); the button opens the booking's own page with its view code.
   'booking-confirmed': {
+    required: ['courses', 'payment'], // the boxes made in code (BLOCKS): the receipt and details can't be deleted (QA review)
     name: 'Booking confirmed and receipt',
     audience: 'Learner',
     trigger: 'When a booking is paid (one email per booking, to whoever booked it, with every course in it).',
@@ -338,6 +339,7 @@ export const TEMPLATES: Record<string, Template> = {
   },
   // M4-38: one to each learner on the booking (order_delegates), for each course they have a place on. {sessions} is made in code.
   'joining-instructions': {
+    required: ['sessions'], // the boxes made in code (BLOCKS): the receipt and details can't be deleted (QA review)
     name: 'Joining instructions',
     audience: 'Learner',
     trigger: 'When a booking is paid: one email to each learner on it, for each course they have a place on.',
@@ -483,6 +485,7 @@ export const TEMPLATES: Record<string, Template> = {
   // M4-39: one per provider per booking, to its order notice address (Settings › Emails; the owner's until one is saved).
   // {bookings} is made in code: each course with its date, places and learners' names (never the buyer's payment details).
   'provider-new-booking': {
+    required: ['bookings'], // the boxes made in code (BLOCKS): the receipt and details can't be deleted (QA review)
     name: 'New booking (provider)',
     audience: 'Provider',
     trigger: 'When a booking of the provider’s courses is paid (one email per booking, to its order notice address).',
@@ -845,7 +848,7 @@ export function wordsSchema(key: string) {
     })
     .superRefine((w, ctx) => {
       for (const p of t.required ?? []) {
-        if (!w.body.includes(`{${p}}`)) ctx.addIssue({ code: 'custom', path: ['body'], message: `Keep {${p}} in the message: it is where the team’s note goes.` })
+        if (!w.body.includes(`{${p}}`)) ctx.addIssue({ code: 'custom', path: ['body'], message: p in BLOCKS ? `Keep {${p}} in the message: it is where the booking’s details go.` : `Keep {${p}} in the message: it is where the team’s note goes.` })
       }
     })
 }

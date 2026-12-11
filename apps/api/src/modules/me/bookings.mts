@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
+import { vatIn } from '../../lib/money.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { createTRPCRouter, protectedProcedure } from '../../trpc/trpc.mjs'
 
@@ -22,6 +23,10 @@ import { createTRPCRouter, protectedProcedure } from '../../trpc/trpc.mjs'
 type Reader = Pick<typeof Db, 'execute'>
 
 const SHOWN = sql.raw(`('paid', 'part_refunded', 'refunded', 'cancelled')`)
+// to the buyer, also a payment made after its hold ended with its places gone and refunded in full at once (plan M15): its orders
+// are `failed`, but their money left the card and came back, so it shows as "Refunded, not booked" (AR-7, decided 10 Dec)
+const BUYER_SEES = sql`(o.status in ${SHOWN} or (o.status = 'failed' and p.status = 'refunded'))`
+const lateRefunded = (rows: MoneyRow[]) => rows.every((r) => r.status === 'failed' && r.payment_status === 'refunded')
 const LEARNING = sql.raw(`('paid', 'part_refunded')`)
 // a self-paced course stays under Upcoming for a year from the day it was bought (we don't run the learning platform, so we can't
 // know when it is finished)
@@ -36,13 +41,19 @@ async function confirmedEmail(db: Reader, userId: string): Promise<string | null
 
 // The orders this person may see, with `bought` (they are its buyer) and `attends` (they are one of its learners, or the buyer of an
 // old one-place booking with no learner names, as Skill Saver counts it: lib/skillSaver.mts completedCourses).
+// An order matched by email (a guest's booking, or a place on someone's booking) made before an account with that email was closed
+// belongs to that closed account, never to a new one with the same address (UK GDPR; QA: a reused email saw the old bookings)
+export const beforeClosure = (email: unknown, at: unknown) => sql`exists (select 1 from public.account_closure_requests c
+  where c.status = 'done' and lower(c.email) = ${email} and ${at} <= c.closed_at)`
 const whose = (userId: string, email: string | null) => sql`
   mine as (
     select o.id order_id, true bought from public.orders o where o.buyer_user_id = ${userId}::uuid
     union all
     select o.id, true from public.orders o where o.buyer_user_id is null and ${email}::text is not null and lower(o.buyer_email) = ${email}::text
+      and not ${beforeClosure(sql`${email}::text`, sql`o.created_at`)}
     union all
-    select d.order_id, false from public.order_delegates d where ${email}::text is not null and d.email = ${email}::text
+    select d.order_id, false from public.order_delegates d join public.orders o on o.id = d.order_id
+    where ${email}::text is not null and d.email = ${email}::text and not ${beforeClosure(sql`${email}::text`, sql`o.created_at`)}
   ),
   who as (
     select m.order_id, bool_or(m.bought) bought,
@@ -93,7 +104,7 @@ const PLACE = sql`
   k.method, dm.name method_name, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on, coalesce(k.ends_on, o.starts_on)::text ends_on,
   k.join_url, k.details, k.cancelled_at is not null date_cancelled,
   v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode,
-  (o.cohort_id is null and o.starts_on is null and 'self-paced' = any(coalesce(c.methods, '{}'))) self_paced,
+  o.self_paced, -- as booked, never the course's options as they are now (QA: a self-paced place read as "date to be arranged")
   coalesce(c.status = 'live' and org.status = 'active', false) course_public,
   w.bought, w.attends,
   (select json_agg(json_build_object('firstName', d.first_name, 'lastName', d.last_name, 'email', d.email) order by d.created_at, d.id)
@@ -110,9 +121,11 @@ const PLACE_FROM = sql`
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 const londonDay = (at: string | Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(at))
 
-// where a place is in time: to come, under way, finished; a self-paced one is "current" for a year
+// where a place is in time: to come, under way, finished; a self-paced one is "current" for a year (as booked: orders.self_paced);
+// one whose date is still to be arranged stays to come until it is given its date (it turned "completed" after a year: QA review)
 function stateOf(r: PlaceRow, today: string): 'upcoming' | 'in_progress' | 'completed' {
-  if (!r.starts_on) return addDays(londonDay(r.created_at), SELF_PACED_DAYS) >= today ? 'upcoming' : 'completed'
+  if (r.self_paced) return addDays(londonDay(r.created_at), SELF_PACED_DAYS) >= today ? 'upcoming' : 'completed'
+  if (!r.starts_on) return 'upcoming'
   if ((r.ends_on ?? r.starts_on) < today) return 'completed'
   return r.starts_on <= today ? 'in_progress' : 'upcoming'
 }
@@ -138,8 +151,9 @@ function placeOf(r: PlaceRow, today: string, email: string | null) {
     endsOn: r.ends_on,
     sessions: r.sessions ?? [],
     venue: r.venue_name ? { name: r.venue_name, street: r.venue_street, city: r.venue_city, postcode: r.venue_postcode } : null,
-    // the meeting link is for the people on the course, while it hasn't finished
-    joinUrl: r.attends || r.bought ? (finished ? null : r.join_url) : null,
+    // the meeting link is for the people on the course, while it still goes ahead: not finished, its date not cancelled, the booking
+    // still paid (never for a cancelled or refunded one: QA AR-3)
+    joinUrl: (r.attends || r.bought) && !finished && !r.date_cancelled && (r.status === 'paid' || r.status === 'part_refunded') ? r.join_url : null,
     details: r.details,
     dateCancelled: r.date_cancelled,
     bookedAt: new Date(r.created_at).toISOString(),
@@ -164,7 +178,6 @@ type MoneyRow = PlaceRow & {
   discount_pence: number
   saver_pence: number
   wallet_pence: number
-  vat_pence: number
   coupon_code: string | null
   order_method: string
   seller_name: string | null
@@ -181,7 +194,7 @@ type MoneyRow = PlaceRow & {
 }
 const MONEY = sql`
   ${PLACE}, o.payment_id, p.paid_at, p.status::text payment_status, p.amount_pence charged_pence, p.wallet_pence payment_wallet_pence,
-  o.unit_pence, o.gross_pence, o.discount_pence, o.saver_pence, o.wallet_pence, o.vat_pence, o.coupon_code, o.method::text order_method,
+  o.unit_pence, o.gross_pence, o.discount_pence, o.saver_pence, o.wallet_pence, o.coupon_code, o.method::text order_method,
   o.seller_name, o.seller_vat_number, o.seller_city, o.provider_terms_id is not null terms_own,
   o.buyer_name, o.buyer_email, o.buyer_company, o.billing_line1, o.billing_city, o.billing_postcode,
   -- what the buyer got back (refunds, a cancellation, a lost dispute): the ledger's reversals, gross less the discount undone
@@ -195,6 +208,7 @@ const methodOf = (rows: MoneyRow[]) => {
 }
 // a booking's status from its courses': all given back → refunded (or cancelled), some → part refunded
 const statusOf = (rows: MoneyRow[]) => {
+  if (lateRefunded(rows)) return 'late_refunded'
   const s = rows.map((r) => r.status)
   if (s.every((x) => x === 'cancelled')) return 'cancelled'
   if (s.every((x) => x === 'refunded' || x === 'cancelled')) return 'refunded'
@@ -217,8 +231,9 @@ function purchaseOf(rows: MoneyRow[]) {
     walletPence: online ? (first.payment_wallet_pence ?? 0) : rows.reduce((n, r) => n + r.wallet_pence, 0),
     method: methodOf(rows),
     status: statusOf(rows),
-    givenPence: rows.reduce((n, r) => n + r.given_pence, 0),
-    receipt: online,
+    // a late payment refunded in full gave back all of it (no ledger line: nothing was booked)
+    givenPence: lateRefunded(rows) ? paid : rows.reduce((n, r) => n + r.given_pence, 0),
+    receipt: online && !lateRefunded(rows),
   }
 }
 
@@ -246,7 +261,7 @@ export const bookingsRouter = createTRPCRouter({
     const rows = await ctx.db.execute<MoneyRow>(sql`
       with ${whose(ctx.user.id, email)}
       select ${MONEY} from ${PLACE_FROM}
-      where w.bought and o.status in ${SHOWN}
+      where w.bought and ${BUYER_SEES}
       order by coalesce(p.paid_at, o.created_at) desc, o.created_at, o.ref`)
     const groups = new Map<string, MoneyRow[]>()
     for (const r of rows) {
@@ -267,7 +282,7 @@ export const bookingsRouter = createTRPCRouter({
     const rows = await ctx.db.execute<MoneyRow>(sql`
       with ${whose(ctx.user.id, email)}
       select ${MONEY} from ${PLACE_FROM}
-      where ${byRef} and o.status in ${SHOWN}
+      where ${byRef} and ${BUYER_SEES}
       order by o.created_at, o.ref`)
     if (!rows.length) throw notFound()
     const today = ukToday()
@@ -286,7 +301,7 @@ export const bookingsRouter = createTRPCRouter({
       places,
       money: {
         online,
-        receipt: online,
+        receipt: online && !lateRefunded(rows), // nothing was booked: no receipt
         status: statusOf(rows),
         paidAt: new Date(first.paid_at ?? first.created_at).toISOString(),
         method: methodOf(rows),
@@ -311,7 +326,9 @@ export const bookingsRouter = createTRPCRouter({
           couponPence: r.discount_pence - r.saver_pence,
           couponCode: r.coupon_code,
           paidPence: r.gross_pence - r.discount_pence,
-          vatPence: r.seller_vat_number ? r.vat_pence : 0,
+          // the VAT inside what the learner paid, as the confirmation email says (plan line 86; the order keeps the provider's VAT on
+          // the full price for its records: QA AR-4)
+          vatPence: r.seller_vat_number ? vatIn(r.gross_pence - r.discount_pence) : 0,
           status: r.status,
           givenPence: r.given_pence,
           seller: { name: r.seller_name ?? r.provider, city: r.seller_city, vatNumber: r.seller_vat_number, ownTerms: r.terms_own, recorded: r.seller_name !== null },
@@ -322,7 +339,7 @@ export const bookingsRouter = createTRPCRouter({
         paidPence: rows.reduce((n, r) => n + r.gross_pence - r.discount_pence, 0),
         walletPence: online ? (first.payment_wallet_pence ?? 0) : rows.reduce((n, r) => n + r.wallet_pence, 0),
         chargedPence: online ? (first.charged_pence ?? 0) : null,
-        givenPence: rows.reduce((n, r) => n + r.given_pence, 0),
+        givenPence: lateRefunded(rows) ? rows.reduce((n, r) => n + r.gross_pence - r.discount_pence, 0) : rows.reduce((n, r) => n + r.given_pence, 0),
       },
     }
   }),

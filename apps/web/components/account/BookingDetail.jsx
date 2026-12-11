@@ -5,14 +5,14 @@ import Link from "next/link";
 import { account } from "@/data/account";
 import { topBar } from "@/data/home";
 import { api } from "@/lib/trpc/react";
-import { formatDay, formatWeekdayDate } from "@/lib/format";
+import { formatDay, formatWeekdayDate, ukDay } from "@/lib/format";
 import { METHOD, PURCHASE_STATUS, calendarFile, courseDays, directionsHref, goingAhead, pounds, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
 import { includedList } from "@/lib/packages";
 
 const copy = account.detail;
-const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(at));
+const rcopy = account.receipt;
 
 // One booking (/account/bookings/<reference>, M4-41/M4-42; API me.bookings.get). The buyer sees the whole booking: its status, each
 // course with when, where (directions), the provider, the package, who attends, the joining link and Add to calendar, what was paid
@@ -46,6 +46,7 @@ export default function BookingDetail({ reference, from }) {
           <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>
         </div>
         {!money && <p className="rt-acc__note">{copy.asLearner}</p>}
+        {money?.status === "late_refunded" && <p className="rt-acc__note">{copy.lateRefunded}</p>}
         {money?.givenPence > 0 && <p className="rt-acc__banner -cancelled">{refundNote(money)}</p>}
       </section>
 
@@ -63,7 +64,7 @@ export default function BookingDetail({ reference, from }) {
           {toCome && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
           {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt${from ? `?from=${from}` : ""}`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
         </div>
-        {money && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
+        {money && !money.online && <p className="rt-acc__note">{copy.staffBooking}</p>}
         <p className="rt-acc__note">
           {copy.help.text} <a href={`tel:${tel}`}>{topBar.phone}</a> {copy.help.or} <Link href={change}>{copy.help.message}</Link>.
         </p>
@@ -105,6 +106,14 @@ function PlaceLine({ place: p, line }) {
       )}
       {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{copy.lineRefunded.replace("{amount}", pounds(line.givenPence))}</p>}
       {p.dateCancelled && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
+      {/* the terms this course was booked under: the provider's own (their profile's terms), or ours */}
+      {line?.seller && (
+        <p className="rt-acc__note">{rcopy.termsLink.before}{" "}
+          {line.seller.ownTerms && p.providerHref
+            ? <Link href={`${p.providerHref}#terms`} className="fb-textlink">{rcopy.termsLink.own.replace("{seller}", line.seller.name)}</Link>
+            : <Link href="/terms-and-conditions" className="fb-textlink">{rcopy.termsLink.ours}</Link>}.
+        </p>
+      )}
       {p.details && toCome && <p className="rt-acc__note rt-acc__details">{p.details}</p>}
       {toCome && p.joinUrl && (
         <p className="rt-acc__note">{account.learning.join.text} <a href={p.joinUrl} target="_blank" rel="noopener noreferrer" className="fb-textlink">{account.learning.join.link}<span className="rt-sr"> for {p.title}</span></a></p>

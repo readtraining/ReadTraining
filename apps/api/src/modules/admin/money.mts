@@ -16,6 +16,8 @@ import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { defaultCommission } from './commission.mjs'
+import { takeOutOfPayouts } from './payouts.mjs'
+import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
 
 // Orders, refunds and disputes (Part B, B4), real in the database, with no payment provider yet. Orders come from staff bookings
 // (invoice, payment link or free, as staff do) and test data; every money movement is a ledger entry (lib/money.mts does
@@ -129,7 +131,7 @@ async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'disput
 
 // pending (a checkout still being paid) and failed have their own tabs; "All" (no status) is every order that was paid at some point
 const ORDER_STATUS = ['paid', 'part_refunded', 'refunded', 'cancelled', 'pending', 'failed'] as const
-const ORDER_SORT = { booked: sql`o.created_at`, ref: sql`o.ref`, buyer: sql`lower(o.buyer_name)`, total: sql`o.gross_pence`, status: sql`o.status::text` }
+const ORDER_SORT = { booked: sql`o.created_at`, ref: sql`o.ref`, buyer: sql`lower(o.buyer_name)`, total: sql`(o.gross_pence - o.discount_pence)`, status: sql`o.status::text` }
 const who = (alias: string) => sql.raw(`(select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = ${alias})`)
 
 export const ordersRouter = createTRPCRouter({
@@ -147,25 +149,28 @@ export const ordersRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const where = [sql`true`]
-      where.push(input.status ? sql`o.status = ${input.status}` : sql`o.status not in ('pending', 'failed')`)
-      if (input.providerId) where.push(sql`o.provider_id = ${input.providerId}::uuid`)
-      if (input.channel) where.push(input.channel === 'online' ? sql`o.payment_id is not null` : sql`o.payment_id is null`)
+      // `filters`: everything but the status tab, which the tab counts are split by
+      const filters = [sql`true`]
+      if (input.providerId) filters.push(sql`o.provider_id = ${input.providerId}::uuid`)
+      if (input.channel) filters.push(input.channel === 'online' ? sql`o.payment_id is not null` : sql`o.payment_id is null`)
       if (input.q) {
         const like = `%${input.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
         // the payment's reference too (BK-…: an online booking, which the customer quotes)
-        where.push(sql`(o.ref ilike ${like} or o.buyer_name ilike ${like} or o.buyer_email ilike ${like} or o.course_title ilike ${like} or coalesce(o.buyer_company, '') ilike ${like}
+        filters.push(sql`(o.ref ilike ${like} or o.buyer_name ilike ${like} or o.buyer_email ilike ${like} or o.course_title ilike ${like} or coalesce(o.buyer_company, '') ilike ${like}
           or exists (select 1 from public.payments pm where pm.id = o.payment_id and pm.ref ilike ${like}))`)
       }
+      const byTab = sql.join(filters, sql` and `)
+      const where = [...filters, input.status ? sql`o.status = ${input.status}` : sql`o.status not in ('pending', 'failed')`]
       // left: what can still be asked for, as moneyOf works it out (for the row's ⋯ menu: refund and dispute)
-      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; left_pence: number; method: string; status: string; created_at: string; provider: string; booked_by: string | null; payment_ref: string | null }>(sql`
+      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; left_pence: number; method: string; status: string; created_at: string; provider: string; booked_by: string | null; payment_ref: string | null; open_case: boolean }>(sql`
         select o.id, o.ref, ${total} total, o.buyer_name, o.buyer_email, o.buyer_company, o.course_title, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, o.quantity,
                o.gross_pence, o.gross_pence - o.discount_pence paid_pence, o.method, o.status, o.created_at, g.name provider, ${who('o.booked_by')} booked_by,
                (select pm.ref from public.payments pm where pm.id = o.payment_id) payment_ref,
                (case when ${paidSql('o')} then o.gross_pence - o.discount_pence
                  + (select coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))
                  - (select coalesce(sum(r.amount_pence), 0) from ${refunds} r where r.order_id = o.id and r.status = 'requested')
-                 - (select coalesce(sum(d.amount_pence), 0) from ${disputes} d where d.order_id = o.id and d.status = 'open') else 0 end)::int left_pence
+                 - (select coalesce(sum(d.amount_pence), 0) from ${disputes} d where d.order_id = o.id and d.status = 'open') else 0 end)::int left_pence,
+               (exists (select 1 from ${refunds} r where r.order_id = o.id and r.status = 'requested') or exists (select 1 from ${disputes} d where d.order_id = o.id and d.status = 'open')) open_case
         from ${orders} o join ${organisations} g on g.id = o.provider_id
         where ${sql.join(where, sql` and `)}
         order by ${orderBy(ORDER_SORT[input.sort], input.dir, sql`o.id`)} ${window(input.page, input.limit)}`)
@@ -173,11 +178,11 @@ export const ordersRouter = createTRPCRouter({
         select count(*) filter (where status not in ('pending', 'failed'))::int "all", count(*) filter (where status = 'paid')::int paid,
                count(*) filter (where status = 'part_refunded')::int part_refunded, count(*) filter (where status = 'refunded')::int refunded,
                count(*) filter (where status = 'cancelled')::int cancelled, count(*) filter (where status = 'pending')::int pending,
-               count(*) filter (where status = 'failed')::int failed from ${orders}`)
+               count(*) filter (where status = 'failed')::int failed from ${orders} o where ${byTab}`)
       return {
         counts,
         total: rows[0]?.total ?? 0,
-        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, left: r.left_pence / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, bookedBy: r.booked_by, paymentRef: r.payment_ref })),
+        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, left: r.left_pence / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, bookedBy: r.booked_by, paymentRef: r.payment_ref, openCase: r.open_case })),
       }
     }),
 
@@ -200,7 +205,7 @@ export const ordersRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const [o] = await ctx.db.execute<OrderRow & { vat_pence: number; coupon_code: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; buyer_email: string; buyer_company: string | null; buyer_user_id: string | null; course_id: number; starts_on: string | null; quantity: number; unit_pence: number; note: string | null; created_at: string; provider: string; provider_slug: string; booked_by: string | null; course_found: boolean
         payment_id: string | null; saver_pence: number; wallet_pence: number; buyer_phone: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null; company_role: string | null; company_size: string | null
-        seller_name: string | null; seller_vat_number: string | null; seller_city: string | null; provider_terms_id: string | null; cohort_id: string | null }>(sql`
+        seller_name: string | null; seller_vat_number: string | null; seller_city: string | null; provider_terms_id: string | null; cohort_id: string | null; self_paced: boolean }>(sql`
         select o.*, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, g.name provider, g.slug provider_slug, ${who('o.booked_by')} booked_by,
                exists (select 1 from public.courses c where c.id = o.course_id) course_found
         from ${orders} o join ${organisations} g on g.id = o.provider_id where o.ref = ${input.ref}`)
@@ -263,6 +268,9 @@ export const ordersRouter = createTRPCRouter({
         note: o.note,
         // the date the places are on (its page in the admin is the provider's Dates)
         cohortId: o.cohort_id,
+        // a paid booking with no date that isn't a self-paced place: "date to be arranged", given its date with setDate (its provider
+        // is paid once that date has passed, decided 10 Dec)
+        toArrange: tookMoney(o) && !o.cohort_id && !o.starts_on && !o.self_paced,
         // the discount's two parts (both Read Training's, plan D4): Skill Saver, and the coupon (and any pennies it covered, M16)
         saver: p(o.saver_pence),
         couponOff: p(o.discount_pence - o.saver_pence),
@@ -292,7 +300,7 @@ export const ordersRouter = createTRPCRouter({
           : null,
         ledger: ledger.map((l) => ({ id: Number(l.id), at: new Date(l.at).toISOString(), type: l.type, gross: p(l.gross_pence), discount: p(l.discount_pence), fee: p(l.fee_pence), commission: p(l.commission_pence), provider: p(l.provider_pence), note: l.note, by: l.by })),
         // a refund still to decide says how its money would reach the buyer (howBack); so does cancelling what is left
-        refunds: await Promise.all(refundRows.map(async (r) => ({ id: r.id, amount: p(r.amount_pence), reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, o.id, r.amount_pence) : null }))),
+        refunds: await Promise.all(refundRows.map(async (r) => ({ id: r.id, amount: p(r.amount_pence), reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, sole: r.requested_by_id === ctx.user.id && r.status === 'requested' && (await soleRefundApprover(ctx.db, ctx.actor, ctx.user.id, r.amount_pence)), decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, o.id, r.amount_pence) : null }))),
         cancelBack: tookMoney(o) && m.paid > m.given ? await howBack(ctx.db, o.id, m.paid - m.given) : null,
         disputes: disputeRows.map((d) => ({ id: d.id, amount: p(d.amount_pence), reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString() })),
       }
@@ -315,6 +323,39 @@ export const ordersRouter = createTRPCRouter({
       return rows
         .filter((r) => !dateProblem(r, today, { startedOk: true }))
         .map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null }))
+    }),
+
+  // A "date to be arranged" booking given its date (decided 10 Dec): one of its course's dates that can be sold to staff, with room
+  // for its places, checked under the same locks as a staff booking (the course, then the date). The order then belongs to that
+  // date: its places count against it, and its provider is paid once its last day has passed. Logged; nothing else changes.
+  setDate: adminProcedure('admin.orders.book')
+    .input(z.object({ orderId: z.string().uuid(), cohortId: z.string().uuid('Choose a date.') }))
+    .mutation(async ({ ctx, input }) => {
+      return ctx.db.transaction(async (tx) => {
+        const [o] = await tx.execute<{ id: string; ref: string; provider_id: string; course_id: number; course_title: string; status: string; quantity: number; cohort_id: string | null; starts_on: string | null; self_paced: boolean; buyer_user_id: string | null }>(sql`
+          select id, ref, provider_id, course_id, course_title, status, quantity, cohort_id, starts_on, self_paced, buyer_user_id from ${orders} where id = ${input.orderId}::uuid`)
+        if (!o) throw notFound('order')
+        await tx.execute(sql`select 1 from public.courses where id = ${o.course_id} for share`)
+        const [k] = await tx.execute<DateState>(sql`select ${DATE_STATE} from ${DATE_FROM} where k.id = ${input.cohortId}::uuid for update of k`)
+        const [now] = await tx.execute<{ status: string; cohort_id: string | null; starts_on: string | null; self_paced: boolean }>(sql`
+          select status, cohort_id, starts_on, self_paced from ${orders} where id = ${o.id}::uuid for update`)
+        if (!['paid', 'part_refunded'].includes(now.status) || now.cohort_id || now.starts_on || now.self_paced) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking already has its date, or isn’t a booking with a date to be arranged.' })
+        }
+        if (!k || k.course_id !== o.course_id) throw fieldError('cohortId', 'Choose one of this course’s dates.')
+        const problem = dateProblem(k, ukToday(), { startedOk: true })
+        if (problem) throw fieldError('cohortId', STAFF_DATE_PROBLEM[problem](k.method_name ?? k.method))
+        const left = k.capacity - (await placesBooked(tx, input.cohortId))
+        if (o.quantity > left) throw fieldError('cohortId', left > 0 ? `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date.` : 'This date is full. Choose another.')
+        await tx.execute(sql`update ${orders} set cohort_id = ${input.cohortId}::uuid, starts_on = ${k.starts_on}::date where id = ${o.id}::uuid`)
+        // the bell (M4-45), saved with the change: the customer when their email is an account's, and the provider's order roles
+        const on = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${k.starts_on}T00:00:00Z`))
+        if (o.buyer_user_id) await addNotice(tx, o.buyer_user_id, { kind: 'learner.booking', title: `Date set: ${o.course_title} on ${on}`, link: `/account/bookings/${o.ref}` })
+        const [g] = await tx.execute<{ name: string }>(sql`select name from ${organisations} where id = ${o.provider_id}::uuid`)
+        await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), { kind: 'provider.booking', title: `${g?.name ?? 'Your provider account'}: booking ${o.ref} for ${o.course_title} is now on ${on}, set by our team`, link: `/provider/orders/${o.ref}` })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.order_date_set', targetType: 'order', targetId: o.ref, metadata: { startsOn: k.starts_on }, ip: ctx.ip })
+        return { ok: true, startsOn: k.starts_on }
+      })
     }),
 
   // A staff booking ("Booked by" staff sales): invoice or payment link, or free with the "free bookings" switch. The order
@@ -360,6 +401,7 @@ export const ordersRouter = createTRPCRouter({
         // the date: locked after the course (the order the provider's own changes to it take), so its places, its bookings switch and
         // whether it is cancelled are read as they are, and a second booking or a change to its places at the same moment waits
         let startsOn: string | null = null
+        let selfPaced = false
         if (input.cohortId) {
           // the same rules as learners' checkout (lib/bookings.mts dateProblem), with a date under way allowed for staff; the course
           // and provider were checked above (its course's row is held), and its learning option is read under that lock
@@ -373,14 +415,16 @@ export const ordersRouter = createTRPCRouter({
         } else {
           // no date: a place on its self-paced option, refused when that option isn't taking bookings (a course without one keeps
           // "date to be arranged")
-          const [sp] = await tx.execute<{ name: string; closed: boolean }>(sql`
-            select (select name from public.delivery_methods where slug = 'self-paced') name, 'self-paced' = any(c.closed_methods) closed
+          const [sp] = await tx.execute<{ name: string; closed: boolean; offered: boolean }>(sql`
+            select (select name from public.delivery_methods where slug = 'self-paced') name, 'self-paced' = any(c.closed_methods) closed,
+              'self-paced' = any(coalesce(c.methods, '{}')) offered
             from public.courses c where c.id = ${input.courseId}`)
           if (sp?.closed) throw fieldError('cohortId', `${sp.name} isn’t taking bookings on this course: its provider has stopped new bookings for it. Choose a date instead.`)
+          selfPaced = Boolean(sp?.offered) // otherwise "date to be arranged", paid out once it is given a date that has passed
         }
         const [row] = await tx
           .insert(orders)
-          .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, quantity: input.quantity, unitPence: input.unitPence, grossPence: gross, method: input.method, status: 'paid', feeBps, commissionBps, vatPence: prov.vat_registered ? vatIn(gross) : 0, bookedBy: ctx.user.id, note: input.note || null })
+          .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, selfPaced, quantity: input.quantity, unitPence: input.unitPence, grossPence: gross, method: input.method, status: 'paid', feeBps, commissionBps, vatPence: prov.vat_registered ? vatIn(gross) : 0, bookedBy: ctx.user.id, note: input.note || null })
           .returning({ id: orders.id })
         await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: prov.id, orderId: row.id, ...splitOf(gross, feeBps, commissionBps), note: `Staff booking (${input.method.replace('_', ' ')})`, createdBy: ctx.user.id })
         // the bell (M4-45): the customer, when the email is an account's (the booking shows in it), and the provider's roles that
@@ -439,7 +483,7 @@ export const refundsRouter = createTRPCRouter({
         counts,
         limitPence: ctx.actor.admin?.preset === 'full' ? null : ctx.actor.admin?.refundLimitPence ?? 0,
         // one still to decide says how its money would reach the buyer (howBack)
-        refunds: await Promise.all(rows.map(async (r) => ({ id: r.id, amount: r.amount_pence / 100, reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, order: { ref: r.ref, buyer: r.buyer_name, course: r.course_title, gross: r.gross_pence / 100, paid: r.paid_pence / 100 }, provider: r.provider, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, r.order_id, r.amount_pence) : null }))),
+        refunds: await Promise.all(rows.map(async (r) => ({ id: r.id, amount: r.amount_pence / 100, reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, order: { ref: r.ref, buyer: r.buyer_name, course: r.course_title, gross: r.gross_pence / 100, paid: r.paid_pence / 100 }, provider: r.provider, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, sole: r.requested_by_id === ctx.user.id && r.status === 'requested' && (await soleRefundApprover(ctx.db, ctx.actor, ctx.user.id, r.amount_pence)), decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, r.order_id, r.amount_pence) : null }))),
       }
     }),
 
@@ -453,6 +497,8 @@ export const refundsRouter = createTRPCRouter({
         const m = await moneyOf(tx, o)
         if (input.amountPence > m.left) throw fieldError('amountPence', m.left > 0 ? `Enter £${(m.left / 100).toFixed(2)} or less: that is what is left on this order.` : 'Nothing is left to refund on this order.')
         const [row] = await tx.insert(refunds).values({ orderId: o.id, amountPence: input.amountPence, reason: input.reason, requestedBy: ctx.user.id }).returning({ id: refunds.id })
+        // the booking waits for the decision: out of any payout not sent yet (plan M12, QA AR-6)
+        await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'refund')
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.refund_requested', targetType: 'order', targetId: o.ref, metadata: { pounds: (input.amountPence / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
         return { id: row.id }
       })
@@ -461,21 +507,31 @@ export const refundsRouter = createTRPCRouter({
   // Approve (the ledger records the refund; no money moves here: the answer says how the admin pays it, howBack) or decline (with
   // a reason). Not your own request; above your limit only a Full admin.
   decide: adminProcedure('admin.refunds.decide')
-    .input(z.object({ id: z.string().uuid(), decision: z.enum(['approve', 'decline']), note: z.string().trim().max(500).optional() }))
+    .input(z.object({ id: z.string().uuid(), decision: z.enum(['approve', 'decline']), note: z.string().trim().max(500).optional(), ownReason: z.string().trim().max(500).optional() }))
     .mutation(async ({ ctx, input, path }) => {
-      if (input.decision === 'decline' && !input.note) throw fieldError('note', 'Enter why the refund is declined. The person who asked will see it.')
+      if (input.decision === 'decline' && !input.note) throw fieldError('note', 'Enter why the refund is declined. The admin who started it will see it.')
       return ctx.db.transaction(async (tx) => {
         const [r] = await tx.execute<{ id: string; order_id: string; amount_pence: number; status: string; requested_by: string | null }>(sql`select id, order_id, amount_pence, status, requested_by from ${refunds} where id = ${input.id}::uuid for update`)
         if (!r) throw notFound('refund request')
-        if (r.status !== 'requested') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This refund has already been decided.' })
+        if (r.status !== 'requested') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This refund has already been approved or declined.' })
         const o = await lockOrder(tx, r.order_id)
-        if (!can(ctx.actor, 'admin.refunds.decide', { amountPence: r.amount_pence, createdBy: r.requested_by })) await refuse(ctx, 'admin.refunds.decide', o.provider_id, path)
+        // their own refund: only as the sole approver (no other admin can approve this amount), with a reason, as provider and course
+        // approvals (lib/soleApprover.mts; decided 10 Dec)
+        const own = r.requested_by === ctx.user.id
+        if (own ? !(await soleRefundApprover(tx, ctx.actor, ctx.user.id, r.amount_pence)) : !can(ctx.actor, 'admin.refunds.decide', { amountPence: r.amount_pence, createdBy: r.requested_by })) {
+          const why = own && can(ctx.actor, 'admin.refunds.decide', { amountPence: r.amount_pence }) ? new TRPCError({ code: 'FORBIDDEN', message: ownRefundRefused(ctx.actor) }) : null
+          await refuse(ctx, 'admin.refunds.decide', o.provider_id, path).catch((error) => {
+            throw why ?? error
+          })
+        }
+        if (own && !ownReasonOk(input.ownReason)) throw fieldError('ownReason', OWN_REASON_ERROR)
         // a request made on an order that took no money (one asked for before this rule) can only be declined
         if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was never paid, so it can’t be refunded. Decline the request.' })
         const back = input.decision === 'approve' ? await howBack(tx, o.id, r.amount_pence) : null
         if (input.decision === 'approve') await giveBack(tx, o, 'refund', r.amount_pence, { refundId: r.id }, input.note || null, ctx.user.id)
         await tx.execute(sql`update ${refunds} set status = ${input.decision === 'approve' ? 'approved' : 'declined'}, decided_by = ${ctx.user.id}::uuid, decided_at = now(), decision_note = ${input.note ?? null} where id = ${r.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: input.decision === 'approve' ? 'admin.refund_approved' : 'admin.refund_declined', targetType: 'order', targetId: o.ref, metadata: { pounds: (r.amount_pence / 100).toFixed(2), ...(input.note ? { reason: input.note } : {}) }, ip: ctx.ip })
+        if (own) await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.own_request_decided', targetType: 'order', targetId: o.ref, metadata: { decision: input.decision === 'approve' ? 'refund approved' : 'refund declined', pounds: (r.amount_pence / 100).toFixed(2), reason: input.ownReason!.trim() }, ip: ctx.ip })
         return { ok: true, back }
       })
     }),
@@ -507,6 +563,8 @@ export const disputesRouter = createTRPCRouter({
         const m = await moneyOf(tx, o)
         if (input.amountPence > m.left) throw fieldError('amountPence', `Enter £${(m.left / 100).toFixed(2)} or less: that is what is left on this order.`)
         const [row] = await tx.insert(disputes).values({ orderId: o.id, amountPence: input.amountPence, reason: input.reason, evidenceDue: input.evidenceDue, openedBy: ctx.user.id }).returning({ id: disputes.id })
+        // the booking waits for the outcome: out of any payout not sent yet (plan M12, QA AR-6)
+        await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'dispute')
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: (input.amountPence / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
         return { id: row.id }
       })

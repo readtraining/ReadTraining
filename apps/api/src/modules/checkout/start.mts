@@ -339,6 +339,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
             courseTitle: l.title!,
             cohortId: l.cohortId,
             startsOn: l.startsOn,
+            selfPaced: !l.cohortId, // a line is a date or the course's self-paced option (the quote's rule)
             quantity: l.quantity,
             unitPence: l.unitPence!,
             grossPence: l.totalPence!,

@@ -34,7 +34,8 @@ export function useRefundRule() {
   const full = me?.preset === "full";
   return (r, limitPence) => {
     if (!can) return { ok: false };
-    if (r.mine) return { ok: false, why: A.refunds.own };
+    // their own refund: only as the sole approver (no other admin can approve it), with a reason, as provider approvals
+    if (r.mine) return r.sole ? { ok: true, own: true } : { ok: false, why: A.refunds.own };
     if (!full && limitPence !== null && limitPence !== undefined && Math.round(r.amount * 100) > limitPence) return { ok: false, why: A.refunds.overLimit };
     return { ok: true };
   };
@@ -66,29 +67,55 @@ export function RefundDecision({ refund, limitPence, onDone }) {
   const refresh = useMoneyRefresh();
   const [declining, setDeclining] = useState(false);
   const [note, setNote] = useState("");
+  const [ownAsk, setOwnAsk] = useState(null); // "approve" | "decline": the sole approver's reason, asked first
+  const [ownReason, setOwnReason] = useState("");
   const [error, setError] = useState("");
   const ref = useRef(null);
   const c = A.refunds;
   const go = async (decision) => {
     setError("");
-    if (decision === "decline" && !note.trim()) {
+    if (decision === "decline" && !rule.own && !note.trim()) {
       setError("Enter why the refund is declined.");
       return focusFirstError(ref.current);
     }
+    if (rule.own && ownReason.trim().length < 10) {
+      setError(c.ownReasonError);
+      return focusFirstError(ref.current);
+    }
     try {
-      const res = await decide.mutateAsync({ id: refund.id, decision, note: decision === "decline" ? note.trim() : undefined });
+      const why = ownReason.trim();
+      const res = await decide.mutateAsync({ id: refund.id, decision, note: decision === "decline" ? (rule.own ? why : note.trim()) : undefined, ownReason: rule.own ? why : undefined });
       // said at once; the money lists read again behind it (that can take a few seconds)
       setDeclining(false);
+      setOwnAsk(null);
       onDone(decision === "approve" ? howBackSaid(res?.back, "approved", c.approved) : c.declined);
       refresh().catch(() => {});
     } catch (err) {
       const { fields, general } = errorsFrom(err);
-      if (decision === "decline") setError(fields.note || general);
+      if (decision === "decline" || rule.own) setError(fields.note || fields.ownReason || general);
       else onDone(general);
     }
   };
   if (refund.status !== "requested") return null;
   if (!rule.ok) return rule.why ? <p className="rt-adm-item__hint">{rule.why}</p> : null;
+  // the sole approver's own refund: both buttons ask why first (logged as their own request), as provider approvals do
+  if (rule.own) {
+    return (
+      <>
+        <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => { setError(""); setOwnAsk("decline"); }}>{c.decline}</button>
+        <button type="button" className="button -sm -purple-1 text-white" onClick={() => { setError(""); setOwnAsk("approve"); }}>{c.approve} {formatPrice(refund.amount)}</button>
+        <Sheet open={Boolean(ownAsk)} onClose={() => setOwnAsk(null)} title={ownAsk === "decline" ? c.declineTitle : c.ownTitle} closeLabel="Close" description={c.ownLead}>
+          <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={(e) => { e.preventDefault(); go(ownAsk); }}>
+            {field("rt-rf-own", <>{c.ownReason}<Req /></>, c.ownHint, error, <TextArea id="rt-rf-own" rows={3} maxLength={500} value={ownReason} onChange={(e) => setOwnReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={describedBy("rt-rf-own", c.ownHint, error)} />)}
+            <div className="rt-pws-set__actions">
+              <button type="submit" className={ownAsk === "decline" ? "button -md -outline-red-3 text-red-3" : "button -md -purple-1 text-white"} disabled={decide.isPending}>{ownAsk === "decline" ? c.decline : `${c.approve} ${formatPrice(refund.amount)}`}</button>
+              <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setOwnAsk(null)} disabled={decide.isPending}>Cancel</button>
+            </div>
+          </form>
+        </Sheet>
+      </>
+    );
+  }
   return (
     <>
       <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setDeclining(true)}>{c.decline}</button>
@@ -103,7 +130,7 @@ export function RefundDecision({ refund, limitPence, onDone }) {
   );
 }
 
-// "Ask for a refund" on an order: amount (up to what is left) and reason.
+// "Start a refund" on an order: amount (up to what is left) and reason; a second admin approves it.
 export function RefundRequestForm({ order, onDone }) {
   const request = api.admin.refunds.request.useMutation();
   const refresh = useMoneyRefresh();
@@ -133,6 +160,7 @@ export function RefundRequestForm({ order, onDone }) {
   };
   return (
     <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={submit}>
+      <p className="rt-acc__note">{c.requestLead}</p>
       {field("rt-rf-amount", <>{c.amount}<Req /></>, hint, errors.amountPence, <input id="rt-rf-amount" type="text" inputMode="decimal" className="rt-adm-num" value={v.amount} onChange={(e) => setV((x) => ({ ...x, amount: e.target.value }))} aria-invalid={errors.amountPence ? true : undefined} aria-describedby={describedBy("rt-rf-amount", hint, errors.amountPence)} />)}
       {field("rt-rf-reason", <>{c.reason}<Req /></>, null, errors.reason, <TextArea id="rt-rf-reason" rows={4} maxLength={500} value={v.reason} onChange={(e) => setV((x) => ({ ...x, reason: e.target.value }))} aria-invalid={errors.reason ? true : undefined} aria-describedby={describedBy("rt-rf-reason", null, errors.reason)} />)}
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}

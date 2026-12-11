@@ -42,6 +42,12 @@ export default function NoticeList({ space }) {
   const markAll = api.me.notifications.markAllRead.useMutation({ onSuccess: refresh });
   const goTo = (n) => { setPage(n); setQuery("page", n > 1 ? String(n) : ""); };
   const pick = (v) => { setShow(v); setQuery("show", v === "all" ? "" : v); goTo(1); };
+  // a page past the last (an old ?page=99, or the last one emptied by "Mark as read" under Unread) opens the last page that has
+  // some, rather than saying "You're all caught up" while there are notifications (QA A7)
+  const over = list.data && !list.isPlaceholderData && !list.data.notices.length && list.data.total > 0 && page > 1;
+  useEffect(() => {
+    if (over) goTo(Math.max(1, Math.ceil(list.data.total / list.data.perPage)));
+  }, [over]); // eslint-disable-line react-hooks/exhaustive-deps -- runs when the page turns out to be past the last
 
   if (list.isLoading) return <p className="rt-acc__note" role="status">Loading your notifications…</p>;
   if (list.error) return <ErrorState onRetry={() => list.refetch()} />;
@@ -93,7 +99,7 @@ export default function NoticeList({ space }) {
           {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={Math.min(page, pages)} totalPages={pages} hrefFor={(p) => `?page=${p}`} onNavigate={goTo} /></div>}
         </div>
       ) : (
-        <EmptyState inCard title="You have read everything" action={{ label: "Show all", onClick: () => pick("all") }} />
+        <EmptyState inCard title="You’re all caught up" action={{ label: "Show all", onClick: () => pick("all") }} />
       )}
     </div>
   );

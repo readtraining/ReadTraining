@@ -9,6 +9,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { addNotice } from '../../lib/notifications.mjs'
 import { signedPhotoUrl, supabase } from '../../lib/supabase.mjs'
 import { walletOf } from '../../lib/wallet.mjs'
+import { beforeClosure } from '../me/bookings.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 
@@ -243,7 +244,8 @@ export const studentsRouter = createTRPCRouter({
         email
           ? ctx.db.execute(sql`
               select o.ref, o.course_title, o.starts_on, d.first_name, d.last_name, d.email, d.phone, d.created_at
-              from public.order_delegates d join public.orders o on o.id = d.order_id where d.email = ${email} order by d.created_at`)
+              from public.order_delegates d join public.orders o on o.id = d.order_id
+              where d.email = ${email} and not ${beforeClosure(email, sql`o.created_at`)} order by d.created_at`)
           : [],
         ctx.db.execute(sql`select ref, amount_pence, discount_pence, wallet_pence, status, created_at from public.payments where buyer_user_id = ${input.userId}::uuid order by created_at`),
         ctx.db.execute(sql`select at, amount_pence, note from public.wallet_entries where user_id = ${input.userId}::uuid order by at`),

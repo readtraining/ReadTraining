@@ -21,7 +21,7 @@ import { loadSiteContent } from "@/lib/siteContentServer";
 
 // Provider Skill Saver (/provider-skill-saver), the footer's "Provider Skill Saver" link, in the /for-providers page language:
 // masthead with the learner's view of a Skill Saver listing > how it works > the learner levels (lavender, switchable frame) >
-// who pays the discount (the dark band) > expected results > FAQs > call to action > need help > footer. Copy: data/skillSaver.js,
+// who pays the discount (the dark band) > the level discounts > FAQs > call to action > need help > footer. Copy: data/skillSaver.js,
 // built from the admin's levels (Admin › Financial settings, lib/skillSaverServer.js); while the programme is turned off, the
 // page says so under the masthead.
 

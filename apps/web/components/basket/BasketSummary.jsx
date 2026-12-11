@@ -84,8 +84,9 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
           )}
         </dl>
       )}
-      {/* the brief's pay-later note (M4-52): only while Klarna is offered, from its minimum */}
-      {s.payLater && s.total > 0 && <p className="rt-bk__paylater">{(s.total >= s.payLater.min ? copy.payLater.can : copy.payLater.from).replace("{min}", formatPrice(s.payLater.min))}</p>}
+      {/* the brief's pay-later note (M4-52): only while Klarna is offered, from its minimum, and never above its maximum (checkout
+          and the server refuse it there: QA review) */}
+      {s.payLater && s.total > 0 && s.total <= s.payLater.max && <p className="rt-bk__paylater">{(s.total >= s.payLater.min ? copy.payLater.can : copy.payLater.from).replace("{min}", formatPrice(s.payLater.min))}</p>}
       {s.signIn && (
         <p className="rt-bk__saverhint">
           <SaverBadge />

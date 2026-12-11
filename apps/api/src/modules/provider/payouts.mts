@@ -57,6 +57,16 @@ export async function syncStripeAccount(db: Reader, account: V2Account): Promise
   return rows.length > 0
 }
 
+/** A provider's payout account as Stripe has it now (for our team's provider page): its state as the provider sees it, kept in step
+ * with the database on the way; null when Stripe can't be asked just now (the page then shows what we last knew). */
+export async function accountStateNow(db: Reader, accountId: string): Promise<PayoutState | null> {
+  if (!stripe) return null
+  const account = await stripe.v2.core.accounts.retrieve(accountId, { include: INCLUDE }).catch(() => null)
+  if (!account) return null
+  await syncStripeAccount(db, account)
+  return stateOf(account)
+}
+
 /** For the webhook's account events (stream 1 registers it): reads the account from Stripe and keeps it. */
 export async function syncStripeAccountById(db: Reader, accountId: string): Promise<boolean> {
   const account = await requireStripe().v2.core.accounts.retrieve(accountId, { include: INCLUDE })

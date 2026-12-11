@@ -67,6 +67,11 @@ export function entrySummary(e) {
     m.changes.forEach((c) => add(fill(s.change, { from: `${s.saver[c.what] ?? c.what}: ${v(c.what, c.from)}`, to: v(c.what, c.to) })));
     if (m.levelsKept) add(fill(s.saver.kept, { v: m.levelsKept }));
   }
+  // the payment fees and payout settings: each value that changed, before → after ("Card fee: 3% → 2.9%"; QA review: none showed)
+  if (a === "admin.fees_changed" && m.from && m.to) {
+    const FEE = { card: ["Card fee", (x) => `${x}%`], bnpl: ["Klarna fee", (x) => `${x}%`], payoutDay: ["Payout day", (x) => `the ${x}${[11, 12, 13].includes(x) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[x % 10] ?? "th"}`], klarna: ["Klarna", (x) => (x ? "on" : "off")], klarnaFrom: ["Klarna from", (x) => `£${x}`] };
+    Object.entries(FEE).forEach(([k, [label, v]]) => m.from[k] !== m.to[k] && add(fill(s.change, { from: `${label}: ${v(m.from[k])}`, to: v(m.to[k]) })));
+  }
   if (a === "skill_saver.level_reached" && m.level) add(fill(s.change, { from: `Level ${m.from ?? 1}`, to: `Level ${m.level}` }));
   if (m.pounds !== undefined) add(pounds(m.pounds));
   if (m.walletLeft) add(fill(s.walletLeft, { v: m.walletLeft }));

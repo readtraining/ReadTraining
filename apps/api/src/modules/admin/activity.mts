@@ -91,7 +91,9 @@ const AREAS: [AdminPermission[], SQL][] = [
   [['catalogue'], actions('admin.catalogue_%', 'admin.shared_course_%', 'email.shared_page_paused_sent')],
   [['content', 'platform.settings'], actions('admin.content_%', 'admin.review_%', 'admin.email_test_sent')],
   [['coupons'], actions('admin.coupon_%')],
-  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%')],
+  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
+    // the learners' checkout and its booking emails, for whoever works on orders and money (QA review: Finance and Support saw none)
+    'checkout.%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')],
   [['wallet', 'orders.view', 'refunds'], actions('admin.wallet_%')],
   [['export'], actions('admin.data_exported')],
 ]

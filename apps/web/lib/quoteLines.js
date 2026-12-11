@@ -62,6 +62,8 @@ export function summaryOf(quote) {
  */
 export function fixFor(problem) {
   if (!problem) return null;
+  // the course itself can't be booked (closed, paused, gone): another date won't help, so no button that would do nothing (QA review)
+  if (/^This course (isn’t taking bookings|can’t be booked|is no longer available)/.test(problem)) return null;
   if (/no longer sold in packages/i.test(problem)) return null;
   if (/package/i.test(problem)) return "package";
   return "date";

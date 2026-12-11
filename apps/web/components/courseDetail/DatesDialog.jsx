@@ -208,7 +208,7 @@ function VenueCard({ v, current, onSelect, onBook, open, onToggle, more, onMore,
 // The pop-up body. It is mounted only while the pop-up is open (and again for each study method), so its state starts from what
 // was remembered (sessionStorage). With `onBook` (course page, course cards) each date has its own Book now; without it a date
 // picked is applied at once (the basket's "Change date").
-function Panel({ course, mode, modes, onMode, selectedId, onPick, onBook, onClose, isDesktop, steps = 1 }) {
+function Panel({ course, mode, modes, onMode, selectedId, onPick, onBook, onClose, isDesktop, steps = 1, stepsKnown = true }) {
   const listRef = useRef(null);
   const classroom = mode === "classroom";
   const key = storeKey(course, mode);
@@ -315,7 +315,7 @@ function Panel({ course, mode, modes, onMode, selectedId, onPick, onBook, onClos
       <div className="rt-dd__head">
         <div className="rt-dd__heading">
           {/* an option with no dates yet has no steps to take, only Enquire */}
-          {steps > 1 && all.length > 0 && <p className="rt-dd__step">Step 1 of {steps}</p>}
+          {steps > 1 && all.length > 0 && <p className="rt-dd__step">{stepsKnown ? `Step 1 of ${steps}` : "Step 1"}</p>}
           <h2 id="rt-dd-title" className="rt-dd__title" tabIndex={-1} data-initial={isDesktop ? undefined : ""}>Choose a date</h2>
           <p className="rt-dd__sub">{modes ? course.title : `${course.title} · ${modeLabel(mode)}`}</p>
         </div>
@@ -401,8 +401,12 @@ export function DatesPicker({ open: datesOpen, onClose: closeDates, course, mode
   const pkgSession = pkgFor && course ? course.sessions.find((x) => x.id === pkgFor.id) : null;
   if (!course) return null;
   // booking a date here goes through these steps: the date, then its package (when sold in packages), then first aid (when the
-  // licence needs it): "Step 1 of 3" on the dates
-  const steps = onBook ? 1 + (course.sessions.some((s) => s.packages?.length) ? 1 : 0) + (course.sessions.some((s) => firstAidFor({ mode: s.mode, subject: course.subject, sub: course.sub, topic: course.topic })) ? 1 : 0) : 1;
+  // licence needs it). "Step 1 of N" only when every date takes the same steps, so the next step's own count ("Step 2 of N", the
+  // chosen date's) always agrees; dates that differ say just "Step 1" (QA review: "Step 1 of 3" was followed by "Step 2 of 2")
+  const stepsFor = (s) => 1 + (s.packages?.length ? 1 : 0) + (firstAidFor({ mode: s.mode, subject: course.subject, sub: course.sub, topic: course.topic }) ? 1 : 0);
+  const counts = onBook ? [...new Set(course.sessions.map(stepsFor))] : [1];
+  const steps = Math.max(...counts);
+  const stepsKnown = counts.length === 1;
   // the most packages a date of this course has: the whole pop-up takes the package step's width from the start
   const wide = Math.max(0, ...course.sessions.map((s) => (onBook ? s.packages?.length || 0 : 0)));
   return (
@@ -412,7 +416,7 @@ export function DatesPicker({ open: datesOpen, onClose: closeDates, course, mode
           <BookingSteps titleId="rt-dd-title" course={course} session={pkgSession} quantity={pkgFor.qty} needsAid={firstAidFor({ mode: pkgSession.mode, subject: course.subject, sub: course.sub, topic: course.topic })}
             onDone={(key, aid) => onBook(pkgSession.id, pkgFor.qty, key, aid)} onBack={() => setPkgFor(null)} onClose={() => closeDates()} />
         ) : (
-          <Panel key={mode} course={course} mode={mode} modes={modes} onMode={onMode} selectedId={selectedId} onPick={onPick} onBook={book} onClose={() => closeDates()} isDesktop={isDesktop} steps={steps} />
+          <Panel key={mode} course={course} mode={mode} modes={modes} onMode={onMode} selectedId={selectedId} onPick={onPick} onBook={book} onClose={() => closeDates()} isDesktop={isDesktop} steps={steps} stepsKnown={stepsKnown} />
         )
       }
     </PopShell>
@@ -437,8 +441,10 @@ export default function DatesDialog() {
     },
     [selectSession, closeDates],
   );
-  if (mode === "ondemand" || mode === "inhouse") return null;
+  if (mode === "inhouse") return null;
   if (!session) return null;
+  // the self-paced options on their own (several providers' on a shared page: Book now lets the learner choose, QA review)
+  if (mode === "ondemand") return <DatesPicker open={datesOpen} onClose={closeDates} course={course} mode="ondemand" selectedId={session.id} onPick={pick} onBook={book} />;
   const shown = dated.includes(view) ? view : mode;
   return <DatesPicker open={datesOpen} onClose={closeDates} course={course} mode={shown} modes={dated.length > 1 ? dated : undefined} onMode={setView} selectedId={session.id} onPick={pick} onBook={book} />;
 }

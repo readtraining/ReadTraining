@@ -85,8 +85,9 @@ export default function AdminDashboard() {
   const stats = [
     { icon: "icon-basket", value: m ? String(m.orders) : "–", label: copy.stats.orders },
     { icon: "icon-save-money", value: m ? formatPrice(m.sales) : "–", label: copy.stats.revenue },
-    { icon: "icon-check", value: m ? String(m.refunds) : "–", label: copy.stats.refunds },
-    { icon: "icon-bar-chart-2", value: m ? String(m.payoutsToApprove) : "–", label: copy.stats.payouts },
+    // the refunds and payouts counts only for an admin whose switches open those pages, as the menu's badges (QA: Support saw them)
+    ...(may("refunds") ? [{ icon: "icon-check", value: m ? String(m.refunds) : "–", label: copy.stats.refunds }] : []),
+    ...(may("payouts") ? [{ icon: "icon-bar-chart-2", value: m ? String(m.payoutsToApprove) : "–", label: copy.stats.payouts }] : []),
   ];
   const queues = [
     ...(m ? [{ key: "refunds", n: m.refunds, overdue: 0 }, { key: "disputes", n: m.disputes, overdue: m.disputesOverdue }, { key: "payouts", n: m.payoutsToApprove, overdue: 0 }] : []),

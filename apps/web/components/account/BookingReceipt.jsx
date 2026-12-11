@@ -5,13 +5,12 @@ import Link from "next/link";
 import { account } from "@/data/account";
 import { company } from "@/data/legal/company";
 import { api } from "@/lib/trpc/react";
-import { formatDay } from "@/lib/format";
+import { formatDay, ukDay } from "@/lib/format";
 import { METHOD, pounds, whenText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { includedList } from "@/lib/packages";
 
 const copy = account.receipt;
-const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(at));
 // a company detail still a [placeholder] (data/legal/company.js) is left off the receipt
 const known = (v) => (v && !/^\[.*\]$/.test(v) ? v : null);
 
@@ -147,7 +146,7 @@ export default function BookingReceipt({ reference, from }) {
             {m.givenPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.given}</th><td className="-num">−{pounds(m.givenPence)}</td></tr>}
           </tbody>
         </table>
-
+        <p className="rt-acc__note rt-receipt__legal">{copy.notInvoice}</p>
       </article>
       {/* under the receipt's right edge, as a page's main action sits on the right */}
       <div className="rt-acc__actions rt-receipt__actions">

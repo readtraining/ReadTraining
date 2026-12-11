@@ -491,6 +491,20 @@
       "when": 1796724938408,
       "tag": "0071_package_includes",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1796903342954,
+      "tag": "0072_payout_items_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1796907240778,
+      "tag": "0073_order_self_paced",
+      "breakpoints": true
     }
   ]
 }

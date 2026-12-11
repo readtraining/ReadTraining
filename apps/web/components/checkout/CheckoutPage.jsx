@@ -8,7 +8,7 @@ import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { STRIPE_MINIMUM_PENCE, confirmationHref, validPostcode } from "@/lib/checkout";
-import { attemptFor, forgetAttempt } from "@/lib/checkoutAttempt";
+import { attemptFor, forgetAttempt, forgetDetails, keepDetails, readDetails, useOwnAttempt } from "@/lib/checkoutAttempt";
 import { includesNote } from "@/lib/packages";
 import CardPayment, { cardPaymentReady } from "./CardPayment";
 import TermsSentence from "./TermsSentence";
@@ -123,12 +123,21 @@ function CheckoutForm() {
     return () => window.removeEventListener("pageshow", back);
   }, []);
 
+  // what was typed before in this tab (a failed card or Klarna check sent them back): restored once, then kept as it changes
+  const restored = useRef(false);
   useEffect(() => {
     try {
       setPromo(window.sessionStorage.getItem("rt-promo") || null);
     } catch {}
+    const saved = readDetails();
+    if (saved?.values) setValues((v) => ({ ...v, ...saved.values }));
+    if (saved?.delegates) setDelegates(saved.delegates);
+    restored.current = true;
     setReady(true);
   }, []);
+  useEffect(() => {
+    if (restored.current && status !== "done") keepDetails({ values, delegates });
+  }, [values, delegates]); // eslint-disable-line react-hooks/exhaustive-deps -- kept on each change of what was typed
   useEffect(() => {
     if (!baseTitle.current) baseTitle.current = document.title.replace(/^Error: /, "");
     document.title = Object.keys(errors).length ? `Error: ${baseTitle.current}` : baseTitle.current;
@@ -164,8 +173,10 @@ function CheckoutForm() {
   // booking or part of it, the card the rest. The server takes it from the wallet itself at Pay (checkout.start), never this figure,
   // and refuses if the balance changed since it was shown here.
   const signedInId = account?.id ?? null;
-  const wallet = api.me.wallet.get.useQuery(undefined, { enabled: Boolean(signedInId) });
-  const balancePence = signedInId ? wallet.data?.balancePence ?? 0 : 0;
+  // the credit this tab's own unfinished attempt holds (a card declined in it) counts as available: Pay uses it again (QA AR-5)
+  const own = useOwnAttempt();
+  const wallet = api.me.wallet.get.useQuery({ own }, { enabled: Boolean(signedInId) });
+  const balancePence = signedInId ? (wallet.data?.balancePence ?? 0) + (wallet.data?.ownHeldPence ?? 0) : 0;
   const [useWallet, setUseWallet] = useState(false);
   const totalPence = Math.round(total * 100);
   const walletPence = useWallet && balancePence > 0 ? Math.min(balancePence, totalPence) : 0;
@@ -310,6 +321,7 @@ function CheckoutForm() {
       // paid (or Stripe has taken the card): the booking's own page from the server (M4-33), which says "Confirming your payment…"
       // until Stripe's word arrives; the booked courses leave the basket, what was not ticked stays
       forgetAttempt();
+      forgetDetails();
       try {
         window.sessionStorage.removeItem("rt-promo");
       } catch {}
@@ -389,7 +401,7 @@ function CheckoutForm() {
           {ready && (
             <div className="rt-bk__layout">
               <form id={FORM_ID} className="rt-ck__form" onSubmit={onSubmit} noValidate ref={formRef}>
-                <CheckoutMiniSummary lines={lines} sums={sums} lineOf={priced.lineOf} />
+                <CheckoutMiniSummary lines={lines} sums={sums} lineOf={priced.lineOf} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} />
 
                 <section className="rt-ck__card" aria-labelledby="rt-ck-details-h">
                   <h2 className="rt-ck__h2" id="rt-ck-details-h"><span className="rt-ck__num" aria-hidden="true">1</span>{copy.details.title}</h2>
@@ -507,12 +519,12 @@ function CheckoutForm() {
                     <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} method={payWith} customerSecret={payWith === "card" ? cardSession.data?.clientSecret ?? null : null} />
                   </>}
                   <TermsSentence lines={lines} lineOf={priced.lineOf} />
-                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying"}>
-                    {status === "paying" || status === "done" ? copy.paying : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}
+                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || priced.updating || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying" || priced.updating}>
+                    {status === "paying" || status === "done" ? copy.paying : priced.updating ? copy.updating : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}
                   </button>
                 </section>
               </form>
-              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
+              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry, updating: priced.updating }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
             </div>
           )}
         </div>

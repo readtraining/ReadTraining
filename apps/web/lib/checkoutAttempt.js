@@ -55,6 +55,28 @@ export const openAttempt = () => {
   return a?.key ? { key: a.key, view: a.view ?? null } : null;
 };
 
+// What the learner typed at checkout (their details, the company, the learners; never a card, which stays in Stripe's own fields),
+// kept in this browser tab only (sessionStorage: gone when the tab closes), so a card or Klarna check that fails and sends them
+// back finds the form as they left it (decided 10 Dec). Cleared once the booking is made, and on signing out.
+const DETAILS_KEY = "rt-ck-details";
+export const readDetails = () => {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(DETAILS_KEY) || "null");
+  } catch {
+    return null;
+  }
+};
+export const keepDetails = (details) => {
+  try {
+    window.sessionStorage.setItem(DETAILS_KEY, JSON.stringify(details));
+  } catch {}
+};
+export const forgetDetails = () => {
+  try {
+    window.sessionStorage.removeItem(DETAILS_KEY);
+  } catch {}
+};
+
 /** The attempt has ended (paid, or ended on the server): the next Pay starts a new one. */
 export const forgetAttempt = () => keep(null);
 

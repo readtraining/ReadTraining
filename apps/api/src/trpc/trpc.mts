@@ -6,7 +6,7 @@ import { awaitingApproval, can, waitsForApproval } from '@readtraining/permissio
 import type { Action, AdminAction, BusinessAction, ProviderAction } from '@readtraining/permissions'
 
 import { logDenied, staffScope } from '../lib/activity.mjs'
-import { friendlyError } from '../lib/dbErrors.mjs'
+import { GENERAL, friendlyError } from '../lib/dbErrors.mjs'
 import { isHuman } from '../lib/humanCheck.mjs'
 import { allowed, LIMITS, type LimitName } from '../lib/rateLimit.mjs'
 import type { TRPCContext } from './context.mjs'
@@ -16,8 +16,12 @@ const t = initTRPC.context<TRPCContext>().create({
   // error answers carry the code's stack (file paths) only on a developer's computer, never on Vercel (live or preview)
   isDev: process.env.NODE_ENV !== 'production' && !process.env.VERCEL,
   errorFormatter({ shape, error }) {
+    // the last line of defence: an unexpected error raised outside a procedure's own clean-up (base, below), such as while the
+    // request's context is made, never sends its own text: a failed query's carries the SQL and its values (QA)
+    const unexpected = error.code === 'INTERNAL_SERVER_ERROR' && error.cause instanceof Error && !(error.cause instanceof TRPCError) && error.message === error.cause.message
     return {
       ...shape,
+      ...(unexpected ? { message: GENERAL } : {}),
       data: {
         ...shape.data,
         zodError: error.cause instanceof ZodError ? error.cause.flatten() : null,

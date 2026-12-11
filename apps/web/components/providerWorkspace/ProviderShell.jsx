@@ -34,9 +34,9 @@ const initials = (name) => name.split(" ").filter(Boolean).map((w) => w[0]).join
 // its name as a tooltip), and its right edge resizes it (dragged in far enough, it folds). Then the page head (title and
 // actions) and the page.
 // `current` marks the section; the page inside it is matched on the address; `need`, a page's own permission when it isn't its
-// section's (Price plans, in Courses, needs the prices one). `demo` marks a page whose records are still made up
-// (orders, learners and the rest, lib/providerWorkspace.js): a "Demo data" tag beside the title, as the admin's. It is true (the
-// general note), "partly", or the page's own note (data/providerWorkspace.js pw.demo), which the tag then explains.
+// section's (Price plans, in Courses, needs the prices one). `demo` only records that a page's records are still made up (the
+// "Demo data" tag beside the title was removed at the owner's request, 2 Dec 2026); the made-up records themselves show on the
+// development and test copies only (lib/demo.js).
 // the pages outside the menu and what opens them (the menu's pages carry their own `can`)
 const PAGE_NEEDS = { requests: "provider.refunds.decide", profile: "provider.settings.view" };
 

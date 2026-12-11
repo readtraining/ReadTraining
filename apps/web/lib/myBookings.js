@@ -46,6 +46,7 @@ export function courseDays(p) {
 export function statusOf(p) {
   if (p.status === "cancelled") return ["cancelled", "Cancelled"];
   if (p.status === "refunded") return ["cancelled", "Refunded"];
+  if (p.status === "failed") return ["cancelled", "Not booked"]; // a late payment refunded in full (AR-7)
   if (p.dateCancelled) return ["cancelled", "Date cancelled"];
   if (p.status === "part_refunded") return ["requested", "Part refunded"];
   if (p.state === "completed") return ["completed", "Completed"];
@@ -58,7 +59,8 @@ export function statusOf(p) {
 export const goingAhead = (p) => (p.status === "paid" || p.status === "part_refunded") && !p.dateCancelled && p.state !== "completed";
 
 // a purchase's status pill
-export const PURCHASE_STATUS = { paid: ["completed", "Paid"], part_refunded: ["requested", "Part refunded"], refunded: ["cancelled", "Refunded"], cancelled: ["cancelled", "Cancelled"] };
+// late_refunded: paid after its hold ended with its places gone, refunded in full at once and never booked (plan M15, AR-7)
+export const PURCHASE_STATUS = { paid: ["completed", "Paid"], part_refunded: ["requested", "Part refunded"], refunded: ["cancelled", "Refunded"], cancelled: ["cancelled", "Cancelled"], late_refunded: ["cancelled", "Refunded, not booked"] };
 export const METHOD = { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" };
 
 // The page a place opens: the buyer's whole booking (BK-…, or a staff booking's RT-…), a learner their own place (RT-…)

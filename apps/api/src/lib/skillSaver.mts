@@ -49,7 +49,9 @@ export async function completedCourses(db: Writer, users: string[] | 'all', toda
     -- the orders each learner attended: as a learner named on it, or (an old booking with no learner names, for one place) as
     -- its buyer; two direct joins on indexed columns, so saving everyone's level stays quick however many there are
     attended as (
-      select l.id user_id, d.order_id from learner l join public.order_delegates d on d.email = l.email
+      -- a place on a booking made before an account with that email was closed is the closed account's, never a new one's (QA)
+      select l.id user_id, d.order_id from learner l join public.order_delegates d on d.email = l.email join public.orders o on o.id = d.order_id
+      where not exists (select 1 from public.account_closure_requests c where c.status = 'done' and lower(c.email) = l.email and o.created_at <= c.closed_at)
       union
       select l.id, o.id from learner l join public.orders o on o.buyer_user_id = l.id
       where o.quantity = 1 and not exists (select 1 from public.order_delegates d where d.order_id = o.id)
@@ -59,7 +61,8 @@ export async function completedCourses(db: Writer, users: string[] | 'all', toda
         case
           when o.cohort_id is not null then (select k.ends_on from public.cohorts k where k.id = o.cohort_id and k.cancelled_at is null and k.ends_on < ${today}::date)
           when o.starts_on is not null then (case when o.starts_on < ${today}::date then o.starts_on end)
-          else (case when (o.created_at at time zone 'Europe/London')::date + 14 <= ${today}::date then (o.created_at at time zone 'Europe/London')::date + 14 end)
+          -- a self-paced place 14 days after purchase; a "date to be arranged" booking only once its date has passed (above)
+          when o.self_paced then (case when (o.created_at at time zone 'Europe/London')::date + 14 <= ${today}::date then (o.created_at at time zone 'Europe/London')::date + 14 end)
         end done_on
       from attended a
       join public.orders o on o.id = a.order_id

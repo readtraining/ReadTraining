@@ -36,7 +36,7 @@ export const checkout = {
   address: { title: "Billing address", country: "United Kingdom", streetHint: "Include a flat or unit number, like Flat 2, 10 High Street." },
   delegates: {
     title: "Who is attending",
-    text: "Enter each person who will attend. The training provider sends joining instructions to each of them, and their certificate is in their name.",
+    text: "Enter each person who will attend. We email each of them their joining instructions as soon as the booking is paid, and their certificate is in their name.",
     // the brief's "Copy From Billing Details": the billing name, email and phone into one block
     copy: "Copy from billing details",
   },
@@ -69,6 +69,7 @@ export const checkout = {
   complete: "Complete booking", // when the wallet covers the whole order
   covered: "Covered by ReadTraining", // 1p–29p left to pay, too little for a card (M16)
   paying: "Paying",
+  updating: "Updating the total…",
   trust: ["No booking fee", "Approved providers only"],
 
   // nothing ready to pay for: arrived without a basket, or with something still to finish there
@@ -99,7 +100,7 @@ export const checkout = {
     next: {
       title: "What happens next",
       steps: [
-        "The training provider emails each delegate their joining instructions before the course.",
+        "We email each delegate their joining instructions as soon as the booking is paid.",
         "Bring photo ID on the day, plus anything the joining instructions ask for.",
         "To move to another date or cancel, the training provider’s terms apply: they are linked from your booking.",
       ],

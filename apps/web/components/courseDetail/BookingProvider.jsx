@@ -210,7 +210,8 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   const addToBasket = useCallback(() => book(), [book]);
   // Book now, wherever it is on the page (hero, card, mobile bar): nothing is chosen for the learner. A course with
   // dates opens them (venue, date, then the package and first aid); a self-paced course has no date, so it goes on to its steps.
-  const bookNow = useCallback(() => (undated ? undefined : mode === "ondemand" ? book() : openDates()), [undated, mode, book, openDates]);
+  const selfPacedChoice = course.sessions.filter((s) => s.mode === "ondemand" && isOpen(s)).length > 1;
+  const bookNow = useCallback(() => (undated ? undefined : mode === "ondemand" && !selfPacedChoice ? book() : openDates()), [undated, mode, selfPacedChoice, book, openDates]);
   // What a study method offers, for the card, the mobile bar and Learning options: how many dates and venues, the towns, the
   // next date, and the lowest price (with that date's was-price); "From" when there is more than one price or packages.
   const summaryFor = useCallback(

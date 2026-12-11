@@ -39,13 +39,13 @@ export default function AccountDashboard() {
 
   const places = learning.data.places;
   const coming = places.filter((p) => p.state !== "completed" && !p.dateCancelled);
-  const next = coming[0];
-  const later = coming.slice(1);
+  const next = coming.find((p) => p.startsOn) ?? coming[0];
+  const later = coming.filter((p) => p !== next);
   const s = copy.stats;
   const stats = [
-    { label: s.upcoming.label, value: coming.length, icon: "icon-calendar", href: "/account/learning", hint: s.upcoming.hint(next?.startsOn ? formatDay(next.startsOn) : "") },
+    { label: s.upcoming.label, value: coming.length, icon: "icon-calendar", href: "/account/learning", hint: s.upcoming.hint(next?.startsOn ? formatDay(next.startsOn) : "", coming.length) },
     { label: s.completed.label, value: places.filter((p) => p.state === "completed").length, icon: "icon-check", href: "/account/learning?tab=completed", hint: s.completed.hint },
-    { label: s.purchases.label, value: purchases.data?.purchases.length ?? 0, icon: "icon-document", href: "/account/purchases", hint: s.purchases.hint },
+    { label: s.purchases.label, value: purchases.data ? purchases.data.purchases.length : "–", icon: "icon-document", href: "/account/purchases", hint: s.purchases.hint },
     { label: s.saved.label, value: savedCount, icon: "icon-bookmark", href: "/account/saved", hint: s.saved.hint(savedCount) },
   ];
   const ics = next ? calendarFile(next) : null;

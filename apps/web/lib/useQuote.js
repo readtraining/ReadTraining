@@ -88,8 +88,15 @@ export function useQuote(items, typedCode = null, { unticked = false } = {}) {
     if (!byKey.size) return;
     const patches = new Map();
     for (const item of items) {
-      const p = byKey.has(lineKey(item)) ? dateUpdate(item, byKey.get(lineKey(item))) : null;
-      if (p) patches.set(lineKey(item), p);
+      const q = byKey.get(lineKey(item));
+      const p = q ? { ...dateUpdate(item, q) } : null;
+      // the date's places left as the server has them now: the line's + button and its "this date has N places" follow it quietly
+      // (it was the number when the line was added, so a date with more room still stopped at the old one: QA review); never below
+      // the places the learner chose, so fewer places left never cuts their count quietly: the line keeps it and shows the server's
+      // "Only N places are left" with Proceed blocked (QA B2-1)
+      const room = p && !q.stale && item.sessionId === q.cohortId && q.placesLeft > 0 ? Math.max(q.placesLeft, Number(item.quantity) || 1) : null;
+      if (room !== null && room !== item.places) p.places = room;
+      if (p && Object.keys(p).length) patches.set(lineKey(item), p);
     }
     if (patches.size) setCartCourses((list) => list.map((i) => (patches.has(lineKey(i)) ? { ...i, ...patches.get(lineKey(i)) } : i)));
   }, [byKey]); // eslint-disable-line react-hooks/exhaustive-deps -- items are read as they are when the answer arrives

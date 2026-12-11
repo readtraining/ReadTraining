@@ -10,6 +10,7 @@ import { errorText } from "@/lib/useMe";
 import { Said, TableSkeleton, Tabs, formatWhen, Empty, PageLink } from "./adminParts";
 import { HowBackNote, RefundDecision, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
+import { Confirm } from "@/components/providerWorkspace/settingsForm";
 
 // Refunds (Part B, B4; API admin.refunds): every refund asked for, the ones to decide first. Each shows the order, who asked and
 // why; Approve and Decline appear only where this admin may decide (not their own request, within their limit), and say why
@@ -65,6 +66,7 @@ export function AdminDisputes() {
   const canManage = me?.permissions?.includes("disputes");
   const [tab, setTab] = useState("open");
   const [said, setSaid] = useState("");
+  const [losing, setLosing] = useState(null); // the dispute waiting for "Mark as lost?" (it reverses money and can't be undone)
   const list = api.admin.disputes.list.useQuery({ status: tab });
   const close = api.admin.disputes.close.useMutation();
   const refresh = useMoneyRefresh();
@@ -103,7 +105,7 @@ export function AdminDisputes() {
               </div>
               {canManage && x.status === "open" && (
                 <div className="rt-adm-item__actions">
-                  <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => decide(x, "lost")} disabled={close.isPending}>{c.lost}</button>
+                  <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setLosing(x)} aria-haspopup="dialog" disabled={close.isPending}>{c.lost}</button>
                   <button type="button" className="button -sm -purple-1 text-white" onClick={() => decide(x, "won")} disabled={close.isPending}>{c.won}</button>
                 </div>
               )}
@@ -113,6 +115,9 @@ export function AdminDisputes() {
       ) : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}
+      <Confirm open={Boolean(losing)} onClose={() => setLosing(null)} danger title={c.lostAsk.title}
+        text={losing ? c.lostAsk.text.replace("{amount}", formatPrice(losing.amount)).replace("{ref}", losing.order.ref) : ""} confirmLabel={c.lost}
+        onConfirm={() => { const x = losing; setLosing(null); decide(x, "lost"); }} />
     </div>
   );
 }

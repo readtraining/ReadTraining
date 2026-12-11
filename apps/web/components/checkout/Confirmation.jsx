@@ -7,7 +7,7 @@ import { checkout as copy } from "@/data/checkout";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import { bookingSteps, isSelected } from "@/lib/basket";
 import { methodName } from "@/lib/taxonomy";
-import { forgetAttempt, openAttempt } from "@/lib/checkoutAttempt";
+import { forgetAttempt, forgetDetails, openAttempt } from "@/lib/checkoutAttempt";
 import { includesNote } from "@/lib/packages";
 import { useContextElement } from "@/context/Context";
 import { api } from "@/lib/trpc/react";
@@ -75,6 +75,7 @@ function OrderConfirmation() {
     const open = openAttempt();
     if (open?.view !== view) return;
     forgetAttempt();
+    forgetDetails(); // the next checkout in this tab starts empty (QA F1)
     try {
       window.sessionStorage.removeItem("rt-promo");
     } catch {}

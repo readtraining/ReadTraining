@@ -116,6 +116,7 @@ export default function BookingCard() {
   const label = status === "loading" ? "Booking" : status === "error" ? "Try again" : "Book now";
   const trust = trustItems(course);
   const onDemand = mode === "ondemand";
+  const selfPaced = course.sessions.filter((s) => s.mode === "ondemand" && isOpen(s)); // several on a shared page: the learner chooses
   // a dated study method: the summary of its dates (the card never shows one date as chosen)
   const sum = !isInHouse && !onDemand && !undated && !full ? summaryFor(mode) : null;
   const shown = sum ? { price: sum.price, was: sum.wasPrice, from: sum.from } : { price, was: wasPrice, from: fromPrice };
@@ -168,6 +169,9 @@ export default function BookingCard() {
             ) : onDemand ? (
               <>
                 <li><Icon name="calendar" /><span>{session.time}</span></li>
+                {selfPaced.length > 1
+                  ? <li><Icon name="person-3" /><span>{selfPaced.length} providers to choose from</span></li>
+                  : session.provider && <li><Icon name="person-3" /><span>Provided by {session.provider}</span></li>}
                 {saverDate && <li><Icon name="star" /><span>{SAVER_DATE}</span></li>}
                 <li><Icon name="coupon" /><span>All-inclusive price</span></li>
               </>
@@ -192,7 +196,7 @@ export default function BookingCard() {
               type="button"
               className={`button -md -purple-1 text-white rt-btn-block${course.preview ? " rt-btn-off" : ""}`}
               onClick={bookNow}
-              aria-haspopup={onDemand ? undefined : "dialog"}
+              aria-haspopup={onDemand && selfPaced.length < 2 ? undefined : "dialog"}
               aria-disabled={course.preview || undefined}
               disabled={status === "loading"}
               aria-busy={status === "loading"}

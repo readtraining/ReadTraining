@@ -40,6 +40,7 @@ export default function BasketPage({ recommended }) {
   const [dates, setDates] = useState(null); // { key, detail, mode, selectedId } while the date pop-up is in use
   const [datesOpen, setDatesOpen] = useState(false);
   const [announce, setAnnounce] = useState("");
+  const [noDates, setNoDates] = useState(null); // the course whose Change date found no dates open (said, not a silent nothing)
   const allRef = useRef(null);
   useHeaderOffset();
 
@@ -67,7 +68,8 @@ export default function BasketPage({ recommended }) {
     try {
       detail = toCourseDetail(await utils.catalogue.course.fetch({ slug: item.slug }));
     } catch {}
-    if (!detail || !bookableModes(detail).length) return;
+    if (!detail || !bookableModes(detail).length) return setNoDates(item.title);
+    setNoDates(null);
     const mode = bookableModes(detail).includes(item.mode) ? item.mode : defaultMode(detail);
     setDates({ key: lineKey(item), detail, mode, line: { mode: item.mode, sessionId: item.sessionId } });
     setDatesOpen(true);
@@ -83,7 +85,8 @@ export default function BasketPage({ recommended }) {
     if (was) next.quantity = Math.min(Math.max(1, Number(was.quantity) || 1), maxDelegates(next)); // the new date may have fewer places
     // first aid that the old package answered is asked again when the new date doesn't have that package
     if (!next.firstAid && was?.firstAid === "bundle") next.firstAid = undefined;
-    change(dates.key, next);
+    // a new date is the learner's own choice: the old "the provider changed this date" notice goes with the old date (QA review)
+    change(dates.key, { ...next, changed: undefined });
     setDatesOpen(false);
     setAnnounce(copy.dateChanged.replace("{date}", session.mode === "ondemand" ? session.time.toLowerCase() : formatShortDate(session.date)).replace("{place}", session.location));
     const line = { ...was, ...next };
@@ -91,6 +94,19 @@ export default function BasketPage({ recommended }) {
   };
   // "Change package" / "Choose a package" on a line sold in packages: the packages it keeps, with its own date and delegates
   const [pkg, setPkg] = useState({ open: false, key: null, item: null });
+  // "Change package" / "Choose a package": the date's packages as the provider has them now (the line keeps the ones it was added
+  // with: a renamed or repriced package would otherwise loop back to the same old list, QA review); the saved list when the course
+  // can't be read just now
+  const openPackages = async (item) => {
+    let packages = item.packages;
+    try {
+      const detail = toCourseDetail(await utils.catalogue.course.fetch({ slug: item.slug }));
+      const now = detail?.sessions?.find((x) => x.id === item.sessionId)?.packages;
+      if (now?.length) packages = now;
+    } catch {}
+    if (packages !== item.packages) change(lineKey(item), { packages });
+    setPkg({ open: true, key: lineKey(item), item: { ...item, packages } });
+  };
   const closePkg = () => setPkg((x) => ({ ...x, open: false }));
   const pickPackage = (pkgKey, aid) => {
     const patch = pkg.item && choosePackage(pkg.item, pkgKey);
@@ -155,8 +171,9 @@ export default function BasketPage({ recommended }) {
                     <span className="rt-bk__selcount" aria-live="polite">{copy.select.count.replace("{n}", chosen.length).replace("{total}", cartCourses.length)}</span>
                   </div>
                 )}
+                {noDates && <p className="rt-acc__notice -warn" role="status">{copy.noDatesOpen.replace("{title}", noDates)}</p>}
                 {cartCourses.map((item) => (
-                  <BasketLine key={lineKey(item)} item={item} quoted={priced.lineOf(item)} asked={priced.asks(item)} priced={priced.priced(item)} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => setRemoving(item)} onDates={() => openDates(item)} onPackage={() => setPkg({ open: true, key: lineKey(item), item })} />
+                  <BasketLine key={lineKey(item)} item={item} quoted={priced.lineOf(item)} asked={priced.asks(item)} priced={priced.priced(item)} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => setRemoving(item)} onDates={() => openDates(item)} onPackage={() => openPackages(item)} />
                 ))}
                 {/* back to the courses, under the list (where people look once they have checked it); the empty basket has its own button */}
                 <Link href={copy.continueLink.href} className="fb-textlink rt-bk__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.continueLink.label}</Link>

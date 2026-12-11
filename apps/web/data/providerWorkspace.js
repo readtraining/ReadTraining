@@ -162,9 +162,8 @@ export const pw = {
     { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
 
-  // the tag beside a demo page's title (ProviderShell `demo`): on the development and test copies only, where the made-up records
-  // show. `all` and `partly` are the general notes; the rest is each page's own note (the tag explains it), and the notes for demo
-  // widgets and settings tabs (DemoTag)
+  // the notes about a page's made-up records (development and test copies only, lib/demo.js); the "Demo data" tag that showed
+  // them beside a page's title was removed at the owner's request (2 Dec 2026)
   demo: {
     all: { label: "Demo data", note: "The records on this page are made up for now. They become real when bookings and payments are connected." },
     partly: { label: "Some demo data", note: "Some records on this page are made up for now. They become real when bookings and payments are connected." },

@@ -909,6 +909,10 @@ export const orders = pgTable(
     cohortId: uuid('cohort_id').references(() => cohorts.id, { onDelete: 'restrict' }),
     // the first day as it was booked (kept as the record of what was bought; the date's own days are the cohort's)
     startsOn: date('starts_on'),
+    // a place on the course's self-paced option, as booked (no date: delivered 14 days after purchase, plan M10). False with no date
+    // is a "date to be arranged" booking, delivered once it is given a date that has passed (decided 10 Dec). Kept on the order, so
+    // it never depends on the course's options as they are later (QA: a self-paced place read as "date to be arranged")
+    selfPaced: boolean('self_paced').notNull().default(false),
     quantity: integer('quantity').notNull(),
     unitPence: integer('unit_pence').notNull(),
     grossPence: integer('gross_pence').notNull(),

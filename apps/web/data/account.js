@@ -77,7 +77,8 @@ export const account = {
     action: { label: "Find a course", href: CATALOGUE_HREF },
     // each number links to its page, with a short line saying what it means
     stats: {
-      upcoming: { label: "Upcoming courses", hint: (next) => (next ? `Next on ${next}` : "Nothing booked yet") },
+      // `n`: how many are to come; none dated (self-paced, or dates still to be arranged) is never "nothing booked"
+      upcoming: { label: "Upcoming courses", hint: (next, n = 0) => (next ? `Next on ${next}` : n ? "Start any time, or date to come" : "Nothing booked yet") },
       completed: { label: "Completed courses", hint: "See them in My learning" },
       purchases: { label: "Purchases", hint: "Receipts in Purchase history" },
       saved: { label: "Saved courses", hint: (n) => (n ? "Ready to compare" : "Tap the heart on a course") },
@@ -151,12 +152,17 @@ export const account = {
     coupon: "Code",
     discount: "Discount",
     refunded: "{amount} refunded",
-    vatIn: "The price includes VAT of {amount} charged by {seller}, on the full price.",
+    vatIn: "The price includes VAT of {amount} charged by {seller}.", // the VAT inside what was paid (plan line 86, QA AR-4)
     noVat: "{seller} doesn't charge VAT on this booking.",
     terms: { own: "Booked under {seller}'s terms.", ours: "Booked under ReadTraining's terms." },
+    // on a booking's page: the terms it was booked under, as a link (QA review: the receipt named them, the booking page didn't)
+    termsLink: { own: "{seller}'s booking terms", ours: "ReadTraining's terms", before: "Booked under" },
     totals: { subtotal: "Full price", paid: "Total paid", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", how: "Paid", given: "Refunded to you" },
     // the button opens the browser's print window (window.print); the site makes no PDF file itself
     print: "Print receipt",
+    // plan M9: Read Training is the booking agent and the provider the seller, so a business customer never takes this for a VAT
+    // invoice (RCP-1, decided 10 Dec)
+    notInvoice: "This is a payment receipt from ReadTraining as booking agent, not a VAT invoice. Each training provider is the seller of its courses: ask the provider if you need a VAT invoice.",
     staff: { title: "No receipt for this booking", text: "Our team made this booking for you. Contact us if you need its paperwork." },
     notFound: { title: "We could not find that receipt", text: "Check the reference, or open the booking from your purchase history.", cta: "Go to purchase history" },
   },
@@ -239,7 +245,7 @@ export const account = {
     attending: "Attending",
     // a learner on a booking someone else paid for sees only their own place
     asLearner: "Someone booked this place for you. They have the payment details and the receipt.",
-    joining: "Joining instructions: the training provider emails each learner before the course.",
+    joining: "Joining instructions: we email them to each learner as soon as the booking is paid.",
     manage: "Manage this booking",
     actions: { calendar: "Add to calendar", map: "Get directions", receipt: "View receipt", change: "Request a date change" },
     // what was given back and where it goes, by how the booking was paid (refundNote in BookingDetail): our team refunds the card
@@ -252,6 +258,7 @@ export const account = {
       way: { card: "card", bnpl: "Klarna account" },
     },
     lineRefunded: "{amount} of this course was refunded.",
+    lateRefunded: "Your payment reached us after the places on this booking had gone, so nothing was booked and we refunded it in full straight away.",
     staffBooking: "Our team made this booking for you, so it has no online receipt. Contact us if you need its paperwork.",
     pay: { how: "How it was paid", subtotal: "Full price", saver: "Skill Saver", discount: "Discount", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", total: "Total paid" },
     help: { text: "Questions about this booking? Call us on", or: "or", message: "send us a message" },

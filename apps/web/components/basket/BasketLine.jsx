@@ -152,8 +152,9 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
         </div>
       </div>
 
-      {quantity >= max && (
-        <p className="rt-bk__note">{max < MAX_DELEGATES ? `This date has ${max} places. Need more?` : `Need more than ${MAX_DELEGATES} places?`} <Link href={`${QUOTE_HREF}?course=${item.id}`} className="fb-textlink">Ask for a group quote</Link></p>
+      {/* not under the server's own reason ("Only 2 places are left on this date."): its count is the one that holds (QA B3-2) */}
+      {quantity >= max && !problem && (
+        <p className="rt-bk__note">{max < MAX_DELEGATES ? `This date has ${max} ${max === 1 ? "place" : "places"} left. Need more?` : `Need more than ${MAX_DELEGATES} places?`} <Link href={`${QUOTE_HREF}?course=${item.id}`} className="fb-textlink">Ask for a group quote</Link></p>
       )}
 
       {dated && needsFirstAid(item) && firstAidInBundle(item) && (

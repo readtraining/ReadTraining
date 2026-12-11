@@ -75,15 +75,13 @@ export const skillSaver = (levels, minPence = 0) => {
       cta: JOIN,
       example: { label: "One booking, three learners", course: "Door Supervisor Course", price: 240, discounts: levels.map((l) => l.discount), note: "Standard marketplace fee and transaction charges apply as on any booking." },
     },
+    // the level discounts as the admin sets them (Admin › Financial settings), never made-up averages: the figures here had no
+    // source, and UK law bans claims that can't be shown to be true (decided 10 Dec). A level at 0% is left out; none, no section.
     results: {
-      eyebrow: "Results",
-      title: "What partners can expect.",
-      text: "On average, we expect Skill Saver partners to see:",
-      items: [
-        { value: "60%", label: "More search views" },
-        { value: "40%", label: "More bookings" },
-        { value: "35%", label: "More revenue" },
-      ],
+      eyebrow: "The discounts",
+      title: "What your learners save.",
+      text: "Set by ReadTraining for the whole programme and paid from our commission, never your course fee:",
+      items: levels.map((l, i) => ({ value: pct(l), label: `off for Level ${i + 1} learners`, on: l.discount > 0 })).filter((x) => x.on),
     },
     faq: {
       eyebrow: "Questions providers ask",

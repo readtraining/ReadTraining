@@ -2,6 +2,7 @@
 
 import React from "react";
 import { lineKey, maxDelegates, mergeAccount, mergeLines, BASKET_LINES } from "@/lib/basket";
+import { forgetDetails } from "@/lib/checkoutAttempt";
 import { isDay } from "@/lib/format";
 import { useAuthUser } from "@/lib/auth/authClient";
 import { api } from "@/lib/trpc/react";
@@ -127,6 +128,7 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
             if (wasMine) {
                 owner.current = null
                 setCartCourses([])
+                forgetDetails() // what they typed at checkout goes with them, never shown to the next person in this tab
             }
             return
         }

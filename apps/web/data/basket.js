@@ -31,6 +31,7 @@ export const basket = {
   // a date the provider changed after it was added (lib/quoteLines.js dateUpdate): the line's notice, and what blocks payment
   changed: { title: "The provider changed this date.", now: "It’s now {when}.", was: "You added it for {was}.", keep: "Keep the new date", issue: "Check the new date" },
   dateChanged: "Date changed to {date}, {place}.",
+  noDatesOpen: "{title} has no dates open for booking right now. Remove it, or check back later.",
   // the tick boxes: pay for the ticked courses, keep the rest in the basket (as Amazon's basket does)
   select: { all: "Select all", count: "{n} of {total} selected", none: "Select at least one course to continue", off: "Not in this booking. It stays in your basket.", include: "Include {title} in this booking" },
 

@@ -51,8 +51,17 @@ export const cardsRouter = createTRPCRouter({
     const customer = await savedCustomer(ctx.db, ctx.user.id)
     if (!customer) return { cards: [] as SavedCard[] }
     const s = requireStripe()
-    const [c, list] = await Promise.all([s.customers.retrieve(customer).catch(() => null), s.customers.listPaymentMethods(customer, { type: 'card', limit: 50 }).catch(() => null)])
-    if (!c || c.deleted || !list) return { cards: [] as SavedCard[] }
+    // a customer gone at Stripe has no cards; any other failure (Stripe unreachable) is said, never shown as "No saved cards" (QA review)
+    const gone = (e: unknown) => (e as { code?: string })?.code === 'resource_missing'
+    let c: Stripe.Customer | Stripe.DeletedCustomer
+    let list: Stripe.ApiList<Stripe.PaymentMethod>
+    try {
+      ;[c, list] = await Promise.all([s.customers.retrieve(customer), s.customers.listPaymentMethods(customer, { type: 'card', limit: 50 })])
+    } catch (e) {
+      if (gone(e)) return { cards: [] as SavedCard[] }
+      throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t load your saved cards just now. Try again in a moment.' })
+    }
+    if (c.deleted) return { cards: [] as SavedCard[] }
     const def = defaultOf(c)
     // the default first, then the newest
     return { cards: list.data.map((pm) => cardOf(pm, def)).sort((a, b) => Number(b.isDefault) - Number(a.isDefault)) }

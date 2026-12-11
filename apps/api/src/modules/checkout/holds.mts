@@ -42,10 +42,12 @@ export async function endBooking(tx: Tx, paymentId: string, how: 'hold_ended' | 
 }
 
 /** A signed-in learner's own bookings whose hold ended with wallet credit still on them: ended, so the credit is theirs again. */
-export async function endOwnLapsed(conn: typeof db, userId: string) {
+// `graceMinutes`: only holds that ended longer ago than this (the Wallet page waits the daily tidy-up's hour, so a slow bank check or
+// Klarna payment finishing after the 15 minutes still lands, QA; Pay itself frees them at once, as before)
+export async function endOwnLapsed(conn: typeof db, userId: string, graceMinutes = 0) {
   const lapsed = await conn.execute<{ id: string }>(sql`
     select p.id from public.payments p
-    where p.buyer_user_id = ${userId}::uuid and p.status = 'pending' and p.hold_expires_at <= now()
+    where p.buyer_user_id = ${userId}::uuid and p.status = 'pending' and p.hold_expires_at <= now() - make_interval(mins => ${graceMinutes})
       and exists (select 1 from public.wallet_entries w where w.payment_id = p.id and w.kind = 'spend')`)
   for (const p of lapsed) await conn.transaction((tx) => endBooking(tx, p.id, 'hold_ended'))
 }

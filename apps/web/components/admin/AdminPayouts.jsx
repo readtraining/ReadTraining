@@ -31,13 +31,19 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/L
 export function AdminPayouts() {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
-  const [day, setDay] = useState(today());
+  // the month's payout (plan M10, the client's rule): a run pays courses delivered up to the end of last month; only a Full admin
+  // may choose another day, with the reason (API admin.payouts.schedule / run)
+  const schedule = api.admin.payouts.schedule.useQuery();
+  const [picked, setPicked] = useState(null);
+  const [reason, setReason] = useState("");
+  const day = picked ?? schedule.data?.periodEnd ?? today();
+  const other = Boolean(schedule.data && day !== schedule.data.periodEnd);
   const [tab, setTab] = useState("draft");
   const [said, setSaid] = useState("");
   const [holding, setHolding] = useState(null);
   const [viewing, setViewing] = useState(null);
   const sorter = useSort();
-  const owed = api.admin.payouts.preview.useQuery({ periodEnd: day });
+  const owed = api.admin.payouts.preview.useQuery({ periodEnd: day }, { enabled: Boolean(schedule.data) });
   const list = api.admin.payouts.list.useQuery({ status: tab });
   const run = api.admin.payouts.run.useMutation();
   const approve = api.admin.payouts.approve.useMutation();
@@ -45,11 +51,12 @@ export function AdminPayouts() {
   const sent = api.admin.payouts.markSent.useMutation();
   const send = api.admin.payouts.send.useMutation();
   const refresh = useMoneyRefresh();
+  // `message`: the words after it worked, or a function of fn's answer (the run says how many payouts it really made)
   const act = async (fn, message) => {
     try {
-      await fn();
+      const r = await fn();
       await refresh();
-      setSaid(message);
+      setSaid(typeof message === "function" ? message(r) : message);
     } catch (err) {
       setSaid(errorText(err));
     }
@@ -57,6 +64,9 @@ export function AdminPayouts() {
   const c = P.columns;
   // a run never pays a provider our team didn't approve (rejected), so its money isn't in the button's total
   const payableRows = (owed.data ?? []).filter((r) => r.payable > 0 && r.status !== "rejected");
+  // Owed now: providers with something in one of its columns (payable, carried, held back, not delivered yet); one whose ledger is
+  // all paid out, or whose money sits in payouts not sent yet (listed below, no column here), shows no row of dashes (QA F3)
+  const owedRows = (owed.data ?? []).filter((r) => r.payable || [r.transfer, r.recorded].some((k) => k.payable || k.carried || k.held || k.later));
   const payable = payableRows.reduce((s, r) => s + r.payable, 0);
 
   return (
@@ -70,18 +80,34 @@ export function AdminPayouts() {
           <div className="rt-adm-toolbar__end">
             <div className="rt-adm-labelled">
               <label htmlFor="rt-po-day">{P.upTo}</label>
-              <DateField id="rt-po-day" compact max={today()} value={day} onChange={(v) => v && setDay(v)} />
+              {schedule.data?.canChange
+                ? <DateField id="rt-po-day" compact max={today()} value={day} onChange={(v) => v && setPicked(v)} />
+                : <span id="rt-po-day" className="rt-adm-strong">{formatDate(day)}</span>}
             </div>
-            {perms.includes("payouts") && <button type="button" className="button -md -purple-1 text-white" disabled={run.isPending || !payable} title={owed.data && !payable ? P.nothingPayable : undefined} onClick={() => act(async () => { const r = await run.mutateAsync({ periodEnd: day }); if (!r.created) throw new Error(P.runNone); setTab("draft"); return r; }, P.runDone.replace("{n}", payableRows.length))}>{P.run}{payable ? ` (${formatPrice(payable)})` : ""}</button>}
+            {perms.includes("payouts") && <button type="button" className="button -md -purple-1 text-white" disabled={run.isPending || !payable || (other && reason.trim().length < 3)} title={owed.data && !payable ? P.nothingPayable : undefined} onClick={() => act(async () => { const r = await run.mutateAsync({ periodEnd: day, reason: other ? reason.trim() : undefined }); if (!r.created) throw new Error(P.runNone); setTab("draft"); return r; }, (r) => (r.created === 1 ? P.runDoneOne : P.runDone.replace("{n}", r.created)))}>{P.run}{payable ? ` (${formatPrice(payable)})` : ""}</button>}
           </div>
         </div>
         {/* the columns say what is owed and why some waits; the card's only line is why Create payouts is off (also its tooltip) */}
+        {schedule.data && (
+          <p className="rt-acc__note rt-adm-cardnote">
+            {P.schedule.replace("{next}", formatDate(schedule.data.nextPayoutDay)).replace("{upTo}", formatDate(schedule.data.periodEnd))}
+            {!schedule.data.holidaysKnown && ` ${P.noHolidays}`}
+          </p>
+        )}
+        {other && perms.includes("payouts") && (
+          <div className="rt-field rt-adm-reason">
+            <label htmlFor="rt-po-reason">{P.otherDay}<Req /></label>
+            <input id="rt-po-reason" type="text" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="rt-po-reason-h" />
+            <p className="rt-q__hint" id="rt-po-reason-h">{P.otherDayHint}</p>
+          </div>
+        )}
         {perms.includes("payouts") && owed.data && !payable && <p className="rt-acc__note rt-adm-cardnote">{P.nothingPayable}</p>}
-        {owed.error ? <ErrorState inCard onRetry={() => owed.refetch()} /> : owed.isLoading ? <TableSkeleton rows={3} /> : owed.data.length ? (
+        {owed.error ? <ErrorState inCard onRetry={() => owed.refetch()} /> : owed.isLoading ? <TableSkeleton rows={3} /> : owedRows.length ? (
+          <div className="rt-adm-scroll">{/* Owed now: scrolls sideways inside its card when wider than it (QA UI-30) */}
           <table className="rt-biz__table rt-adm-table">
             <thead><tr><SortTh label={c.provider} col="provider" sorter={sorter} /><SortTh label={c.transfer} col="transfer" sorter={sorter} numeric right /><SortTh label={c.recorded} col="recorded" sorter={sorter} numeric right /><SortTh label={c.held} col="held" sorter={sorter} numeric right /><SortTh label={c.later} col="later" sorter={sorter} numeric right /><th scope="col">{c.account}</th></tr></thead>
             <tbody>
-              {sorter.apply(owed.data, OWED_SORT).map((r) => {
+              {sorter.apply(owedRows, OWED_SORT).map((r) => {
                 const held = r.transfer.held + r.recorded.held;
                 const later = r.transfer.later + r.recorded.later;
                 const carried = r.transfer.carried + r.recorded.carried;
@@ -98,6 +124,7 @@ export function AdminPayouts() {
               })}
             </tbody>
           </table>
+          </div>
         ) : <Empty inCard title="Nothing owed yet" text={P.noOwed} />}
       </section>
 
@@ -235,6 +262,9 @@ export function AdminTransactions() {
         <>
           <div className="rt-acc__card rt-biz__tablecard" aria-busy={list.isFetching}><LedgerTable entries={entries} showOrder sorter={paging.sorter} /><Pager paging={paging} total={list.data.total} label="transactions" /></div>
         </>
+      ) : type !== "all" || providerId ? (
+        // nothing for the type or provider chosen: say so, with the way back (QA: it said "No transactions yet" whatever was filtered)
+        <Empty kind="none" title={L.none} action={{ label: L.clear, onClick: () => { pickType("all"); pickProvider(""); } }} />
       ) : <Empty icon="ledger" title={L.empty} text="Every payment, refund, fee and payout is recorded here." />}
 
       <Sheet open={adjusting} onClose={() => setAdjusting(false)} title={L.adjustTitle} closeLabel="Close">

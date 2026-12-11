@@ -1,8 +1,10 @@
 import React from "react";
 import { Eyebrow } from "@/components/marketing/parts";
 
-// "What partners can expect": the centred section head and the three expected averages as stat cards.
+// "What your learners save": the centred section head and each level's discount (the admin's, data/skillSaver.js) as stat cards;
+// nothing while no level has a discount.
 export default function SkillSaverResults({ results: r }) {
+  if (!r.items.length) return null;
   return (
     <section className="fb-section -white" aria-labelledby="rt-ss-results-h">
       <div className="container">

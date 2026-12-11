@@ -66,15 +66,16 @@ export default function AdminOrders() {
   const rows = list.data?.orders ?? [];
   const s = paging.sorter;
   const c = copy.columns;
-  // the order page's buttons: only on an order still open, a refund or dispute only while money is left on it
+  // the order page's buttons: only on an order that took money and is still open (paid or part refunded: never a pending or failed
+  // checkout, QA AR-2), a refund or dispute only while money is left on it, a cancel only while no refund request or dispute is open
   const menu = (o) => {
-    const open = !["cancelled", "refunded"].includes(o.status);
+    const open = ["paid", "part_refunded"].includes(o.status);
     const act = (kind) => () => setActing({ order: o, kind });
     return [
       { label: d.open, href: `/admin/orders/${o.ref}` },
       ...(open && o.left > 0 && o.method !== "free" ? [{ label: d.requestRefund, onClick: act("refund") }] : []),
       ...(open && o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) ? [{ label: d.openDispute, onClick: act("dispute") }] : []),
-      ...(open && perms.includes("refunds") ? [{ label: d.cancel, onClick: act("cancel"), danger: true }] : []),
+      ...(open && !o.openCase && perms.includes("refunds") ? [{ label: d.cancel, onClick: act("cancel"), danger: true }] : []),
     ];
   };
   const [sheetTitle, SheetForm] = acting ? SHEETS[acting.kind] : ["", null];
@@ -100,7 +101,7 @@ export default function AdminOrders() {
       ) : rows.length ? (
         <>
           <div className="rt-acc__card rt-biz__tablecard" aria-busy={list.isFetching}>
-            <table className="rt-biz__table rt-adm-table">
+            <table className="rt-biz__table rt-adm-table rt-adm-orders">
               <ColWidths widths={["14%", "17%", "19%", "20%", "8%", null, "64px"]} />
               <thead><tr><SortTh label={c.ref} col="booked" sorter={s} numeric /><SortTh label={c.buyer} col="buyer" sorter={s} /><th scope="col">{c.course}</th><th scope="col">{c.provider}</th><SortTh label={c.total} col="total" sorter={s} numeric right /><SortTh label={c.state} col="status" sorter={s} /><th scope="col"><span className="rt-sr">Actions</span></th></tr></thead>
               <tbody>

@@ -4,13 +4,12 @@ import React from "react";
 import Link from "next/link";
 import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
-import { formatDay } from "@/lib/format";
+import { formatDay, ukDay } from "@/lib/format";
 import { METHOD, PURCHASE_STATUS, pounds } from "@/lib/myBookings";
 import { PrintIcon } from "@/components/businessAccount/BizCertificate";
 import { EmptyState, ErrorState } from "@/components/states/States";
 
 const copy = account.purchases;
-const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(at));
 
 // Purchase history (the client's "Purchase history", M4-42): every booking the person paid for (API me.bookings.purchases; never one
 // they are only a learner on), newest first, as a table (cards on phones): the reference, when it was paid, its courses, what was paid

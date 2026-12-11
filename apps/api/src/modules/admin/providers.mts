@@ -13,6 +13,7 @@ import { OWN_REASON_ERROR, ownReasonOk, ownRequestRefused, soleApprover } from '
 import { bps, defaultCommission, percent } from './commission.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
+import { accountStateNow } from '../provider/payouts.mjs'
 
 // Providers and approvals (Part B, B1): the real provider accounts. Every admin can see them; deciding on an application
 // (approve, ask for changes, reject) needs the "approve" switch and is never done by the admin who opened that provider
@@ -123,11 +124,12 @@ export const providersRouter = createTRPCRouter({
   get: adminProcedure('admin.providers.read')
     .input(z.object({ slug: z.string().max(80) }))
     .query(async ({ ctx, input }) => {
-      const [o] = await ctx.db.execute<{ id: string; name: string; slug: string; mobile: string | null; status: Status; status_note: string | null; status_changed_at: string | null; commission_bps: number | null; terms_accepted_at: string | null; terms_version: string | null; created_by: string | null; created_at: string; logo_path: string | null; headline: string | null; bio: string | null; city: string | null; socials: { facebook?: string; linkedin?: string; youtube?: string } | null; cancellation_policy: string | null; booking_terms: string | null; vat_registered: boolean; vat_number: string | null; order_email: string | null; refund_email: string | null; dispute_email: string | null; payouts_enabled: boolean | null }>(sql`
+      const [o] = await ctx.db.execute<{ id: string; name: string; slug: string; mobile: string | null; status: Status; status_note: string | null; status_changed_at: string | null; commission_bps: number | null; terms_accepted_at: string | null; terms_version: string | null; created_by: string | null; created_at: string; logo_path: string | null; headline: string | null; bio: string | null; city: string | null; socials: { facebook?: string; linkedin?: string; youtube?: string } | null; cancellation_policy: string | null; booking_terms: string | null; vat_registered: boolean; vat_number: string | null; order_email: string | null; refund_email: string | null; dispute_email: string | null; payouts_enabled: boolean | null; stripe_account_id: string | null }>(sql`
         select o.id, o.name, o.slug, o.mobile, o.status, o.status_note, o.status_changed_at, o.commission_bps, o.terms_accepted_at, o.terms_version, o.created_by, o.created_at,
           o.logo_path, o.headline, o.bio, o.city, o.socials, o.cancellation_policy, o.booking_terms,
           o.vat_registered, o.vat_number, o.order_email, o.refund_email, o.dispute_email,
-          (select s.payouts_enabled from public.stripe_accounts s where s.organisation_id = o.id) payouts_enabled
+          (select s.payouts_enabled from public.stripe_accounts s where s.organisation_id = o.id) payouts_enabled,
+          (select s.stripe_account_id from public.stripe_accounts s where s.organisation_id = o.id) stripe_account_id
         from public.organisations o where o.type = 'provider' and o.slug = ${input.slug}`)
       if (!o) throw new TRPCError({ code: 'NOT_FOUND', message: 'This provider was not found.' })
       const team = await ctx.db.execute<{ user_id: string; email: string; first_name: string | null; last_name: string | null; role: string; status: string; created_at: string }>(sql`
@@ -156,8 +158,9 @@ export const providersRouter = createTRPCRouter({
         // not set yet, so the owner's email is used)
         vat: { registered: o.vat_registered, number: o.vat_number },
         noticeEmails: { order: o.order_email, refund: o.refund_email, dispute: o.dispute_email },
-        // the payout account (M4-46): not set up (null), started, or ready to be paid (Stripe Connect; its details are Stripe's)
-        payouts: o.payouts_enabled === null ? 'none' : o.payouts_enabled ? 'enabled' : 'started',
+        // the payout account (M4-46) as the provider sees it, read from Stripe now (it showed only three states, as last stored: QA
+        // review): not set up, Stripe needs details, Stripe is checking, turned down, ready; what we last knew when Stripe can't be asked
+        payouts: (o.stripe_account_id && (await accountStateNow(ctx.db, o.stripe_account_id))) || (o.payouts_enabled === null ? 'none' : o.payouts_enabled ? 'enabled' : 'started'),
         // what learners will see about them (their public profile and the terms shown before booking), so a decision is made on it
         profile: {
           logoUrl: mediaUrl(o.logo_path),
