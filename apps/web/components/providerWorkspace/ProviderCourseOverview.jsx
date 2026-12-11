@@ -207,7 +207,7 @@ function CohortsTab({ course }) {
                 <tr key={k.id}>
                   <td data-label="Cohort"><CohortCell k={k} forCourse /></td>
                   <td data-label="Tutor">{tutorName(k.tutorUserId, k) || <span className="rt-adm-muted">Not assigned</span>}</td>
-                  <td data-label="Places" className="rt-adm-num-cell"><Seats booked={0} max={k.capacity} /></td>
+                  <td data-label="Places" className="rt-adm-num-cell"><Seats booked={k.taken ?? 0} max={k.capacity} /></td>
                   <td data-label="Price" className="rt-adm-num-cell rt-pws-coh__price">{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}{k.wasPricePence ? <small className="rt-adm-muted"> was {formatPrice(k.wasPricePence / 100)}</small> : null}</td>
                   <td data-label="Status">
                     <CohortStatus k={k} status={k.status} />

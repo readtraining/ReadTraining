@@ -33,8 +33,8 @@ import { Req } from "./settingsForm";
 // its tutor (assigned here), places, whether it takes bookings, and a row menu (View, Edit, bookings on or off, Cancel, Delete).
 // Filtered by delivery, course, date, venue, tutor and when, with a search; 10 a page; filters are kept in the address. The
 // Self-paced tab lists the self-paced courses (they have no dates). CohortForm (named export) is the create and edit panel: dates
-// picked on a two-month calendar become session slots. Everything comes from the API. Bookings arrive in a later milestone, so
-// places booked are 0 for now.
+// picked on a two-month calendar become session slots. Everything comes from the API, places booked too (`taken`: paid and
+// part-refunded orders on the date, and places held while a payment goes through; lib/bookings.mts in the API).
 
 const MODES = [
   { key: "all", label: "All" },

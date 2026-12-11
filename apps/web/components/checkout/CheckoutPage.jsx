@@ -160,6 +160,11 @@ function CheckoutForm() {
     });
   }, [account]);
   const emailLocked = Boolean(account?.email);
+  // signed in, the email is always the account's: what the tab kept from before (restored after the account had filled the form,
+  // or kept while the account was still loading) never leaves the locked field empty or on another address
+  useEffect(() => {
+    if (account?.email && values.email !== account.email) setValues((v) => ({ ...v, email: account.email }));
+  }, [account?.email, values.email]);
   // a signed-in learner with exactly one business account: ticking fills in its name (when the field is still empty)
   const businesses = (account?.identities || []).filter((i) => i.kind === "business" && i.name && i.status !== "rejected");
   const tickCompany = (on) => setValues((v) => ({ ...v, company: on, companyName: on && !v.companyName.trim() && businesses.length === 1 ? businesses[0].name : v.companyName }));

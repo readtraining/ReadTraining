@@ -177,7 +177,8 @@ const ADMIN_RULES = {
   'admin.content.view': { permission: ['content', 'platform.settings'] }, // site content and its history (the SEO words are a platform setting)
   'admin.customerReviews.view': { permission: 'content' },
   'admin.platform.view': { permission: 'platform.settings' },
-  'admin.approvals.decide': { permission: 'approve', notOwnRequest: true }, // courses and changes to them
+  'admin.approvals.decide': { permission: 'approve', notOwnRequest: true, superMayOwn: true }, // courses and changes to them (the super
+  // admin decides their own at any time, decided 11 Dec 2026; other Full admins only as the sole approver, lib/soleApprover.mts)
   // a provider account: any admin with the approve switch, their own request too (decided 11 Dec 2026: no money moves, and a
   // wrong decision can be undone by suspending it)
   'admin.providers.decide': { permission: 'approve' },
