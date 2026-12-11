@@ -1097,7 +1097,8 @@ export const payouts = pgTable(
     index('payouts_approved_by_idx').on(t.approvedBy),
     index('payouts_sent_by_idx').on(t.sentBy),
     check('payouts_amounts', sql`${t.amountPence} > 0 and ${t.heldBackPence} >= 0`),
-    check('payouts_second_approver', sql`${t.approvedBy} is null or ${t.createdBy} is null or ${t.approvedBy} <> ${t.createdBy}`),
+    // approved by someone other than its maker, except the super admin (decided 11 Dec 2026): a trigger, as a check can't read
+    // admin_users (migration 0074, private.payouts_second_approver)
     apiOnly('payouts'),
   ],
 ).enableRLS()

@@ -24,7 +24,7 @@ import { bankHolidays, nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSc
 // - transfer: its online bookings' share (and adjustments, once it has a payout account), sent as a Stripe transfer to its
 //   Connect account (M4-46), only when Stripe says the account can be sent transfers; held with the reason until then;
 // - recorded: staff bookings' share (paid outside the platform: invoices, payment links), recorded here as before.
-// A second admin (never its maker) approves each payout; a transfer is then sent with Stripe (one transfer however often it is
+// An admin with the approve-payouts switch (the Full preset; never its maker, except the super admin) approves each payout; a transfer is then sent with Stripe (one transfer however often it is
 // pressed: Stripe's idempotency key is the payout's own), a recorded one marked as sent; either writes the "payout" ledger entry.
 // Payouts can be held with a reason and released. Adjustments and charges put a correction on a provider's balance (the
 // "adjustments" switch). The ledger itself never changes (append-only).
@@ -124,12 +124,11 @@ export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string 
     const left = w.amount_pence - out
     const why = what === 'refund' ? `A refund was started on ${order.ref}` : `A dispute was opened on ${order.ref}`
     if (left > 0) {
-      const wasApproved = w.status === 'approved'
+      // its amount changed, so any approval goes, a held one's too (released, it waits for a Full admin again)
+      const wasApproved = Boolean(w.approved_by)
       await tx.execute(sql`delete from public.payout_items i using ${ledgerEntries} l where i.payout_id = ${w.id}::uuid and l.id = i.ledger_entry_id and l.order_id = ${order.id}::uuid`)
       await tx.execute(sql`update ${payouts} set amount_pence = ${left}, held_back_pence = held_back_pence + ${Math.max(out, 0)},
-        status = (case when status = 'approved' then 'draft' else status end),
-        approved_by = (case when status = 'approved' then null else approved_by end),
-        approved_at = (case when status = 'approved' then null else approved_at end)
+        status = (case when status = 'approved' then 'draft' else status end), approved_by = null, approved_at = null
         where id = ${w.id}::uuid`)
       await logActivity(tx, { actorUserId: actor.userId, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_reduced', targetType: 'payout', targetId: w.ref, metadata: { from: (w.amount_pence / 100).toFixed(2), to: (left / 100).toFixed(2), order: order.ref, reason: why, ...(wasApproved ? { approval: 'needed again' } : {}) }, ip: actor.ip })
     } else if (w.status !== 'held') {
@@ -187,7 +186,7 @@ export const payoutsRouter = createTRPCRouter({
                count(*) filter (where status = 'held')::int held, count(*) filter (where status = 'sent')::int sent from ${payouts}`)
       return {
         counts,
-        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, mine: w.created_by_id === ctx.user.id, approvedBy: w.approved_by, sentBy: w.sent_by })),
+        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, mine: w.created_by_id === ctx.user.id, canApprove: w.status === 'draft' && can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by_id ?? undefined }), approvedBy: w.approved_by, sentBy: w.sent_by })),
       }
     }),
 
@@ -249,17 +248,27 @@ export const payoutsRouter = createTRPCRouter({
       })
     }),
 
-  // The second admin's approval: never the admin who made the payout.
+  // The approval: the approve-payouts switch (Full admins), never the admin who made the payout, except the super admin (logged as
+  // their own request).
   approve: adminProcedure('admin.payouts.approve')
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input, path }) => {
       return ctx.db.transaction(async (tx) => {
         const w = await lockPayout(tx, input.id)
-        if (!can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by })) await refuse(ctx, 'admin.payouts.approve', w.provider_id, path)
+        if (!can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by })) {
+          // logged as refused either way; a Full admin who made this payout is told why
+          const why = can(ctx.actor, 'admin.payouts.approve') ? new TRPCError({ code: 'FORBIDDEN', message: 'You made this payout, so another Full admin approves it.' }) : null
+          await refuse(ctx, 'admin.payouts.approve', w.provider_id, path).catch((error) => {
+            throw why ?? error
+          })
+        }
         if (w.status !== 'draft') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only a payout waiting for approval can be approved.' })
         await refuseOpenCase(tx, w.id)
         await tx.execute(sql`update ${payouts} set status = 'approved', approved_by = ${ctx.user.id}::uuid, approved_at = now() where id = ${w.id}::uuid`)
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_approved', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2) }, ip: ctx.ip })
+        const own = w.created_by === ctx.user.id // only the super admin gets here (packages/permissions `superMayOwn`)
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_approved', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2), ...(own ? { ownRequest: true } : {}) }, ip: ctx.ip })
+        // the super admin approving a payout they made gets its own line in the log (Important), so it is never missed
+        if (own) await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.own_request_decided', targetType: 'payout', targetId: w.ref, metadata: { decision: 'approve', pounds: (w.amount_pence / 100).toFixed(2) }, ip: ctx.ip })
         return { ok: true }
       })
     }),
@@ -276,7 +285,7 @@ export const payoutsRouter = createTRPCRouter({
       })
     }),
 
-  // Released, it goes back to where it was: approved if a second admin had approved it, otherwise waiting for approval.
+  // Released, it goes back to where it was: approved if a Full admin had approved it (and its amount hasn't changed since), otherwise waiting for approval.
   release: adminProcedure('admin.payouts.manage')
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {

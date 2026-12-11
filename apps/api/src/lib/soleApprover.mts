@@ -7,11 +7,12 @@ import type { db as Db } from './db.mjs'
 type Reader = Pick<typeof Db, 'execute'> // the database or a transaction
 
 /**
- * The one exception to "nobody decides on their own request": a provider account, a course or a change to one, and (decided 10 Dec
- * 2026, the same rule) a refund. Payouts always need a second person. A Full admin may decide on a request they made themselves
- * only when no other admin can: no other active admin (invite accepted) has the approve switch (for a refund: the refunds switch
- * and a limit that covers its amount). The decision then needs a written reason and is recorded in the activity log as their own
- * request. Once a second admin can decide, the exception switches itself off.
+ * The exception to "nobody decides on their own request" for a course or a change to one, and (decided 10 Dec 2026, the same rule) a
+ * refund. A Full admin may decide on a request they made themselves only when no other admin can: no other active admin (invite
+ * accepted) has the approve switch (for a refund: the refunds switch and a limit that covers its amount). The decision then needs a
+ * written reason and is recorded in the activity log as their own request. Once a second admin can decide, the exception switches
+ * itself off. (A provider account has no such rule since 11 Dec 2026: any admin with the approve switch decides it. A payout needs
+ * the approve-payouts switch and never its maker, except the super admin: packages/permissions `superMayOwn`.)
  */
 export async function soleApprover(db: Reader, actor: Actor, userId: string, action: AdminAction): Promise<boolean> {
   if (actor.admin?.preset !== 'full' || !can(actor, action)) return false

@@ -505,6 +505,13 @@
       "when": 1796907240778,
       "tag": "0073_order_self_paced",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796984972055,
+      "tag": "0074_payouts_super_approver",
+      "breakpoints": true
     }
   ]
 }

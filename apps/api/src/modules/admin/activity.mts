@@ -85,15 +85,18 @@ const NOT_DRAFT_WORK = sql`not (l.target_type = 'course' and l.actor_identity = 
 // Whose entries an admin sees: everyone's with the admin team switch (Full admins); otherwise their own, and those of the areas
 // their switches work in (each area by its kinds of action), so the log never shows a part of the panel they can't open.
 const actions = (...patterns: string[]) => sql`(${sql.join(patterns.map((p) => sql`l.action like ${p}`), sql` or `)})`
+// a decision on one's own request, in the area it belongs to: a provider account or course for approvers, a refund or payout for
+// money (a refund's is logged on its order; QA B4-2: Finance didn't see the super admin's own payout approval)
+const ownDecided = (...targets: string[]) => sql`(l.action = 'admin.own_request_decided' and l.target_type in (${sql.join(targets.map((t) => sql`${t}`), sql`, `)}))`
 const AREAS: [AdminPermission[], SQL][] = [
-  [['approve'], actions('provider.%', 'course.%', 'cohort.%', 'venue.%', 'plan.%', 'admin.provider_%', 'admin.course_%', 'admin.staff_access_%', 'admin.own_request_decided', 'email.application_received_sent', 'email.course_%', 'email.provider_decision_sent', 'email.approvers_told', 'email.staff_changes_sent')],
+  [['approve'], sql`(${ownDecided('organisation', 'course')} or ${actions('provider.%', 'course.%', 'cohort.%', 'venue.%', 'plan.%', 'admin.provider_%', 'admin.course_%', 'admin.staff_access_%', 'email.application_received_sent', 'email.course_%', 'email.provider_decision_sent', 'email.approvers_told', 'email.staff_changes_sent')})`],
   [['suspend'], actions('account.%', 'admin.account_%', 'admin.provider_suspended', 'admin.provider_reinstated', 'email.closure_%')],
   [['catalogue'], actions('admin.catalogue_%', 'admin.shared_course_%', 'email.shared_page_paused_sent')],
   [['content', 'platform.settings'], actions('admin.content_%', 'admin.review_%', 'admin.email_test_sent')],
   [['coupons'], actions('admin.coupon_%')],
-  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
+  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings'], sql`(${ownDecided('order', 'payout')} or ${actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
     // the learners' checkout and its booking emails, for whoever works on orders and money (QA review: Finance and Support saw none)
-    'checkout.%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')],
+    'checkout.%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')})`],
   [['wallet', 'orders.view', 'refunds'], actions('admin.wallet_%')],
   [['export'], actions('admin.data_exported')],
 ]

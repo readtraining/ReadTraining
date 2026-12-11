@@ -25,7 +25,7 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/L
 
 // Payouts (Part B, B4; M4-47; API admin.payouts): what each provider has earned up to a day and not been paid (delivered bookings,
 // by kind: online ones by Stripe transfer, staff ones recorded; held back for an open refund request or dispute; not delivered yet),
-// and its payout account; "Create payouts" for that day, then each payout's life: a second admin approves (never its maker), it can
+// and its payout account; "Create payouts" for that day, then each payout's life: a Full admin approves (the approve-payouts switch; never its maker, except the super admin), it can
 // be held with a reason and released, and it is sent with Stripe (a transfer payout) or marked as sent once paid by bank transfer
 // (a recorded one); either writes the ledger's payout entry.
 export function AdminPayouts() {
@@ -150,7 +150,11 @@ export function AdminPayouts() {
                 <button type="button" className="fb-textlink" onClick={() => setViewing(w)}>{P.coversLink}<i className="icon-arrow-right text-12" aria-hidden="true"></i></button>
               </div>
               <div className="rt-adm-item__actions">
-                {w.status === "draft" && perms.includes("payouts") && (w.mine ? <p className="rt-adm-item__hint">{P.yours}</p> : <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => approve.mutateAsync({ id: w.id }), P.approved)} disabled={approve.isPending}>{P.approve}</button>)}
+                {/* Approve only where the server says this admin may (packages/permissions: the approve-payouts switch, not their own
+                    unless super admin); otherwise who approves it */}
+                {w.status === "draft" && (w.canApprove
+                  ? <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => approve.mutateAsync({ id: w.id }), P.approved)} disabled={approve.isPending}>{P.approve}</button>
+                  : <p className="rt-adm-item__hint">{perms.includes("payouts.approve") && w.mine ? P.yours : P.waitsFull}</p>)}
                 {w.status === "approved" && perms.includes("payouts") && (w.kind === "transfer"
                   ? <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => send.mutateAsync({ id: w.id }), P.sentStripe)} disabled={send.isPending} aria-busy={send.isPending || undefined}>{P.send}</button>
                   : <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => sent.mutateAsync({ id: w.id }), P.sent)} disabled={sent.isPending}>{P.markSent}</button>)}

@@ -135,7 +135,11 @@ export const ADMIN_PERMISSIONS = [
   'refunds',
   'wallet',
   'disputes',
-  'payouts',
+  'payouts', // make the month's payouts, hold, release and send them
+  // approve a payout (decided 11 Dec 2026): the person who prepares a payment isn't the one who signs it off, so Finance makes the
+  // payouts and a Full admin approves them (the Full preset has it, Finance's doesn't); never a payout they made themselves,
+  // except the super admin (the owner), whose approval of their own is logged as their own request
+  'payouts.approve',
   'adjustments', // ledger adjustments and charges
   'finance.settings',
   'coupons',
@@ -148,7 +152,7 @@ export const ADMIN_PERMISSIONS = [
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number]
 
 // Support: no refund power (the brief), so no wallet credit either, and none of Finance's money work
-const SUPPORT_EXCLUDES: AdminPermission[] = ['refunds', 'wallet', 'payouts', 'adjustments', 'finance.settings', 'admins', 'platform.settings']
+const SUPPORT_EXCLUDES: AdminPermission[] = ['refunds', 'wallet', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings', 'admins', 'platform.settings']
 export const ADMIN_PRESETS: Record<'full' | 'support' | 'finance', AdminPermission[]> = {
   full: [...ADMIN_PERMISSIONS],
   support: ADMIN_PERMISSIONS.filter((p) => !SUPPORT_EXCLUDES.includes(p)),
@@ -173,7 +177,10 @@ const ADMIN_RULES = {
   'admin.content.view': { permission: ['content', 'platform.settings'] }, // site content and its history (the SEO words are a platform setting)
   'admin.customerReviews.view': { permission: 'content' },
   'admin.platform.view': { permission: 'platform.settings' },
-  'admin.approvals.decide': { permission: 'approve', notOwnRequest: true },
+  'admin.approvals.decide': { permission: 'approve', notOwnRequest: true }, // courses and changes to them
+  // a provider account: any admin with the approve switch, their own request too (decided 11 Dec 2026: no money moves, and a
+  // wrong decision can be undone by suspending it)
+  'admin.providers.decide': { permission: 'approve' },
   'admin.providers.staff': { permission: ['approve', 'pricing'] }, // open a provider's work from the admin, as ReadTraining staff
   'admin.providers.remove': { permission: 'approve' }, // delete a provider that wasn't approved (rejected) and holds no records
   'admin.catalogue.edit': { permission: 'catalogue' },
@@ -184,10 +191,10 @@ const ADMIN_RULES = {
   'admin.refunds.decide': { permission: 'refunds', limited: true, notOwnRequest: true },
   'admin.wallet.credit': { permission: 'wallet', limited: true },
   'admin.disputes.manage': { permission: 'disputes' },
-  'admin.payouts.view': { permission: 'payouts' }, // the Payouts page's reads (preview, list, one payout): its own switch, as the page (QA FT-1)
+  'admin.payouts.view': { permission: ['payouts', 'payouts.approve'] }, // the Payouts page's reads (preview, list, one payout): its own switch, as the page (QA FT-1)
   'admin.ledger.view': { permission: ['adjustments', 'payouts'] }, // Transactions, as its page
   'admin.payouts.manage': { permission: 'payouts' },
-  'admin.payouts.approve': { permission: 'payouts', notOwnRequest: true },
+  'admin.payouts.approve': { permission: 'payouts.approve', notOwnRequest: true, superMayOwn: true },
   'admin.adjustments.create': { permission: 'adjustments' },
   'admin.finance.settings': { permission: 'finance.settings' },
   'admin.coupons.manage': { permission: 'coupons' },
@@ -196,7 +203,7 @@ const ADMIN_RULES = {
   'admin.data.export': { permission: 'export' },
   'admin.admins.manage': { permission: 'admins' },
   'admin.platform.settings': { permission: 'platform.settings' },
-} satisfies Record<string, { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean }>
+} satisfies Record<string, { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean; superMayOwn?: boolean }>
 
 export type ProviderAction = keyof typeof PROVIDER_RULES
 export type BusinessAction = keyof typeof BUSINESS_RULES
@@ -274,15 +281,15 @@ export function can(actor: Actor | null, action: Action, target: Target = {}): b
   if (!actor) return false
 
   if (action in ADMIN_RULES) {
-    const rule: { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean } = ADMIN_RULES[action as AdminAction]
+    const rule: { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean; superMayOwn?: boolean } = ADMIN_RULES[action as AdminAction]
     const admin = actor.admin
     if (!admin || !admin.active) return false
     // a Full admin, and any admin who has set up an authenticator, must have completed two-step sign-in
     if (needsTwoStep(admin) && actor.aal !== 'aal2') return false
     const held = adminPermissions(admin)
     if (rule.permission && !(Array.isArray(rule.permission) ? rule.permission : [rule.permission]).some((p) => held.includes(p))) return false
-    // nobody approves their own request
-    if (rule.notOwnRequest && target.createdBy && target.createdBy === actor.userId) return false
+    // nobody approves their own request (the super admin may approve their own payout: `superMayOwn`)
+    if (rule.notOwnRequest && target.createdBy && target.createdBy === actor.userId && !(rule.superMayOwn && admin.isSuper)) return false
     // refunds and credit above the admin's limit need a Full admin. The request gate has no amount yet, so procedures for
     // these actions must call can() again with `amountPence` before acting.
     if (rule.limited && admin.preset !== 'full' && target.amountPence !== undefined && target.amountPence > admin.refundLimitPence) return false
