@@ -18,7 +18,6 @@ export const checkout = {
       tick: "I am booking for a company",
       name: "Company name",
       role: "Your role",
-      roleHint: "Your job title at the company, like Office manager.",
       size: "Company size",
       sizePick: "Choose a size",
       sizes: [
@@ -30,8 +29,6 @@ export const checkout = {
     },
     // signed out: the details can come from an account (back to the checkout after logging in, the basket kept)
     signIn: { before: "Have an account?", link: "Log in", after: "and we'll fill this in." },
-    // signed in: the email is the account's own (the booking belongs to it)
-    accountEmail: "This is your account's email. You can change it in Account settings.",
   },
   address: { title: "Billing address", country: "United Kingdom", streetHint: "Include a flat or unit number, like Flat 2, 10 High Street." },
   delegates: {

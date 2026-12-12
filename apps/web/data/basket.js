@@ -28,8 +28,9 @@ export const basket = {
   added: { title: "Added to your basket", already: "Already in your basket",
     // a date already in the basket: what changed on its line (QA L-2: it grew quietly)
     grew: (added, total) => `We added ${added} ${added === 1 ? "delegate" : "delegates"} to this date in your basket. It now has ${total}.`,
-    unchanged: (total) => `This date already has ${total} ${total === 1 ? "delegate" : "delegates"} in your basket: no more places were left to add.`, // `places` is the date's places LEFT (M4-19), so it is worded as the quote words it
-    capped: { many: "Only {n} places are left on this date, so your basket keeps {n} delegates.", one: "Only 1 place is left on this date, so your basket keeps 1 delegate." }, count: "Your basket: {n} course{s}", full: { title: "Your basket is full", text: "It holds up to {n} courses and dates. Book or remove some, then add this one." }, go: "Go to basket", more: "Continue shopping" },
+    unchanged: (total) => `This date already has ${total} ${total === 1 ? "delegate" : "delegates"} in your basket: no more places were left to add.`,
+    // `places` is the date's places LEFT (M4-19), so it is worded as the quote words it
+    capped: { many: "Only {n} places are left on this date, so your basket keeps {n} delegates.", one: "Only 1 place is left on this date, so your basket keeps 1 delegate." }, count: ", {n} course{s} in your basket", full: { title: "Your basket is full", text: "It holds up to {n} courses and dates. Book or remove some, then add this one." }, go: "Go to basket", more: "Continue shopping" },
   changeDate: "Change date",
   // a date the provider changed after it was added (lib/quoteLines.js dateUpdate): the line's notice, and what blocks payment
   changed: { title: "The provider changed this date.", now: "It’s now {when}.", was: "You added it for {was}.", keep: "Keep the new date", issue: "Check the new date" },

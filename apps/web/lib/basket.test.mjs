@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { basketIssues, lineKey, maxDelegates, mergeAccount, MAX_DELEGATES } from "@/lib/basket";
+import { basketIssues, lineKey, maxDelegates, mergeAccount, MAX_DELEGATES, whenWhere, whenWhereShort } from "@/lib/basket";
 import { dateUpdate, quoteLineOf, serverDateOf, serverIssues } from "@/lib/quoteLines";
 
 const DATE = "9c157af2-bb83-4f67-859d-0cfa7e4e0a4c";
@@ -85,6 +85,21 @@ describe("dateUpdate: a date as the provider has it now (QA M4-16 #4)", () => {
     assert.equal(dateUpdate(line({ date: "2027-03-01" }), quoted({ cohortId: "0b9f1d6e-3c1a-4f0e-9a51-2b8c7d6e5f40" })), null);
     assert.equal(dateUpdate({ id: 7, sessionId: "sp-7" }, { cohortId: null, method: "self-paced" }), null);
   });
+  it("the venue's street or postcode changed: the notice names the venue, so the two sides differ", () => {
+    const p = dateUpdate(line({ venue: "Leeds Centre, 9 Old Lane", postcode: "LS2 7AA" }), quoted());
+    assert.match(p.changed.was, /Leeds Centre, 9 Old Lane, Leeds, LS2 7AA$/);
+    assert.match(whenWhere({ ...line(), ...p }), /Leeds Centre, 1 Park Row, Leeds, LS1 5HN$/);
+  });
+  it("a date changed and then changed back: its notice goes", () => {
+    const was = whenWhere(line());
+    assert.deepEqual(dateUpdate(line({ changed: { was } }), quoted()), { changed: undefined });
+  });
+  it("a notice saved before 10 December (the town only) whose date reads the same again: it goes", () => {
+    const online = line({ mode: "online", venue: "", city: "", postcode: "" });
+    const q = quoted({ method: "live-online", venue: null });
+    assert.deepEqual(dateUpdate({ ...online, changed: { was: whenWhereShort(online) } }, q), { changed: undefined });
+  });
+  it("a notice that still says something stays", () => assert.equal(dateUpdate(line({ changed: { was: "Mon, 1 Mar 2027 · 10:00 to 16:00 · London" } }), quoted()), null));
   it("an earlier change keeps what it was first added for", () => {
     const p = dateUpdate(line({ date: "2027-04-01", changed: { was: "first" } }), quoted());
     assert.equal(p.changed, undefined); // the line keeps its own `changed` (first) as it is
