@@ -725,6 +725,9 @@ export const admin = {
       noDates: "This course has no dates with places taking bookings. Book without a date for a self-paced place or a date to be arranged.",
       datesLoading: "Loading the course’s dates…",
       quantity: "Places",
+      // the chosen date's places left, under Places, and the check before Book (the API checks again under the date's lock)
+      placesLeft: (n) => `Up to ${n} ${n === 1 ? "place" : "places"} left on this date.`,
+      tooMany: (n) => `This date has only ${n} ${n === 1 ? "place" : "places"} left. Choose fewer places, or another date.`,
       unit: "Price a place (£)",
       method: "Payment",
       methods: { invoice: "Invoice (pay later)", payment_link: "Payment link (card)", free: "Free booking" },

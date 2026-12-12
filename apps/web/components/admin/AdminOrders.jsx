@@ -165,6 +165,12 @@ function BookForm() {
   };
   const free = v.method === "free";
   const qty = /^\d+$/.test(v.quantity) ? Number(v.quantity) : 0;
+  // the chosen date's places left: said under Places, and more than that is refused here before Book, as soon as it is typed
+  // (QA: an admin learnt it only from the server's refusal); none chosen (self-paced, a date to be arranged) has no limit here
+  const chosen = openDates.find((d) => d.id === v.cohortId) ?? null;
+  const placesHint = chosen ? b.placesLeft(chosen.placesLeft) : null;
+  const overPlaces = chosen && qty > chosen.placesLeft ? b.tooMany(chosen.placesLeft) : "";
+  const quantityError = errors.quantity || overPlaces;
   const unit = free ? 0 : toPence(v.unit);
   const input = (k, props = {}) => <input id={`rt-bk-${k}`} value={v[k]} onChange={set(k)} aria-invalid={errors[k] ? true : undefined} aria-describedby={describedBy(`rt-bk-${k}`, props.hint, errors[k])} {...props} hint={undefined} />;
 
@@ -177,6 +183,7 @@ function BookForm() {
     if (!v.providerId) found.providerId = "Choose a training provider.";
     if (!v.courseId) found.courseId = "Choose a course.";
     if (!qty || qty > 500) found.quantity = "Enter a whole number from 1 to 500.";
+    else if (overPlaces) found.quantity = overPlaces;
     if (!free && !unit) found.unitPence = "Enter the price a place, like 96.50.";
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
@@ -206,13 +213,13 @@ function BookForm() {
         <FieldSelect id="rt-bk-courseId" label={b.course} value={v.courseId} onChange={pickCourse} options={courses.map((x) => ({ value: String(x.id), label: x.title }))} disabled={!courses.length} invalid={Boolean(errors.courseId)} describedBy={describedBy("rt-bk-courseId", v.providerId ? (courses.length ? null : b.noCourses) : b.courseFirst, errors.courseId)} />
       ))}
       {field("rt-bk-cohortId", b.startsOn, dateHint, errors.cohortId, (
-        <FieldSelect id="rt-bk-cohortId" label={b.startsOn} value={v.cohortId} onChange={(id) => setV((x) => ({ ...x, cohortId: id }))} placeholder={b.noDate}
+        <FieldSelect id="rt-bk-cohortId" label={b.startsOn} value={v.cohortId} onChange={(id) => { setV((x) => ({ ...x, cohortId: id })); setErrors((x) => ({ ...x, quantity: undefined })); }} placeholder={b.noDate}
           options={[{ value: "", label: b.noDate }, ...openDates.map((d) => ({ value: d.id, label: dateLabel(d) }))]} disabled={!v.courseId || !openDates.length}
           invalid={Boolean(errors.cohortId)} describedBy={describedBy("rt-bk-cohortId", dateHint, errors.cohortId)} />
       ))}
       <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m, unit: m === "free" ? "0" : x.unit === "0" ? "" : x.unit }))} options={["invoice", "payment_link", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
       <div className="rt-adm-couponform__two">
-        {field("rt-bk-quantity", <>{b.quantity}<Req /></>, null, errors.quantity, input("quantity", { type: "text", inputMode: "numeric", className: "rt-adm-num" }))}
+        {field("rt-bk-quantity", <>{b.quantity}<Req /></>, placesHint, quantityError, <input id="rt-bk-quantity" type="text" inputMode="numeric" className="rt-adm-num" value={v.quantity} onChange={(e) => { set("quantity")(e); setErrors((x) => ({ ...x, quantity: undefined })); }} aria-invalid={quantityError ? true : undefined} aria-describedby={describedBy("rt-bk-quantity", placesHint, quantityError)} />)}
         {field("rt-bk-unit", <>{b.unit}{!free && <Req />}</>, null, errors.unitPence, <input id="rt-bk-unit" type="text" inputMode="decimal" className="rt-adm-num" value={free ? "0.00" : v.unit} readOnly={free} onChange={set("unit")} aria-invalid={errors.unitPence ? true : undefined} aria-describedby={describedBy("rt-bk-unit", null, errors.unitPence)} />)}
       </div>
       <p className="rt-adm-book__total"><span>{b.total}</span> <strong>{qty && (unit || free) ? formatPrice(((unit || 0) * qty) / 100) : "–"}</strong></p>

@@ -104,17 +104,37 @@ export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId
   const [p] = await tx.execute<PaymentRow>(sql`select ${PAYMENT} from public.payments where id = ${paymentId}::uuid for update`)
   if (!p || p.status !== 'pending') return false
   await tx.execute(sql`update public.payments set status = 'paid', paid_at = now(), stripe_charge_id = coalesce(${stripePaid.chargeId ?? null}, stripe_charge_id), updated_at = now() where id = ${p.id}::uuid`)
-  const paid = await tx.execute<{ id: string; ref: string; provider_id: string; gross_pence: number; discount_pence: number; fee_bps: number; commission_bps: number; coupon_id: string | null }>(sql`
+  const paid = await tx.execute<{ id: string; ref: string; provider_id: string; gross_pence: number; discount_pence: number; fee_bps: number; commission_bps: number; coupon_id: string | null; course_id: number; cohort_id: string | null; package_name: string | null; buyer_user_id: string | null }>(sql`
     update public.orders set status = 'paid', updated_at = now() where payment_id = ${p.id}::uuid and status = 'pending'
-    returning id, ref, provider_id, gross_pence, discount_pence, fee_bps, commission_bps, coupon_id`)
+    returning id, ref, provider_id, gross_pence, discount_pence, fee_bps, commission_bps, coupon_id, course_id, cohort_id, package_name, buyer_user_id`)
   for (const o of paid) {
     await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: o.provider_id, orderId: o.id, ...splitOf(o.gross_pence, o.fee_bps, o.commission_bps), discountPence: o.discount_pence, note: `Booking ${p.ref}` })
   }
   // a coupon counts once per booking, and only where it took something off (an order keeps the coupon only then)
   const used = [...new Set(paid.flatMap((o) => (o.coupon_id ? [o.coupon_id] : [])))]
   for (const id of used) await tx.execute(sql`update public.coupons set used = used + 1, updated_at = now() where id = ${id}::uuid`)
+  await leaveBasket(tx, paid)
   await logActivity(tx, { actorUserId: by, actorIdentity: by ? 'student' : 'system', action: 'checkout.paid', targetType: 'payment', targetId: p.ref, metadata: { pounds: (p.amount_pence / 100).toFixed(2), orders: paid.length } })
   return true
+}
+
+// The booked lines leave the buyer's basket kept on their account (M4-20, saved_baskets), with the payment, whichever way it was paid:
+// the browser takes them out of its own copy after Pay, but the account's copy kept them, so a booked course came back whenever the
+// browser read the account's basket again (another tab, signing in again; QA, 11 Dec). A line is its date (or `sp-<course>` for
+// self-paced) and its package, as the basket keys it (lib/basket.js lineKey); the rest of the basket stays.
+type BookedLine = { course_id: number; cohort_id: string | null; package_name: string | null; buyer_user_id: string | null }
+type SavedLine = { sessionId?: unknown; bundle?: { name?: unknown } | null }
+const bookedKey = (session: string, pkg: string) => `${session}|${pkg.trim().slice(0, 60).toLowerCase()}`
+export async function leaveBasket(tx: Tx, booked: BookedLine[]) {
+  const buyers = [...new Set(booked.flatMap((o) => (o.buyer_user_id ? [o.buyer_user_id] : [])))]
+  for (const userId of buyers) {
+    const [row] = await tx.execute<{ items: unknown }>(sql`select items from public.saved_baskets where user_id = ${userId}::uuid for update`)
+    if (!row || !Array.isArray(row.items)) continue
+    const gone = new Set(booked.filter((o) => o.buyer_user_id === userId).map((o) => bookedKey(o.cohort_id ?? `sp-${o.course_id}`, o.package_name ?? '')))
+    const keyOf = (l: SavedLine) => bookedKey(typeof l.sessionId === 'string' ? l.sessionId : '', typeof l.bundle?.name === 'string' ? l.bundle.name : '')
+    const left = (row.items as SavedLine[]).filter((l) => !gone.has(keyOf(l)))
+    if (left.length !== row.items.length) await tx.execute(sql`update public.saved_baskets set items = ${JSON.stringify(left)}::jsonb, updated_at = now() where user_id = ${userId}::uuid`)
+  }
 }
 
 // ---- an earlier attempt, given up ---------------------------------------------------------------------------------------------------
