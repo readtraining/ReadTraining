@@ -29,22 +29,19 @@ const PRIMARY = new Set(["approve", "reinstate"]);
 export const DANGER = new Set(["reject", "suspend"]);
 
 // The decisions an admin can make on a provider now (this page and the Providers list's row menu): its status's next steps
-// that the admin's switches allow, without approval decisions on an account they opened themselves unless they are the only
-// approver (`ownRequest`, `soleApprover`).
+// that the admin's switches allow (an account they opened themselves too: decided 11 Dec 2026).
 // Whether the admin can delete this provider: only one that wasn't approved (rejected), with the approve switch; the API also
 // refuses one holding records (orders, payouts, reviews...).
 export const canDelete = (p, me) => p.status === "rejected" && Boolean(me?.permissions?.includes("approve"));
 
 export function decisionsFor(p, me) {
-  const allowed = NEXT[p.status].filter((k) => me?.permissions?.includes(SWITCH[k]));
-  return p.ownRequest && !p.soleApprover ? allowed.filter((k) => SWITCH[k] !== "approve") : allowed;
+  return NEXT[p.status].filter((k) => me?.permissions?.includes(SWITCH[k]));
 }
 
 // One provider (API admin.providers.get): its status and the decisions it allows (approve, ask for changes, don't approve,
 // suspend, reinstate; each confirmed in a pop-up, with a message where the provider needs one), why it has its status, its
 // details, team and courses (each opening its admin page), its commission (its own rate or the platform default; changed with the "fees and commission" switch), and
-// its activity. An admin doesn't decide on a provider account they opened themselves, unless no other admin can: a Full admin
-// then decides with a reason, recorded as their own request (soleApprover, API lib/soleApprover.mts).
+// its activity.
 export default function AdminProvider({ slug }) {
   const me = useAdminAccess();
   const utils = api.useUtils();
@@ -62,9 +59,6 @@ export default function AdminProvider({ slug }) {
   if (record.error) return <ErrorState onRetry={() => record.refetch()} />;
   const p = record.data;
   const decisions = decisionsFor(p, me);
-  // why an approver sees no decision on an application waiting here: they opened this provider account themselves (another admin
-  // decides it); the sole approver gets the buttons, and the pop-up asks for the reason
-  const blockedNote = (p.status === "pending" || p.status === "changes_requested") && !decisions.length && p.ownRequest && me?.permissions?.includes("approve") ? d.ownRequest : "";
   // the new status shows at once (from the decision's own answer), with the message the admin wrote, and says so; the record then
   // loads again in the background for the rest (its dates, the activity), the buttons waiting for it
   const decided = async (decision, { status, message, emailed, outbox }) => {
@@ -103,7 +97,6 @@ export default function AdminProvider({ slug }) {
           {canDelete(p, me) && (
             <button type="button" className="button -md -outline-red-3 text-red-3" onClick={() => setDeleting(true)}>{d.remove.action}</button>
           )}
-          {blockedNote && <p className="rt-adm-item__hint">{blockedNote}</p>}
           {p.status === "active" && <Link href={`/providers/${p.slug}`} className="button -md -outline-purple-1 text-purple-1" target="_blank">{d.publicProfile}<i className="icon-arrow-top-right text-12 rt-adm-ml" aria-hidden="true"></i></Link>}
         </div>
       </section>
@@ -134,6 +127,7 @@ export default function AdminProvider({ slug }) {
               {["order", "refund", "dispute"].map((k) => (
                 <div key={k}><dt>{f[k]}</dt><dd>{p.noticeEmails[k] || (owner ? <>{owner.email} <span className="rt-adm-muted">{d.noticeOwner}</span></> : <span className="rt-adm-muted">–</span>)}</dd></div>
               ))}
+              <div><dt>{d.payouts.label}</dt><dd>{d.payouts[p.payouts || "none"]}</dd></div>
               <div><dt>{f.terms}</dt><dd>{p.termsAcceptedAt ? d.termsAccepted.replace("{v}", p.termsVersion || "").replace("{date}", formatDate(p.termsAcceptedAt.slice(0, 10))) : <span className="rt-adm-muted">{d.termsMissing}</span>}</dd></div>
               <div><dt>{f.applied}</dt><dd>{formatWhen(Date.parse(p.appliedAt))}</dd></div>
             </dl>
@@ -309,17 +303,11 @@ export function DecisionSheet({ provider, decision, onClose, onDone }) {
   const decide = api.admin.providers.decide.useMutation();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [reason, setReason] = useState("");
-  const [reasonError, setReasonError] = useState("");
-  // their own provider account (as the only admin who can decide it): a reason is needed
-  const own = Boolean(decision && provider.ownRequest && SWITCH[decision] === "approve");
   const [general, setGeneral] = useState("");
   const ref = useRef(null);
   const close = () => {
     setMessage("");
     setError("");
-    setReason("");
-    setReasonError("");
     setGeneral("");
     onClose();
   };
@@ -328,19 +316,16 @@ export function DecisionSheet({ provider, decision, onClose, onDone }) {
     e.preventDefault();
     setGeneral("");
     const msgError = sheet.label && !message.trim() ? (decision === "changes" ? "Enter what the provider needs to change." : decision === "reject" ? "Enter why the provider is not approved." : "Enter why the provider is suspended.") : "";
-    const ownError = own && reason.trim().length < 10 ? A.own.error : "";
     setError(msgError);
-    setReasonError(ownError);
-    if (msgError || ownError) return focusFirstError(ref.current);
+    if (msgError) return focusFirstError(ref.current);
     try {
-      const res = await decide.mutateAsync({ organisationId: provider.id, decision, message: sheet.label ? message.trim() : undefined, ownReason: own ? reason.trim() : undefined });
+      const res = await decide.mutateAsync({ organisationId: provider.id, decision, message: sheet.label ? message.trim() : undefined });
       onDone(decision, { ...res, message: sheet.label ? message.trim() : "" });
       close();
     } catch (err) {
       const { fields, general: g } = errorsFrom(err);
-      if (fields.message || (own && fields.ownReason)) {
-        setError(fields.message || "");
-        setReasonError(fields.ownReason || "");
+      if (fields.message) {
+        setError(fields.message);
         focusFirstError(ref.current);
       } else setGeneral(g || Object.values(fields)[0]);
     }
@@ -363,14 +348,6 @@ export function DecisionSheet({ provider, decision, onClose, onDone }) {
               <small className="rt-field__hint" id="rt-adm-pmsg-hint">{sheet.hint}</small>
               {error && <p className="rt-q__err" id="rt-adm-pmsg-e"><span className="rt-sr">Error: </span>{error}</p>}
               <TextArea id="rt-adm-pmsg" rows={4} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={`rt-adm-pmsg-hint${error ? " rt-adm-pmsg-e" : ""}`} />
-            </div>
-          )}
-          {own && (
-            <div className="rt-field">
-              <label htmlFor="rt-adm-pown">{A.own.label}<Req /></label>
-              <small className="rt-field__hint" id="rt-adm-pown-hint">{A.own.hint}</small>
-              {reasonError && <p className="rt-q__err" id="rt-adm-pown-e"><span className="rt-sr">Error: </span>{reasonError}</p>}
-              <TextArea id="rt-adm-pown" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={reasonError ? true : undefined} aria-describedby={`rt-adm-pown-hint${reasonError ? " rt-adm-pown-e" : ""}`} />
             </div>
           )}
           {general && <p className="rt-q__err rt-acc__formerr" role="alert">{general}</p>}

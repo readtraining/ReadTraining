@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { IN_HOUSE_NOTE, enquireHref, quoteHref, useBooking } from "./BookingProvider";
-import { NO_DATES, modeLabel } from "@/lib/courseModes";
+import { ALL_FULL, NO_DATES, modeLabel } from "@/lib/courseModes";
 import { TEAM } from "@/lib/teamTraining";
 import { formatPrice, formatWeekdayDate } from "@/lib/format";
 
@@ -11,7 +11,7 @@ import { formatPrice, formatWeekdayDate } from "@/lib/format";
 // Team training follows the card: no price, and the button becomes "Get a team quote". A course with dates shows its lowest price and how
 // many dates there are, and Book now opens them, as the card's (nothing is chosen for the learner).
 export default function MobileBuyBar() {
-  const { course, session, mode, isInHouse, undated, status, cardButtonRef, price, fromPrice, bookNow, summaryFor } = useBooking();
+  const { course, session, mode, isInHouse, undated, full, status, cardButtonRef, price, fromPrice, bookNow, summaryFor } = useBooking();
   const [visible, setVisible] = useState(false);
 
   // Visible once the card's button is fully above the top of the screen. A scroll check (rAF-throttled) is used instead of
@@ -43,12 +43,12 @@ export default function MobileBuyBar() {
 
   return (
     <div className={`rt-cd__bar${visible ? " is-visible" : ""}`} aria-hidden={!visible} inert={!visible}>
-      {undated ? (
-        // the chosen option has no dates yet: it says so, with Enquire
+      {undated || full ? (
+        // the chosen option has no dates yet, or every date is full: it says so, with Enquire
         <>
           <div className="rt-cd__bar-info">
             <strong>{modeLabel(mode)}</strong>
-            <span>{NO_DATES}</span>
+            <span>{undated ? NO_DATES : ALL_FULL}</span>
           </div>
           <Link href={enquireHref()} className="button -md -purple-1 text-white rt-bar__btn" tabIndex={visible ? 0 : -1}>Enquire</Link>
         </>

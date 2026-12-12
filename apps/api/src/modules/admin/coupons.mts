@@ -48,10 +48,14 @@ const textArray = (list: string[]) => (list.length ? sql`array[${sql.join(list.m
 const intArray = (list: number[]) => (list.length ? sql`array[${sql.join(list.map((x) => sql`${x}`), sql`, `)}]::integer[]` : sql`'{}'::integer[]`)
 const startOf = (d: string | null) => (d ? sql`(${d}::date)::timestamp at time zone 'Europe/London'` : sql`null`)
 const endOf = (d: string | null) => (d ? sql`(${d}::date + 1)::timestamp at time zone 'Europe/London'` : sql`null`)
+// a coupon's uses as the checkout counts them: paid ones, and payments still being paid within their hold (checkout/quote.mts), so a
+// coupon whose last use is held shows as used up here too, not "Live" for the hold's 15 minutes (QA review)
+const IN_USE = sql`(c.used + (select count(distinct p.id) from public.payments p join public.orders o on o.payment_id = p.id
+  where o.coupon_id = c.id and p.status = 'pending' and p.hold_expires_at > now()))`
 const STATUS = {
-  live: sql`c.active and (c.starts_at is null or c.starts_at <= now()) and (c.ends_at is null or c.ends_at > now()) and (c.usage_limit is null or c.used < c.usage_limit)`,
+  live: sql`c.active and (c.starts_at is null or c.starts_at <= now()) and (c.ends_at is null or c.ends_at > now()) and (c.usage_limit is null or ${IN_USE} < c.usage_limit)`,
   scheduled: sql`c.active and c.starts_at > now()`,
-  ended: sql`c.active and ((c.ends_at is not null and c.ends_at <= now()) or (c.usage_limit is not null and c.used >= c.usage_limit))`,
+  ended: sql`c.active and ((c.ends_at is not null and c.ends_at <= now()) or (c.usage_limit is not null and ${IN_USE} >= c.usage_limit))`,
   off: sql`not c.active`,
 }
 

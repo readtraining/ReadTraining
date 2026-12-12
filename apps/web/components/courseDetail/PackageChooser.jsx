@@ -8,7 +8,7 @@ import { Icon } from "./Icon";
 import PopShell from "./PopShell";
 import { firstAidCourseHref } from "@/lib/basket";
 import { useNav } from "@/lib/navContext";
-import { bookableOnline } from "@/lib/packages";
+import { includesNote } from "@/lib/packages";
 
 // The steps between a date's Book now and the basket: "Choose your package" when the date is sold in packages (a
 // provider's price plan, or the client's own on a course page), then, on a course the SIA licence needs first aid for, the first
@@ -38,10 +38,11 @@ function Head({ titleId, title, sub, step, onBack, backLabel, onClose }) {
 
 
 // The packages side by side: each one's full price per delegate (and was-price, from its "Save £"), its tagline, "Most popular"
-// on one, and its features, each included (✓) or not (✗). The other courses a package includes aren't listed again: its name says
-// them ("CCTV + First Aid"); they only decide whether it can be booked online yet (`bookableOnline`). `current`: the package a basket line already has. Also the price plan editor's learner
-// preview (`onSelect` none: its buttons show but do nothing), so the two never differ.
-export function PackageCards({ list, quantity = 1, current = null, onSelect = null }) {
+// on one, and its features, each included (✓) or not (✗). The other courses a package includes are named with how they are
+// arranged: one taught on dates is arranged with the learner by the provider after booking (M4-51, plan B11; `provider`: its name,
+// when known). `current`: the package a basket line already has. Also the price plan editor's learner preview (`onSelect` none: its
+// buttons show but do nothing), so the two never differ.
+export function PackageCards({ list, quantity = 1, current = null, onSelect = null, provider = null }) {
   const n = Math.min(4, Math.max(2, list.length));
   return (
     <ul className={`rt-pk__grid -n${n}`}>
@@ -57,10 +58,11 @@ export function PackageCards({ list, quantity = 1, current = null, onSelect = nu
               {was && <s><span className="rt-cd__sr">was </span>{formatPrice(was)}</s>}
             </p>
             <p className="rt-pk__per">
-              {quantity > 1 ? `${formatPrice(p.price * quantity)} for ${quantity} delegates` : "per delegate"}
+              {quantity > 1 ? `${formatPrice(p.price * quantity)} for ${quantity} delegates, before discounts` : "per delegate"}
               {was && <span className="rt-pk__save"> · Save {formatPrice(was - p.price)}</span>}
             </p>
             {p.tagline && <p className="rt-pk__tag">{p.tagline}</p>}
+            {includesNote(p.includes, provider) && <p className="rt-pk__inc">{includesNote(p.includes, provider)}</p>}
             {p.features.length > 0 && (
               <ul className="rt-pk__features">
                 {p.features.map((f, i) => (
@@ -76,15 +78,11 @@ export function PackageCards({ list, quantity = 1, current = null, onSelect = nu
                 ))}
               </ul>
             )}
-            {!bookableOnline(p) ? (
-              <button type="button" className="button -md -outline-purple-1 text-purple-1 rt-btn-block rt-pk__select" disabled aria-label={`${p.name}: online booking coming soon`}>Coming soon</button>
-            ) : (
-              <button type="button" className={`button -md ${mine ? "-outline-purple-1 text-purple-1" : "-purple-1 text-white"} rt-btn-block rt-pk__select`} onClick={onSelect ? () => onSelect(p.key) : undefined}
-                aria-disabled={onSelect ? undefined : true} tabIndex={onSelect ? undefined : -1}
-                aria-label={mine ? `Keep ${p.name}, your package` : `Select ${p.name}, ${formatPrice(p.price)} per delegate`}>
-                {mine ? "Your package" : "Select package"}
-              </button>
-            )}
+            <button type="button" className={`button -md ${mine ? "-outline-purple-1 text-purple-1" : "-purple-1 text-white"} rt-btn-block rt-pk__select`} onClick={onSelect ? () => onSelect(p.key) : undefined}
+              aria-disabled={onSelect ? undefined : true} tabIndex={onSelect ? undefined : -1}
+              aria-label={mine ? `Keep ${p.name}, your package` : `Select ${p.name}, ${formatPrice(p.price)} per delegate`}>
+              {mine ? "Your package" : "Select package"}
+            </button>
           </li>
         );
       })}
@@ -97,7 +95,7 @@ function PackagePanel({ titleId, sub, step, session, quantity, current, onSelect
     <>
       <Head titleId={titleId} title="Choose your package" sub={sub} step={step} onBack={onBack} backLabel="Back to dates" onClose={onClose} />
       <div className="rt-dd__list rt-pk__list">
-        <PackageCards list={session.packages || []} quantity={quantity} current={current} onSelect={onSelect} />
+        <PackageCards list={session.packages || []} quantity={quantity} current={current} onSelect={onSelect} provider={session.provider} />
         <p className="rt-pk__note">Prices are per delegate, all inclusive.</p>
       </div>
     </>
@@ -128,7 +126,7 @@ function FirstAidPanel({ titleId, sub, step, quantity, pkg, unit, onChoose, onBa
       {unit != null && (
         <div className="rt-dd__total" aria-live="polite">
           <span>{[pkg?.name, `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`].filter(Boolean).join(" · ")}</span>
-          <strong>{formatPrice(unit * quantity)}<small> so far, all inclusive</small></strong>
+          <strong>{formatPrice(unit * quantity)}<small> so far, before discounts</small></strong>
         </div>
       )}
     </>
@@ -141,7 +139,10 @@ export function BookingSteps({ titleId, course, session, quantity = 1, needsAid 
   const packaged = Boolean(session.packages?.length);
   const [stage, setStage] = useState(packaged ? "package" : "firstaid");
   const [key, setKey] = useState(null);
-  const sub = `${course.title} · ${when(session)}${session.mode !== "ondemand" && session.location ? `, ${session.location}` : ""}${quantity > 1 ? ` · ${quantity} delegates` : ""}`;
+  // the course, date, time and venue repeated at the top (brief 11.2; QA L-1): the venue's name and town for a classroom date, "Live
+  // online" for an online one, the self-paced line's own words
+  const place = session.mode === "ondemand" ? "" : session.venue ? [session.venue, session.city].filter(Boolean).join(", ") : session.location;
+  const sub = [course.title, when(session), session.mode !== "ondemand" ? session.time : "", place, quantity > 1 ? `${quantity} delegates` : ""].filter(Boolean).join(" · ");
   // the steps: the dates (when this follows them), the package, first aid (skipped when the package includes it)
   const total = (onBack ? 1 : 0) + (packaged ? 1 : 0) + (needsAid ? 1 : 0);
   const stepOf = (n) => (total > 1 ? `Step ${n} of ${total}` : null);

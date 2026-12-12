@@ -15,6 +15,7 @@ import {
   primaryKey,
   serial,
   text,
+  smallint,
   timestamp,
   uniqueIndex,
   uuid,
@@ -811,12 +812,17 @@ export const paymentMethod = pgEnum('payment_method', ['card', 'bnpl', 'invoice'
 // pending: an online checkout waiting for its payment; failed: its payment failed (holds no places, books nothing).
 // Staff bookings and the seeded orders are saved straight away as paid.
 export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'refunded', 'cancelled', 'pending', 'failed'])
-export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed'])
+// refunded: the whole payment given back (M15, the last place lost after paying); cancelled: never paid and its hold ended (M4-31).
+// Added in a migration of their own (0063) and used by no migration in the same release: the migrations run in one transaction,
+// and Postgres can't use an enum value in the transaction that added it.
+export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'cancelled'])
 export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined'])
 export const disputeStatus = pgEnum('dispute_status', ['open', 'won', 'lost'])
 export const payoutStatus = pgEnum('payout_status', ['draft', 'approved', 'held', 'sent'])
 // seven transaction types
 export const ledgerType = pgEnum('ledger_type', ['purchase', 'refund', 'cancel', 'dispute', 'charge', 'adjust', 'payout'])
+// a wallet entry: credit (an admin's goodwill), spend (a payment) or return (a payment's spend given back)
+export const walletKind = pgEnum('wallet_kind', ['credit', 'spend', 'return'])
 
 // One online checkout, paid with one Stripe payment. A basket can hold courses from several providers; each line is its own
 // order (its own provider, date and money split), and every order of the basket points here. So the Stripe payment ID is
@@ -836,16 +842,50 @@ export const payments = pgTable(
     walletPence: integer('wallet_pence').notNull().default(0),
     status: paymentStatus('status').notNull().default('pending'),
     holdExpiresAt: timestamp('hold_expires_at', { withTimezone: true }),
+    // M4-53, written by the checkout (M4-26) and its payment results (M4-28 to M4-31): the buyer's email (a guest has no account),
+    // the key that makes Pay pressed twice one payment, Stripe's charge (refunds and disputes name it), when it was paid, and
+    // whether Stripe took it in live or test mode (null: a £0 checkout, no Stripe payment)
+    buyerEmail: text('buyer_email'),
+    idempotencyKey: text('idempotency_key'),
+    stripeChargeId: text('stripe_charge_id'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    livemode: boolean('livemode'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('payments_ref_key').on(t.ref),
     uniqueIndex('payments_intent_key').on(t.stripePaymentIntentId),
+    uniqueIndex('payments_idempotency_key').on(t.idempotencyKey),
+    uniqueIndex('payments_charge_key').on(t.stripeChargeId),
     index('payments_buyer_idx').on(t.buyerUserId),
+    // the holds still running, oldest first: what the tidy-up of expired holds reads (M4-31)
+    index('payments_pending_hold_idx').on(t.holdExpiresAt).where(sql`${t.status} = 'pending'`),
     check('payments_amounts', sql`${t.amountPence} >= 0 and ${t.discountPence} >= 0 and ${t.walletPence} >= 0`),
     check('payments_pending_hold', sql`${t.status} <> 'pending' or ${t.holdExpiresAt} is not null`),
     apiOnly('payments'),
+  ],
+).enableRLS()
+
+// A provider's terms as they stood when a booking was made (M4-53, the receipt's snapshot, plan R1): its cancellation and refund
+// policy and booking terms, kept once per wording (`hash`, of both texts) and never changed afterwards (0065's trigger). An order
+// points to the version its buyer accepted; a provider with no terms of its own has none (ReadTraining's terms applied).
+export const providerTerms = pgTable(
+  'provider_terms',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    hash: text('hash').notNull(),
+    cancellationPolicy: text('cancellation_policy'),
+    bookingTerms: text('booking_terms'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('provider_terms_version_key').on(t.organisationId, t.hash),
+    check('provider_terms_some', sql`coalesce(btrim(${t.cancellationPolicy}), '') <> '' or coalesce(btrim(${t.bookingTerms}), '') <> ''`),
+    apiOnly('provider_terms'),
   ],
 ).enableRLS()
 
@@ -869,11 +909,17 @@ export const orders = pgTable(
     cohortId: uuid('cohort_id').references(() => cohorts.id, { onDelete: 'restrict' }),
     // the first day as it was booked (kept as the record of what was bought; the date's own days are the cohort's)
     startsOn: date('starts_on'),
+    // a place on the course's self-paced option, as booked (no date: delivered 14 days after purchase, plan M10). False with no date
+    // is a "date to be arranged" booking, delivered once it is given a date that has passed (decided 10 Dec). Kept on the order, so
+    // it never depends on the course's options as they are later (QA: a self-paced place read as "date to be arranged")
+    selfPaced: boolean('self_paced').notNull().default(false),
     quantity: integer('quantity').notNull(),
     unitPence: integer('unit_pence').notNull(),
     grossPence: integer('gross_pence').notNull(),
     method: paymentMethod('method').notNull(),
-    status: orderStatus('status').notNull().default('paid'),
+    // no default (QA, 5 Dec): every insert says what it is (the checkout pending, a staff booking paid), so one that forgets can't
+    // make a paid order by accident
+    status: orderStatus('status').notNull(),
     feeBps: integer('fee_bps').notNull(),
     commissionBps: integer('commission_bps').notNull(),
     bookedBy: uuid('booked_by').references(() => authUsers.id, { onDelete: 'set null' }), // a staff booking: the admin
@@ -887,12 +933,27 @@ export const orders = pgTable(
     couponId: uuid('coupon_id').references(() => coupons.id, { onDelete: 'set null' }),
     couponCode: text('coupon_code'),
     packageName: text('package_name'),
+    // the other courses its package included, as they were that day (M4-51): [{ id, name, dated }]; a `dated` one is arranged with the
+    // learner by the provider after booking (plan B11). Kept with the order, so a plan or course changed later never changes what was bought
+    packageIncludes: jsonb('package_includes').$type<{ id: number; name: string; dated: boolean }[]>(),
     buyerPhone: text('buyer_phone'),
     billingLine1: text('billing_line1'),
     billingCity: text('billing_city'),
     billingPostcode: text('billing_postcode'),
     companyRole: text('company_role'),
     companySize: text('company_size'),
+    // M4-53. discount_pence is ALL the discount Read Training paid on the line (plan D4: the coupon and Skill Saver; never both on
+    // one line, D5); saver_pence is the Skill Saver part of it, so the coupon's is the rest. The buyer paid gross − discount, of
+    // which wallet_pence came from their wallet credit (W2: it pays the provider in full, as a card would).
+    saverPence: integer('saver_pence').notNull().default(0),
+    walletPence: integer('wallet_pence').notNull().default(0),
+    // The seller as it stood on the day, for the receipt (plan R1, M9: the provider is the seller): its name, VAT number when
+    // registered, and town, and its terms (a saved version, provider_terms). seller_name set and provider_terms_id null: the
+    // provider had no terms of its own, so ReadTraining's terms applied. seller_name null: not recorded (staff bookings, older orders).
+    sellerName: text('seller_name'),
+    sellerVatNumber: text('seller_vat_number'),
+    sellerCity: text('seller_city'),
+    providerTermsId: uuid('provider_terms_id').references(() => providerTerms.id, { onDelete: 'restrict' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -905,10 +966,17 @@ export const orders = pgTable(
     index('orders_buyer_idx').on(t.buyerUserId),
     index('orders_booked_by_idx').on(t.bookedBy),
     index('orders_cohort_idx').on(t.cohortId),
+    index('orders_provider_terms_idx').on(t.providerTermsId),
     check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity}`),
-    check('orders_free_is_zero', sql`(${t.method} = 'free') = (${t.grossPence} = 0)`),
+    // 'free': nothing was paid for it (a £0 booking, or one a discount covered in full: M4-26 labels each line by what was paid, QA
+    // 5 Dec); a £0 order is always free. (Older test orders covered by a discount but labelled otherwise stay as they were.)
+    check('orders_free_nothing_paid', sql`(${t.method} <> 'free' or ${t.grossPence} = ${t.discountPence}) and (${t.grossPence} <> 0 or ${t.method} = 'free')`),
     check('orders_rates', sql`${t.feeBps} between 0 and 2000 and ${t.commissionBps} between 0 and 6000`),
     check('orders_discount_vat', sql`${t.discountPence} between 0 and ${t.grossPence} and ${t.vatPence} >= 0`),
+    // an online checkout's order (pending until paid, or failed) always belongs to its payment (QA, 7 Dec). Added NOT VALID in 0067:
+    // it holds for every new or changed order, and leaves the test orders made before M4-26 as they were
+    check('orders_pending_has_payment', sql`${t.status} not in ('pending', 'failed') or ${t.paymentId} is not null`),
+    check('orders_saver_wallet', sql`${t.saverPence} between 0 and ${t.discountPence} and ${t.walletPence} between 0 and ${t.grossPence} - ${t.discountPence}`),
     apiOnly('orders'),
   ],
 ).enableRLS()
@@ -927,13 +995,21 @@ export const orderDelegates = pgTable(
     lastName: text('last_name').notNull(),
     email: text('email').notNull(),
     phone: text('phone'),
+    // the learner's own answer to the SIA first aid question (decided 12 Dec 2026, docs/learners-and-first-aid-plan.md): 'have' a
+    // valid Emergency First Aid at Work certificate, or 'need' one; null when it wasn't asked (not an SIA classroom course, a package
+    // that includes first aid, or a booking made before the question). A declaration: the provider still checks the certificate.
+    firstAid: text('first_aid'),
     createdAt: createdAt(),
   },
   (t) => [
     index('order_delegates_order_idx').on(t.orderId),
     index('order_delegates_email_idx').on(t.email),
+    // one person once per order: each place on a date is a different learner (M4-24's rule, now the database's too; emails are kept
+    // in small letters, order_delegates_email_lower)
+    uniqueIndex('order_delegates_one_email').on(t.orderId, t.email),
     check('order_delegates_filled', sql`btrim(${t.firstName}) <> '' and btrim(${t.lastName}) <> '' and btrim(${t.email}) <> ''`),
     check('order_delegates_email_lower', sql`${t.email} = lower(${t.email})`),
+    check('order_delegates_first_aid', sql`${t.firstAid} is null or ${t.firstAid} in ('have', 'need')`),
     apiOnly('order_delegates'),
   ],
 ).enableRLS()
@@ -1008,19 +1084,47 @@ export const payouts = pgTable(
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     sentBy: uuid('sent_by').references(() => authUsers.id, { onDelete: 'set null' }),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    // M4-47: how it is paid. transfer: a Stripe transfer to the provider's payout account (its online bookings' share); recorded:
+    // paid another way and recorded here (staff bookings, and every payout made before Stripe)
+    kind: text('kind').notNull().default('recorded'),
+    // the Stripe transfer that paid it (a transfer payout once sent)
+    stripeTransferId: text('stripe_transfer_id'),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex('payouts_ref_key').on(t.ref),
+    uniqueIndex('payouts_stripe_transfer_key').on(t.stripeTransferId),
+    check('payouts_kind', sql`${t.kind} in ('transfer', 'recorded')`),
+    check('payouts_transfer_id', sql`${t.stripeTransferId} is null or (${t.kind} = 'transfer' and ${t.status} = 'sent')`),
     index('payouts_provider_idx').on(t.providerId, t.createdAt.desc()),
     index('payouts_status_idx').on(t.status),
     index('payouts_created_by_idx').on(t.createdBy),
     index('payouts_approved_by_idx').on(t.approvedBy),
     index('payouts_sent_by_idx').on(t.sentBy),
     check('payouts_amounts', sql`${t.amountPence} > 0 and ${t.heldBackPence} >= 0`),
-    check('payouts_second_approver', sql`${t.approvedBy} is null or ${t.createdBy} is null or ${t.approvedBy} <> ${t.createdBy}`),
+    // approved by someone other than its maker, except the super admin (decided 11 Dec 2026): a trigger, as a check can't read
+    // admin_users (migration 0074, private.payouts_second_approver)
     apiOnly('payouts'),
   ],
+).enableRLS()
+
+// M4-47: what each payout pays, one ledger entry each (a booking's purchase, a refund, cancellation or lost dispute on it, an
+// adjustment or charge): an entry is paid out once (its own unique key), so a booking is never paid twice and a refund made after
+// its booking was paid out is taken off the next payout. The entry's share is copied at the time, as the payout's record.
+// Read and written by the API only.
+export const payoutItems = pgTable(
+  'payout_items',
+  {
+    payoutId: uuid('payout_id')
+      .notNull()
+      .references(() => payouts.id, { onDelete: 'restrict' }),
+    ledgerEntryId: bigint('ledger_entry_id', { mode: 'number' })
+      .notNull()
+      .references(() => ledgerEntries.id, { onDelete: 'restrict' }),
+    providerPence: integer('provider_pence').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('payout_items_entry_key').on(t.ledgerEntryId), index('payout_items_payout_idx').on(t.payoutId), apiOnly('payout_items')],
 ).enableRLS()
 
 // The ledger: one row per money movement, never changed or removed (a trigger blocks it), so a provider's balance and every
@@ -1042,6 +1146,9 @@ export const ledgerEntries = pgTable(
     feePence: integer('fee_pence').notNull().default(0),
     commissionPence: integer('commission_pence').notNull().default(0),
     providerPence: integer('provider_pence').notNull(),
+    // M4-53: the part of gross Read Training paid as a discount (plan D4), with the same sign as gross. The provider's split is on
+    // the full price (gross); the money that moved is gross − discount (a purchase: what the buyer paid; a refund: what they got back).
+    discountPence: integer('discount_pence').notNull().default(0),
     note: text('note'),
     createdBy: uuid('created_by'),
   },
@@ -1051,6 +1158,7 @@ export const ledgerEntries = pgTable(
     index('ledger_payout_idx').on(t.payoutId),
     index('ledger_at_idx').on(t.at.desc()),
     check('ledger_split_adds_up', sql`${t.grossPence} = ${t.feePence} + ${t.commissionPence} + ${t.providerPence} or ${t.type} in ('charge', 'adjust', 'payout')`),
+    check('ledger_discount', sql`${t.discountPence} = 0 or (${t.type} in ('purchase', 'refund', 'cancel', 'dispute') and (${t.discountPence} between 0 and ${t.grossPence} or ${t.discountPence} between ${t.grossPence} and 0))`),
     apiOnly('ledger_entries'),
   ],
 ).enableRLS()
@@ -1066,6 +1174,9 @@ export const walletEntries = pgTable(
     at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
     userId: uuid('user_id').notNull(),
     amountPence: integer('amount_pence').notNull(),
+    // M4-53: credit (an admin's goodwill, W1), spend (taken when a payment starts, W6) or return (a spend given back when its
+    // payment fails or its hold runs out, W6)
+    kind: walletKind('kind').notNull(),
     orderId: uuid('order_id'),
     paymentId: uuid('payment_id'),
     note: text('note'),
@@ -1075,6 +1186,11 @@ export const walletEntries = pgTable(
     index('wallet_user_idx').on(t.userId, t.at.desc()),
     index('wallet_payment_idx').on(t.paymentId),
     check('wallet_amount_not_zero', sql`${t.amountPence} <> 0`),
+    // a spend takes money out, a credit or return puts it in; a spend and a return belong to a payment
+    check('wallet_kind_sign', sql`(${t.kind} = 'spend') = (${t.amountPence} < 0) and (${t.kind} = 'credit' or ${t.paymentId} is not null)`),
+    // a payment spends from the wallet once, and its whole spend is given back once (two webhooks or tidy-ups at once can't double it)
+    uniqueIndex('wallet_payment_spend_key').on(t.paymentId).where(sql`${t.kind} = 'spend'`),
+    uniqueIndex('wallet_payment_return_key').on(t.paymentId).where(sql`${t.kind} = 'return' and ${t.orderId} is null`),
     apiOnly('wallet_entries'),
   ],
 ).enableRLS()
@@ -1107,7 +1223,12 @@ export const notifications = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('notifications_user_idx').on(t.userId, t.createdAt.desc()), apiOnly('notifications')],
+  (t) => [
+    index('notifications_user_idx').on(t.userId, t.createdAt.desc()),
+    // a page of our own site: starts with one "/", never "//" or a backslash (lib/safeNext.js's rule)
+    check('notifications_link_own_site', sql`${t.link} is null or (${t.link} ~ '^/' and ${t.link} !~ '^//' and position(E'\\\\' in ${t.link}) = 0)`),
+    apiOnly('notifications'),
+  ],
 ).enableRLS()
 
 // Every Stripe webhook event handled, by its ID: the webhook writes it first, so an event Stripe sends again is never handled twice.
@@ -1149,6 +1270,22 @@ export const stripeCustomers = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('stripe_customers_customer_key').on(t.stripeCustomerId), apiOnly('stripe_customers')],
+).enableRLS()
+
+// ---- Skill Saver levels -----------------------------------------------------------------------------------------------------
+// The highest Skill Saver level a learner has reached (2 or 3; Level 1 is every signed-in learner and isn't stored). A level is
+// kept for life: the API raises it when a learner's completed courses reach a higher one, and before an admin changes the rules
+// it saves everyone's level under the old ones, so a rule change never moves anyone down. Goes with the login. API only.
+export const skillSaverLevels = pgTable(
+  'skill_saver_levels',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    level: smallint('level').notNull(),
+    reachedAt: timestamp('reached_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('skill_saver_levels_level', sql`${t.level} between 2 and 3`), apiOnly('skill_saver_levels')],
 ).enableRLS()
 
 // ---- account closure requests ------------------------------------------------------------------------------------------------

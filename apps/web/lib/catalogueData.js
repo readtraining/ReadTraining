@@ -33,6 +33,7 @@ export function toCatalogueCourse(l) {
     providers: l.providers,
     popularity: l.popularity,
     upcoming: l.upcoming,
+    full: Boolean(l.full), // every date full: the card says so instead of a price
     price: pounds(l.fromPence),
     wasPrice: pounds(l.wasPence),
     duration: l.duration,
@@ -115,7 +116,9 @@ function daysText(days) {
     })
     .join(", ");
 }
-function timetable(list = []) {
+// a date's times from its sessions, as the course page words them ("09:00 to 17:00", or "Times vary by day" with each day's): the
+// basket uses it too (lib/quoteLines.js serverDateOf), so a date reads the same everywhere
+export function timetable(list = []) {
   if (!list.length) return { time: "", schedule: "" };
   const sorted = [...list].sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
   const sameTimes = sorted.every((s) => s.from === sorted[0].from && s.to === sorted[0].to);
@@ -180,7 +183,9 @@ export function toCourseDetail(page, related = []) {
         courseId: o.courseId,
         courseSlug: o.slug,
         days: d.days,
-        places: d.capacity || null, // the date's places (no booking takes any yet: payments come later)
+        // the date's places left (its places less those booked, API placesLeft); 0 is full: listed as "Full", never booked
+        places: d.placesLeft ?? d.capacity ?? null,
+        full: d.placesLeft === 0,
         details: d.details, // what the provider wrote for learners about this date (shown under it)
         price: pounds(d.pricePence),
         wasPrice: pounds(d.wasPricePence),
@@ -192,10 +197,13 @@ export function toCourseDetail(page, related = []) {
   const guide = guideOf(page);
   sessions.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.price - b.price));
 
+  // the dates that can still be booked: a full one (no places left) is listed as "Full" and sets no price; it is still an upcoming
+  // date, so the facts strip's "upcoming dates" counts it (the booking card counts the ones that can be booked)
+  const open = sessions.filter((s) => !s.full);
   const dated = sessions.filter((s) => s.mode !== "ondemand");
   const countBy = (m) => sessions.filter((s) => s.mode === m).length;
   const popularMode = ["classroom", "online", "ondemand"].sort((a, b) => countBy(b) - countBy(a))[0];
-  const cheapest = sessions.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
+  const cheapest = open.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
   // every learning option offered (each course's primary first), and the primary way when the course's offerings share one
   const methods = [...new Set(page.offerings.flatMap((o) => o.methods ?? [o.method]).filter(Boolean))];
   const primaries = [...new Set(page.offerings.map((o) => o.method).filter(Boolean))];

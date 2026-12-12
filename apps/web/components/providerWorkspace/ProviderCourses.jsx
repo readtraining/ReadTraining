@@ -29,7 +29,7 @@ const thisYear = () => new Date().getFullYear();
 // "Thu 26 Nov" (with the year when it isn't this year); `iso` is a YYYY-MM-DD day
 const dayLabel = (iso) => {
   const d = new Date(`${iso}T12:00:00`);
-  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== thisYear() ? { year: "numeric" } : {}) });
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== thisYear() ? { year: "numeric" } : {}) }).replace(",", ""); // no comma after the weekday, one style everywhere
 };
 
 // The provider's courses, from the API: asked for only by a role that may see them (the API would refuse, and log, the rest).

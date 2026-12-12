@@ -61,7 +61,22 @@ export function entrySummary(e) {
   // Stripe's own name for the event (payment_intent.succeeded), as its dashboard shows it, to find it there
   if (a === "stripe.event_received" && m.type) add(m.type);
   if (a.startsWith("admin.coupon_") && m.value !== undefined && s.coupon[m.kind]) add(fill(s.coupon[m.kind], { v: m.value }));
+  // Skill Saver's settings: each value that changed, before → after ("Level 1: 10% → 0%", "Programme: on → off")
+  if (a === "admin.skill_saver_changed" && Array.isArray(m.changes)) {
+    const v = (what, x) => (typeof x === "boolean" ? (x ? s.saver.yes : s.saver.no)[what] : /^level\d$/.test(what) ? `${x}%` : what === "minPence" ? `£${x / 100}` : x);
+    m.changes.forEach((c) => add(fill(s.change, { from: `${s.saver[c.what] ?? c.what}: ${v(c.what, c.from)}`, to: v(c.what, c.to) })));
+    if (m.levelsKept) add(fill(s.saver.kept, { v: m.levelsKept }));
+  }
+  // the payment fees and payout settings: each value that changed, before → after ("Card fee: 3% → 2.9%"; QA review: none showed)
+  if (a === "admin.fees_changed" && m.from && m.to) {
+    const FEE = { card: ["Card fee", (x) => `${x}%`], bnpl: ["Klarna fee", (x) => `${x}%`], payoutDay: ["Payout day", (x) => `the ${x}${[11, 12, 13].includes(x) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[x % 10] ?? "th"}`], klarna: ["Klarna", (x) => (x ? "on" : "off")], klarnaFrom: ["Klarna from", (x) => `£${x}`] };
+    Object.entries(FEE).forEach(([k, [label, v]]) => m.from[k] !== m.to[k] && add(fill(s.change, { from: `${label}: ${v(m.from[k])}`, to: v(m.to[k]) })));
+  }
+  if (a === "skill_saver.level_reached" && m.level) add(fill(s.change, { from: `Level ${m.from ?? 1}`, to: `Level ${m.level}` }));
   if (m.pounds !== undefined) add(pounds(m.pounds));
+  // a booking paid partly or all from the wallet: the wallet's part beside what the card paid (QA L-5: "Booking paid £0.00")
+  if (m.walletPounds !== undefined) add(fill(s.walletPaid, { v: m.walletPounds }));
+  if (m.walletLeft) add(fill(s.walletLeft, { v: m.walletLeft }));
   if (m.sent !== undefined && m.of !== undefined) add(fill(s.sent, { sent: m.sent, of: m.of }));
   if (a === "admin.staff_access_ended" && s.ended[m.how]) add(s.ended[m.how]);
   if (typeof m.via === "string" && m.via.includes(":")) add(s.script);

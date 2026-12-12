@@ -991,6 +991,9 @@ body:has(.header-menu.-is-el-visible) .rt-utility { z-index: auto; }
 .bz-masthead .img-el { white-space: nowrap; }
 .bz-masthead .img-el .size-50 { flex: 0 0 44px; width: 44px; height: 44px; }
 .bz-masthead .masthead-image__el2 { bottom: 4px; left: -24px; }
+/* the learner Skill Saver page's level card ends in text: its chip sits on the card's edge, never over that last line (QA UI-2;
+   measured from 320 to 1920px: 11px onto the card, nothing covered) */
+#rt-sv-hero .masthead-image__el2 { bottom: -12px; }
 .bz-masthead .masthead-image__shape > img { top: -10vw; right: -14vw; width: 44vw; opacity: 0.9; }
 @media (max-width: 1199px) { .bz-masthead .masthead-image__el1 { right: 0; } }
 
@@ -1037,6 +1040,8 @@ body:has(.header-menu.-is-el-visible) .rt-utility { z-index: auto; }
 .rt-notes__list li + li { margin-top: 4px; }
 /* Show more (LongBody) right under the fading text: the card's gap less the fade's own space, and only as wide as its words */
 .rt-notes__card > .rt-clamp__btn { justify-self: start; margin-top: -8px; }
+/* a link in our own notes (never in a provider's terms, which hold none): the site's link look in running text */
+.rt-notes__item a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
 @media (max-width: 575px) { .rt-notes__card { padding: 16px; } }
 
 /* CTA band, horizontal */
@@ -2444,6 +2449,14 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-dd__price-line { display: inline-flex; align-items: baseline; gap: 6px; }
 .rt-dd__slot-main .rt-sv-badge { align-self: flex-start; margin-top: 4px; }
 .rt-dd__per { font-size: 12px; color: var(--cd-muted); }
+/* M4-19: who provides the date, its places left, and a full date (listed, greyed, "Full" where Book now was) */
+.rt-dd__prov { color: var(--cd-muted); }
+.rt-dd__left { margin-top: 2px; font-size: var(--rt-text-xs); font-weight: 600; color: var(--cd-muted); white-space: nowrap; }
+.rt-dd__left.-none { color: var(--rt-alert-critical); }
+.rt-dd__vfrom.-full { color: var(--color-light-1); } /* a sold-out date is grey, not red: nothing went wrong, and the open dates keep the eye */
+.rt-dd__full { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--rt-radius-sm); background: var(--color-light-10); color: var(--color-light-1); font-size: 13px; font-weight: 700; }
+.rt-dd__slot.is-full :is(.rt-dd__tile, .rt-dd__slot-main strong, .rt-dd__price-line, .rt-dd__per, .rt-dd__slot-price > strong) { opacity: .6; }
+.rt-dd__slot.is-full:disabled { cursor: not-allowed; }
 .rt-dd__total { margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--cd-text); white-space: nowrap; } /* the total for more than one, here so the counter never moves */
 .rt-dd__actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .rt-dd__qty-label { display: none; font-size: 13px; color: var(--cd-muted); } /* "per delegate" above says it on wider screens */
@@ -3424,7 +3437,8 @@ a.rt-tr__filter.is-on { color: var(--color-white) !important; }
 .rt-contact__privacy a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
 /* the checkout's payment declined / not taken message: a box in the site's error colour that takes focus */
 .rt-ck__payerr { margin: 0 0 20px; padding: 16px 18px; border: 2px solid var(--color-red-3); border-radius: 12px; }
-.rt-ck__payerr:focus { outline: 3px solid var(--color-purple-1); outline-offset: 2px; }
+/* it takes the focus only so screen readers read it out: no ring on top of its red border */
+.rt-ck__payerr:focus { outline: none; }
 .rt-ck__payerr h3 { margin: 0 0 8px; font-size: 16px; font-weight: var(--rt-heading-weight); color: var(--color-dark-1); }
 /* sent */
 .rt-contact__done .rt-contact__form-title { margin: 16px 0 8px; }
@@ -3462,6 +3476,8 @@ a.rt-tr__filter.is-on { color: var(--color-white) !important; }
 .rt-help__links li { list-style: none; min-width: 0; }
 /* the summary is the useful part of a help link, so it wraps instead of ending in "…" */
 .rt-help__links .rt-helpcard__meta { white-space: normal; overflow: visible; text-overflow: clip; }
+/* phones: the home page's opening hours wrap instead of being cut mid-word ("Mon to Sat, 8:00am to 6": QA UI-7, the user's OK 10 Dec) */
+@media (max-width: 575px) { .rt-helpcta .rt-helpcard__meta { white-space: normal; overflow: visible; text-overflow: clip; } }
 .fb-section .rt-help__links { margin-top: 40px; }
 @media (min-width: 768px) { .rt-help__links.-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-help__list, .rt-help__article { margin-top: 28px; }
@@ -3817,9 +3833,14 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__facts { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; color: var(--color-light-1); }
 .rt-bk__facts li { display: flex; gap: 8px; list-style: none; }
 .rt-bk__facts i { flex: none; margin-top: 3px; font-size: 12px; color: var(--color-purple-1); }
+/* the provider's name is a link inside the sentence: inline, without the 44px tap height of a link on its own (a link in a sentence
+   needs none), which pushed "Provided by" a line below its icon */
+.rt-bk__facts .rt-cd__link { display: inline; min-height: 0; }
 .rt-bk__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; }
 .rt-bk__nodate { margin-top: 12px; padding: 14px 16px; border: 1px dashed var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-bk__nodate p { margin: 0 0 10px; font-size: 14px; color: var(--color-dark-1); }
+/* a date the provider changed: keep it, or change date (M4-16 #4) */
+.rt-bk__nodatebtns { display: flex; flex-wrap: wrap; gap: 8px; }
 /* choosing what to pay for (as Amazon's basket): a tick box beside each title, "Select all" above the lines; an unticked line
    keeps its place on the page tint with a note, and is left out of the sums */
 .rt-bk__select { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 20px; border: 1px solid var(--color-light-5); border-radius: 16px; background: #fff; }
@@ -3892,22 +3913,34 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__summary { position: sticky; top: calc(var(--header-offset, 0px) + 16px); padding: 24px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); } /* a card like the lines beside it: no resting shadow (DESIGN-SYSTEM.md section 3) */
 .rt-bk__summary h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; color: var(--color-dark-1); }
 .rt-bk__sums { margin: 0; }
+/* the server is re-pricing a change (lib/useQuote.js): the last figures stay, faded, until the new ones come */
+.rt-bk__summary.-updating :is(.rt-bk__sums, .rt-bk__total), .rt-bk__price.-stale { opacity: .55; transition: opacity .15s ease-in; }
+@media (prefers-reduced-motion: reduce) { .rt-bk__summary.-updating :is(.rt-bk__sums, .rt-bk__total), .rt-bk__price.-stale { transition: none; } }
+/* the total couldn't be worked out (the server didn't answer): the message, then Try again */
+.rt-bk__quoteerr { display: grid; justify-items: start; gap: 10px; margin: 0 0 16px; }
 .rt-bk__sums > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 15px; }
 .rt-bk__sums dt { margin: 0; font-weight: 400; color: var(--color-light-1); }
 .rt-bk__sums dd { margin: 0; font-weight: 600; color: var(--color-dark-1); white-space: nowrap; }
 .rt-bk__sums .-save dd { color: var(--color-success); }
+/* a code that is real but takes nothing off this basket: its reason, under the code */
+.rt-bk__promowhy { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--color-light-1); }
 .rt-bk__sums .-promo dt button { margin-left: 8px; padding: 0; border: 0; background: none; font-size: 13px; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
 .rt-bk__promo { margin: 4px 0 0; }
 .rt-bk__promoopen { padding: 4px 0; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--color-purple-1); cursor: pointer; }
 .rt-bk__promoopen:hover { text-decoration: underline; }
 .rt-bk__promorow { display: flex; align-items: stretch; gap: 8px; }
-.rt-bk .rt-bk__promorow .button { flex: none; height: 46px; margin: 0; padding: 0 20px; } /* level with the code box (not the basket buttons' 14px top gap) */
-.rt-bk__promorow input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--color-light-5); border-radius: 10px; font-size: 15px; text-transform: uppercase; }
-.rt-bk__promorow input:focus-visible { outline: 2px solid var(--color-purple-1); outline-offset: 1px; }
+/* a compact row in the summary card: a 40px code box (typed in capitals, its placeholder as written) and a small Apply level with
+   it; focused, the box's own border turns purple (no ring around it) */
+.rt-bk .rt-bk__promorow .button { flex: none; height: 40px; margin: 0; padding: 0 16px; font-size: var(--rt-text-sm); } /* level with the code box (not the basket buttons' 14px top gap) */
+.rt-bk__promorow input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--color-light-5); border-radius: 8px; font-size: var(--rt-text-sm); text-transform: uppercase; }
+.rt-bk__promorow input::placeholder { text-transform: none; color: var(--color-light-1); }
+.rt-bk__promorow input:focus { outline: none; border-color: var(--rt-c-brand); box-shadow: 0 0 0 1px var(--rt-c-brand); }
 .rt-bk__promoerr { margin: 0 0 8px; }
 .rt-bk__total { display: flex; align-items: baseline; justify-content: space-between; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-light-5); }
 .rt-bk__total span { font-size: 16px; font-weight: 600; color: var(--color-dark-1); }
 .rt-bk__total strong { font-size: 28px; line-height: 1.2; font-weight: 700; color: var(--color-dark-1); }
+/* "You save £x" under the total: every saving together (offers, Skill Saver, coupon), never a line taken off */
+.rt-bk__saved { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0 0; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--color-success); }
 .rt-bk__allinc { margin: 2px 0 16px; font-size: 13px; color: var(--color-light-1); }
 .rt-bk__go { display: flex; width: 100%; align-items: center; justify-content: center; }
 .rt-bk__go:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -3937,11 +3970,18 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--color-purple-3); font-size: 14px; font-weight: 700; color: var(--color-purple-1); }
 .rt-ck__lead { margin: -8px 0 16px; font-size: 14px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__fs { margin: 0 0 18px; padding: 0; border: 0; }
-.rt-ck__types { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 768px) { .rt-ck__types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rt-ck__fields { display: grid; gap: 16px; }
 .rt-ck__short { max-width: 200px; }
 .rt-ck__country { margin: 0; font-size: 14px; color: var(--color-light-1); }
+/* M4-23: "I am booking for a company", then the company's fields in a soft panel under it */
+.rt-ck__company { margin-top: 4px; }
+.rt-ck__companyfields { padding: 16px; border-radius: 12px; background: var(--color-light-4); }
+/* white fields on the pale panel, as the delegates' panels have them, so each field stands out */
+.rt-ck__companyfields .rt-field input, .rt-ck__companyfields .rt-field-dd .rt-cat-dd__trigger { background: var(--rt-c-surface); }
+/* M4-22: signed out, a line offering to log in and fill the details; signed in, the account's email shown but not changed here */
+.rt-ck__signin { margin: -6px 0 16px; font-size: var(--rt-text-sm); color: var(--color-light-1); }
+.rt-ck__signin a { font-weight: 600; color: var(--color-purple-1); text-decoration: underline; }
+.rt-field input.rt-ck__locked { background: var(--color-light-3); color: var(--color-light-1); cursor: default; }
 .rt-ck__country strong { color: var(--color-dark-1); }
 /* who is attending: a block per course, a box per delegate */
 .rt-ck__course + .rt-ck__course { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--color-light-5); }
@@ -3949,16 +3989,44 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__meta { margin: 2px 0 12px; font-size: 13px; color: var(--color-light-1); }
 .rt-ck__delegate { margin: 0; padding: 14px 16px 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-ck__delegate + .rt-ck__delegate { margin-top: 12px; }
+/* SIA first aid at checkout (decided 12 Dec 2026): the course's box (the rule, "same for everyone", the count) and each learner's question */
+.rt-ck__fa { display: grid; gap: 8px; margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--rt-alert-warning-line); border-radius: 12px; background: var(--rt-alert-warning-bg); }
+.rt-ck__fa p { margin: 0; font-size: 14px; color: var(--rt-c-text); }
+.rt-ck__fahead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.rt-ck__fahead h4 { margin: 0; font-size: 15px; font-weight: 700; color: var(--rt-c-text); }
+.rt-ck__facount { font-size: 13px; font-weight: 600; color: var(--rt-c-text); background: var(--rt-c-surface); border: 1px solid var(--rt-alert-warning-line); border-radius: 999px; padding: 3px 10px; font-variant-numeric: tabular-nums; }
+.rt-ck__facount.is-done { color: var(--rt-c-success); border-color: var(--rt-alert-success-line); background: var(--rt-alert-success-bg); }
+.rt-ck__faall { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--rt-c-text); }
+.rt-ck__faneed { font-weight: 600; }
+.rt-ck__faq { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+.rt-ck__faq legend { float: none; width: auto; margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.rt-ck__faopts { display: flex; flex-wrap: wrap; gap: 8px; }
+.rt-ck__faopt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--rt-c-line); border-radius: 10px; background: var(--rt-c-surface); font-size: 14px; color: var(--rt-c-text); cursor: pointer; }
+.rt-ck__faopt input { margin: 0; accent-color: var(--rt-c-brand); }
+.rt-ck__faopt.is-on { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); font-weight: 600; }
+.rt-ck__faopt:focus-within { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-ck__delegate legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
 .rt-ck__delegate legend + * { clear: both; }
+/* M4-24: "Copy from billing details" beside the legend (the legend stays the fieldset's first child: it names the block), under it on a phone */
+.rt-ck__delegate legend:has(+ .rt-ck__copy) { width: auto; line-height: 32px; margin: 0 0 12px; }
+.rt-ck__delegate legend + .rt-ck__copy { float: right; clear: none; margin: 0 0 12px; }
+.rt-ck__delegate .rt-ck__copy + .rt-ck__fields { clear: both; }
 .rt-ck__delegate .rt-field input { background: #fff; }
-.rt-ck__me { margin-bottom: 12px; font-size: 14px; }
-.rt-ck__meis { margin: 0; font-size: 14px; color: var(--color-dark-1); }
+@media (max-width: 575px) { .rt-ck__delegate legend:has(+ .rt-ck__copy) { width: 100%; margin-bottom: 8px; } .rt-ck__delegate legend + .rt-ck__copy { float: none; width: 100%; } }
 /* payment */
-.rt-ck__cardfields { margin-bottom: 18px; }
+/* the card: Stripe's Payment Element (components/checkout/CardPayment.jsx); room kept while it loads, so the terms and Pay don't jump */
+.rt-ck__card-element { margin-bottom: 18px; }
+.rt-ck__card-element.-loading { min-height: 76px; }
+.rt-ck__cardnote { display: grid; justify-items: start; gap: 10px; margin: 0 0 18px; padding: 14px 16px; border-radius: 10px; background: var(--color-light-4); font-size: var(--rt-text-sm); color: var(--color-dark-1); }
+.rt-ck__cardnote p { margin: 0; }
+.rt-ck__cardnote.-failed { background: var(--rt-alert-critical-bg); }
 .rt-ck__payerr p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
 .rt-ck__terms { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__terms a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
+/* the same sentence in the order summary, above its Pay button (M4-25) */
+.rt-ck__terms.-summary { margin: 16px 0 12px; }
+/* a provider profile's Terms and policies, where the checkout links (#terms): clear of the sticky header */
+.rt-prov-page #terms { scroll-margin-top: calc(72px + 24px); }
 .rt-ck__paybtn { width: 100%; }
 /* phones and tablets: the order summary folded at the top of the form */
 .rt-ck__mini { border: 1px solid var(--color-light-5); border-radius: 16px; background: #fff; }
@@ -3987,6 +4055,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__ref { margin: 10px 0 4px; font-size: 16px; color: var(--color-dark-1); }
 /* payment not completed: the same card, the theme's error red instead of the green tick, the actions centred */
 .rt-ck__tick.-failed { background: color-mix(in srgb, var(--color-red-3) 12%, var(--color-white)); color: var(--color-red-3); }
+/* still confirming: Stripe has taken the card, its word not here yet (M4-33) */
+.rt-ck__tick.-waiting { background: color-mix(in srgb, var(--color-purple-1) 10%, var(--color-white)); color: var(--color-purple-1); }
 .rt-ck__failtext { max-width: 52ch; margin: 10px auto 20px !important; }
 .rt-ck__actions.-center { justify-content: center; }
 .rt-ck__donehead .rt-ck__lead { margin: 0; }
@@ -4004,8 +4074,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
   .rt-bk-page main { padding-bottom: 76px; }
 }
 /* put back a removed line, empty basket, more courses */
-.rt-bk__undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: var(--color-purple-3); font-size: 14px; color: var(--color-dark-1); }
-.rt-bk__undo button { padding: 4px 0; border: 0; background: none; font-weight: 700; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
 .rt-bk__more { background: var(--color-light-4); }
 .rt-bk__moreh { margin: 18px 0 0; font-size: var(--rt-page-h2-size); line-height: 1.25; font-weight: 700; color: var(--color-dark-1); }
 /* ---------- CUSTOMER ACCOUNT (/account): the basket's page head, then the account menu beside the content; cards as the basket
@@ -4080,6 +4148,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-state__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 8px; }
 .rt-acc__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .rt-acc__back { justify-self: start; }
+.rt-receipt__legal { margin-top: 16px; } /* the receipt's "not a VAT invoice" line, under its totals */
 /* dashboard: the next course, counts, two cards side by side */
 .rt-acc__next { border-color: color-mix(in srgb, var(--color-purple-1) 30%, var(--color-white)); }
 .rt-acc__nextbody { display: grid; gap: 18px; }
@@ -4173,6 +4242,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__line:first-child { padding-top: 0; border-top: 0; }
 .rt-acc__linetop { display: flex; justify-content: space-between; gap: 12px; }
 .rt-acc__linetop strong { flex: none; font-size: 15px; color: var(--color-dark-1); }
+.rt-acc__linestatus { display: inline-flex; flex: none; align-items: center; gap: 8px; } /* a cancelled course's label beside what was paid */
 .rt-acc__attending { margin: 10px 0 0; font-size: 14px; color: var(--color-dark-1); }
 .rt-acc__lineactions { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; }
 .rt-acc__cancelbtn { margin-left: auto; }
@@ -4231,6 +4301,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__notice { position: relative; margin: 0; padding: 12px 16px 12px calc(var(--rt-alert-tile) + 26px); border: 1px solid var(--rt-alert-border); border-radius: var(--rt-radius-control); background: var(--rt-alert-bg); font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-text); }
 .rt-acc__notice::before, .rt-acc__notice::after { content: ""; position: absolute; left: 14px; top: var(--rt-alert-top, 12px); width: var(--rt-alert-tile); height: var(--rt-alert-tile); }
 .rt-acc__notice::before { border-radius: 6px; background: var(--rt-alert-tone); }
+/* an order whose date is still to be arranged: the words, then Set its date under them */
+.rt-adm-arrange { display: grid; gap: 10px; justify-items: start; }
+.rt-adm-arrange p { margin: 0; }
 .rt-acc__notice::after { background: var(--rt-alert-on); -webkit-mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; mask: var(--rt-alert-glyph) center / 14px 14px no-repeat; }
 /* a form field straight after a note in a card keeps the room fields keep between them (a grid card's gap does that already) */
 .rt-acc__card:not(.rt-acc__form) > .rt-acc__notice + .rt-field { margin-top: 20px; }
@@ -4255,6 +4328,95 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
   .rt-acc-page header, .rt-acc-page .rt-utility, .rt-acc__nav, .rt-acc-page footer, .rt-acc-page .rt-footer, .rt-acc__back, .rt-acc__actions, .rt-acc__lineactions, .rt-skip { display: none !important; }
   .rt-acc__layout { display: block; padding: 0; }
   .rt-acc__card { break-inside: avoid; border-color: #ccc; }
+}
+/* a booking's own bits (M4-41/42): each day's hours when they vary, the payment lines above the total, the date's details */
+.rt-acc__days { margin: 8px 0 0; padding-left: 20px; font-size: var(--rt-text-sm); color: var(--rt-c-text); }
+.rt-acc__details { white-space: pre-line; }
+.rt-acc__paylines { display: grid; gap: 6px; margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); }
+.rt-acc__paylines > div { display: flex; justify-content: space-between; gap: 16px; }
+.rt-acc__paylines dt { font-weight: 400; color: var(--rt-c-muted); }
+.rt-acc__paylines.-paidwith { margin-top: 10px; padding-top: 0; border-top: 0; color: var(--rt-c-muted); } /* how the total was paid, under it */
+.rt-acc__paylines dd { margin: 0; color: var(--rt-c-text); }
+/* the payment receipt (plan R1): a document in a card, printed on its own */
+/* the provider's real orders (M4-35): an order's or a date's learners, one row each (name, contact, order) */
+.rt-pws-ord__learners { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.rt-pws-ord__learners > li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); }
+.rt-pws-ord__learners > li:first-child { border-top: 0; padding-top: 0; }
+.rt-pws-ord__learners > li > span { color: var(--rt-c-muted); }
+.rt-receipt { display: grid; gap: 24px; color: var(--rt-c-text); }
+/* the head: the receipt's own details on the left and ReadTraining's on the right, row for row (the title beside the name, then two
+   22px lines each side) */
+.rt-receipt__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--rt-c-line); }
+.rt-receipt__head > div { display: grid; gap: 4px; align-content: start; }
+.rt-receipt__head .rt-acc__h2 { margin: 0; line-height: 28px; }
+.rt-receipt__ref { margin: 0; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); }
+.rt-receipt__ref b { color: var(--rt-c-text); }
+.rt-receipt__from { max-width: 320px; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); text-align: right; }
+.rt-receipt__from b { font-size: var(--rt-text); line-height: 28px; color: var(--rt-c-text); }
+/* the summary under the title: what was paid, when and how, side by side (one under the other on a phone) */
+.rt-receipt__summary { display: grid; gap: 12px 24px; margin: 0; padding-bottom: 20px; border-bottom: 1px solid var(--rt-c-line); }
+@media (min-width: 576px) { .rt-receipt__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.rt-receipt__summary dt { margin: 0 0 4px; font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rt-c-muted); }
+.rt-receipt__summary dd { margin: 0; font-size: var(--rt-text); font-weight: 700; color: var(--rt-c-text); }
+.rt-receipt__parties { display: grid; gap: 16px; }
+/* on the summary's three columns, so "Received by" starts under "Date paid" (Paid by in the first column, Received by across the other
+   two) */
+@media (min-width: 576px) { .rt-receipt__parties { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; } .rt-receipt__parties > :last-child { grid-column: span 2; } }
+.rt-receipt__parties p { display: grid; margin: 0; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); overflow-wrap: anywhere; }
+.rt-receipt__parties p b { color: var(--rt-c-text); }
+.rt-receipt__label { margin: 0 0 4px; font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rt-c-muted); }
+/* the courses and totals: one table, every figure in the Amount column; a provider's group starts with its "Sold by" row, a
+   discount is its own line with a minus amount, the totals stand under the Amount column with their names to the left of it */
+.rt-receipt__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--rt-text-sm); }
+.rt-receipt__table col.-places { width: 80px; }
+.rt-receipt__table col.-money { width: 112px; }
+/* the column headings read as the receipt's other labels (PAID BY, SOLD BY): small grey capitals right above their values, no line
+   between them */
+.rt-receipt__table thead th { padding: 0 0 2px; font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rt-c-muted); text-align: left; }
+.rt-receipt__table td, .rt-receipt__table tbody th, .rt-receipt__table tfoot th { padding: 6px 0; vertical-align: top; text-align: left; font-weight: 400; }
+.rt-receipt__table .-num { padding-left: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rt-receipt__table small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
+/* a provider's block: "Sold by" and its name, then its table */
+.rt-receipt__seller { display: grid; padding-top: 20px; border-top: 1px solid var(--rt-c-line); }
+.rt-receipt__sellername { margin: 0 0 12px; font-size: var(--rt-text-sm); line-height: 22px; color: var(--rt-c-muted); }
+.rt-receipt__sellername b { color: var(--rt-c-text); }
+.rt-receipt__group tr.-line td { padding-top: 8px; }
+.rt-receipt__group tr.-off td { padding-top: 0; color: var(--rt-c-muted); }
+.rt-receipt__group tr.-note td { padding: 6px 0 14px; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-xs); line-height: 18px; color: var(--rt-c-muted); }
+.rt-receipt__group tr.-subtotal :is(th, td) { padding: 10px 0 14px; border-bottom: 1px solid var(--rt-c-line); font-weight: 600; }
+.rt-receipt__group tr.-subtotal .-num { padding-left: 12px; }
+.rt-receipt__totals th { padding-left: 12px !important; color: var(--rt-c-muted); }
+.rt-receipt__totals tr:first-child :is(th, td) { padding-top: 16px; }
+/* the line above Total paid runs under the totals only, not across the course column */
+.rt-receipt__totals tr.-total > * { padding-top: 10px; font-size: 18px; font-weight: 700; color: var(--rt-c-text); }
+.rt-receipt__totals tr.-total > :not(:first-child) { border-top: 1px solid var(--rt-c-line); }
+.rt-receipt__totals tr:first-child.-total > * { border-top: 0; }
+.rt-receipt__actions { justify-content: flex-end; }
+/* a phone: each course on its own lines, its places and price each under its name ("2 × £100.00") and the amount on the right;
+   discounts, notes and totals as label and amount */
+@media (max-width: 575px) {
+  .rt-receipt__from { text-align: left; }
+  .rt-receipt__table thead { display: none; }
+  .rt-receipt__table, .rt-receipt__table :is(tbody, tfoot) { display: block; }
+  .rt-receipt__table tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: 4px; align-items: baseline; }
+  .rt-receipt__table :is(td, th) { padding: 0 !important; }
+  .rt-receipt__table td:empty { display: none; }
+  .rt-receipt__group tr.-note { display: block; }
+  .rt-receipt__group tr.-note { padding: 6px 0 12px !important; }
+  .rt-receipt__group tr.-line { padding-top: 8px; }
+  .rt-receipt__group tr.-line td:first-child { grid-column: 1 / -1; margin-bottom: 4px; }
+  .rt-receipt__group tr.-line td.-places::after { content: " ×"; }
+  .rt-receipt__group tr.-line td.-each { text-align: left; color: var(--rt-c-muted); }
+  .rt-receipt__group tr:is(.-off, .-subtotal), .rt-receipt__totals tr { grid-template-columns: minmax(0, 1fr) auto; padding-top: 4px; }
+  .rt-receipt__group tr.-subtotal { padding: 8px 0 12px; border-bottom: 1px solid var(--rt-c-line); }
+  .rt-receipt__totals tr:first-child { padding-top: 14px; }
+  .rt-receipt__totals tr.-total { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--rt-c-line); }
+  .rt-receipt__totals tr.-total :is(th, td) { border: 0; }
+}
+@media print {
+  body:has(.rt-receipt) .rt-acc__head { display: none !important; }
+  .rt-acc__card.rt-receipt { break-inside: auto; padding: 0; border: 0; box-shadow: none; }
+  .rt-receipt__table tr { break-inside: avoid; }
 }
 /* ---------- BUSINESS ACCOUNT (/business): the customer account's layout and cards; the /for-business page's places bar, list
    rows, avatars and chips (scoped to .fb-page); a table that turns into cards on phones ---------- */
@@ -4284,6 +4446,24 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 @media (max-width: 575px) { .rt-biz__toolbar { grid-template-columns: minmax(0, 1fr); } .rt-biz__toolbar > .button { width: 100%; } }
 /* tables (learners, invoices): rows split by lines; from 767px down each row becomes a card with labels */
 .rt-biz__tablecard { padding: 8px 24px; }
+/* a wide table with no row menus (Transactions, Owed now, a payout's lines) scrolls sideways inside its card instead of pushing the
+   page wide (QA UI-30); a table with ⋯ menus doesn't, as a scroll area would cut its menus off */
+.rt-adm-scroll { overflow-x: auto; }
+/* admin Orders (seven columns, each with a second line, and a ⋯ menu a scroll area would cut off) stacks into labelled rows below
+   1280px, as the workspace's wide tables do (decision D4), instead of pushing the page wide or breaking words (QA UI-30, F2; at
+   1200px the table still ended past its card, B2-7) */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .rt-adm-orders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rt-adm-orders, .rt-adm-orders tbody, .rt-adm-orders tr { display: block; width: 100%; }
+  .rt-adm-orders colgroup { display: none; }
+  .rt-adm-orders tr { position: relative; padding: 14px 0; border-bottom: 1px solid var(--color-light-5); }
+  .rt-adm-orders tr:last-child { border-bottom: 0; }
+  .rt-adm-orders td { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: baseline; justify-items: end; width: 100%; padding: 4px 0; border: 0; text-align: right; }
+  .rt-adm-orders td::before { content: attr(data-label); grid-row: span 3; justify-self: start; font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); text-align: left; }
+  .rt-adm-orders td small { display: block; margin: 2px 0 0; }
+  .rt-adm-orders td.rt-biz__act { position: absolute; top: 10px; right: 0; display: block; width: auto; padding: 0; }
+  .rt-adm-orders td.rt-biz__act::before { content: none; }
+}
 .rt-biz__tablecard .rt-acc__h2 { margin: 16px 0 6px; }
 .rt-biz__table { width: 100%; border-collapse: collapse; font-size: 14px; color: var(--color-dark-1); }
 .rt-biz__table th { padding: 14px 12px 10px 0; border-bottom: 1px solid var(--color-light-5); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-align: left; text-transform: uppercase; color: var(--color-light-1); }
@@ -4295,6 +4475,10 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-biz__name:hover { color: var(--color-purple-1); text-decoration: underline; text-underline-offset: 3px; }
 .rt-biz__name:focus-visible, .rt-biz__linkbtn:focus-visible, .rt-biz__remove:focus-visible { outline: 2px solid var(--color-purple-1); outline-offset: 2px; border-radius: 4px; }
 .rt-biz__act { text-align: right; }
+/* Purchase history's View booking: on a computer the reference is the link. The `a` outweighs .fb-page .fb-textlink, which
+   pages/_landing.scss sets later */
+.fb-page a.rt-acc__phoneonly { display: none; }
+@media (max-width: 767px) { .fb-page a.rt-acc__phoneonly { display: inline-flex; } }
 .rt-biz__namerow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .rt-biz__linkbtn { padding: 0; border: 0; background: none; cursor: pointer; }
 @media (max-width: 767px) {
@@ -4432,7 +4616,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__learn:focus-within { outline: none; }
 .rt-acc__cards { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .rt-acc__cards li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--color-light-5); border-radius: 12px; list-style: none; }
-.rt-acc__cards li.is-default { border-color: var(--color-purple-1); box-shadow: inset 0 0 0 1px var(--color-purple-1); background: var(--color-purple-3); }
 .rt-acc__cardmark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 36px; border-radius: 6px; background: var(--color-dark-1); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #fff; }
 .rt-acc__cardinfo { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .rt-acc__cardinfo b { font-size: 15px; color: var(--color-dark-1); }
@@ -5026,8 +5209,10 @@ button.rt-adm__link { width: 100%; border: 0; background: none; text-align: left
 @media (min-width: 992px) { .rt-adm-item__actions .button.-purple-1 { order: 2; } } /* the main action on the right; first on phones */
 .rt-adm-item__block { margin: 10px 0 0; padding: 8px 12px; border: 1px solid var(--color-red-3); border-radius: 8px; background: #fff; font-size: var(--rt-text-sm); line-height: 1.5; color: var(--color-dark-1); }
 .rt-adm-hero__actions .rt-adm-item__block { margin: 0; max-width: 340px; }
-.rt-adm-item__hint { flex-basis: 100%; font-size: var(--rt-text-xs); text-align: right; color: var(--color-light-1); }
-.rt-adm-danger { color: var(--color-red-3) !important; }
+.rt-adm-item__hint { order: 3; flex-basis: 100%; font-size: var(--rt-text-xs); text-align: right; color: var(--color-light-1); } /* under the buttons, never between them */
+/* a stop or removal action (Hold, Cancel booking, Mark as lost, Decline…): red everywhere, also where the workspace and the admin
+   make every text link purple (that rule's :is() outweighed this one: decided 10 Dec) */
+.rt-adm-danger, :is(.rt-pws, .rt-adm--platform) .rt-adm-danger { color: var(--color-red-3) !important; }
 /* below 992px the actions go under the text; only a card with a tick box (Approvals) indents them to line up past the box */
 @media (max-width: 991px) { .rt-adm-item { flex-wrap: wrap; } .rt-adm-item__actions { justify-content: flex-start; width: 100%; max-width: none; } .rt-adm-item:has(.rt-adm-item__pick) .rt-adm-item__actions { padding-left: 34px; } .rt-adm-item__hint { text-align: left; } }
 @media (max-width: 575px) { .rt-adm-item__actions { padding-left: 0; } .rt-adm-item__actions .button { flex: 1 1 auto; } }
@@ -5385,6 +5570,10 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-perm__row small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); line-height: 1.4; color: var(--rt-c-muted); }
 @media (prefers-reduced-motion: reduce) { .rt-adm-perm, .rt-adm-perm__chev { transition: none; } }
 .rt-adm-fees__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; width: 100%; }
+/* Financial settings › Skill Saver: one group per level (its discount, and the courses and years that unlock it) */
+.rt-adm-saver__level { display: grid; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--rt-c-line); }
+.rt-adm-saver__legend { float: left; width: 100%; margin: 0 0 4px; padding: 0; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-adm-saver__who { align-self: end; margin: 0 0 12px; }
 @media (max-width: 767px) {
   .rt-adm-fees__grid { grid-template-columns: minmax(0, 1fr); }
   .rt-adm-select { min-width: 0; width: 100%; }
@@ -5475,6 +5664,21 @@ html:has(.rt-adm--platform) { scrollbar-gutter: stable; }
 .rt-hicon { display: inline-flex !important; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 50%; transition: background-color 0.15s ease; }
 @media (hover: hover) { .rt-hicon:hover { background-color: color-mix(in srgb, var(--color-white) 12%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .rt-hicon { transition: none; } }
+/* Phones under 576px: the logo and the header's icons on one row (they wrapped under the logo, the header 125px tall: QA UI-1, the
+   user's OK 10 Dec). The grid's gutters go, the logo is a little smaller and the icons a little closer; under 375px the logo and
+   icons a little smaller again. Measured from 320 to 575px: one row, 77–81px tall; 576px and up unchanged. */
+@media (max-width: 575px) {
+  .header .header__container > .row { margin-left: 0; margin-right: 0; }
+  .header .header__container > .row > .col-auto { padding-left: 0; padding-right: 0; }
+  .header .header__logo img { width: 132px; height: auto; }
+  .header .rt-hactions { gap: 6px; }
+}
+@media (max-width: 374px) {
+  .header.-type-1 .header__container { padding-left: 16px; padding-right: 16px; } /* the template's own padding rule's weight */
+  .header .header__logo img { width: 108px; }
+  .header .rt-hactions { gap: 4px; }
+  .header .rt-hactions .rt-hicon { width: 36px; height: 36px; }
+}
 /* the basket's count sits on the top-right edge of its own circle, so it never reaches into the gap before the next button */
 .rt-hicon .cartProductCount { top: 0; right: 0; transform: none; }
 /* ---------- HEADER ACCOUNT MENU (components/home/HeaderAuth): signed in, the person's initials and first name open their account's
@@ -5953,6 +6157,9 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-perf__leadname { display: block; font-size: var(--rt-text); color: var(--rt-c-text); }
 .rt-pws-perf__leadname + .rt-adm-muted { margin: 2px 0 0; }
 /* notifications */
+/* the notifications page's bar (M4-45): All / Unread on the left, Mark all as read on the right; the header bell beside the basket */
+.rt-notes__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.rt-hbell { position: relative; }
 .rt-pws-note { margin: 0; padding: 0; list-style: none; }
 .rt-pws-note li { border-top: 1px solid var(--rt-c-line); list-style: none; }
 .rt-pws-note li:first-child { border-top: 0; }
@@ -7201,6 +7408,15 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
   .rt-pws-ord__table td:has(.rt-rowmenu) { flex-wrap: nowrap; }
   .rt-pws-ord__table td::before { content: attr(data-label); flex: none; font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); text-align: left; }
 }
+/* stacked rows with a second line (Orders, Purchase history): the label on the left, the value and its second line together on the
+   right, never spread to opposite edges (QA UI-17, UI-22) */
+@media (max-width: 767px) {
+  :is(.rt-pws-ord__table td:not(:has(.rt-rowmenu)), .rt-biz__table.rt-acc__purch td:not(:first-child):not(.rt-biz__act)) {
+    display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: baseline; justify-items: end;
+  }
+  :is(.rt-pws-ord__table td:not(:has(.rt-rowmenu)), .rt-biz__table.rt-acc__purch td:not(:first-child):not(.rt-biz__act))::before { grid-row: span 3; justify-self: start; }
+  :is(.rt-pws-ord__table, .rt-biz__table.rt-acc__purch) td small { display: block; margin: 2px 0 0; }
+}
 /* order details: one card per booking */
 .rt-pws-ord__bookings { display: grid; gap: 16px; margin-top: 12px; }
 @media (min-width: 1200px) { .rt-pws-ord__bookings { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
@@ -7266,6 +7482,10 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__form { --rt-pws-field-h: 44px; }
 .rt-pws-set__form .rt-field :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select), .rt-pws-set__form .rt-field-dd .rt-cat-dd__trigger { height: var(--rt-pws-field-h); font-size: var(--rt-text-sm); }
 .rt-pws-set__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+/* one button row for every pop-up on the site (Confirm in settingsForm.jsx, the basket's Added panel, the workspace's and the
+   admin's forms): on the right, the main action last (it comes first in the markup, so Tab reaches it first); wrapped on a phone,
+   the main one on top */
+.rt-dd .rt-pws-set__actions { flex-direction: row-reverse; justify-content: flex-start; }
 /* New course pop-up (NewCourse.jsx): two groups divided by a line, what the course is (title; category and sub-category side by
    side from 576px; topic) and how learners get it (how it is taught, where they find it, Skill Saver); the title's character
    count sits on its label's row */
@@ -7377,6 +7597,28 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-pws-set__confirmbody .rt-acc__note { margin: 0; }
 .rt-pws-set__confirm .rt-dd__panel { width: 480px; }
 @media (max-width: 767px) { .rt-pws-set__confirm .rt-dd__panel { height: auto; max-height: 90dvh; border-radius: var(--rt-radius-card) var(--rt-radius-card) 0 0; } }
+/* a confirmation is a bottom sheet on phones, so the page above it stays in view: dim it, as on a computer (the booking pop-ups fill the
+   phone screen, so .rt-dd drops the dim there) */
+@media (max-width: 575px) { .rt-dd.rt-pws-set__confirm.is-in { background: color-mix(in srgb, var(--color-dark-1) 40%, transparent); } }
+
+/* "Added to your basket" (components/basket/AddedPanel.jsx): the confirmation frame, a green tick in the title, then what went in
+   (a soft box), then Continue shopping and Go to basket side by side, the same width, the basket's count a badge on Go to basket */
+.rt-added .rt-dd__head { align-items: center; }
+.rt-added .rt-dd__title { display: flex; align-items: center; gap: 10px; }
+.rt-added__tick { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rt-c-success-soft); color: var(--rt-c-success); font-size: var(--rt-text-xs); }
+.rt-added__item { display: flex; align-items: center; gap: 14px; padding: 12px; background: var(--rt-c-soft); border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
+.rt-added__img { flex: none; width: 88px; height: 64px; border-radius: var(--rt-radius-sm); object-fit: cover; background: var(--cd-surface-alt, var(--rt-c-brand-soft)); }
+.rt-added__text { min-width: 0; }
+.rt-added__title { margin: 0; font-size: var(--rt-text); line-height: 22px; font-weight: 700; color: var(--cd-text); overflow-wrap: anywhere; }
+.rt-added__facts { margin: 4px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--cd-muted); }
+.rt-added__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rt-added__actions > .button { width: 100%; gap: 8px; }
+.rt-added__n { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--rt-radius-pill); background: var(--rt-c-surface); color: var(--rt-c-brand); font-size: var(--rt-text-xs); line-height: 1; font-weight: 700; }
+/* the date had no room for every place asked for: an amber "!" instead of the tick, and the reason under the booking */
+.rt-added__tick.-capped { background: var(--rt-alert-warning-bg); color: var(--rt-alert-warning); font-size: var(--rt-text); font-weight: 700; }
+.rt-added__capped { margin: 6px 0 0; font-size: var(--rt-text-sm); line-height: 20px; font-weight: 600; color: var(--cd-text); }
+.rt-added__grew { margin: 6px 0 0; font-size: var(--rt-text-sm); line-height: 20px; font-weight: 600; color: var(--rt-c-brand); }
+@media (max-width: 575px) { .rt-added__actions { grid-template-columns: 1fr; } .rt-added__actions > :last-child { order: -1; } }
 
 /* ---------- provider workspace: price package editor (PackageEditor) and the packages list ---------- */
 .rt-pws-pkg__sheet .rt-dd__panel { width: 1040px; }
@@ -8001,7 +8243,8 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 .rt-adm-book__total strong { font-size: 20px; color: var(--rt-c-text); font-variant-numeric: tabular-nums; }
 .rt-adm-labelled { display: flex; align-items: center; gap: 10px; margin: 0; }
 .rt-adm-labelled label { margin: 0; font-size: var(--rt-text-sm); font-weight: 600; white-space: nowrap; color: var(--rt-c-text); }
-.rt-adm-widesheet .rt-dd__panel { max-width: 860px; }
+/* a pop-up holding a table (a payout's ledger lines): wide enough for its columns on a computer; a phone keeps the full-screen sheet */
+@media (min-width: 768px) { .rt-adm-widesheet .rt-dd__panel { width: 900px; max-width: 94vw; } }
 /* Prices and packages on the admin's course review (AdminCoursePrices): the dates and their prices, then each price plan's packages
    side by side, as learners compare them; one under another on phones */
 /* one part for each way the course is taught (self-paced, classroom dates, live online dates), each under its own heading */
@@ -8240,6 +8483,23 @@ html { scrollbar-gutter: stable; }
 .rt-pk__per { margin: 0; font-size: 13px; line-height: 19px; color: var(--cd-muted); }
 .rt-pk__save { font-weight: 600; color: var(--rt-c-success); }
 .rt-pk__tag { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); }
+/* the basket's pay-later note (M4-52) */
+/* the checkout's way of paying, where Klarna is offered (M4-52): two choices above Stripe's form */
+.rt-ck__ways { display: grid; gap: 10px; margin: 0 0 16px; padding: 0; border: 0; }
+@media (min-width: 576px) { .rt-ck__ways { grid-template-columns: 1fr 1fr; } }
+.rt-ck__way { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 12px 14px; border: 1px solid var(--color-light-5); border-radius: 10px; cursor: pointer; }
+.rt-ck__way.is-on { border-color: var(--color-purple-1); box-shadow: inset 0 0 0 1px var(--color-purple-1); }
+.rt-ck__way input { margin-top: 3px; accent-color: var(--color-purple-1); }
+.rt-ck__way span { display: grid; gap: 2px; }
+.rt-ck__way b { font-size: var(--rt-text-sm); line-height: 20px; color: var(--color-dark-1); }
+.rt-ck__way small { font-size: 13px; line-height: 18px; color: var(--color-light-1); }
+/* the checkout's "Use my wallet balance" (M4-44): above the way of paying, with what it pays under it */
+.rt-ck__wallet { margin: 0 0 16px; }
+.rt-ck__walletnote { margin: 4px 0 0 30px; font-size: var(--rt-text-sm); line-height: 20px; color: var(--cd-text); }
+.rt-bk__paylater { margin: 12px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--color-dark-1); }
+/* what a package also includes and how it is arranged (M4-51) */
+.rt-bk__inc { margin: 8px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--color-dark-1); overflow-wrap: anywhere; }
+.rt-pk__inc { margin: 8px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--cd-text); overflow-wrap: anywhere; }
 .rt-pk__features { display: grid; gap: 8px; margin: 8px 0 4px; padding: 10px 0 0; border-top: 1px solid var(--cd-border); list-style: none; }
 .rt-pk__features li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-text); list-style: none; }
 /* a provider's own words (a long web address, a word with no spaces) break inside the card instead of running out of it */

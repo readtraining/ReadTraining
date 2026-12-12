@@ -1,0 +1,98 @@
+import { sql } from '@readtraining/db'
+
+import type { db as Db } from '../../lib/db.mjs'
+import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
+import { accountForBookingSoon } from './account.mjs'
+import { sendBookingEmails, sendPaymentFailedEmail, type FailedWhy } from './emails.mjs'
+
+// What follows a change to a booking's payment, after the commit that made it (CLAUDE.md: emails go after the commit, and a failed
+// one never undoes a booking). Called by Stripe's webhook (paid, refunded, a card refused, a payment cancelled), a £0 booking at
+// Pay, and the daily tidy-up (settled, or ended). It looks at the booking as it is now, so each caller needs no rules of its own:
+//   - paid: a booking made without signing in goes into its email's account (M4-55, account.mts), then the bell (M4-45: the
+//     buyer's "Booking confirmed" and each provider's "new booking", as a staff booking gives, QA 45-1), then the booking emails:
+//     the buyer's confirmation and receipt, each learner's joining instructions, each provider's notice (M4-37 to M4-39);
+//   - refunded in full because it could no longer be made (paid after its places went, a replaced attempt, its wallet credit given
+//     back, the wrong amount): "we've refunded your payment" (M4-40);
+//   - ended unpaid after a card was refused (cancelled after too many, or its hold ran out after one): "your booking wasn't
+//     completed", with a link back to the basket (M4-40). Never on a first refused card while the learner may still try another,
+//     and never for a checkout simply left (no card refused): nothing failed there.
+// Each email goes once whatever calls this, and how often (emails.mts). Never throws.
+
+const REFUND_WHY: FailedWhy[] = ['places_gone', 'cancelled', 'wallet_returned', 'wrong_amount']
+
+/** What the booking's state now calls for (pure: after.test.mts). */
+export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null }):
+  | { do: 'booked' }
+  | { do: 'failed'; why: FailedWhy }
+  | { do: 'nothing' } {
+  if (b.status === 'paid') return { do: 'booked' }
+  if (b.status === 'refunded') return { do: 'failed', why: (REFUND_WHY as string[]).includes(b.refundWhy ?? '') ? (b.refundWhy as FailedWhy) : 'cancelled' }
+  if (b.status === 'cancelled' && b.cancelledAfterDeclines) return { do: 'failed', why: 'too_many_declines' }
+  if (b.status === 'failed' && b.declines > 0) return { do: 'failed', why: 'declined' }
+  return { do: 'nothing' }
+}
+
+export async function afterPayment(db: typeof Db, paymentId: string): Promise<void> {
+  try {
+    await accountForBookingSoon(db, paymentId)
+    const [b] = await db.execute<{ status: string; declines: number; after_declines: boolean; refund_why: string | null }>(sql`
+      select p.status::text status,
+             (select count(*)::int from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.payment_failed') declines,
+             exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.cancelled_after_declines') after_declines,
+             (select a.metadata->>'why' from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref
+                and a.action in ('checkout.late_refunded', 'checkout.payment_mismatch') and coalesce(a.metadata->>'why', '') <> 'other_payment'
+                order by a.id desc limit 1) refund_why
+      from public.payments p where p.id = ${paymentId}::uuid`)
+    if (!b) return
+    const step = nextStep({ status: b.status, declines: b.declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why })
+    if (step.do === 'booked') {
+      await notifyBooked(db, paymentId).catch((e) => console.error(`booking notices for ${paymentId}: ${(e as Error)?.message ?? 'error'}`))
+      await sendBookingEmails(db, paymentId)
+    }
+    if (step.do === 'failed') await sendPaymentFailedEmail(db, paymentId, step.why)
+  } catch (e) {
+    console.error(`after payment ${paymentId}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
+
+/**
+ * The daily job's catch-up (code review, 8 Dec): bookings that changed in the last `days` days (paid, refunded, or ended) go
+ * through afterPayment again, so an email the email service refused at the time (or a step cut short) is sent now. Each email and
+ * notice goes once (`once` in emails.mts, the notices' own check), so what was sent is never sent again. Called by the daily job on
+ * the live site only (tidy.mts tidyHoldsCron), never by the dev command. Returns how many bookings were looked at.
+ */
+export async function catchUpAfterPayment(db: typeof Db, days = 2, limit = 300): Promise<number> {
+  const rows = await db.execute<{ id: string }>(sql`
+    select id from public.payments where updated_at > now() - make_interval(days => ${days})
+      and status::text in ('paid', 'refunded', 'failed', 'cancelled') order by updated_at limit ${limit}`)
+  for (const r of rows) await afterPayment(db, r.id)
+  return rows.length
+}
+
+// The bell for a paid online booking (M4-45, lib/notifications.mts), each order once however often this runs (a lock on the payment,
+// then a notice already there for the order is left as it is): the buyer's account, "Booking confirmed: …" (a guest's, made for the
+// booking, too), and the provider's team members who see orders, "…: new booking … booked online". The same words and pages as a
+// staff booking's (admin/money.mts).
+async function notifyBooked(db: typeof Db, paymentId: string) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`notices:${paymentId}`}))`)
+    const rows = await tx.execute<{ ref: string; buyer: string | null; provider_id: string; provider: string; title: string; starts_on: string | null; quantity: number }>(sql`
+      select o.ref, p.buyer_user_id buyer, o.provider_id, g.name provider, o.course_title title, o.starts_on::text starts_on, o.quantity
+      from public.orders o join public.payments p on p.id = o.payment_id join public.organisations g on g.id = o.provider_id
+      where o.payment_id = ${paymentId}::uuid and o.status = 'paid' order by o.created_at, o.id`)
+    for (const o of rows) {
+      const when = o.starts_on ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${o.starts_on}T00:00:00Z`))}` : ''
+      const had = async (kind: string, link: string) => (await tx.execute(sql`select 1 from public.notifications where kind = ${kind} and link = ${link} limit 1`)).length > 0
+      const mine = `/account/bookings/${o.ref}`
+      if (o.buyer && !(await had('learner.booking', mine))) await addNotice(tx, o.buyer, { kind: 'learner.booking', title: `Booking confirmed: ${o.title}${when}`, link: mine })
+      const theirs = `/provider/orders/${o.ref}`
+      if (!(await had('provider.booking', theirs))) {
+        await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), {
+          kind: 'provider.booking',
+          title: `${o.provider}: new booking ${o.ref} for ${o.title}${when}, ${o.quantity} ${o.quantity === 1 ? 'place' : 'places'}, booked online`,
+          link: theirs,
+        })
+      }
+    }
+  })
+}

@@ -1,0 +1,346 @@
+import { TRPCError } from '@trpc/server'
+import { z } from 'zod'
+
+import { sql } from '@readtraining/db'
+import { can } from '@readtraining/permissions'
+
+import { splitOf } from '../../lib/money.mjs'
+import { createTRPCRouter, orgProcedure, refuse } from '../../trpc/trpc.mjs'
+
+// A provider's real orders and learners (M4-35, plan A9): what learners booked with it online (the checkout, M4-26) and what our
+// team booked for it (staff bookings). Read only: every figure is what was saved on the order; refunds, cancellations and lost
+// disputes come from the ledger, which our team writes (plan M13). A provider sees only its own orders.
+// - Pending (still being paid) and failed checkouts are never shown: nothing was booked (plan A9).
+// - Orders: the roles that view orders. The money the provider earns (the card fee and commission off the full price, less what
+//   was given back) only to the roles that view finance; a discount Read Training gave is Read Training's (plan D4), so it never
+//   lowers the provider's earning. Never anything of the card (A9): we hold none.
+// - Learners: the roles that view learners; a tutor only the learners on the dates they teach, and no orders.
+// - ReadTraining staff working in a provider's pages never read these (lib/actor.mts STAFF_VIEWS has neither).
+
+const SHOWN = sql.raw(`('paid', 'part_refunded', 'refunded', 'cancelled')`)
+const STATUS = ['paid', 'part_refunded', 'refunded', 'cancelled'] as const
+const PER_PAGE = 10
+
+const listInput = z.object({
+  q: z.string().trim().max(80).optional(),
+  courseId: z.number().int().positive().optional(),
+  cohortId: z.string().uuid().optional(),
+  page: z.number().int().min(1).max(10000).default(1),
+})
+// every word typed must be found in one of the fields (an ILIKE pattern, its wildcards taken literally)
+const like = (w: string) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+const words = (q?: string) => (q ? q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6) : [])
+
+// a learner seen by role: every learner, or (a tutor) the ones on their own dates
+async function learnerScope(ctx: Parameters<typeof refuse>[0] & { actor: Parameters<typeof can>[0] }, organisationId: string, path: string) {
+  if (can(ctx.actor, 'provider.learners.view', { organisationId })) return sql`true`
+  if (can(ctx.actor, 'provider.learners.view', { organisationId, tutorUserId: ctx.user.id })) return sql`k.tutor_user_id = ${ctx.user.id}::uuid`
+  return refuse(ctx, 'provider.learners.view', organisationId, path, true)
+}
+
+// The provider's booked places, one row per learner on an order: each learner named at checkout, or (an old or staff booking for
+// one place with no names) its buyer, as Skill Saver counts who attended (lib/skillSaver.mts). `key` identifies the row: a learner's
+// page address uses it, never their email.
+// a learner's answer to the SIA first aid question (order_delegates.first_aid): 'have', 'need', or null when it wasn't asked (not an
+// SIA classroom course, a package with first aid, a buyer with no learner row, or a booking from before the question)
+type FirstAid = 'have' | 'need' | null
+const places = (organisationId: string) => sql`
+  places as (
+    select d.id key, lower(d.email) email, d.first_name, d.last_name, d.phone, o.id order_id, d.first_aid
+    from public.order_delegates d join public.orders o on o.id = d.order_id
+    where o.provider_id = ${organisationId}::uuid and o.status in ${SHOWN}
+    union all
+    select o.id, lower(o.buyer_email), split_part(btrim(o.buyer_name), ' ', 1),
+      nullif(btrim(substr(btrim(o.buyer_name), length(split_part(btrim(o.buyer_name), ' ', 1)) + 1)), ''), o.buyer_phone, o.id, null::text
+    from public.orders o
+    where o.provider_id = ${organisationId}::uuid and o.status in ${SHOWN} and o.quantity = 1
+      and not exists (select 1 from public.order_delegates d where d.order_id = o.id)
+  )`
+
+type OrderRow = {
+  id: string
+  ref: string
+  at: string
+  status: (typeof STATUS)[number]
+  online: boolean
+  method: string
+  buyer_name: string
+  buyer_email: string
+  buyer_company: string | null
+  course_id: number
+  course_title: string
+  cohort_id: string | null
+  starts_on: string | null
+  quantity: number
+  gross_pence: number
+  open_refund: boolean
+  open_dispute: boolean
+}
+const ORDER = sql`
+  o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.payment_id is not null online, o.method::text method,
+  o.buyer_name, o.buyer_email, o.buyer_company, o.course_id, o.course_title, o.cohort_id, coalesce(k.starts_on, o.starts_on)::text starts_on,
+  o.quantity, o.gross_pence,
+  exists (select 1 from public.refunds r where r.order_id = o.id and r.status = 'requested') open_refund,
+  exists (select 1 from public.disputes x where x.order_id = o.id and x.status = 'open') open_dispute`
+const ORDER_FROM = sql`public.orders o left join public.payments p on p.id = o.payment_id left join public.cohorts k on k.id = o.cohort_id`
+const orderOf = (r: OrderRow) => ({
+  ref: r.ref,
+  at: new Date(r.at).toISOString(),
+  status: r.status,
+  // online: booked and paid on the website; staff: booked for the customer by our team
+  channel: r.online ? ('online' as const) : ('staff' as const),
+  method: r.method,
+  customer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company },
+  course: { id: r.course_id, title: r.course_title },
+  cohortId: r.cohort_id,
+  startsOn: r.starts_on,
+  quantity: r.quantity,
+  pricePence: r.gross_pence,
+  openRefund: r.open_refund,
+  openDispute: r.open_dispute,
+})
+
+type Session = { date: string; end: string; from: string; to: string }
+
+export const providerOrdersRouter = createTRPCRouter({
+  // Orders: the provider's own, newest first, 10 a page; found by order number, the customer's booking reference (BK-…, the one
+  // on their confirmation and in the provider's new-booking email: QA 35-1), customer name or email; by status and channel;
+  // for one course (the course overview's Orders tab) or one date
+  list: orgProcedure('provider.orders.view')
+    .input(listInput.extend({ status: z.enum(STATUS).optional(), channel: z.enum(['online', 'staff']).optional() }))
+    .query(async ({ ctx, input }) => {
+      const where = [
+        sql`o.provider_id = ${input.organisationId}::uuid`,
+        sql`o.status in ${SHOWN}`,
+        ...words(input.q).map((w) => sql`(o.ref ilike ${like(w)} or o.buyer_name ilike ${like(w)} or o.buyer_email ilike ${like(w)} or exists (select 1 from public.payments bp where bp.id = o.payment_id and bp.ref ilike ${like(w)}))`),
+        input.status ? sql`o.status = ${input.status}::order_status` : sql`true`,
+        input.channel ? (input.channel === 'online' ? sql`o.payment_id is not null` : sql`o.payment_id is null`) : sql`true`,
+        input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`,
+        input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`,
+      ]
+      const cond = sql.join(where, sql` and `)
+      const [rows, [{ total, any }]] = await Promise.all([
+        ctx.db.execute<OrderRow>(sql`select ${ORDER} from ${ORDER_FROM} where ${cond} order by coalesce(p.paid_at, o.created_at) desc, o.ref limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
+        ctx.db.execute<{ total: number; any: boolean }>(sql`
+          select (select count(*) from ${ORDER_FROM} where ${cond})::int total,
+                 exists (select 1 from public.orders o where o.provider_id = ${input.organisationId}::uuid and o.status in ${SHOWN}
+                   and ${input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`} and ${input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`}) any`),
+      ])
+      // `any`: whether there is any order at all (for this course or date), so an empty list says "no orders yet" or "none match"
+      return { orders: rows.map(orderOf), total, perPage: PER_PAGE, any }
+    }),
+
+  // One order: what was booked (the course, the date as it stands, the package, its learners), who booked it, and, for the roles
+  // that view finance, what the provider earns from it
+  get: orgProcedure('provider.orders.view')
+    // an order's number as stored (RT-2026-123456; older and test orders have others)
+    .input(z.object({ ref: z.string().trim().min(1).max(60).regex(/^[A-Za-z0-9-]+$/) }))
+    .query(async ({ ctx, input }) => {
+      const [o] = await ctx.db.execute<
+        OrderRow & {
+          buyer_phone: string | null
+          billing_line1: string | null
+          billing_city: string | null
+          billing_postcode: string | null
+          company_role: string | null
+          company_size: string | null
+          package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null
+          unit_pence: number
+          discount_pence: number
+          fee_bps: number
+          commission_bps: number
+          k_method: string | null
+          method_name: string | null
+          sessions: Session[] | null
+          ends_on: string | null
+          join_url: string | null
+          date_cancelled: boolean
+          venue_name: string | null
+          venue_street: string | null
+          venue_city: string | null
+          venue_postcode: string | null
+          booked_by_us: boolean
+        }
+      >(sql`
+        select ${ORDER}, o.buyer_phone, o.billing_line1, o.billing_city, o.billing_postcode, o.company_role, o.company_size, o.package_name, o.package_includes,
+          o.unit_pence, o.discount_pence, o.fee_bps, o.commission_bps, k.method k_method, dm.name method_name, k.sessions,
+          coalesce(k.ends_on, o.starts_on)::text ends_on, k.join_url, k.cancelled_at is not null date_cancelled,
+          v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode, o.booked_by is not null booked_by_us
+        from ${ORDER_FROM}
+        left join public.delivery_methods dm on dm.slug = k.method
+        left join public.venues v on v.id = k.venue_id
+        where o.ref = ${input.ref} and o.provider_id = ${input.organisationId}::uuid and o.status in ${SHOWN}`)
+      if (!o) throw new TRPCError({ code: 'NOT_FOUND', message: `Order ${input.ref} was not found.` })
+      const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; key: string; first_aid: FirstAid }>(sql`
+        select d.id key, d.first_name, d.last_name, d.email, d.phone, d.first_aid from public.order_delegates d where d.order_id = ${o.id}::uuid
+        order by d.created_at, lower(d.first_name), lower(d.last_name), d.id`)
+      // what was given back (refunds, a cancellation, a lost dispute): to the buyer, and off the provider's share
+      const [back] = await ctx.db.execute<{ gross: number; discount: number; provider: number }>(sql`
+        select coalesce(sum(gross_pence), 0)::int gross, coalesce(sum(discount_pence), 0)::int discount, coalesce(sum(provider_pence), 0)::int provider
+        from public.ledger_entries where order_id = ${o.id}::uuid and type in ('refund', 'cancel', 'dispute')`)
+      const finance = can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId })
+      const split = splitOf(o.gross_pence, o.fee_bps, o.commission_bps)
+      return {
+        ...orderOf(o),
+        bookedByUs: !o.online,
+        customer: { name: o.buyer_name, email: o.buyer_email, phone: o.buyer_phone, company: o.buyer_company, companyRole: o.company_role, companySize: o.company_size, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null },
+        packageName: o.package_name,
+        packageIncludes: o.package_includes ?? null,
+        unitPence: o.unit_pence,
+        date: o.cohort_id
+          ? { id: o.cohort_id, method: o.k_method, methodName: o.method_name, startsOn: o.starts_on, endsOn: o.ends_on, sessions: o.sessions ?? [], cancelled: o.date_cancelled, venue: o.venue_name ? { name: o.venue_name, street: o.venue_street, city: o.venue_city, postcode: o.venue_postcode } : null, joinUrl: o.join_url }
+          : null,
+        // the learners named on it; an old or staff booking for one place with none: its buyer, as the Learners page lists them
+        learners: learners.length
+          ? learners.map((l) => ({ key: l.key, name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid }))
+          : o.quantity === 1
+            ? [{ key: o.id, name: o.buyer_name, email: o.buyer_email.toLowerCase(), phone: o.buyer_phone }]
+            : [],
+        // given back to the buyer (what they paid less what they got back is theirs to see in their account, not here)
+        refundedPence: -(back.gross - back.discount),
+        money: finance
+          ? {
+              pricePence: split.grossPence,
+              // Read Training's discount (a coupon or Skill Saver): it pays the provider the full price (plan D4)
+              discountPence: o.discount_pence,
+              feePence: split.feePence,
+              feeBps: o.fee_bps,
+              commissionPence: split.commissionPence,
+              commissionBps: o.commission_bps,
+              sharePence: split.providerPence,
+              // refunds come off the provider's share; the card fee isn't given back (plan M13)
+              givenBackPence: -back.provider,
+              earningPence: split.providerPence + back.provider,
+            }
+          : null,
+      }
+    }),
+})
+
+export const providerLearnersRouter = createTRPCRouter({
+  // Learners: one per email across the provider's orders (a tutor: on their own dates), A to Z by default, 10 a page; found by
+  // name, email or phone; for one course (the course overview's Learners tab)
+  list: orgProcedure('provider.workspace.open')
+    .input(listInput.extend({ sort: z.enum(['name', 'email', 'bookings', 'last']).default('name'), dir: z.enum(['asc', 'desc']).default('asc') }))
+    .query(async ({ ctx, input, path }) => {
+      const scope = await learnerScope(ctx, input.organisationId, path)
+      const where = [
+        scope,
+        input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`,
+        input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`,
+      ]
+      const found = words(input.q).map((w) => sql`(g.name ilike ${like(w)} or g.email ilike ${like(w)} or coalesce(g.phone, '') ilike ${like(w)} or regexp_replace(coalesce(g.phone, ''), '[[:space:]]', '', 'g') ilike ${like(w)})`)
+      const dir = sql.raw(input.dir === 'desc' ? 'desc' : 'asc')
+      const order = { name: sql`lower(g.name) ${dir}, g.email`, email: sql`g.email ${dir}`, bookings: sql`g.bookings ${dir}, lower(g.name)`, last: sql`g.last_at ${dir}, lower(g.name)` }[input.sort]
+      const rows = await ctx.db.execute<{ key: string; name: string; email: string; phone: string | null; bookings: number; last_at: string; total: number }>(sql`
+        with ${places(input.organisationId)},
+        mine as (
+          select pl.*, o.created_at at from places pl join public.orders o on o.id = pl.order_id left join public.cohorts k on k.id = o.cohort_id
+          where ${sql.join(where, sql` and `)}
+        ),
+        g as (
+          select email,
+            (array_agg(key order by at desc, key))[1] key,
+            (array_agg(btrim(first_name || ' ' || coalesce(last_name, '')) order by at desc, key))[1] name,
+            (array_agg(phone order by at desc, key) filter (where phone is not null))[1] phone,
+            count(*)::int bookings, max(at) last_at
+          from mine group by email
+        )
+        select g.*, count(*) over ()::int total from g
+        where ${found.length ? sql.join(found, sql` and `) : sql`true`}
+        order by ${order}
+        limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`)
+      return {
+        learners: rows.map((r) => ({ key: r.key, name: r.name, email: r.email, phone: r.phone, bookings: r.bookings, lastAt: new Date(r.last_at).toISOString() })),
+        total: rows[0]?.total ?? 0,
+        perPage: PER_PAGE,
+      }
+    }),
+
+  // A date's learners (the date page's Learners card): one row per place, with its order and status
+  onDate: orgProcedure('provider.workspace.open')
+    .input(z.object({ cohortId: z.string().uuid() }))
+    .query(async ({ ctx, input, path }) => {
+      const scope = await learnerScope(ctx, input.organisationId, path)
+      const rows = await ctx.db.execute<{ key: string; first_name: string; last_name: string | null; email: string; phone: string | null; ref: string; status: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; first_aid: FirstAid }>(sql`
+        with ${places(input.organisationId)}
+        select pl.key, pl.first_name, pl.last_name, pl.email, pl.phone, o.ref, o.status::text status, o.package_name, o.package_includes, pl.first_aid
+        from places pl join public.orders o on o.id = pl.order_id join public.cohorts k on k.id = o.cohort_id
+        where o.cohort_id = ${input.cohortId}::uuid and ${scope}
+        order by lower(pl.first_name), lower(coalesce(pl.last_name, '')), pl.key`)
+      // the orders on the date with places but no names (a staff booking for several people)
+      const [unnamed] = await ctx.db.execute<{ places: number }>(sql`
+        select coalesce(sum(o.quantity), 0)::int places from public.orders o join public.cohorts k on k.id = o.cohort_id
+        where o.cohort_id = ${input.cohortId}::uuid and o.provider_id = ${input.organisationId}::uuid and o.status in ('paid', 'part_refunded') and o.quantity > 1
+          and not exists (select 1 from public.order_delegates d where d.order_id = o.id) and ${scope}`)
+      return {
+        learners: rows.map((r) => ({ key: r.key, name: `${r.first_name} ${r.last_name ?? ''}`.trim(), email: r.email, phone: r.phone, orderRef: r.ref, status: r.status, packageName: r.package_name, packageIncludes: r.package_includes ?? null, firstAid: r.first_aid })),
+        unnamedPlaces: unnamed.places,
+        // a tutor can't open orders
+        orders: can(ctx.actor, 'provider.orders.view', { organisationId: input.organisationId }),
+      }
+    }),
+
+  // One learner (by a row of theirs, never their email in the address): their details and every booking with this provider
+  get: orgProcedure('provider.workspace.open')
+    .input(z.object({ key: z.string().uuid() }))
+    .query(async ({ ctx, input, path }) => {
+      const scope = await learnerScope(ctx, input.organisationId, path)
+      const rows = await ctx.db.execute<{
+        key: string
+        email: string
+        first_name: string
+        last_name: string | null
+        phone: string | null
+        ref: string
+        at: string
+        status: string
+        package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null
+        course_id: number
+        course_title: string
+        cohort_id: string | null
+        method: string | null
+        method_name: string | null
+        sessions: Session[] | null
+        starts_on: string | null
+        ends_on: string | null
+        date_cancelled: boolean
+        venue_name: string | null
+        venue_street: string | null
+        venue_city: string | null
+        venue_postcode: string | null
+        first_aid: FirstAid
+      }>(sql`
+        with ${places(input.organisationId)},
+        who as (select pl.email from places pl join public.orders o on o.id = pl.order_id left join public.cohorts k on k.id = o.cohort_id where pl.key = ${input.key}::uuid and ${scope})
+        select pl.key, pl.email, pl.first_name, pl.last_name, pl.phone, pl.first_aid, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.package_name, o.package_includes,
+          o.course_id, o.course_title, o.cohort_id, k.method, dm.name method_name, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
+          coalesce(k.ends_on, o.starts_on)::text ends_on, k.cancelled_at is not null date_cancelled,
+          v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode
+        from places pl join public.orders o on o.id = pl.order_id
+        left join public.payments p on p.id = o.payment_id
+        left join public.cohorts k on k.id = o.cohort_id
+        left join public.delivery_methods dm on dm.slug = k.method
+        left join public.venues v on v.id = k.venue_id
+        where pl.email = (select email from who limit 1) and ${scope}
+        order by coalesce(p.paid_at, o.created_at) desc, o.ref`)
+      if (!rows.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'This learner was not found.' })
+      const latest = rows[0]
+      return {
+        learner: { name: `${latest.first_name} ${latest.last_name ?? ''}`.trim(), email: latest.email, phone: rows.find((r) => r.phone)?.phone ?? null },
+        bookings: rows.map((r) => ({
+          orderRef: r.ref,
+          at: new Date(r.at).toISOString(),
+          status: r.status,
+          packageName: r.package_name,
+          packageIncludes: r.package_includes ?? null,
+          firstAid: r.first_aid,
+          course: { id: r.course_id, title: r.course_title },
+          date: r.cohort_id
+            ? { id: r.cohort_id, method: r.method, methodName: r.method_name, startsOn: r.starts_on, endsOn: r.ends_on, sessions: r.sessions ?? [], cancelled: r.date_cancelled, venue: r.venue_name ? { name: r.venue_name, street: r.venue_street, city: r.venue_city, postcode: r.venue_postcode } : null }
+            : null,
+        })),
+        orders: can(ctx.actor, 'provider.orders.view', { organisationId: input.organisationId }),
+      }
+    }),
+})

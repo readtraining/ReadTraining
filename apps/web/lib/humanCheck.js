@@ -37,6 +37,9 @@ export function preloadHumanCheck() {
 }
 
 const FAILED = "We couldn't confirm you're a person. Please check your connection and try again.";
+// the longest a check may take (QA 26-3 note): if Cloudflare never answers, the form says so instead of waiting for ever. A minute,
+// so a person asked to click Cloudflare's box (rare) has time to.
+const LIMIT_MS = 60_000;
 
 /** A fresh one-use token for this submission. Rejects with a message the form can show. */
 export async function getHumanCheck() {
@@ -51,7 +54,12 @@ export async function getHumanCheck() {
     box.className = "rt-humancheck";
     document.body.appendChild(box);
     let id;
+    let done = false;
+    const timer = setTimeout(() => finish(reject, new Error(FAILED)), LIMIT_MS);
     const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       try {
         turnstile.remove(id);
       } catch {}

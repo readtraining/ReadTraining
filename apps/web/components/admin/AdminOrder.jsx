@@ -11,11 +11,13 @@ import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
-import { DetailSkeleton, Said, SortTh, formatWhen, Empty, PageLink, Req } from "./adminParts";
+import { DetailSkeleton, Said, SortTh, formatWhen, Empty, FirstAidMark, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { DisputeForm, RefundDecision, RefundRequestForm, useMoneyRefresh } from "./moneyParts";
+import { DisputeForm, HowBackNote, RefundDecision, RefundRequestForm, howBackSaid, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
+import { includedList } from "@/lib/packages";
 
 const copy = A.orders;
 const d = copy.detail;
@@ -23,20 +25,21 @@ const L = A.ledger;
 
 // One order (Part B, B4; API admin.orders.get): who booked what, where the money goes (fee, commission, provider's share, at the
 // rates of the day it was booked), what has been given back and what is left, then refunds and disputes with their decisions,
-// and the order's ledger. Ask for a refund, record a dispute (card payments) or cancel the booking from here; refunds and
+// and the order's ledger. Start a refund, record a dispute (card payments) or cancel the booking from here; refunds and
 // cancellations are recorded only until a payment provider is connected, and the screen says so.
 export default function AdminOrder({ reference }) {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
   const order = api.admin.orders.get.useQuery({ ref: reference }, { retry: false });
   const refunds = api.admin.refunds.list.useQuery({ status: "requested" });
-  const [sheet, setSheet] = useState(null); // "refund" | "dispute" | "cancel"
+  const [sheet, setSheet] = useState(null); // "refund" | "dispute" | "cancel" | "date"
   const [said, setSaid] = useState("");
   if (order.isLoading) return <DetailSkeleton />;
   if (order.error?.data?.code === "NOT_FOUND") return <Empty kind="missing" title={d.notFound} action={{ href: "/admin/orders", label: d.back }} />;
   if (order.error) return <ErrorState onRetry={() => order.refetch()} />;
   const o = order.data;
   const open = !["cancelled", "refunded"].includes(o.status);
+  const openCase = o.refunds.some((r) => r.status === "requested") || o.disputes.some((x) => x.status === "open");
   const done = (message) => {
     setSheet(null);
     setSaid(message);
@@ -53,13 +56,21 @@ export default function AdminOrder({ reference }) {
             <span className="rt-adm-item__when">Booked {formatWhen(Date.parse(o.at))}{o.bookedBy ? ` · ${copy.staff.replace("{name}", o.bookedBy)}` : ""}</span>
           </div>
           <h1 className="rt-adm__h1 rt-adm-hero__name">{o.ref}</h1>
-          <p className="rt-acc__note">{o.buyer.name} · {formatPrice(s.gross)} · {copy.methods[o.method]}</p>
+          <p className="rt-acc__note">{o.buyer.name} · {formatPrice(o.paid)} · {copy.methods[o.method]}</p>
         </div>
-        {open && (
+        {open && o.tookMoney && (
           <div className="rt-adm-hero__actions">
             {o.left > 0 && o.method !== "free" && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
             {o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
-            {perms.includes("refunds") && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
+            {/* cancelling waits while a refund request or dispute is open (the API refuses it: QA AR-2) */}
+            {perms.includes("refunds") && !openCase && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
+          </div>
+        )}
+        {/* a paid booking whose date is still to be arranged: its provider is paid once it has a date that has passed (decided 10 Dec) */}
+        {o.toArrange && (
+          <div className="rt-acc__notice -warn rt-adm-mt rt-adm-arrange" role="status">
+            <p>{d.toArrange}</p>
+            {perms.includes("orders.book") && <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" onClick={() => setSheet("date")}>{d.setDate}</button>}
           </div>
         )}
       </section>
@@ -67,30 +78,72 @@ export default function AdminOrder({ reference }) {
       <div className="rt-adm-grid2">
         <section className="rt-acc__card" aria-labelledby="rt-ord-split-h">
           <h2 className="rt-acc__h2" id="rt-ord-split-h">{d.split}</h2>
+          {o.unpaid ? (
+            <p className="rt-acc__notice" role="status">{o.payment?.status === "refunded" ? d.lateRefunded : d.unpaid}</p>
+          ) : (
+          <>
           <p className="rt-acc__note rt-adm-cardnote">{d.splitNote.replace("{fee}", o.rates.feePercent).replace("{commission}", o.rates.commissionPercent)}</p>
           <div className="rt-adm-split" aria-hidden="true">
             {s.gross > 0 && [["fee", s.fee], ["commission", s.commission], ["provider", s.provider]].map(([k, v]) => <span key={k} className={`-${k}`} style={{ flexGrow: v }}></span>)}
           </div>
           <dl className="rt-adm-dl">
             <div><dt>{d.gross}</dt><dd><strong>{formatPrice(s.gross)}</strong></dd></div>
+            {o.saver > 0 && <div><dt>{d.saver}</dt><dd>−{formatPrice(o.saver)}</dd></div>}
+            {o.couponOff > 0 && <div><dt>{o.saver > 0 || o.coupon ? d.couponOff : d.discount}</dt><dd>−{formatPrice(o.couponOff)}</dd></div>}
+            {o.discount > 0 && <div><dt>{d.paid}</dt><dd><strong>{formatPrice(o.paid)}</strong></dd></div>}
+            {o.wallet > 0 && <div><dt>{d.wallet}</dt><dd>{formatPrice(o.wallet)}</dd></div>}
+            {o.vat > 0 && <div><dt>{d.vat}</dt><dd>{formatPrice(o.vat)}</dd></div>}
             <div><dt><i className="rt-adm-key -fee" aria-hidden="true"></i>{d.fee}</dt><dd>{formatPrice(s.fee)}</dd></div>
             <div><dt><i className="rt-adm-key -commission" aria-hidden="true"></i>{d.commission}</dt><dd>{formatPrice(s.commission)}</dd></div>
             <div><dt><i className="rt-adm-key -provider" aria-hidden="true"></i>{d.provider}</dt><dd>{formatPrice(s.provider)}</dd></div>
             {o.given.gross > 0 && <div><dt>{d.given}</dt><dd>−{formatPrice(o.given.gross)}</dd></div>}
             <div><dt>{d.left}</dt><dd><strong>{formatPrice(o.left)}</strong></dd></div>
           </dl>
+          </>
+          )}
         </section>
         <section className="rt-acc__card" aria-labelledby="rt-ord-who-h">
           <h2 className="rt-acc__h2" id="rt-ord-who-h">{d.course}</h2>
           <dl className="rt-adm-dl">
             <div><dt>{d.course}</dt><dd>{o.course.found ? <PageLink href={`/admin/catalogue/${o.course.id}`} className="rt-adm-strong">{o.course.title}</PageLink> : o.course.title}{o.course.startsOn && <small className="rt-adm-dl__sub">{formatDate(o.course.startsOn)}</small>}</dd></div>
             <div><dt>Places</dt><dd>{d.places.replace("{n}", o.quantity).replace("{price}", formatPrice(o.unit))}</dd></div>
+            {o.packageName && <div><dt>{d.package}</dt><dd>{o.packageName}</dd></div>}
+            {o.packageIncludes?.length > 0 && <div><dt>Includes</dt><dd>{includedList(o.packageIncludes)}</dd></div>}
+            {o.coupon && <div><dt>{d.coupon}</dt><dd>{o.coupon}</dd></div>}
             <div><dt>Provider</dt><dd><PageLink href={`/admin/providers/${o.provider.slug}`} className="rt-adm-strong">{o.provider.name}</PageLink></dd></div>
-            <div><dt>{d.buyer}</dt><dd>{o.buyer.accountId ? <PageLink href={`/admin/learners/${o.buyer.accountId}`} className="rt-adm-strong">{o.buyer.name}</PageLink> : o.buyer.name}<small className="rt-adm-dl__sub">{o.buyer.email}{o.buyer.company ? ` · ${o.buyer.company}` : ""}</small></dd></div>
+            <div><dt>{d.buyer}</dt><dd>{o.buyer.accountId ? <PageLink href={`/admin/learners/${o.buyer.accountId}`} className="rt-adm-strong">{o.buyer.name}</PageLink> : o.buyer.name}<small className="rt-adm-dl__sub">{o.buyer.email}{o.buyer.company ? ` · ${[o.buyer.company, o.contact.companyRole, o.contact.companySize && `${o.contact.companySize} employees`].filter(Boolean).join(", ")}` : ""}</small></dd></div>
+            {(o.contact.phone || o.contact.address) && <div><dt>{d.contact}</dt><dd>{[o.contact.phone, o.contact.address].filter(Boolean).join(" · ")}</dd></div>}
             {o.note && <div><dt>Note</dt><dd>{o.note}</dd></div>}
           </dl>
         </section>
       </div>
+
+      {(o.payment || o.learners.length > 0 || o.seller) && (
+        <div className="rt-adm-grid2">
+          {o.payment && <PaymentCard payment={o.payment} />}
+          <section className="rt-acc__card" aria-labelledby="rt-ord-lrn-h">
+            <h2 className="rt-acc__h2" id="rt-ord-lrn-h">{d.learners}</h2>
+            {o.learners.length ? (
+              <dl className="rt-adm-dl">
+                {o.learners.map((l) => <div key={l.email}><dt>{l.name}</dt><dd>{l.email}{l.phone && <small className="rt-adm-dl__sub">{l.phone}</small>}{l.firstAid && <small className="rt-adm-dl__sub"><FirstAidMark value={l.firstAid} /></small>}</dd></div>)}
+              </dl>
+            ) : (
+              <p className="rt-acc__note">{d.noLearners}</p>
+            )}
+            {o.seller && (
+              <>
+                <h3 className="rt-adm-h3 rt-adm-mt">{d.seller}</h3>
+                <p className="rt-acc__note">{d.sellerNote}</p>
+                <dl className="rt-adm-dl">
+                  <div><dt>Name</dt><dd>{o.seller.name}{o.seller.city ? `, ${o.seller.city}` : ""}</dd></div>
+                  {o.seller.vatNumber && <div><dt>VAT number</dt><dd>{o.seller.vatNumber}</dd></div>}
+                  <div><dt>Terms</dt><dd>{o.seller.ownTerms ? d.terms.own.replace("{date}", o.seller.termsAt ? formatWhen(Date.parse(o.seller.termsAt)) : "") : d.terms.ours}</dd></div>
+                </dl>
+              </>
+            )}
+          </section>
+        </div>
+      )}
 
       <section className="rt-acc__card" aria-labelledby="rt-ord-rf-h">
         <h2 className="rt-acc__h2" id="rt-ord-rf-h">{d.refunds}</h2>
@@ -101,6 +154,7 @@ export default function AdminOrder({ reference }) {
                 <div>
                   <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={r.status}>{A.refunds.statuses[r.status]}</AdminStatus>
                   <small>{r.reason} · {A.refunds.by.replace("{name}", r.requestedBy || "an admin")}, {formatWhen(Date.parse(r.at))}</small>
+                  <HowBackNote back={r.back} kind="approve" />
                   {r.decidedBy && <small>{A.refunds.decidedBy.replace("{status}", A.refunds.statuses[r.status]).replace("{name}", r.decidedBy)}{r.decisionNote ? `: ${r.decisionNote}` : ""}</small>}
                 </div>
                 <div className="rt-adm-list__side"><RefundDecision refund={r} limitPence={refunds.data?.limitPence} onDone={setSaid} /></div>
@@ -140,37 +194,92 @@ export default function AdminOrder({ reference }) {
       <Sheet open={sheet === "cancel"} onClose={() => setSheet(null)} title={d.cancelTitle} closeLabel="Close">
         {sheet === "cancel" && <CancelForm order={o} onDone={done} />}
       </Sheet>
+      <Sheet open={sheet === "date"} onClose={() => setSheet(null)} title={d.setDateTitle} closeLabel="Close">
+        {sheet === "date" && <SetDateForm order={o} onDone={done} />}
+      </Sheet>
     </div>
   );
 }
 
-// a ledger's rows (the order page and Transactions): signed amounts, from the provider's side; `sorter` makes the date sortable
+// a ledger's rows (the order page and Transactions): signed amounts, from the provider's side; `sorter` makes the date sortable.
+// Discount: the part of the gross ReadTraining paid (a coupon or Skill Saver; the money that moved is the gross less it), shown
+// only when a line has one.
 export function LedgerTable({ entries, showOrder = false, sorter = null }) {
   const link = useFromLink();
   const c = L.columns;
+  const discounts = entries.some((e) => e.discount);
   const sign = (n) => (n < 0 ? `−${formatPrice(-n)}` : formatPrice(n));
   return (
-    <table className="rt-biz__table rt-adm-table rt-adm-ledger">
-      <thead><tr>{sorter ? <SortTh label={c.when} col="when" sorter={sorter} numeric /> : <th scope="col">{c.when}</th>}<th scope="col">{c.type}</th>{showOrder && <th scope="col">{c.what}</th>}<th scope="col" className="rt-adm-num">{c.gross}</th><th scope="col" className="rt-adm-num">{c.fee}</th><th scope="col" className="rt-adm-num">{c.commission}</th><th scope="col" className="rt-adm-num">{c.share}</th></tr></thead>
+    // wider than its card between about 992 and 1200px: it scrolls sideways inside it (no row menus here; QA UI-30)
+    <div className="rt-adm-scroll">
+      <table className="rt-biz__table rt-adm-table rt-adm-ledger">
+      <thead><tr>{sorter ? <SortTh label={c.when} col="when" sorter={sorter} numeric /> : <th scope="col">{c.when}</th>}<th scope="col">{c.type}</th>{showOrder && <th scope="col">{c.what}</th>}<th scope="col" className="rt-adm-num">{c.gross}</th>{discounts && <th scope="col" className="rt-adm-num">{c.discount}</th>}<th scope="col" className="rt-adm-num">{c.fee}</th><th scope="col" className="rt-adm-num">{c.commission}</th><th scope="col" className="rt-adm-num">{c.share}</th></tr></thead>
       <tbody>
         {entries.map((e) => (
           <tr key={e.id}>
-            <td data-label={c.when}>{formatWhen(Date.parse(e.at))}{e.by && <small>{e.by}</small>}</td>
+            <td data-label={c.when}><span className="rt-nowrap">{formatWhen(Date.parse(e.at))}</span>{e.by && <small>{e.by}</small>}</td>
             <td data-label={c.type}><AdminTag>{L.types[e.type]}</AdminTag>{e.note && <small>{e.note}</small>}</td>
-            {showOrder && <td data-label={c.what}>{e.orderRef ? <Link href={link(`/admin/orders/${e.orderRef}`)} className="rt-adm-strong">{e.orderRef}</Link> : e.payoutRef ? <span className="rt-adm-strong">{e.payoutRef}</span> : <span className="rt-adm-muted">–</span>}<small>{e.providerName}</small></td>}
+            {showOrder && <td data-label={c.what}>{e.orderRef ? <Link href={link(`/admin/orders/${e.orderRef}`)} className="rt-adm-strong rt-nowrap">{e.orderRef}</Link> : e.payoutRef ? <span className="rt-adm-strong">{e.payoutRef}</span> : <span className="rt-adm-muted">–</span>}<small>{e.providerName}</small></td>}
             <td data-label={c.gross} className="rt-adm-num-cell">{e.gross ? sign(e.gross) : "–"}</td>
+            {discounts && <td data-label={c.discount} className="rt-adm-num-cell">{e.discount ? sign(e.discount) : "–"}</td>}
             <td data-label={c.fee} className="rt-adm-num-cell">{e.fee ? sign(e.fee) : "–"}</td>
             <td data-label={c.commission} className="rt-adm-num-cell">{e.commission ? sign(e.commission) : "–"}</td>
             <td data-label={c.share} className={`rt-adm-num-cell${e.provider < 0 ? " -minus" : ""}`}><strong>{sign(e.provider)}</strong></td>
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
+  );
+}
+
+// "Set its date" on a booking whose date is still to be arranged: one of its course's dates with room for its places (the staff
+// booking's list, API admin.orders.bookingDates); the server checks it again under its locks (setDate)
+const WAY = { classroom: "Classroom", "live-online": "Live online" };
+function SetDateForm({ order, onDone }) {
+  const setDate = api.admin.orders.setDate.useMutation();
+  const refresh = useMoneyRefresh();
+  const dates = api.admin.orders.bookingDates.useQuery({ courseId: order.course.id });
+  const fits = (dates.data ?? []).filter((x) => x.placesLeft >= order.quantity);
+  const [cohortId, setCohortId] = useState("");
+  const [error, setError] = useState("");
+  const ref = useRef(null);
+  const label = (x) => [formatDate(x.startsOn) + (x.endsOn !== x.startsOn ? ` to ${formatDate(x.endsOn)}` : ""), WAY[x.method] || x.method, x.place, `${x.placesLeft} ${x.placesLeft === 1 ? "place" : "places"} left`].filter(Boolean).join(" · ");
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!cohortId) {
+      setError("Choose a date.");
+      return focusFirstError(ref.current);
+    }
+    try {
+      const r = await setDate.mutateAsync({ orderId: order.id, cohortId });
+      await refresh();
+      onDone(d.dateSet.replace("{date}", formatDate(r.startsOn)));
+    } catch (err) {
+      const { fields, general } = errorsFrom(err);
+      setError(fields.cohortId || general);
+      focusFirstError(ref.current);
+    }
+  };
+  return (
+    <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={submit}>
+      <p className="rt-acc__note">{d.setDateText}</p>
+      {field("rt-sd-date", <>{d.setDateField}<Req /></>, dates.isLoading ? null : fits.length ? null : d.noDates, error, (
+        <FieldSelect id="rt-sd-date" label={d.setDateField} value={cohortId} onChange={(id) => { setCohortId(id); setError(""); }} options={fits.map((x) => ({ value: x.id, label: label(x) }))} disabled={!fits.length} invalid={Boolean(error)} describedBy={describedBy("rt-sd-date", fits.length ? null : d.noDates, error)} inline />
+      ))}
+      <div className="rt-pws-set__actions">
+        <button type="submit" className="button -md -purple-1 text-white" disabled={setDate.isPending || !fits.length} aria-busy={setDate.isPending || undefined}>{d.setDate}</button>
+      </div>
+    </form>
   );
 }
 
 export function CancelForm({ order, onDone }) {
   const cancel = api.admin.orders.cancel.useMutation();
+  // opened from the Orders list, the row doesn't carry how the money goes back: the order's own answer does, so it is said before
+  // the cancel, as on the order page (QA: from the list it was said only after)
+  const full = api.admin.orders.get.useQuery({ ref: order.ref }, { enabled: order.cancelBack === undefined });
+  const back = order.cancelBack !== undefined ? order.cancelBack : full.data?.cancelBack;
   const refresh = useMoneyRefresh();
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -182,9 +291,9 @@ export function CancelForm({ order, onDone }) {
       return focusFirstError(ref.current);
     }
     try {
-      await cancel.mutateAsync({ orderId: order.id, reason: reason.trim() });
+      const res = await cancel.mutateAsync({ orderId: order.id, reason: reason.trim() });
       await refresh();
-      onDone(d.cancelled);
+      onDone(howBackSaid(res?.back, "cancelled", d.cancelled));
     } catch (err) {
       const { fields, general } = errorsFrom(err);
       setError(fields.reason || (err?.data?.code === "FORBIDDEN" ? "Above your refund limit: a Full admin cancels this booking." : general));
@@ -193,10 +302,48 @@ export function CancelForm({ order, onDone }) {
   };
   return (
     <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={submit}>
-      <p className="rt-acc__note">{d.cancelText} {A.recordOnly}</p>
+      <p className="rt-acc__note">{d.cancelText}</p>
+      <HowBackNote back={back} kind="cancel" />
       <p className="rt-adm-strong">{order.ref} · {formatPrice(order.left)} left</p>
       {field("rt-cn-reason", <>{d.cancelReason}<Req /></>, null, error, <TextArea id="rt-cn-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={describedBy("rt-cn-reason", null, error)} />)}
-      <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={cancel.isPending}>{d.cancel}</button>
+      {/* from the Orders list, not before "how the money goes back" has loaded and been read (QA note) */}
+      <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={cancel.isPending || full.isLoading}>{d.cancel}</button>
     </form>
+  );
+}
+
+const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short", timeZone: "Europe/London" });
+// The online payment (M4-36): the whole basket's one payment, its reference and status, what the card was charged and the wallet
+// credit used, Stripe's ids with a link to them in Stripe's dashboard (test or live, as the payment was), a pending one's hold, and
+// the other courses (orders) in the same payment.
+function PaymentCard({ payment: pm }) {
+  const c = d.payment;
+  const stripeUrl = (kind, id) => `https://dashboard.stripe.com/${pm.livemode ? "" : "test/"}${kind}/${id}`;
+  const held = pm.status === "pending" && pm.holdUntil;
+  const over = held && Date.parse(pm.holdUntil) < Date.now();
+  return (
+    <section className="rt-acc__card" aria-labelledby="rt-ord-pay-h">
+      <h2 className="rt-acc__h2" id="rt-ord-pay-h">{c.title}</h2>
+      <p className="rt-acc__note rt-adm-cardnote">{c.note}</p>
+      {held && <p className={`rt-acc__notice${over ? "" : " -warn"}`} role="status">{(over ? c.holdOver : c.holdUntil).replace("{time}", clock.format(new Date(pm.holdUntil)))}</p>}
+      <dl className={`rt-adm-dl${held ? " rt-adm-mt" : ""}`}>
+        <div><dt>{c.ref}</dt><dd><strong>{pm.ref}</strong></dd></div>
+        <div><dt>{c.status}</dt><dd>{over ? c.expired : c.statuses[pm.status] || pm.status}{pm.paidAt && <small className="rt-adm-dl__sub">{c.paidAt} {formatWhen(Date.parse(pm.paidAt))}</small>}</dd></div>
+        {/* what the card was asked for, by the payment's state: charged (paid), charged then given back (refunded in full after a late
+            payment, plan M15), otherwise never charged (being paid, failed, replaced or expired: QA AR-8) */}
+        <div><dt>{pm.status === "paid" ? c.charged : pm.status === "refunded" ? c.chargedBack : c.toCharge}</dt><dd>{formatPrice(pm.charged)}{pm.charged === 0 && <small className="rt-adm-dl__sub">{c.none}</small>}</dd></div>
+        {pm.wallet > 0 && <div><dt>{c.wallet}</dt><dd>{formatPrice(pm.wallet)}</dd></div>}
+        {pm.intentId && <div><dt>{c.intent}{pm.livemode != null && ` (${c.mode[String(pm.livemode)]})`}</dt><dd><code>{pm.intentId}</code><small className="rt-adm-dl__sub"><a href={stripeUrl("payments", pm.intentId)} target="_blank" rel="noopener noreferrer">{c.openStripe}</a></small></dd></div>}
+        {pm.chargeId && <div><dt>{c.charge}</dt><dd><code>{pm.chargeId}</code></dd></div>}
+      </dl>
+      {pm.others.length > 0 && (
+        <>
+          <h3 className="rt-adm-h3 rt-adm-mt">{c.others}</h3>
+          <dl className="rt-adm-dl">
+            {pm.others.map((x) => <div key={x.ref}><dt><PageLink href={`/admin/orders/${x.ref}`} className="rt-adm-strong">{x.ref}</PageLink></dt><dd>{x.course} · {x.provider}<small className="rt-adm-dl__sub">{formatPrice(x.paid)} · {copy.statuses[x.status]}</small></dd></div>)}
+          </dl>
+        </>
+      )}
+    </section>
   );
 }

@@ -16,49 +16,63 @@ import { describedBy, field } from "./contentParts";
 import { LedgerTable } from "./AdminOrder";
 import { toPence, useMoneyRefresh } from "./moneyParts";
 import DateField from "./DateField";
-import { AdminStatus } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 
 const P = A.payouts;
 const L = A.ledger;
-const OWED_SORT = { provider: (r) => r.name, balance: (r) => r.balance, held: (r) => r.held, waiting: (r) => r.waiting, payable: (r) => r.payable };
+const OWED_SORT = { provider: (r) => r.name, transfer: (r) => r.transfer.payable, recorded: (r) => r.recorded.payable, held: (r) => r.transfer.held + r.recorded.held, later: (r) => r.transfer.later + r.recorded.later };
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 
-// Payouts (Part B, B4; API admin.payouts): what each provider is owed up to a day (their ledger balance less holds and payouts
-// already waiting), "Create payouts" for that day, then each payout's life: a second admin approves (never its maker), it can be
-// held with a reason and released, and it is marked as sent once paid by bank transfer, which writes the ledger's payout entry.
+// Payouts (Part B, B4; M4-47; API admin.payouts): what each provider has earned up to a day and not been paid (delivered bookings,
+// by kind: online ones by Stripe transfer, staff ones recorded; held back for an open refund request or dispute; not delivered yet),
+// and its payout account; "Create payouts" for that day, then each payout's life: a Full admin approves (the approve-payouts switch; never its maker, except the super admin), it can
+// be held with a reason and released, and it is sent with Stripe (a transfer payout) or marked as sent once paid by bank transfer
+// (a recorded one); either writes the ledger's payout entry.
 export function AdminPayouts() {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
-  const [day, setDay] = useState(today());
+  // the month's payout (plan M10, the client's rule): a run pays courses delivered up to the end of last month; only a Full admin
+  // may choose another day, with the reason (API admin.payouts.schedule / run)
+  const schedule = api.admin.payouts.schedule.useQuery();
+  const [picked, setPicked] = useState(null);
+  const [reason, setReason] = useState("");
+  const day = picked ?? schedule.data?.periodEnd ?? today();
+  const other = Boolean(schedule.data && day !== schedule.data.periodEnd);
   const [tab, setTab] = useState("draft");
   const [said, setSaid] = useState("");
   const [holding, setHolding] = useState(null);
   const [viewing, setViewing] = useState(null);
   const sorter = useSort();
-  const owed = api.admin.payouts.preview.useQuery({ periodEnd: day });
+  const owed = api.admin.payouts.preview.useQuery({ periodEnd: day }, { enabled: Boolean(schedule.data) });
   const list = api.admin.payouts.list.useQuery({ status: tab });
   const run = api.admin.payouts.run.useMutation();
   const approve = api.admin.payouts.approve.useMutation();
   const release = api.admin.payouts.release.useMutation();
   const sent = api.admin.payouts.markSent.useMutation();
+  const send = api.admin.payouts.send.useMutation();
   const refresh = useMoneyRefresh();
+  // `message`: the words after it worked, or a function of fn's answer (the run says how many payouts it really made)
   const act = async (fn, message) => {
     try {
-      await fn();
+      const r = await fn();
       await refresh();
-      setSaid(message);
+      setSaid(typeof message === "function" ? message(r) : message);
     } catch (err) {
       setSaid(errorText(err));
     }
   };
   const c = P.columns;
-  const payable = (owed.data ?? []).reduce((s, r) => s + r.payable, 0);
+  // a run never pays a provider our team didn't approve (rejected), so its money isn't in the button's total
+  const payableRows = (owed.data ?? []).filter((r) => r.payable > 0 && r.status !== "rejected");
+  // Owed now: providers with something in one of its columns (payable, carried, held back, not delivered yet); one whose ledger is
+  // all paid out, or whose money sits in payouts not sent yet (listed below, no column here), shows no row of dashes (QA F3)
+  const owedRows = (owed.data ?? []).filter((r) => r.payable || [r.transfer, r.recorded].some((k) => k.payable || k.carried || k.held || k.later));
+  const payable = payableRows.reduce((s, r) => s + r.payable, 0);
 
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
-      <p className="rt-acc__notice" role="status">{A.recordOnly}</p>
+      <p className="rt-acc__notice" role="status">{A.payoutsMoney}</p>
 
       <section className="rt-acc__card rt-biz__tablecard" aria-labelledby="rt-po-owed-h">
         <div className="rt-acc__cardhead">
@@ -66,28 +80,51 @@ export function AdminPayouts() {
           <div className="rt-adm-toolbar__end">
             <div className="rt-adm-labelled">
               <label htmlFor="rt-po-day">{P.upTo}</label>
-              <DateField id="rt-po-day" compact max={today()} value={day} onChange={(v) => v && setDay(v)} />
+              {schedule.data?.canChange
+                ? <DateField id="rt-po-day" compact max={today()} value={day} onChange={(v) => v && setPicked(v)} />
+                : <span id="rt-po-day" className="rt-adm-strong">{formatDate(day)}</span>}
             </div>
-            {perms.includes("payouts") && <button type="button" className="button -md -purple-1 text-white" disabled={run.isPending || !payable} title={owed.data && !payable ? P.nothingPayable : undefined} onClick={() => act(async () => { const r = await run.mutateAsync({ periodEnd: day }); if (!r.created) throw new Error(P.runNone); setTab("draft"); return r; }, P.runDone.replace("{n}", owed.data.filter((r) => r.payable > 0).length))}>{P.run}{payable ? ` (${formatPrice(payable)})` : ""}</button>}
+            {perms.includes("payouts") && <button type="button" className="button -md -purple-1 text-white" disabled={run.isPending || !payable || (other && reason.trim().length < 3)} title={owed.data && !payable ? P.nothingPayable : undefined} onClick={() => act(async () => { const r = await run.mutateAsync({ periodEnd: day, reason: other ? reason.trim() : undefined }); if (!r.created) throw new Error(P.runNone); setTab("draft"); return r; }, (r) => (r.created === 1 ? P.runDoneOne : P.runDone.replace("{n}", r.created)))}>{P.run}{payable ? ` (${formatPrice(payable)})` : ""}</button>}
           </div>
         </div>
-        {/* why Create payouts is off is part of the card's line (and the button's tooltip), not a loose line under it */}
-        <p className="rt-acc__note rt-adm-cardnote">{P.owedNote}{perms.includes("payouts") && owed.data && !payable ? ` ${P.nothingPayable}` : ""}</p>
-        {owed.error ? <ErrorState inCard onRetry={() => owed.refetch()} /> : owed.isLoading ? <TableSkeleton rows={3} /> : owed.data.length ? (
+        {/* the columns say what is owed and why some waits; the card's only line is why Create payouts is off (also its tooltip) */}
+        {schedule.data && (
+          <p className="rt-acc__note rt-adm-cardnote">
+            {P.schedule.replace("{next}", formatDate(schedule.data.nextPayoutDay)).replace("{upTo}", formatDate(schedule.data.periodEnd))}
+            {!schedule.data.holidaysKnown && ` ${P.noHolidays}`}
+          </p>
+        )}
+        {other && perms.includes("payouts") && (
+          <div className="rt-field rt-adm-reason">
+            <label htmlFor="rt-po-reason">{P.otherDay}<Req /></label>
+            <input id="rt-po-reason" type="text" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="rt-po-reason-h" />
+            <p className="rt-q__hint" id="rt-po-reason-h">{P.otherDayHint}</p>
+          </div>
+        )}
+        {perms.includes("payouts") && owed.data && !payable && <p className="rt-acc__note rt-adm-cardnote">{P.nothingPayable}</p>}
+        {owed.error ? <ErrorState inCard onRetry={() => owed.refetch()} /> : owed.isLoading ? <TableSkeleton rows={3} /> : owedRows.length ? (
+          <div className="rt-adm-scroll">{/* Owed now: scrolls sideways inside its card when wider than it (QA UI-30) */}
           <table className="rt-biz__table rt-adm-table">
-            <thead><tr><SortTh label={c.provider} col="provider" sorter={sorter} /><SortTh label={c.balance} col="balance" sorter={sorter} numeric right /><SortTh label={c.held} col="held" sorter={sorter} numeric right /><SortTh label={c.waiting} col="waiting" sorter={sorter} numeric right /><SortTh label={c.payable} col="payable" sorter={sorter} numeric right /></tr></thead>
+            <thead><tr><SortTh label={c.provider} col="provider" sorter={sorter} /><SortTh label={c.transfer} col="transfer" sorter={sorter} numeric right /><SortTh label={c.recorded} col="recorded" sorter={sorter} numeric right /><SortTh label={c.held} col="held" sorter={sorter} numeric right /><SortTh label={c.later} col="later" sorter={sorter} numeric right /><th scope="col">{c.account}</th></tr></thead>
             <tbody>
-              {sorter.apply(owed.data, OWED_SORT).map((r) => (
-                <tr key={r.providerId}>
-                  <td data-label={c.provider}><PageLink href={`/admin/providers/${r.slug}`} className="rt-adm-strong">{r.name}</PageLink>{r.status !== "active" && <small>{A.providers.statuses[r.status]}</small>}</td>
-                  <td data-label={c.balance} className="rt-adm-num-cell">{formatPrice(r.balance)}</td>
-                  <td data-label={c.held} className="rt-adm-num-cell">{r.held ? <>{formatPrice(r.held)}<small>{[r.heldRefunds && P.heldRefunds.replace("{n}", formatPrice(r.heldRefunds)), r.heldDisputes && P.heldDisputes.replace("{n}", formatPrice(r.heldDisputes))].filter(Boolean).join(" · ")}</small></> : "–"}</td>
-                  <td data-label={c.waiting} className="rt-adm-num-cell">{r.waiting ? formatPrice(r.waiting) : "–"}</td>
-                  <td data-label={c.payable} className="rt-adm-num-cell"><strong>{formatPrice(r.payable)}</strong></td>
-                </tr>
-              ))}
+              {sorter.apply(owedRows, OWED_SORT).map((r) => {
+                const held = r.transfer.held + r.recorded.held;
+                const later = r.transfer.later + r.recorded.later;
+                const carried = r.transfer.carried + r.recorded.carried;
+                return (
+                  <tr key={r.providerId}>
+                    <td data-label={c.provider}><PageLink href={`/admin/providers/${r.slug}`} className="rt-adm-strong">{r.name}</PageLink>{r.status !== "active" && <small>{A.providers.statuses[r.status]}</small>}{carried < 0 && <small>{P.carried.replace("{n}", formatPrice(carried))}</small>}</td>
+                    <td data-label={c.transfer} className="rt-adm-num-cell">{r.transfer.payable ? <strong>{formatPrice(r.transfer.payable)}</strong> : "–"}</td>
+                    <td data-label={c.recorded} className="rt-adm-num-cell">{r.recorded.payable ? <strong>{formatPrice(r.recorded.payable)}</strong> : "–"}</td>
+                    <td data-label={c.held} className="rt-adm-num-cell">{held ? formatPrice(held) : "–"}</td>
+                    <td data-label={c.later} className="rt-adm-num-cell">{later ? formatPrice(later) : "–"}</td>
+                    <td data-label={c.account}>{P.account[r.account]}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
+          </div>
         ) : <Empty inCard title="Nothing owed yet" text={P.noOwed} />}
       </section>
 
@@ -99,25 +136,31 @@ export function AdminPayouts() {
             <li key={w.id} className="rt-acc__card rt-adm-item">
               <div className="rt-adm-item__body">
                 <div className="rt-adm-item__top">
-                  <AdminStatus kind="payout" status={w.status}>{P.statuses[w.status]}</AdminStatus>
-                  <span className="rt-adm-item__when">{w.ref} · {c.period} {formatDate(w.periodEnd)}</span>
+                  <span className="rt-adm-item__when">{w.ref} · {P.kinds[w.kind]} · {c.period} {formatDate(w.periodEnd)}</span>
                 </div>
                 <p className="rt-adm-strong rt-adm-review__title">{formatPrice(w.amount)} <span className="rt-adm-muted">to {w.provider}</span></p>
                 <p className="rt-acc__note">
                   Created by {w.createdBy || "an admin"} {formatWhen(Date.parse(w.at))}
                   {w.approvedBy && ` · approved by ${w.approvedBy}`}
-                  {w.sentBy && ` · marked as sent by ${w.sentBy} ${formatWhen(Date.parse(w.sentAt))}`}
+                  {w.sentBy && ` · ${w.kind === "transfer" ? "sent" : "marked as sent"} by ${w.sentBy} ${formatWhen(Date.parse(w.sentAt))}`}
+                  {w.transferId && ` · ${P.transferId.replace("{id}", w.transferId)}`}
                   {w.heldBack > 0 && ` · ${formatPrice(w.heldBack)} held back`}
                 </p>
                 {w.holdReason && <p className="rt-adm-item__block"><strong>Held:</strong> {w.holdReason}</p>}
                 <button type="button" className="fb-textlink" onClick={() => setViewing(w)}>{P.coversLink}<i className="icon-arrow-right text-12" aria-hidden="true"></i></button>
               </div>
               <div className="rt-adm-item__actions">
-                {w.status === "draft" && perms.includes("payouts") && (w.mine ? <p className="rt-adm-item__hint">{P.yours}</p> : <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => approve.mutateAsync({ id: w.id }), P.approved)} disabled={approve.isPending}>{P.approve}</button>)}
-                {w.status === "approved" && perms.includes("payouts") && <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => sent.mutateAsync({ id: w.id }), P.sent)} disabled={sent.isPending}>{P.markSent}</button>}
+                {/* Approve only where the server says this admin may (packages/permissions: the approve-payouts switch, not their own
+                    unless super admin); otherwise who approves it */}
+                {w.status === "draft" && (w.canApprove
+                  ? <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => approve.mutateAsync({ id: w.id }), P.approved)} disabled={approve.isPending}>{P.approve}</button>
+                  : <p className="rt-adm-item__hint">{perms.includes("payouts.approve") && w.mine ? P.yours : P.waitsFull}</p>)}
+                {w.status === "approved" && perms.includes("payouts") && (w.kind === "transfer"
+                  ? <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => send.mutateAsync({ id: w.id }), P.sentStripe)} disabled={send.isPending} aria-busy={send.isPending || undefined}>{P.send}</button>
+                  : <button type="button" className="button -sm -purple-1 text-white" onClick={() => act(() => sent.mutateAsync({ id: w.id }), P.sent)} disabled={sent.isPending}>{P.markSent}</button>)}
                 {(w.status === "draft" || w.status === "approved") && perms.includes("payouts") && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setHolding(w)}>{P.hold}</button>}
                 {w.status === "held" && perms.includes("payouts") && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => act(() => release.mutateAsync({ id: w.id }), P.released)} disabled={release.isPending}>{P.release}</button>}
-                {w.status === "approved" && <p className="rt-adm-item__hint">{P.sentNote}</p>}
+                {w.status === "approved" && <p className="rt-adm-item__hint">{w.kind === "transfer" ? P.sendNote : P.sentNote}</p>}
               </div>
             </li>
           ))}
@@ -167,7 +210,9 @@ function Covered({ id }) {
   const q = api.admin.payouts.get.useQuery({ id });
   if (q.isLoading) return <TableSkeleton rows={3} />;
   if (q.error) return <ErrorState inCard onRetry={() => q.refetch()} />;
-  return <div className="rt-biz__tablecard"><LedgerTable entries={q.data.entries.map((e) => ({ ...e, orderRef: e.ref, fee: 0, commission: 0 }))} showOrder /></div>;
+  // the pop-up sits outside the admin's page, so its table takes the admin's table look (money columns on the right, the type as a
+  // pill) from this scope, as on Transactions (QA UI-29)
+  return <div className="rt-adm--platform rt-biz__tablecard"><LedgerTable entries={q.data.entries.map((e) => ({ ...e, orderRef: e.ref }))} showOrder /></div>;
 }
 
 // Transactions (API admin.ledger): the whole ledger in numbered pages, newest or oldest first, by provider and type, with totals; "Adjust a balance" (the
@@ -210,6 +255,7 @@ export function AdminTransactions() {
           label={L.totals}
           items={[
             { icon: "nav:orders", value: formatPrice(totals.gross), label: L.columns.gross },
+            ...(totals.discount ? [{ icon: "nav:coupons", value: formatPrice(totals.discount), label: L.columns.discount }] : []),
             { icon: "nav:ledger", value: formatPrice(totals.fee), label: L.columns.fee },
             { icon: "nav:settings", value: formatPrice(totals.commission), label: L.columns.commission },
             { icon: "nav:providers", value: formatPrice(totals.provider), label: L.columns.share },
@@ -220,6 +266,9 @@ export function AdminTransactions() {
         <>
           <div className="rt-acc__card rt-biz__tablecard" aria-busy={list.isFetching}><LedgerTable entries={entries} showOrder sorter={paging.sorter} /><Pager paging={paging} total={list.data.total} label="transactions" /></div>
         </>
+      ) : type !== "all" || providerId ? (
+        // nothing for the type or provider chosen: say so, with the way back (QA: it said "No transactions yet" whatever was filtered)
+        <Empty kind="none" title={L.none} action={{ label: L.clear, onClick: () => { pickType("all"); pickProvider(""); } }} />
       ) : <Empty icon="ledger" title={L.empty} text="Every payment, refund, fee and payout is recorded here." />}
 
       <Sheet open={adjusting} onClose={() => setAdjusting(false)} title={L.adjustTitle} closeLabel="Close">

@@ -39,13 +39,19 @@ export default function Sheet({ open, onClose, title, closeLabel, className = ""
     onCloseRef.current();
   };
 
+  // the pop-up has been open: only then does closing hand the focus back (a page loading with it closed must never move the focus
+  // to its opener or fallbackFocus: QA UI-31)
+  const wasOpen = useRef(false);
   useEffect(() => {
     if (open) {
+      wasOpen.current = true;
       returnTo.current = document.activeElement;
       setMounted(true);
       const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
       return () => cancelAnimationFrame(raf);
     }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
     setShown(false);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const t = setTimeout(() => {

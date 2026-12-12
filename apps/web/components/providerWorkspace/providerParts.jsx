@@ -15,7 +15,7 @@ import { pw } from "@/data/providerWorkspace";
 // skeleton, the empty state, a toggle switch and a labelled select for toolbars.
 // Empty: a list's "nothing here" panel with the page's menu icon (ProviderShell passes it, as AdminShell does), the search icon
 // (`icon="search"`) when filters or a search find nothing
-export { Empty, Pill, Tabs, Search, Stats, RowMenu, setQuery, getQuery, formatWhen } from "@/components/admin/adminParts";
+export { Empty, FirstAidMark, Pill, Tabs, Search, Stats, RowMenu, setQuery, getQuery, formatWhen } from "@/components/admin/adminParts";
 
 // The status tones, as the admin's (components/admin/AdminStatus.jsx), seen by the provider: ok green (done), info blue (waiting on
 // someone else), warn amber (the provider must act), late red (at risk), muted grey (closed or not started).
@@ -160,9 +160,14 @@ export function CardChoice({ name, legend, value, onChange, options, error, hide
   );
 }
 
-// "Tue 20 Oct" from an ISO day, and a range from a date-time in ms
+// "Tue 20 Oct" from an ISO day, with its year when it isn't this year ("Wed 20 Oct 2027", as Courses does), so a date years ahead
+// never reads as a past one (QA UI-24); and a range from a date-time in ms
 const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-export const shortDay = (iso) => dayFmt.format(new Date(`${iso}T00:00:00Z`));
+const dayYearFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export const shortDay = (iso) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return (d.getUTCFullYear() === new Date().getFullYear() ? dayFmt : dayYearFmt).format(d).replace(",", ""); // the year adds a comma
+};
 const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
 export const formatDay = (ms) => dateFmt.format(new Date(ms));
 

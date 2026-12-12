@@ -26,15 +26,52 @@ export function vatIn(pricePence: number, rateBps = VAT_RATE_BPS): number {
   return Math.round((pricePence * rateBps) / (10000 + rateBps))
 }
 
-// Giving back `amountPence` of an order (a refund, a cancellation, a lost dispute): the same split as the order, worked out on
-// the amount, as negative numbers. A full amount reverses the purchase exactly (no rounding drift), even after part refunds:
-// what has already been given back is passed in `already` and the last piece takes whatever is left.
-export function reversalOf(order: Split, amountPence: number, already: Split = { grossPence: 0, feePence: 0, commissionPence: 0, providerPence: 0 }): Split {
-  const left = { gross: order.grossPence + already.grossPence, fee: order.feePence + already.feePence, commission: order.commissionPence + already.commissionPence }
-  if (amountPence > left.gross) throw new RangeError('more than is left to give back')
-  const fee = amountPence === left.gross ? left.fee : Math.min(left.fee, Math.round((order.feePence * amountPence) / order.grossPence))
-  const commission = amountPence === left.gross ? left.commission : Math.min(left.commission, Math.round((order.commissionPence * amountPence) / order.grossPence))
-  return { grossPence: -amountPence, feePence: -fee, commissionPence: -commission, providerPence: -(amountPence - fee - commission) }
+// An order's money as the ledger keeps it: the split of the FULL price (the provider earns on it), and the part of that price Read
+// Training paid as a discount (plan D4: a coupon or Skill Saver). The money that moved is gross − discount.
+export type Money = Split & { discountPence: number }
+const NOTHING: Money = { grossPence: 0, feePence: 0, commissionPence: 0, providerPence: 0, discountPence: 0 }
+
+// Giving back `cashPence` of an order (a refund, a cancellation, a lost dispute), as negative numbers. The buyer paid
+// gross − discount; giving back a share of that reverses the same share of the full-price split and of the discount, so the buyer
+// gets exactly `cashPence`, the provider gives back their share of the full price (Read Training paid the discount, so it isn't
+// the provider's to give back) and Read Training's discount is undone in proportion.
+// The card fee is never given back (plan M13: Stripe keeps its fee when a payment is refunded), so it stays charged and comes off
+// the provider's share: a full refund leaves the provider owing the fee, carried to their next payout.
+// What has already been given back is passed in `already`; the last piece (all the money left) takes whatever is left of every
+// part, so part refunds that add up to the whole reverse the purchase exactly, with no rounding drift. That includes an order the
+// buyer paid nothing for (a 100% discount): its cancellation gives back £0 and still reverses the provider's share.
+export function reversalOf(order: Money, cashPence: number, already: Money = NOTHING): Money {
+  const paid = order.grossPence - order.discountPence
+  const left = {
+    cash: paid + (already.grossPence - already.discountPence),
+    gross: order.grossPence + already.grossPence,
+    discount: order.discountPence + already.discountPence,
+    commission: order.commissionPence + already.commissionPence,
+  }
+  if (!Number.isInteger(cashPence) || cashPence < 0) throw new RangeError('not an amount to give back')
+  if (cashPence > left.cash) throw new RangeError('more than is left to give back')
+  let gross: number
+  let discount: number
+  let commission: number
+  if (cashPence === left.cash) {
+    // the last piece: everything that is left
+    gross = left.gross
+    discount = left.discount
+    commission = left.commission
+  } else {
+    // a share (cashPence / paid) of the full price; the discount is the rest of it, never more than is left of the discount
+    discount = Math.min(left.discount, Math.round((order.grossPence * cashPence) / paid) - cashPence)
+    gross = cashPence + discount
+    commission = Math.min(left.commission, Math.round((order.commissionPence * gross) / order.grossPence))
+  }
+  return { grossPence: -gross, discountPence: -discount, feePence: -0, commissionPence: -commission, providerPence: -(gross - commission) }
+}
+
+// The provider's part of an amount that may be given back (an open refund request or dispute), as reversalOf would take it from
+// them: what a payout holds back until it is decided. Worked out on the full price, like the reversal.
+export function providerShareOf(order: Money, cashPence: number): number {
+  const paid = order.grossPence - order.discountPence
+  return paid > 0 ? Math.round((cashPence * (order.grossPence - order.commissionPence)) / paid) : 0
 }
 
 // What a provider can be paid now: their ledger balance, less what is held back for open refund requests and disputes on their

@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX "order_delegates_one_email" ON "order_delegates" USING btree ("order_id","email");--> statement-breakpoint
+-- NOT VALID: checked on every new or changed order; the test orders saved before M4-26 (dev only) are left as they were
+ALTER TABLE "orders" ADD CONSTRAINT "orders_pending_has_payment" CHECK ("orders"."status" not in ('pending', 'failed') or "orders"."payment_id" is not null) NOT VALID;

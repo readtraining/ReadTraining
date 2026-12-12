@@ -9,6 +9,7 @@ import { errorsFrom, useMe, errorText } from "@/lib/useMe";
 import { getSupabase } from "@/lib/supabase/client";
 import { PHOTO_ACCEPT, squarePhoto } from "@/lib/photo";
 import { validPostcode } from "@/lib/checkout";
+import { formatPrice } from "@/lib/format";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { leaveWithoutAsking, useUnsavedChanges } from "@/lib/unsavedChanges";
 import { loginWithProvider } from "@/lib/auth/authClient";
@@ -118,10 +119,12 @@ function useSection(initial, mutation, check, toInput = (v) => v) {
   return { values, setValues, errors, general, saved, set, submit, formRef, busy: pending };
 }
 
-function Foot({ busy, label, saved, general, outline }) {
+// every section saves with the same main button (decided 10 Dec: Password and Email from us were outlined, so the same action looked
+// different)
+function Foot({ busy, label, saved, general }) {
   return (
     <div className="rt-acc__formfoot">
-      <button type="submit" className={outline ? "button -md -outline-purple-1 text-purple-1" : "button -md -purple-1 text-white"} disabled={busy} aria-busy={busy}>{busy ? copy.saving : label}</button>
+      <button type="submit" className="button -md -purple-1 text-white" disabled={busy} aria-busy={busy}>{busy ? copy.saving : label}</button>
       <p className="rt-acc__savedmsg" role="status">{saved}</p>
       {general && <p className="rt-q__err rt-acc__formerr" role="alert">{general}</p>}
     </div>
@@ -235,12 +238,13 @@ function PhotoRow({ me }) {
           <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => input.current?.click()} disabled={state.busy} aria-busy={state.busy}>
             {state.busy ? copy.saving : me.profile.photoUrl ? copy.photo.change : copy.photo.add}
           </button>
-          {me.profile.photoUrl && !state.busy && <button type="button" className="rt-acc__linkbtn" onClick={() => setAsking(true)} aria-haspopup="dialog">{copy.photo.remove}</button>}
+          {/* a removal: red text, as the provider's Remove logo */}
+          {me.profile.photoUrl && !state.busy && <button type="button" className="rt-pws-logo__remove" onClick={() => setAsking(true)} aria-haspopup="dialog">{copy.photo.remove}</button>}
         </div>
         <p className="rt-acc__savedmsg" role="status">{state.saved}</p>
         {state.error && <p className="rt-q__err" role="alert">{state.error}</p>}
       </div>
-      <Confirm open={asking} onClose={() => setAsking(false)} title="Remove your photo?" text="It comes off your account. Your initials show instead, and you can add a photo again at any time." confirmLabel="Remove photo" onConfirm={() => { setAsking(false); remove(); }} />
+      <Confirm open={asking} onClose={() => setAsking(false)} title="Remove your photo?" text="It comes off your account. Your initials show instead, and you can add a photo again at any time." confirmLabel="Remove photo" danger onConfirm={() => { setAsking(false); remove(); }} />
     </div>
   );
 }
@@ -319,7 +323,7 @@ function EmailSection({ me }) {
           <Foot busy={s.busy} label={copy.save} saved={s.saved} general={s.general} />
         </>
       ) : (
-        <p className="rt-acc__note">{copy.noPassword}</p>
+        <p className="rt-acc__note">{me.socialSignIn?.length ? copy.noPassword : copy.noPasswordBooking}</p>
       )}
     </form>
   );
@@ -365,7 +369,7 @@ function ChangePassword({ justSet }) {
         <Field id="rt-pw-confirm" label="Repeat password" error={s.errors.confirm} type={type} autoComplete="new-password" value={s.values.confirm} onChange={s.set("confirm")} />
       </div>
       <label className="rt-bk__check" htmlFor="rt-pw-show"><input id="rt-pw-show" type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} /><span>{copy.password.show}</span></label>
-      <Foot busy={s.busy} label={copy.password.save} saved={s.saved} general={s.general} outline />
+      <Foot busy={s.busy} label={copy.password.save} saved={s.saved} general={s.general} />
     </form>
   );
 }
@@ -375,6 +379,8 @@ function ChangePassword({ justSet }) {
 function SetPassword({ me, onSet }) {
   const p = copy.password;
   const [shown, setShown] = useState(false);
+  // no Google or Facebook: an account made for a booking (M4-55), signed in by its emailed link
+  const social = me.socialSignIn?.length > 0;
   const via = me.socialSignIn?.[0] === "facebook" ? "facebook" : "google";
   const name = via === "facebook" ? "Facebook" : "Google";
   const s = useSection(
@@ -397,7 +403,7 @@ function SetPassword({ me, onSet }) {
   return (
     <form method="post" className="rt-acc__card rt-acc__form" onSubmit={s.submit(done)} noValidate aria-labelledby="rt-pw-h" ref={s.formRef}>
       <h2 className="rt-acc__h2" id="rt-pw-h">{p.title}</h2>
-      <p className="rt-acc__note">{p.setLead.replace("{via}", name)}</p>
+      <p className="rt-acc__note">{social ? p.setLead.replace("{via}", name) : p.setLeadBooking}</p>
       <div className="rt-contact__pair">
         <Field id="rt-pw-new" label="New password" hint={p.hint} error={s.errors.newPassword} type={type} autoComplete="new-password" value={s.values.newPassword} onChange={s.set("newPassword")} />
         <Field id="rt-pw-confirm" label="Repeat password" error={s.errors.confirm} type={type} autoComplete="new-password" value={s.values.confirm} onChange={s.set("confirm")} />
@@ -405,11 +411,11 @@ function SetPassword({ me, onSet }) {
       <label className="rt-bk__check" htmlFor="rt-pw-show"><input id="rt-pw-show" type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} /><span>{p.show}</span></label>
       {s.errors.reauth && (
         <div className="rt-acc__notice rt-acc__reauth" role="alert">
-          <p>{p.reauth.replace("{via}", name)}</p>
-          <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={again}>{p.reauthButton.replace("{via}", name)}</button>
+          <p>{social ? p.reauth.replace("{via}", name) : p.reauthBooking}</p>
+          {social && <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={again}>{p.reauthButton.replace("{via}", name)}</button>}
         </div>
       )}
-      <Foot busy={s.busy} label={p.set} saved={s.saved} general={s.general} outline />
+      <Foot busy={s.busy} label={p.set} saved={s.saved} general={s.general} />
     </form>
   );
 }
@@ -469,7 +475,7 @@ function MarketingSection({ me }) {
       <h2 className="rt-acc__h2" id="rt-pf-mkt-h">{copy.marketing.title}</h2>
       <label className="rt-bk__check" htmlFor="rt-pf-mkt"><input id="rt-pf-mkt" type="checkbox" checked={s.values.optIn} onChange={s.set("optIn")} /><span>{copy.marketing.label}</span></label>
       <p className="rt-acc__note">{copy.marketing.note}</p>
-      <Foot busy={s.busy} label={copy.save} saved={s.saved} general={s.general} outline />
+      <Foot busy={s.busy} label={copy.save} saved={s.saved} general={s.general} />
     </form>
   );
 }
@@ -485,6 +491,9 @@ function CloseSection({ me }) {
   const request = api.me.requestClosure.useMutation();
   const withdraw = api.me.withdrawClosure.useMutation();
   const [open, setOpen] = useState(false);
+  // wallet credit still there is lost with the account (it can't be paid out, plan W4): said in the pop-up, before they ask
+  const wallet = api.me.wallet.get.useQuery(undefined, { enabled: open });
+  const credit = wallet.data?.balancePence ?? 0;
   const [values, setValues] = useState({ reason: "", currentPassword: "" });
   useUnsavedChanges(Boolean(values.reason.trim())); // a reason typed but not sent: leaving asks first
   const [errors, setErrors] = useState({});
@@ -546,7 +555,7 @@ function CloseSection({ me }) {
         {me.closure ? (
           <button type="button" className="rt-acc__linkbtn" onClick={takeBack} disabled={withdraw.isPending} aria-busy={withdraw.isPending}>{c.withdraw}</button>
         ) : (
-          <button type="button" ref={openRef} className="button -md -outline-purple-1 text-purple-1" aria-haspopup="dialog" onClick={() => { setErrors({}); setOpen(true); }}>{c.cta}</button>
+          <button type="button" ref={openRef} className="button -md -outline-red-3 text-red-3" aria-haspopup="dialog" onClick={() => { setErrors({}); setOpen(true); }}>{c.cta}</button>
         )}
         <p className="rt-acc__savedmsg" role="status">{said}</p>
       </div>
@@ -558,6 +567,7 @@ function CloseSection({ me }) {
         ) : (
           <form method="post" className="rt-q__form rt-biz__sheetform" onSubmit={submit} noValidate ref={formRef}>
             {c.sheet.what.map((w) => <p key={w} className="rt-acc__note">{w}</p>)}
+            {credit > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.wallet.replace("{amount}", formatPrice(credit / 100))}</p>}
             <div className="rt-field">
               <label htmlFor="rt-pf-close-reason">{c.sheet.reason}</label>
               {errors.reason && <p className="rt-q__err" id="rt-pf-close-reason-e"><span className="rt-sr">Error: </span>{errors.reason}</p>}
@@ -567,7 +577,12 @@ function CloseSection({ me }) {
               <Field id="rt-pf-close-pw" label={c.sheet.password} error={errors.currentPassword} type="password" autoComplete="current-password" value={values.currentPassword} onChange={(e) => { const v = e.target.value; setValues((x) => ({ ...x, currentPassword: v })); }} />
             )}
             {errors.form && <p className="rt-q__err" role="alert">{errors.form}</p>}
-            <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={request.isPending} aria-busy={request.isPending}>{request.isPending ? c.sheet.sending : c.sheet.submit}</button>
+            {/* the site's pop-up button row: on the right, the request last (first in the markup); red, as asking to close the account
+                is the most serious thing a learner does here */}
+            <div className="rt-pws-set__actions">
+              <button type="submit" className="button -md -outline-red-3 text-red-3" disabled={request.isPending} aria-busy={request.isPending}>{request.isPending ? c.sheet.sending : c.sheet.submit}</button>
+              <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setOpen(false)} disabled={request.isPending}>Cancel</button>
+            </div>
           </form>
         )}
       </Sheet>

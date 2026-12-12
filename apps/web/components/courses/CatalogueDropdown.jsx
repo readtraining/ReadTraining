@@ -172,6 +172,9 @@ export default function CatalogueDropdown({
         className={`rt-cat-dd__trigger${selected && clearable ? " is-active" : ""}`}
         id={fieldId}
         aria-haspopup="listbox"
+        // a control on its own (no <label> pointing at it, as a sort): named by its label and what is chosen, "Sort by: Cheapest"
+        // (QA L-7: screen readers heard only "Cheapest")
+        aria-label={fieldId ? undefined : selected ? `${label}: ${selected.label}` : label}
         aria-expanded={open}
         aria-controls={`${uid}-panel`}
         aria-invalid={invalid || undefined}

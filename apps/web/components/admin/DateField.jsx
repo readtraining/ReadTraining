@@ -59,7 +59,7 @@ export default function DateField({ id, value, onChange, min, max, invalid = fal
   return (
     <div className={`rt-datefield${compact ? " -compact" : ""}${open ? " is-open" : ""}`} ref={wrap}>
       <button type="button" id={id} ref={btn} className="rt-datefield__btn" onClick={() => setOpen((o) => !o)} disabled={disabled} aria-haspopup="dialog" aria-expanded={open} aria-invalid={invalid || undefined} aria-describedby={describedBy}>
-        <span className={value ? "" : "rt-datefield__placeholder"}>{prefix && <b className="rt-datefield__prefix">{prefix}: </b>}{value ? shown.format(toDate(value)) : placeholder}</span>
+        <span className={value ? "" : "rt-datefield__placeholder"}>{prefix && <b className="rt-datefield__prefix">{prefix}: </b>}{value ? shown.format(toDate(value)).replace(",", "") : placeholder}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
       </button>
       {open && (

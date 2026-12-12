@@ -11,22 +11,32 @@ import SkillSaverListing from "@/components/skillSaver/SkillSaverListing";
 import SkillSaverLevels from "@/components/skillSaver/SkillSaverLevels";
 import SkillSaverFunding from "@/components/skillSaver/SkillSaverFunding";
 import SkillSaverResults from "@/components/skillSaver/SkillSaverResults";
-import { skillSaver } from "@/data/skillSaver";
+import SaverPaused from "@/components/skillSaver/SaverPaused";
+import { skillSaver as skillSaverCopy } from "@/data/skillSaver";
+import { saverLevels } from "@/lib/skillSaver";
+import { loadSkillSaver } from "@/lib/skillSaverServer";
 import { breadcrumbLd, faqPageLd, jsonLd, pageMetadata } from "@/lib/seo";
 import { faqItems } from "@/lib/siteContent";
 import { loadSiteContent } from "@/lib/siteContentServer";
 
 // Provider Skill Saver (/provider-skill-saver), the footer's "Provider Skill Saver" link, in the /for-providers page language:
 // masthead with the learner's view of a Skill Saver listing > how it works > the learner levels (lavender, switchable frame) >
-// who pays the discount (the dark band) > expected results > FAQs > call to action > need help > footer. Copy: data/skillSaver.js.
+// who pays the discount (the dark band) > the level discounts > FAQs > call to action > need help > footer. Copy: data/skillSaver.js,
+// built from the admin's levels (Admin › Financial settings, lib/skillSaverServer.js); while the programme is turned off, the
+// page says so under the masthead.
 
 const PATH = "/provider-skill-saver";
 const crumbs = [{ label: "Home", href: "/" }, { label: "For providers", href: "/for-providers" }, { label: "Skill Saver" }];
 
-export const metadata = pageMetadata({ title: skillSaver.title, description: skillSaver.description, path: PATH });
+export async function generateMetadata() {
+  const settings = await loadSkillSaver();
+  const copy = skillSaverCopy(saverLevels(settings), settings.minPence);
+  return pageMetadata({ title: copy.title, description: copy.description, path: PATH });
+}
 
 export default async function ProviderSkillSaverPage() {
-  await loadSiteContent();
+  const [settings] = await Promise.all([loadSkillSaver(), loadSiteContent()]);
+  const skillSaver = skillSaverCopy(saverLevels(settings), settings.minPence);
   const faq = faqItems("provider-skill-saver", skillSaver.faq.items);
   return (
     <div className="main-content rt-home fb-page rt-ss-page">
@@ -41,6 +51,7 @@ export default async function ProviderSkillSaverPage() {
             visual={<SkillSaverListing listing={skillSaver.hero.listing} discounts={skillSaver.funding.example.discounts} />}
             float={{ title: "Discount applied", text: "Funded by ReadTraining" }}
           />
+          {!settings.on && <SaverPaused />}
           <StepsSection workflow={skillSaver.steps} />
           <SkillSaverLevels levels={skillSaver.levels} />
           <SkillSaverFunding funding={skillSaver.funding} />

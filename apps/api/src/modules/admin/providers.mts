@@ -9,10 +9,10 @@ import { logActivity } from '../../lib/activity.mjs'
 import { emailOutbox } from '../../lib/email.mjs'
 import { mediaUrl, removeMedia } from '../../lib/media.mjs'
 import { notify, ownerOf } from '../../lib/notify.mjs'
-import { OWN_REASON_ERROR, ownReasonOk, ownRequestRefused, soleApprover } from '../../lib/soleApprover.mjs'
 import { bps, defaultCommission, percent } from './commission.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
+import { accountStateNow } from '../provider/payouts.mjs'
 
 // Providers and approvals (Part B, B1): the real provider accounts. Every admin can see them; deciding on an application
 // (approve, ask for changes, reject) needs the "approve" switch and is never done by the admin who opened that provider
@@ -26,9 +26,9 @@ type ProviderDecision = 'approve' | 'changes' | 'reject' | 'suspend' | 'reinstat
 // the email each decision sends (emails/templates.mts)
 const DECISION_EMAIL: Record<ProviderDecision, string> = { approve: 'provider-approved', changes: 'provider-changes', reject: 'provider-rejected', suspend: 'provider-suspended', reinstate: 'provider-reinstated' }
 const DECISIONS: Record<ProviderDecision, { action: AdminAction; from: Status[]; to: Status; message: boolean; log: string }> = {
-  approve: { action: 'admin.approvals.decide', from: ['pending', 'changes_requested'], to: 'active', message: false, log: 'admin.provider_approved' },
-  changes: { action: 'admin.approvals.decide', from: ['pending'], to: 'changes_requested', message: true, log: 'admin.provider_changes_requested' },
-  reject: { action: 'admin.approvals.decide', from: ['pending', 'changes_requested'], to: 'rejected', message: true, log: 'admin.provider_rejected' },
+  approve: { action: 'admin.providers.decide', from: ['pending', 'changes_requested'], to: 'active', message: false, log: 'admin.provider_approved' },
+  changes: { action: 'admin.providers.decide', from: ['pending'], to: 'changes_requested', message: true, log: 'admin.provider_changes_requested' },
+  reject: { action: 'admin.providers.decide', from: ['pending', 'changes_requested'], to: 'rejected', message: true, log: 'admin.provider_rejected' },
   suspend: { action: 'admin.accounts.suspend', from: ['active'], to: 'suspended', message: true, log: 'admin.provider_suspended' },
   reinstate: { action: 'admin.accounts.suspend', from: ['suspended'], to: 'active', message: false, log: 'admin.provider_reinstated' },
 }
@@ -89,15 +89,13 @@ export const providersRouter = createTRPCRouter({
       }
       const fallback = (await defaultCommission(ctx.db)).bps
       const sortBy = { applied: sql`o.created_at`, name: sql`lower(o.name)`, status: sql`o.status::text`, commission: sql`coalesce(o.commission_bps, ${fallback})` }[input.sort]
-      const rows = await ctx.db.execute<{ id: string; name: string; slug: string; status: Status; created_at: string; total: number; status_changed_at: string | null; commission_bps: number | null; created_by: string | null; owner_id: string | null; email: string | null; first_name: string | null; last_name: string | null; members: number }>(sql`
-        select o.id, o.name, o.slug, o.status, o.created_at, ${total} total, o.status_changed_at, o.commission_bps, o.created_by, ow.user_id owner_id, ow.email, ow.first_name, ow.last_name,
+      const rows = await ctx.db.execute<{ id: string; name: string; slug: string; status: Status; created_at: string; total: number; status_changed_at: string | null; commission_bps: number | null; owner_id: string | null; email: string | null; first_name: string | null; last_name: string | null; members: number }>(sql`
+        select o.id, o.name, o.slug, o.status, o.created_at, ${total} total, o.status_changed_at, o.commission_bps, ow.user_id owner_id, ow.email, ow.first_name, ow.last_name,
                (select count(*)::int from public.organisation_members m where m.organisation_id = o.id) members
         from public.organisations o ${OWNER}
         where ${sql.join(where, sql` and `)}
         order by ${orderBy(sortBy, input.dir, sql`o.id`)}
         ${window(input.page, input.limit)}`)
-      // the row menu's decisions follow the provider page's: not on an account the admin opened, unless they are the only one who can
-      const sole = rows.some((r) => r.created_by === ctx.user.id) && (await soleApprover(ctx.db, ctx.actor, ctx.user.id, 'admin.approvals.decide'))
       return {
         total: rows[0]?.total ?? 0,
         defaultBps: fallback,
@@ -112,8 +110,6 @@ export const providersRouter = createTRPCRouter({
           members: r.members,
           commissionBps: r.commission_bps ?? fallback,
           ownCommission: r.commission_bps !== null,
-          ownRequest: r.created_by === ctx.user.id,
-          soleApprover: r.created_by === ctx.user.id && sole,
         })),
       }
     }),
@@ -123,10 +119,12 @@ export const providersRouter = createTRPCRouter({
   get: adminProcedure('admin.providers.read')
     .input(z.object({ slug: z.string().max(80) }))
     .query(async ({ ctx, input }) => {
-      const [o] = await ctx.db.execute<{ id: string; name: string; slug: string; mobile: string | null; status: Status; status_note: string | null; status_changed_at: string | null; commission_bps: number | null; terms_accepted_at: string | null; terms_version: string | null; created_by: string | null; created_at: string; logo_path: string | null; headline: string | null; bio: string | null; city: string | null; socials: { facebook?: string; linkedin?: string; youtube?: string } | null; cancellation_policy: string | null; booking_terms: string | null; vat_registered: boolean; vat_number: string | null; order_email: string | null; refund_email: string | null; dispute_email: string | null }>(sql`
-        select o.id, o.name, o.slug, o.mobile, o.status, o.status_note, o.status_changed_at, o.commission_bps, o.terms_accepted_at, o.terms_version, o.created_by, o.created_at,
+      const [o] = await ctx.db.execute<{ id: string; name: string; slug: string; mobile: string | null; status: Status; status_note: string | null; status_changed_at: string | null; commission_bps: number | null; terms_accepted_at: string | null; terms_version: string | null; created_at: string; logo_path: string | null; headline: string | null; bio: string | null; city: string | null; socials: { facebook?: string; linkedin?: string; youtube?: string } | null; cancellation_policy: string | null; booking_terms: string | null; vat_registered: boolean; vat_number: string | null; order_email: string | null; refund_email: string | null; dispute_email: string | null; payouts_enabled: boolean | null; stripe_account_id: string | null }>(sql`
+        select o.id, o.name, o.slug, o.mobile, o.status, o.status_note, o.status_changed_at, o.commission_bps, o.terms_accepted_at, o.terms_version, o.created_at,
           o.logo_path, o.headline, o.bio, o.city, o.socials, o.cancellation_policy, o.booking_terms,
-          o.vat_registered, o.vat_number, o.order_email, o.refund_email, o.dispute_email
+          o.vat_registered, o.vat_number, o.order_email, o.refund_email, o.dispute_email,
+          (select s.payouts_enabled from public.stripe_accounts s where s.organisation_id = o.id) payouts_enabled,
+          (select s.stripe_account_id from public.stripe_accounts s where s.organisation_id = o.id) stripe_account_id
         from public.organisations o where o.type = 'provider' and o.slug = ${input.slug}`)
       if (!o) throw new TRPCError({ code: 'NOT_FOUND', message: 'This provider was not found.' })
       const team = await ctx.db.execute<{ user_id: string; email: string; first_name: string | null; last_name: string | null; role: string; status: string; created_at: string }>(sql`
@@ -155,6 +153,9 @@ export const providersRouter = createTRPCRouter({
         // not set yet, so the owner's email is used)
         vat: { registered: o.vat_registered, number: o.vat_number },
         noticeEmails: { order: o.order_email, refund: o.refund_email, dispute: o.dispute_email },
+        // the payout account (M4-46) as the provider sees it, read from Stripe now (it showed only three states, as last stored: QA
+        // review): not set up, Stripe needs details, Stripe is checking, turned down, ready; what we last knew when Stripe can't be asked
+        payouts: (o.stripe_account_id && (await accountStateNow(ctx.db, o.stripe_account_id))) || (o.payouts_enabled === null ? 'none' : o.payouts_enabled ? 'enabled' : 'started'),
         // what learners will see about them (their public profile and the terms shown before booking), so a decision is made on it
         profile: {
           logoUrl: mediaUrl(o.logo_path),
@@ -165,10 +166,6 @@ export const providersRouter = createTRPCRouter({
           cancellationPolicy: o.cancellation_policy ?? '',
           bookingTerms: o.booking_terms ?? '',
         },
-        // an admin doesn't decide on a provider account they opened themselves, unless no other admin can (lib/soleApprover.mts:
-        // a Full admin, with a written reason)
-        ownRequest: o.created_by === ctx.user.id,
-        soleApprover: o.created_by === ctx.user.id && (await soleApprover(ctx.db, ctx.actor, ctx.user.id, 'admin.approvals.decide')),
         team: team.map((m) => ({ userId: m.user_id, name: nameOf(m.first_name, m.last_name, m.email), email: m.email, role: m.role, status: m.status, joinedAt: iso(m.created_at)! })),
         // up to 50 of its courses (`courseCount`: all of them), not its drafts (unfinished work, not sent to us yet)
         courses: courses.map((c) => ({ id: c.id, title: c.title, status: c.status, method: c.method, methods: c.methods, closedMethods: c.closed_methods, pendingChange: c.pending_change })),
@@ -179,23 +176,14 @@ export const providersRouter = createTRPCRouter({
   // Approve, ask for changes, reject, suspend or reinstate. The owner is emailed; an email that can't be sent doesn't undo
   // the decision (the answer says so).
   decide: adminProcedure('admin.panel.open')
-    .input(z.object({ organisationId: z.string().uuid(), decision: z.enum(['approve', 'changes', 'reject', 'suspend', 'reinstate']), message: z.string().trim().max(2000).optional(), ownReason: z.string().trim().max(500).optional() }))
+    .input(z.object({ organisationId: z.string().uuid(), decision: z.enum(['approve', 'changes', 'reject', 'suspend', 'reinstate']), message: z.string().trim().max(2000).optional() }))
     .mutation(async ({ ctx, input, path }) => {
       const rule = DECISIONS[input.decision]
-      const [o] = await ctx.db.execute<{ id: string; name: string; status: Status; created_by: string | null }>(sql`
-        select id, name, status, created_by from public.organisations where id = ${input.organisationId}::uuid and type = 'provider'`)
+      const [o] = await ctx.db.execute<{ id: string; name: string; status: Status }>(sql`
+        select id, name, status from public.organisations where id = ${input.organisationId}::uuid and type = 'provider'`)
       if (!o) throw new TRPCError({ code: 'NOT_FOUND', message: 'This provider was not found.' })
-      // their own request: only as the sole approver, with a reason (lib/soleApprover.mts)
-      const own = rule.action === 'admin.approvals.decide' && Boolean(o.created_by) && o.created_by === ctx.user.id
-      if (own ? !(await soleApprover(ctx.db, ctx.actor, ctx.user.id, rule.action)) : !can(ctx.actor, rule.action, { createdBy: o.created_by ?? undefined })) {
-        // logged as refused either way; an admin who may approve but opened this account themselves is told why (a sole approver may
-        // have lost the exception since the page loaded: another admin can approve now)
-        const why = own && can(ctx.actor, rule.action) ? new TRPCError({ code: 'FORBIDDEN', message: ownRequestRefused(ctx.actor) }) : null
-        await refuse(ctx, rule.action, o.id, path).catch((error) => {
-          throw why ?? error
-        })
-      }
-      if (own && !ownReasonOk(input.ownReason)) throw new TRPCError({ code: 'BAD_REQUEST', message: OWN_REASON_ERROR, cause: Object.assign(new Error(OWN_REASON_ERROR), { field: 'ownReason' }) })
+      // any admin with the switch, a provider account they opened themselves too (decided 11 Dec 2026)
+      if (!can(ctx.actor, rule.action)) await refuse(ctx, rule.action, o.id, path)
       if (!rule.from.includes(o.status)) throw statusConflict(o.status, rule.to)
       const message = input.message?.trim() || null
       if (rule.message && !message) throw new TRPCError({ code: 'BAD_REQUEST', message: MESSAGE_ERROR[input.decision]!, cause: Object.assign(new Error(MESSAGE_ERROR[input.decision]), { field: 'message' }) })
@@ -213,11 +201,9 @@ export const providersRouter = createTRPCRouter({
           action: rule.log,
           targetType: 'organisation',
           targetId: o.id,
-          metadata: { from: locked.status, to: rule.to, ...(message ? { message } : {}), ...(own ? { ownRequest: true, ownReason: input.ownReason!.trim() } : {}) },
+          metadata: { from: locked.status, to: rule.to, ...(message ? { message } : {}) },
           ip: ctx.ip,
         })
-        // a decision on their own request gets its own line in the log, so it is never missed
-        if (own) await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.id, action: 'admin.own_request_decided', targetType: 'organisation', targetId: o.id, metadata: { decision: input.decision, reason: input.ownReason!.trim() }, ip: ctx.ip })
       })
 
       // after the commit, through lib/notify.mts: an email that can't be sent (or an owner who can't be looked up) never fails the

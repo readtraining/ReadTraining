@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useNoticeCount } from "@/components/account/NoticeList";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -33,9 +34,9 @@ const initials = (name) => name.split(" ").filter(Boolean).map((w) => w[0]).join
 // its name as a tooltip), and its right edge resizes it (dragged in far enough, it folds). Then the page head (title and
 // actions) and the page.
 // `current` marks the section; the page inside it is matched on the address; `need`, a page's own permission when it isn't its
-// section's (Price plans, in Courses, needs the prices one). `demo` marks a page whose records are still made up
-// (orders, learners and the rest, lib/providerWorkspace.js): a "Demo data" tag beside the title, as the admin's. It is true (the
-// general note), "partly", or the page's own note (data/providerWorkspace.js pw.demo), which the tag then explains.
+// section's (Price plans, in Courses, needs the prices one). `demo` only records that a page's records are still made up (the
+// "Demo data" tag beside the title was removed at the owner's request, 2 Dec 2026); the made-up records themselves show on the
+// development and test copies only (lib/demo.js).
 // the pages outside the menu and what opens them (the menu's pages carry their own `can`)
 const PAGE_NEEDS = { requests: "provider.refunds.decide", profile: "provider.settings.view" };
 
@@ -90,9 +91,9 @@ export default function ProviderShell({ current, need = null, title, actions = n
   // a menu link; one to this same page with another ?tab= or ?mode= loads the page again, so it opens on that view
   const pageLink = (href, props, inner) =>
     href.split("?")[0] === path && href !== `${path}${search}` ? <a href={href} {...props}>{inner}</a> : <Link href={href} {...props}>{inner}</Link>;
-  // the bell's unread number and the menu's badges count DEMO records (lib/providerWorkspace.js), so they stay hidden until those
-  // records are real: a made-up "3 unread" must not look like real news
-  const counts = {};
+  // the bell's unread number: the person's real provider notices (M4-45, me.notifications); the menu's badges still count DEMO
+  // records (lib/providerWorkspace.js), so they stay hidden until those records are real: a made-up "3" must not look like news
+  const counts = { unread: useNoticeCount("provider") };
   // the real provider (from the server check in the layout) and the signed-in person; the pages' records are still DEMO data
   const workspace = useWorkspace();
   // the status can change while the page is open (approved, changes asked for, not approved, suspended), and so can the person's
@@ -142,7 +143,7 @@ export default function ProviderShell({ current, need = null, title, actions = n
           <div className="rt-adm__topside">
             <Link href="/provider/notifications" className="rt-pws__bell" aria-label={counts.unread ? `Notifications, ${counts.unread} unread` : "Notifications"}>
               <i className="icon-notification text-18" aria-hidden="true"></i>
-              {counts.unread > 0 && <span className="rt-pws__bellcount" aria-hidden="true">{counts.unread}</span>}
+              {counts.unread > 0 && <span className="rt-pws__bellcount" aria-hidden="true">{counts.unread > 9 ? "9+" : counts.unread}</span>}
             </Link>
             {meName && (
               <RowMenu label={meName ? `${initials(meName)}, account menu for ${meName}` : "Account menu"} triggerClass="rt-pws__avatar" trigger={<span className="rt-acc__avatar" aria-hidden="true">{initials(meName)}</span>}

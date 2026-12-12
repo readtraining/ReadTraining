@@ -9,7 +9,7 @@ import { admin as A } from "@/data/admin";
 import { ADMIN_TWO_STEP } from "@readtraining/permissions";
 import { useAdminAccess } from "@/lib/adminContext";
 import { focusFirstError } from "@/lib/focusFirstError";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorsFrom, errorText } from "@/lib/useMe";
 import { formatWhen, Said, DetailSkeleton, Empty, Req } from "./adminParts";
@@ -17,6 +17,8 @@ import { entryLabel } from "./activityWords";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import { CloseAccountSheet } from "./AdminClosures";
 import TextArea from "@/components/forms/TextArea";
+import { describedBy, field } from "./contentParts";
+import { toPence } from "./moneyParts";
 
 const copy = A.learners;
 const d = copy.detail;
@@ -45,7 +47,8 @@ export function useDownloadData({ onDone, onFail }) {
 
 // One learner's record (API admin.students.get): who they are, how they sign in, their provider and business accounts and
 // their latest activity. Admins with the "suspend" switch can block or unblock the account (with a reason, kept in the log);
-// with "export" they can download everything held about the person. Bookings, wallet and certificates join when they are real.
+// with "export" they can download everything held about the person. Their wallet (M4-44): the balance and latest movements, and
+// "Add wallet credit" for admins with the wallet switch. Certificates join when they are real.
 export default function AdminLearner({ id }) {
   const me = useAdminAccess();
   const utils = api.useUtils();
@@ -83,7 +86,7 @@ export default function AdminLearner({ id }) {
           {can("suspend") && !mine && (
             <>
               <br />
-              <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setClosing({ id: l.closureRequest.id, name: l.name, email: l.email })}>{d.closeAccount}</button>
+              <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setClosing({ id: l.closureRequest.id, userId: l.id, name: l.name, email: l.email })}>{d.closeAccount}</button>
             </>
           )}
         </p>
@@ -140,6 +143,8 @@ export default function AdminLearner({ id }) {
           </ul>
         ) : <p className="rt-acc__note">{d.noAccounts}</p>}
       </section>
+
+      <WalletSection learner={l} canCredit={can("wallet") && !mine} onDone={changed} />
 
       <section className="rt-acc__card" aria-labelledby="rt-adm-la-h">
         <div className="rt-acc__cardhead">
@@ -250,5 +255,89 @@ export function BlockSheet({ learner, kind, onClose, onDone }) {
         </form>
       )}
     </Sheet>
+  );
+}
+
+// The learner's wallet (M4-44, plan W1–W6; API admin.students.wallet): the balance and the latest movements as the learner sees
+// them, and "Add wallet credit" (goodwill from ReadTraining, with a note the learner sees) for admins with the wallet switch.
+const WALLET_ROWS = 10;
+function WalletSection({ learner, canCredit, onDone }) {
+  const utils = api.useUtils();
+  const wallet = api.admin.students.wallet.useQuery({ userId: learner.id });
+  const [adding, setAdding] = useState(false);
+  const addRef = useRef(null);
+  const w = d.wallet;
+  const data = wallet.data;
+  return (
+    <section className="rt-acc__card" aria-labelledby="rt-adm-lw-h">
+      <div className="rt-acc__cardhead">
+        <h2 className="rt-acc__h2" id="rt-adm-lw-h">{w.title}</h2>
+        {canCredit && <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" ref={addRef} onClick={() => setAdding(true)}>{w.add}</button>}
+      </div>
+      {wallet.isError ? <p className="rt-acc__notice -critical" role="alert">{w.failed}</p> : !data ? null : (
+        <>
+          <p className="rt-acc__note">{w.balance}: <b>{formatPrice(data.balancePence / 100)}</b></p>
+          {data.entries.length ? (
+            <ul className="rt-adm-list">
+              {data.entries.slice(0, WALLET_ROWS).map((e, i) => (
+                <li key={`${e.at}-${i}`}>
+                  <div>
+                    <span className="rt-adm-strong">{w.kinds[e.kind]}{e.booking ? ` · ${e.booking}` : ""}</span>
+                    <small>{e.note ? `${e.note} · ` : ""}{formatWhen(Date.parse(e.at))}</small>
+                  </div>
+                  <span className="rt-adm-num-cell">{e.amountPence > 0 ? "+" : "−"}{formatPrice(Math.abs(e.amountPence) / 100)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="rt-acc__note">{w.none}</p>}
+        </>
+      )}
+      <Sheet open={adding} onClose={() => setAdding(false)} title={`${w.add}: ${learner.name}`} closeLabel="Close" fallbackFocus={addRef} description={w.lead}>
+        {adding && (
+          <WalletCreditForm learner={learner} limitPence={data?.limitPence} onDone={(text) => {
+            setAdding(false);
+            utils.admin.students.wallet.invalidate({ userId: learner.id });
+            onDone(text);
+          }} />
+        )}
+      </Sheet>
+    </section>
+  );
+}
+
+function WalletCreditForm({ learner, limitPence, onDone }) {
+  const credit = api.admin.students.creditWallet.useMutation();
+  const [v, setV] = useState({ amount: "", note: "" });
+  const [errors, setErrors] = useState({});
+  const ref = useRef(null);
+  const w = d.wallet;
+  const hint = limitPence === null || limitPence === undefined ? w.amountHint : `${w.amountHint} ${w.limit.replace("{limit}", formatPrice(limitPence / 100))}`;
+  const submit = async (e) => {
+    e.preventDefault();
+    const found = {};
+    const pence = toPence(v.amount);
+    if (!pence) found.amountPence = w.amountMissing;
+    else if (pence < 100) found.amountPence = "Enter £1 or more.";
+    else if (pence > 500_000) found.amountPence = "Enter £5,000 or less.";
+    else if (limitPence !== null && limitPence !== undefined && pence > limitPence) found.amountPence = w.overLimit.replace("{limit}", formatPrice(limitPence / 100));
+    if (v.note.trim().length < 3) found.note = w.noteMissing;
+    setErrors(found);
+    if (Object.keys(found).length) return focusFirstError(ref.current);
+    try {
+      await credit.mutateAsync({ userId: learner.id, amountPence: pence, note: v.note.trim() });
+      onDone(w.done.replace("{amount}", formatPrice(pence / 100)).replace("{name}", learner.name));
+    } catch (err) {
+      const { fields, general } = errorsFrom(err);
+      setErrors({ ...fields, form: general });
+      focusFirstError(ref.current);
+    }
+  };
+  return (
+    <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={submit}>
+      {field("rt-wc-amount", <>{w.amount}<Req /></>, hint, errors.amountPence, <input id="rt-wc-amount" type="text" inputMode="decimal" className="rt-adm-num" value={v.amount} onChange={(e) => setV((x) => ({ ...x, amount: e.target.value }))} aria-invalid={errors.amountPence ? true : undefined} aria-describedby={describedBy("rt-wc-amount", hint, errors.amountPence)} />)}
+      {field("rt-wc-note", <>{w.note}<Req /></>, w.noteHint, errors.note, <TextArea id="rt-wc-note" rows={3} maxLength={200} value={v.note} onChange={(e) => setV((x) => ({ ...x, note: e.target.value }))} aria-invalid={errors.note ? true : undefined} aria-describedby={describedBy("rt-wc-note", w.noteHint, errors.note)} />)}
+      {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
+      <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={credit.isPending}>{w.add}</button>
+    </form>
   );
 }
