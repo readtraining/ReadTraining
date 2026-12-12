@@ -74,6 +74,8 @@ export function entrySummary(e) {
   }
   if (a === "skill_saver.level_reached" && m.level) add(fill(s.change, { from: `Level ${m.from ?? 1}`, to: `Level ${m.level}` }));
   if (m.pounds !== undefined) add(pounds(m.pounds));
+  // a booking paid partly or all from the wallet: the wallet's part beside what the card paid (QA L-5: "Booking paid £0.00")
+  if (m.walletPounds !== undefined) add(fill(s.walletPaid, { v: m.walletPounds }));
   if (m.walletLeft) add(fill(s.walletLeft, { v: m.walletLeft }));
   if (m.sent !== undefined && m.of !== undefined) add(fill(s.sent, { sent: m.sent, of: m.of }));
   if (a === "admin.staff_access_ended" && s.ended[m.how]) add(s.ended[m.how]);

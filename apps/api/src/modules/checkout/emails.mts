@@ -26,7 +26,8 @@ type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
 type Writer = typeof Db | Tx
 
 type Session = { date: string; end?: string; from: string; to: string }
-export type Learner = { id: string; firstName: string; lastName: string; email: string }
+// `firstAid`: the learner's answer to the SIA first aid question, null when it wasn't asked (decided 12 Dec 2026)
+export type Learner = { id: string; firstName: string; lastName: string; email: string; firstAid?: 'have' | 'need' | null }
 export type Line = {
   orderId: string
   orderRef: string
@@ -196,6 +197,7 @@ export function joiningVars(b: PaidBooking, l: Line, who: Learner): Record<strin
     ...(when.length ? [['When', ...when]] : []),
     where,
     ...(includesLines(l, 'learner').length ? [['Also in your package', ...includesLines(l, 'learner')]] : []),
+    ...(who.firstAid ? [['First aid', ...FIRST_AID_LINES[who.firstAid]]] : []),
     ...(l.details?.trim() ? [[`From ${l.seller.name}`, ...l.details.trim().split('\n')]] : []),
     ['Your booking', `Booking reference ${b.ref}`, ...(self ? [] : [`Booked by ${b.buyer.name}`])],
   ]
@@ -209,6 +211,16 @@ export function byProvider(lines: Line[]): Map<string, Line[]> {
   return out
 }
 
+// The SIA first aid line in a learner's joining instructions (their own answer at checkout), and the provider's list of who needs it
+const FIRST_AID_LINES = {
+  have: ['Bring your original Emergency First Aid at Work certificate. Its practical parts must have been taken face to face, and it must stay valid for at least 12 months from the course start. The provider checks it.'],
+  need: ['You told us you still need an Emergency First Aid at Work certificate. Take one before this course starts: you can’t start the SIA course without it.'],
+} as const
+const firstAidNeeded = (l: Line): string[] => {
+  const need = l.learners.filter((x) => x.firstAid === 'need').map((x) => `${x.firstName} ${x.lastName}`)
+  return need.length ? [`Still needs first aid (their own answer, check the certificate on the day): ${need.join(', ')}`] : []
+}
+
 /** A provider's notice: each course with its date, places, learners' names, the full price it is paid on and the order. Never the
  *  buyer's payment details. A live online date with no joining link yet says so, so the provider adds one. */
 export function providerVars(b: PaidBooking, lines: Line[], provider: string): Record<string, string> {
@@ -218,6 +230,7 @@ export function providerVars(b: PaidBooking, lines: Line[], provider: string): R
       ...whenOf(l),
       l.delivery === 'classroom' && l.venue ? [l.venue.name, l.venue.city].filter(Boolean).join(', ') : l.delivery === 'live-online' ? 'Live online' : 'Self-paced',
       `${plural(l.quantity, 'place')}${l.learners.length ? `: ${names(l)}` : ''}`,
+      ...firstAidNeeded(l),
       ...includesLines(l, 'provider'),
       `Price: ${money(l.grossPence)}${l.quantity > 1 ? ` for ${plural(l.quantity, 'place')}` : ''}`,
       ...(l.delivery === 'live-online' && !l.joinUrl ? ['No joining link on this date yet: add it in your workspace before the course.'] : []),
@@ -273,8 +286,8 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
     where o.payment_id = ${paymentId}::uuid and o.status::text in (${sql.join(orderStatuses.map((s) => sql`${s}`), sql`, `)})
     order by o.created_at, o.id`)
   const learners = rows.length
-    ? await db.execute<{ id: string; order_id: string; first_name: string; last_name: string; email: string }>(sql`
-        select id, order_id, first_name, last_name, email from public.order_delegates
+    ? await db.execute<{ id: string; order_id: string; first_name: string; last_name: string; email: string; first_aid: 'have' | 'need' | null }>(sql`
+        select id, order_id, first_name, last_name, email, first_aid from public.order_delegates
         where order_id in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) order by created_at, id`)
     : []
   const first = rows[0]
@@ -312,7 +325,7 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
       venue: r.venue_name ? { name: r.venue_name, street: r.street, city: r.venue_city, postcode: r.postcode } : null,
       joinUrl: r.join_url,
       details: r.details,
-      learners: learners.filter((x) => x.order_id === r.id).map((x) => ({ id: x.id, firstName: x.first_name, lastName: x.last_name, email: x.email })),
+      learners: learners.filter((x) => x.order_id === r.id).map((x) => ({ id: x.id, firstName: x.first_name, lastName: x.last_name, email: x.email, firstAid: x.first_aid })),
     })),
   }
 }

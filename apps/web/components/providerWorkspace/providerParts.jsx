@@ -15,7 +15,7 @@ import { pw } from "@/data/providerWorkspace";
 // skeleton, the empty state, a toggle switch and a labelled select for toolbars.
 // Empty: a list's "nothing here" panel with the page's menu icon (ProviderShell passes it, as AdminShell does), the search icon
 // (`icon="search"`) when filters or a search find nothing
-export { Empty, Pill, Tabs, Search, Stats, RowMenu, setQuery, getQuery, formatWhen } from "@/components/admin/adminParts";
+export { Empty, FirstAidMark, Pill, Tabs, Search, Stats, RowMenu, setQuery, getQuery, formatWhen } from "@/components/admin/adminParts";
 
 // The status tones, as the admin's (components/admin/AdminStatus.jsx), seen by the provider: ok green (done), info blue (waiting on
 // someone else), warn amber (the provider must act), late red (at risk), muted grey (closed or not started).

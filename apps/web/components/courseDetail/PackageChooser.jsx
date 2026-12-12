@@ -139,7 +139,10 @@ export function BookingSteps({ titleId, course, session, quantity = 1, needsAid 
   const packaged = Boolean(session.packages?.length);
   const [stage, setStage] = useState(packaged ? "package" : "firstaid");
   const [key, setKey] = useState(null);
-  const sub = `${course.title} · ${when(session)}${session.mode !== "ondemand" && session.location ? `, ${session.location}` : ""}${quantity > 1 ? ` · ${quantity} delegates` : ""}`;
+  // the course, date, time and venue repeated at the top (brief 11.2; QA L-1): the venue's name and town for a classroom date, "Live
+  // online" for an online one, the self-paced line's own words
+  const place = session.mode === "ondemand" ? "" : session.venue ? [session.venue, session.city].filter(Boolean).join(", ") : session.location;
+  const sub = [course.title, when(session), session.mode !== "ondemand" ? session.time : "", place, quantity > 1 ? `${quantity} delegates` : ""].filter(Boolean).join(" · ");
   // the steps: the dates (when this follows them), the package, first aid (skipped when the package includes it)
   const total = (onBack ? 1 : 0) + (packaged ? 1 : 0) + (needsAid ? 1 : 0);
   const stepOf = (n) => (total > 1 ? `Step ${n} of ${total}` : null);

@@ -11,7 +11,7 @@ import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
-import { DetailSkeleton, Said, SortTh, formatWhen, Empty, PageLink, Req } from "./adminParts";
+import { DetailSkeleton, Said, SortTh, formatWhen, Empty, FirstAidMark, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
 import { DisputeForm, HowBackNote, RefundDecision, RefundRequestForm, howBackSaid, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
@@ -125,7 +125,7 @@ export default function AdminOrder({ reference }) {
             <h2 className="rt-acc__h2" id="rt-ord-lrn-h">{d.learners}</h2>
             {o.learners.length ? (
               <dl className="rt-adm-dl">
-                {o.learners.map((l) => <div key={l.email}><dt>{l.name}</dt><dd>{l.email}{l.phone && <small className="rt-adm-dl__sub">{l.phone}</small>}</dd></div>)}
+                {o.learners.map((l) => <div key={l.email}><dt>{l.name}</dt><dd>{l.email}{l.phone && <small className="rt-adm-dl__sub">{l.phone}</small>}{l.firstAid && <small className="rt-adm-dl__sub"><FirstAidMark value={l.firstAid} /></small>}</dd></div>)}
               </dl>
             ) : (
               <p className="rt-acc__note">{d.noLearners}</p>

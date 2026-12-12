@@ -258,6 +258,7 @@ export const admin = {
       reply: "Provider's note: {v}",
       note: "Note: {v}",
       walletLeft: "£{v} of wallet credit went with it",
+      walletPaid: "£{v} from the wallet",
       change: "{from} → {to}",
       commission: "Commission: {from} → {to}",
       access: "Access: {v}",
@@ -708,7 +709,7 @@ export const admin = {
     channel: { label: "Channel", all: "All channels", online: "Booked online", staff: "Booked by our team" },
     bookSheet: {
       title: "Book for a customer",
-      intro: "For phone and email sales. The order uses today’s payment fee and the provider’s commission rate.",
+      intro: "For phone and email sales the customer has already paid for. The order uses today’s payment fee and the provider’s commission rate.",
       buyerName: "Customer’s name",
       buyerEmail: "Customer’s email",
       buyerEmailHint: "If they have an account with this email, the order shows in it.",
@@ -730,7 +731,10 @@ export const admin = {
       tooMany: (n) => `This date has only ${n} ${n === 1 ? "place" : "places"} left. Choose fewer places, or another date.`,
       unit: "Price a place (£)",
       method: "Payment",
-      methods: { invoice: "Invoice (pay later)", payment_link: "Payment link (card)", free: "Free booking" },
+      methods: { invoice: "Invoice, already paid", free: "Free booking" },
+      // a staff booking is saved as paid, so it is booked only once the money is in (decided 12 Dec 2026)
+      received: "The customer has paid us",
+      receivedHint: "Book it once the money is in our account. The booking is saved as paid and counts towards the provider's payout.",
       note: "Note for the team",
       submit: "Book",
       total: "Total",

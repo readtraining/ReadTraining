@@ -169,6 +169,10 @@ export type QuoteLine = {
   packageName: string | null // the package as its plan names it
   // the other courses the package includes (M4-51): `dated` ones are arranged with the learner by the provider after booking
   includes: { id: number; name: string; dated: boolean }[] | null
+  // each learner on this line answers the SIA first aid question (have a valid Emergency First Aid at Work certificate, or need
+  // one): an SIA licence course taught in a classroom whose package doesn't include first aid (decided 12 Dec 2026; the same rule
+  // as the basket's firstAidFor, now the server's, so Pay can't skip it)
+  firstAid: boolean
   quantity: number
   unitPence: number | null // what one place costs (null when the line can't say: not found, or a package to choose)
   wasPence: number | null // the price before its saving (the date's was-price, or the package's price plus its "Save £")
@@ -231,7 +235,7 @@ export const COUPON_WORDS = {
   unavailable: 'This code applies only to courses that can’t be booked right now.',
 }
 
-type Price = { unitPence: number; wasPence: number | null; packageName: string | null; includes: QuoteLine['includes'] } | { problem: string }
+type Price = { unitPence: number; wasPence: number | null; packageName: string | null; includes: QuoteLine['includes']; firstAidIncluded: boolean } | { problem: string }
 // the price of one place: the package chosen on a plan (Tiered), or the date's or course's own (Flat)
 function priceOf(tiers: Tier[] | null, own: { pricePence: number | null; wasPricePence: number | null; sia?: boolean }, chosen: string | undefined, included: Map<number, IncludedCourse>): Price {
   if (tiers?.length) {
@@ -242,11 +246,11 @@ function priceOf(tiers: Tier[] | null, own: { pricePence: number | null; wasPric
     // provider afterwards (M4-51, plan B11), never chosen here. An SIA licence course's first aid must be taught in a classroom.
     const inc = (tier.courses ?? []).map((id) => included.get(id)).filter((c): c is IncludedCourse => Boolean(c))
     if (own.sia && inc.some((c) => c.firstAid && !c.classroom)) return { problem: PACKAGE_WORDS.siaFirstAid }
-    return { unitPence: tier.pricePence, wasPence: tier.savePence ? tier.pricePence + tier.savePence : null, packageName: tier.name, includes: inc.length ? inc.map((c) => ({ id: c.id, name: c.name, dated: c.dated })) : null }
+    return { firstAidIncluded: Boolean(tier.firstAid) || inc.some((c) => c.firstAid), unitPence: tier.pricePence, wasPence: tier.savePence ? tier.pricePence + tier.savePence : null, packageName: tier.name, includes: inc.length ? inc.map((c) => ({ id: c.id, name: c.name, dated: c.dated })) : null }
   }
   if (chosen) return { problem: PACKAGE_WORDS.flat }
   if (own.pricePence === null) return { problem: 'This course can’t be booked at the moment.' }
-  return { unitPence: own.pricePence, wasPence: own.wasPricePence, packageName: null, includes: null }
+  return { unitPence: own.pricePence, wasPence: own.wasPricePence, packageName: null, includes: null, firstAidIncluded: false }
 }
 
 // does the coupon cover this course? All courses; the categories it names (the course's own or its shared page's); or the
@@ -281,7 +285,7 @@ export function shareOut(amount: number, totals: number[]): number[] {
 export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
-    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
+    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, firstAid: false, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
     // a course that isn't on sale (a draft, one in review or paused, or its provider not active) gives its reason and nothing else:
     // never its title, provider or dates, which anyone could otherwise read by trying course numbers one by one
     if (l.cohortId) {
@@ -293,7 +297,9 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       const problem = dateProblem(d, data.today)
       if (problem) return { ...known, problem: DATE_WORDS[problem](d.method_name ?? d.method) }
       const price = priceOf(d.tiers, d, l.package, data.included)
-      return 'problem' in price ? { ...known, problem: price.problem } : { ...known, ...price }
+      if ('problem' in price) return { ...known, problem: price.problem }
+      const { firstAidIncluded, ...priced } = price
+      return { ...known, ...priced, firstAid: d.method === 'classroom' && Boolean(d.sia) && !firstAidIncluded }
     }
     const c = data.selfPaced.get(l.courseId!)
     courses.push(c?.open ? c : null)
@@ -303,7 +309,9 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     if (!c.offered) return { ...known, problem: 'This course isn’t offered self-paced any more.' }
     if (c.closed) return { ...known, problem: DATE_WORDS.option_closed(c.methodName ?? 'Self-paced') }
     const price = priceOf(c.tiers, { pricePence: c.pricePence, wasPricePence: null, sia: c.sia }, l.package, data.included)
-    return 'problem' in price ? { ...known, problem: price.problem } : { ...known, ...price }
+    if ('problem' in price) return { ...known, problem: price.problem }
+    const { firstAidIncluded: _included, ...priced } = price
+    return { ...known, ...priced }
   })
 
   // places: everything the basket books on one date is counted together (two packages on one date take places from the same

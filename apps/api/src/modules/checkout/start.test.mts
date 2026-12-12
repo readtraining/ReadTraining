@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { checkLearners, lineMethod, startInput } from './start.mjs'
+import { checkFirstAid, checkLearners, lineMethod, startInput } from './start.mjs'
 
 const KEY = '0b9f1d6e-3c1a-4f0e-9a51-2b8c7d6e5f40'
 const DATE = '9c157af2-bb83-4f67-859d-0cfa7e4e0a4c'
@@ -73,6 +73,32 @@ describe('checkLearners: one learner per place, each a different person on a dat
   })
   it('a learner for a line that isn’t in the booking: refused', () => {
     assert.throws(() => checkLearners({ lines: [{ cohortId: DATE, quantity: 1 }], learners: [learner(0, 'a@example.com'), learner(3, 'b@example.com')] }))
+  })
+})
+
+describe('the billing postcode is saved with its one space (QA L-4)', () => {
+  const pc = startInput.shape.buyer.shape.postcode
+  it('typed without a space', () => assert.equal(pc.parse('sw1a1aa'), 'SW1A 1AA'))
+  it('typed with extra spaces', () => assert.equal(pc.parse('  sw1a   1aa '), 'SW1A 1AA'))
+  it('a short postcode', () => assert.equal(pc.parse('m11ae'), 'M1 1AE'))
+  it('not a postcode is refused', () => assert.equal(pc.safeParse('hello').success, false))
+})
+
+describe('checkFirstAid: each learner on an SIA first aid line has answered (decided 12 Dec 2026)', () => {
+  const a = { ...learner(0, 'a@example.com'), firstAid: 'have' as const }
+  const b = { ...learner(0, 'b@example.com'), firstAid: 'need' as const }
+  it('every learner answered on a line that asks', () => assert.doesNotThrow(() => checkFirstAid({ learners: [a, b] }, [true])))
+  it('one learner without an answer is refused, naming them', () => {
+    assert.throws(() => checkFirstAid({ learners: [a, learner(0, 'c@example.com')] }, [true]), /Answer the first aid question for Learner One/)
+  })
+  it('a line that does not ask needs no answer', () => assert.doesNotThrow(() => checkFirstAid({ learners: [learner(0, 'c@example.com')] }, [false])))
+  it('only the lines that ask are checked', () => {
+    assert.doesNotThrow(() => checkFirstAid({ learners: [a, learner(1, 'd@example.com')] }, [true, false]))
+    assert.throws(() => checkFirstAid({ learners: [learner(0, 'e@example.com'), b] }, [true, false]), /first aid/)
+  })
+  it('Pay accepts only have or need', () => {
+    assert.equal(startInput.shape.learners.element.shape.firstAid.safeParse('maybe').success, false)
+    assert.equal(startInput.shape.learners.element.shape.firstAid.safeParse('have').success, true)
   })
 })
 

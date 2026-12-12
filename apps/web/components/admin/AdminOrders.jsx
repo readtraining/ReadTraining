@@ -145,7 +145,7 @@ function BookForm() {
   const refresh = useMoneyRefresh();
   const providers = api.admin.providers.list.useQuery({ tab: "active", limit: 100, sort: "name", dir: "asc" });
   const book = api.admin.orders.book.useMutation();
-  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", cohortId: "", quantity: "1", unit: "", method: "invoice", note: "" });
+  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", cohortId: "", quantity: "1", unit: "", method: "invoice", received: false, note: "" });
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState("");
   const ref = useRef(null);
@@ -185,11 +185,12 @@ function BookForm() {
     if (!qty || qty > 500) found.quantity = "Enter a whole number from 1 to 500.";
     else if (overPlaces) found.quantity = overPlaces;
     if (!free && !unit) found.unitPence = "Enter the price a place, like 96.50.";
+    if (v.method === "invoice" && !v.received) found.received = "Book it once the customer has paid, and tick that they have.";
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     const course = courses.find((x) => String(x.id) === v.courseId);
     try {
-      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, method: v.method, note: v.note.trim() || undefined });
+      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, method: v.method, received: v.method === "invoice" ? v.received : undefined, note: v.note.trim() || undefined });
       await refresh();
       router.push(`/admin/orders/${r.ref}`);
     } catch (err) {
@@ -217,7 +218,17 @@ function BookForm() {
           options={[{ value: "", label: b.noDate }, ...openDates.map((d) => ({ value: d.id, label: dateLabel(d) }))]} disabled={!v.courseId || !openDates.length}
           invalid={Boolean(errors.cohortId)} describedBy={describedBy("rt-bk-cohortId", dateHint, errors.cohortId)} />
       ))}
-      <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m, unit: m === "free" ? "0" : x.unit === "0" ? "" : x.unit }))} options={["invoice", "payment_link", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
+      <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m, unit: m === "free" ? "0" : x.unit === "0" ? "" : x.unit }))} options={["invoice", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
+      {v.method === "invoice" && (
+        <div className="rt-field">
+          {errors.received && <p className="rt-q__err" id="rt-bk-received-e"><span className="rt-sr">Error: </span>{errors.received}</p>}
+          <label className="rt-bk__check" htmlFor="rt-bk-received">
+            <input id="rt-bk-received" type="checkbox" checked={v.received} onChange={(e) => { setV((x) => ({ ...x, received: e.target.checked })); setErrors((x) => ({ ...x, received: undefined })); }} aria-invalid={errors.received ? true : undefined} aria-describedby={`rt-bk-received-hint${errors.received ? " rt-bk-received-e" : ""}`} />
+            <span>{b.received}<Req /></span>
+          </label>
+          <small className="rt-field__hint" id="rt-bk-received-hint">{b.receivedHint}</small>
+        </div>
+      )}
       <div className="rt-adm-couponform__two">
         {field("rt-bk-quantity", <>{b.quantity}<Req /></>, placesHint, quantityError, <input id="rt-bk-quantity" type="text" inputMode="numeric" className="rt-adm-num" value={v.quantity} onChange={(e) => { set("quantity")(e); setErrors((x) => ({ ...x, quantity: undefined })); }} aria-invalid={quantityError ? true : undefined} aria-describedby={describedBy("rt-bk-quantity", placesHint, quantityError)} />)}
         {field("rt-bk-unit", <>{b.unit}{!free && <Req />}</>, null, errors.unitPence, <input id="rt-bk-unit" type="text" inputMode="decimal" className="rt-adm-num" value={free ? "0.00" : v.unit} readOnly={free} onChange={set("unit")} aria-invalid={errors.unitPence ? true : undefined} aria-describedby={describedBy("rt-bk-unit", null, errors.unitPence)} />)}

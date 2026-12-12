@@ -221,7 +221,8 @@ const RETRY_MS = [5000, 15000, 30000, 60000]
         const places = maxDelegates(existing ?? found)
         const total = Math.min(places, had + wanted)
         setCartCourses(pre=>pre.some((elm)=>lineKey(elm) === lineKey(item)) ? pre.map((elm)=>lineKey(elm) === lineKey(item) ? {...elm,quantity:Math.min(maxDelegates(elm),(Number(elm.quantity) || 1) + quantity)} : elm) : mergeLines([...pre,item]))
-        return { line: item, merged: Boolean(existing), quantity: total, capped: total < had + wanted, places }
+        // `had`: the line's delegates before, so the panel can say how many were added (QA L-2)
+        return { line: item, merged: Boolean(existing), had, quantity: total, capped: total < had + wanted, places }
     }
     // With a session id: is that date in the basket. Without: is the course in it on any date. With a package key (lib/basket.js
     // bundleOf): that date with that package ("" for none).

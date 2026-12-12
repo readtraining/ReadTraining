@@ -40,7 +40,9 @@ export default function AddedPanel({ added, onClose }) {
           {line.imageSrc && <Image width={96} height={64} src={line.imageSrc} alt="" className="rt-added__img" />}
           <div className="rt-added__text">
             <p className="rt-added__title">{line.title}</p>
-            <p className="rt-added__facts">{bookingOf(line)}</p>
+            {/* a line that grew shows its delegates now, and says how many were added */}
+            <p className="rt-added__facts">{bookingOf(a.merged ? { ...line, quantity: a.quantity } : line)}</p>
+            {a.merged && !a.full && <p className="rt-added__grew">{a.quantity > (a.had ?? 0) ? w.grew(a.quantity - (a.had ?? 0), a.quantity) : w.unchanged(a.quantity)}</p>}
             {a.full && <p className="rt-added__capped">{w.full.text.replace("{n}", BASKET_LINES)}</p>}
             {a.capped && <p className="rt-added__capped">{a.places === 1 ? w.capped.one : w.capped.many.replaceAll("{n}", a.places)}</p>}
           </div>

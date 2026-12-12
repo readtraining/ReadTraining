@@ -112,7 +112,10 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 // trying the same thing), each within REPEAT_GAP of the one before, is one row with how many times and from when to when. The
 // log itself keeps every entry; only the list groups them, so pages and totals count the rows as they are shown.
 const REPEAT_GAP = sql`interval '10 minutes'`
-const SAME = sql`l.actor_user_id, l.actor_identity, l.action, l.target_type, l.target_id, l.organisation_id, l.metadata->>'attempted'`
+// An entry with an amount (wallet credit, a refund, a payout…) is never grouped: each sum of money is its own row, so two credits
+// to one learner minutes apart don't show as one with the last amount (QA L-6). Grouped by this key (its own id when it has an amount).
+const KEY = sql`coalesce(case when l.metadata ? 'pounds' then l.id::text end, l.metadata->>'attempted')`
+const SAME = sql`l.actor_user_id, l.actor_identity, l.action, l.target_type, l.target_id, l.organisation_id, ${KEY}`
 
 type Row = {
   total: number
@@ -191,7 +194,7 @@ export const activityRouter = createTRPCRouter({
       const rows = await ctx.db.execute<Row>(sql`
         with matched as (
           select l.id, l.at, l.actor_user_id, l.actor_identity, l.action, l.target_type, l.target_id, l.organisation_id, l.metadata,
-                 l.metadata->>'attempted' attempted,
+                 ${KEY} attempted,
                  case when l.at - lag(l.at) over (partition by ${SAME} order by l.at, l.id) <= ${REPEAT_GAP} then 0 else 1 end starts
           from public.activity_log l ${joins}
           where ${sql.join(where, sql` and `)}

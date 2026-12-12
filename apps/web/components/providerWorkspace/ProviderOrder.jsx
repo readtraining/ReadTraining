@@ -5,7 +5,7 @@ import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
 import { api } from "@/lib/trpc/react";
 import { contactHref } from "@/lib/forms";
-import { Empty, Loading, Pill } from "./providerParts";
+import { Empty, FirstAidMark, Loading, Pill } from "./providerParts";
 import { ErrorState } from "@/components/states/States";
 import { formatOrderDay } from "./moneyParts";
 import { dayRange, timeRange } from "./ProviderCohorts";
@@ -79,6 +79,7 @@ export default function ProviderOrder({ reference }) {
               <li key={l.key}>
                 <Link href={link(`/provider/learners/${l.key}`)} className="rt-adm-strong">{l.name}</Link>
                 <span>{l.email}{l.phone ? ` · ${l.phone}` : ""}</span>
+                <FirstAidMark value={l.firstAid} />
               </li>
             ))}
           </ul>

@@ -222,8 +222,8 @@ export const ordersRouter = createTRPCRouter({
             select x.ref, x.course_title, g.name provider, x.gross_pence, x.discount_pence, x.status::text status from ${orders} x join ${organisations} g on g.id = x.provider_id
             where x.payment_id = ${o.payment_id}::uuid and x.id <> ${o.id}::uuid order by x.ref`)
         : []
-      const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null }>(sql`
-        select first_name, last_name, email, phone from public.order_delegates where order_id = ${o.id}::uuid order by created_at, lower(first_name), lower(last_name), id`)
+      const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; first_aid: 'have' | 'need' | null }>(sql`
+        select first_name, last_name, email, phone, first_aid from public.order_delegates where order_id = ${o.id}::uuid order by created_at, lower(first_name), lower(last_name), id`)
       const [terms] = o.provider_terms_id ? await ctx.db.execute<{ created_at: string }>(sql`select created_at from public.provider_terms where id = ${o.provider_terms_id}::uuid`) : []
       const ledger = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; by: string | null }>(sql`
         select l.id, l.at, l.type, l.gross_pence, l.discount_pence, l.fee_pence, l.commission_pence, l.provider_pence, l.note, ${who('l.created_by')} as "by"
@@ -277,7 +277,7 @@ export const ordersRouter = createTRPCRouter({
         // the part of what the customer paid that came from their wallet credit (W2: the provider is paid in full)
         wallet: p(o.wallet_pence),
         contact: { phone: o.buyer_phone, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null, companyRole: o.company_role, companySize: o.company_size },
-        learners: learners.map((l) => ({ name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone })),
+        learners: learners.map((l) => ({ name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid })),
         // the seller as it stood on the day, for the customer's receipt (plan R1); null for a staff booking or an older order
         seller: o.seller_name ? { name: o.seller_name, city: o.seller_city, vatNumber: o.seller_vat_number, ownTerms: Boolean(o.provider_terms_id), termsAt: terms ? new Date(terms.created_at).toISOString() : null } : null,
         // the online payment (the whole basket: one Stripe payment for every provider's order in it); null for a staff booking
@@ -373,7 +373,11 @@ export const ordersRouter = createTRPCRouter({
         cohortId: z.string().uuid().nullable(),
         quantity: z.number().int('Enter a whole number.').min(1, 'Enter 1 or more.').max(500, 'Enter 500 or fewer.'),
         unitPence: z.number().int().min(0).max(5_000_00, 'Enter £5,000 or less a place.'),
-        method: z.enum(['invoice', 'payment_link', 'free']),
+        // a staff booking is saved as paid, so it is made only once the money is in (decided 12 Dec 2026, plan F): an invoice the
+        // customer has paid (`received`), or a free place. "Payment link" waits for the payment-link work
+        // (docs/payment-links-plan.md); until then nothing can be booked as paid before it is paid
+        method: z.enum(['invoice', 'free']),
+        received: z.boolean().optional(),
         note: z.string().trim().max(500).optional(),
       }),
     )
@@ -381,6 +385,7 @@ export const ordersRouter = createTRPCRouter({
       if (input.method === 'free' && !can(ctx.actor, 'admin.orders.bookFree')) await refuse(ctx, 'admin.orders.bookFree', null, path)
       if (input.method === 'free' && input.unitPence !== 0) throw fieldError('unitPence', 'A free booking has a price of £0.')
       if (input.method !== 'free' && input.unitPence === 0) throw fieldError('unitPence', 'Enter the price a place, or choose a free booking.')
+      if (input.method === 'invoice' && input.received !== true) throw fieldError('received', 'Book it once the customer has paid, and tick that they have.')
       const [prov] = await ctx.db.execute<{ id: string; name: string; status: string; commission_bps: number | null; vat_registered: boolean }>(sql`select id, name, status, commission_bps, vat_registered from ${organisations} where id = ${input.providerId}::uuid and type = 'provider'`)
       if (!prov) throw fieldError('providerId', 'Choose a training provider.')
       if (prov.status !== 'active') throw fieldError('providerId', 'This provider is not active, so it can’t take bookings.')
@@ -436,7 +441,7 @@ export const ordersRouter = createTRPCRouter({
           title: `${prov.name}: new booking ${ref} for ${course.title}${when}, ${input.quantity} ${input.quantity === 1 ? 'place' : 'places'}, made by our team`,
           link: `/provider/orders/${ref}`,
         })
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: prov.id, action: 'admin.order_booked', targetType: 'order', targetId: ref, metadata: { pounds: (gross / 100).toFixed(2), method: input.method }, ip: ctx.ip })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: prov.id, action: 'admin.order_booked', targetType: 'order', targetId: ref, metadata: { pounds: (gross / 100).toFixed(2), method: input.method, ...(input.method === 'invoice' ? { received: true } : {}) }, ip: ctx.ip })
         return row.id
       })
       return { id, ref }

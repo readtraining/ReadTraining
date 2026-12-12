@@ -995,6 +995,10 @@ export const orderDelegates = pgTable(
     lastName: text('last_name').notNull(),
     email: text('email').notNull(),
     phone: text('phone'),
+    // the learner's own answer to the SIA first aid question (decided 12 Dec 2026, docs/learners-and-first-aid-plan.md): 'have' a
+    // valid Emergency First Aid at Work certificate, or 'need' one; null when it wasn't asked (not an SIA classroom course, a package
+    // that includes first aid, or a booking made before the question). A declaration: the provider still checks the certificate.
+    firstAid: text('first_aid'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1005,6 +1009,7 @@ export const orderDelegates = pgTable(
     uniqueIndex('order_delegates_one_email').on(t.orderId, t.email),
     check('order_delegates_filled', sql`btrim(${t.firstName}) <> '' and btrim(${t.lastName}) <> '' and btrim(${t.email}) <> ''`),
     check('order_delegates_email_lower', sql`${t.email} = lower(${t.email})`),
+    check('order_delegates_first_aid', sql`${t.firstAid} is null or ${t.firstAid} in ('have', 'need')`),
     apiOnly('order_delegates'),
   ],
 ).enableRLS()

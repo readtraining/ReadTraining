@@ -49,6 +49,18 @@ export async function attemptFor(details) {
   return { key, replaces: last?.key ?? null, view };
 }
 
+/** One more card declined on this tab's attempt (its booking), and how many so far: the page knows the last one allowed at once,
+ *  without waiting for Stripe's event to reach our server (QA L-3). Kept with the attempt: a changed basket is a new booking. */
+export const countDecline = () => {
+  const a = read();
+  if (!a?.key) return 0;
+  const n = (Number(a.declines) || 0) + 1;
+  try {
+    window.sessionStorage.setItem(ATTEMPT_KEY, JSON.stringify({ ...a, declines: n }));
+  } catch {}
+  return n;
+};
+
 /** This tab's attempt still open (Pay pressed, not yet seen paid here): { key, view }, or null. */
 export const openAttempt = () => {
   const a = read();

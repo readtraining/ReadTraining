@@ -3989,6 +3989,22 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__meta { margin: 2px 0 12px; font-size: 13px; color: var(--color-light-1); }
 .rt-ck__delegate { margin: 0; padding: 14px 16px 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-ck__delegate + .rt-ck__delegate { margin-top: 12px; }
+/* SIA first aid at checkout (decided 12 Dec 2026): the course's box (the rule, "same for everyone", the count) and each learner's question */
+.rt-ck__fa { display: grid; gap: 8px; margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--rt-alert-warning-line); border-radius: 12px; background: var(--rt-alert-warning-bg); }
+.rt-ck__fa p { margin: 0; font-size: 14px; color: var(--rt-c-text); }
+.rt-ck__fahead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.rt-ck__fahead h4 { margin: 0; font-size: 15px; font-weight: 700; color: var(--rt-c-text); }
+.rt-ck__facount { font-size: 13px; font-weight: 600; color: var(--rt-c-text); background: var(--rt-c-surface); border: 1px solid var(--rt-alert-warning-line); border-radius: 999px; padding: 3px 10px; font-variant-numeric: tabular-nums; }
+.rt-ck__facount.is-done { color: var(--rt-c-success); border-color: var(--rt-alert-success-line); background: var(--rt-alert-success-bg); }
+.rt-ck__faall { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--rt-c-text); }
+.rt-ck__faneed { font-weight: 600; }
+.rt-ck__faq { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+.rt-ck__faq legend { float: none; width: auto; margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.rt-ck__faopts { display: flex; flex-wrap: wrap; gap: 8px; }
+.rt-ck__faopt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--rt-c-line); border-radius: 10px; background: var(--rt-c-surface); font-size: 14px; color: var(--rt-c-text); cursor: pointer; }
+.rt-ck__faopt input { margin: 0; accent-color: var(--rt-c-brand); }
+.rt-ck__faopt.is-on { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); font-weight: 600; }
+.rt-ck__faopt:focus-within { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-ck__delegate legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
 .rt-ck__delegate legend + * { clear: both; }
 /* M4-24: "Copy from billing details" beside the legend (the legend stays the fieldset's first child: it names the block), under it on a phone */
@@ -7597,6 +7613,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* the date had no room for every place asked for: an amber "!" instead of the tick, and the reason under the booking */
 .rt-added__tick.-capped { background: var(--rt-alert-warning-bg); color: var(--rt-alert-warning); font-size: var(--rt-text); font-weight: 700; }
 .rt-added__capped { margin: 6px 0 0; font-size: var(--rt-text-sm); line-height: 20px; font-weight: 600; color: var(--cd-text); }
+.rt-added__grew { margin: 6px 0 0; font-size: var(--rt-text-sm); line-height: 20px; font-weight: 600; color: var(--rt-c-brand); }
 @media (max-width: 575px) { .rt-added .rt-pws-set__actions > * { flex: 1 1 100%; } }
 
 /* ---------- provider workspace: price package editor (PackageEditor) and the packages list ---------- */

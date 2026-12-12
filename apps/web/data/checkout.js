@@ -39,6 +39,22 @@ export const checkout = {
     text: "Enter each person who will attend. We email each of them their joining instructions as soon as the booking is paid, and their certificate is in their name.",
     // the brief's "Copy From Billing Details": the billing name, email and phone into one block
     copy: "Copy from billing details",
+    // SIA first aid, asked for each learner on an SIA classroom course whose package doesn't include it (decided 12 Dec 2026): the
+    // learner's own declaration, kept with the booking so the provider knows who needs first aid (the provider checks the certificate)
+    firstAid: {
+      title: "First aid for this SIA course",
+      rule: "Each learner needs an Emergency First Aid at Work certificate (or equivalent) before the course starts. Its practical parts must have been taken face to face, and it must stay valid for at least 12 months from the course start. Bring the original: the provider checks it.",
+      legend: "First aid",
+      have: "Has a valid certificate",
+      need: "Still needs one",
+      everyone: "Same answer for everyone on this course:",
+      allHave: "All have a certificate",
+      allNeed: "All still need one",
+      answered: (n, total) => `${n} of ${total} answered`,
+      needNote: "Learners who still need one must take Emergency First Aid at Work before this course starts.",
+      findCourse: "Find Emergency First Aid at Work",
+      missing: "Choose whether this learner has a first aid certificate.",
+    },
   },
   payment: {
     title: "Payment",
@@ -61,6 +77,8 @@ export const checkout = {
     unreachable: "We couldn't reach ReadTraining to start your payment. Nothing has been charged. Check your connection, then press Pay again.",
     failed: "We could not take your payment. Nothing has been charged. Please try again, or call us.",
     // the booking was cancelled after too many declined cards (M4-29): the next Pay starts a fresh one
+    // after the 4th declined card on one booking (the 5th cancels it: MAX_DECLINES)
+    lastTry: "If one more card is declined, this booking will be cancelled and you'll need to start again.",
     tooManyDeclines: "Too many cards were declined for this booking, so it was cancelled. Nothing has been charged. Check your card details, then press Pay to try again.",
   },
   // the brief's one sentence before paying (components/checkout/TermsSentence.jsx): ReadTraining's terms, then each provider's

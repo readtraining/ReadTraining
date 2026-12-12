@@ -44,6 +44,9 @@ export function Stats({ items, label, iconSize = 16 }) {
 // A status as the account's pill. Tones: info (purple), ok (green), warn (orange), muted (grey), late (red outline).
 const TONE = { info: "confirmed", ok: "completed", warn: "requested", muted: "cancelled", late: "late" };
 export const Pill = ({ tone = "info", children }) => <span className={`rt-pill rt-acc__status -${TONE[tone]}`}>{children}</span>;
+// A learner's answer to the SIA first aid question (order_delegates.first_aid, decided 12 Dec 2026): their own declaration; the
+// provider checks the certificate. Nothing when it wasn't asked (not an SIA classroom course, a package with first aid, an older booking).
+export const FirstAidMark = ({ value }) => (value === "need" ? <Pill tone="warn">Needs first aid</Pill> : value === "have" ? <Pill tone="ok">Has first aid</Pill> : null);
 
 // An action's confirmation ("Credit saved", "Approved: …"): read out by screen readers and shown as the site's toast for a few
 // seconds, so a change made from a menu or a sheet is never silent.

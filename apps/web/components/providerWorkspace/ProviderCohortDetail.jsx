@@ -12,7 +12,7 @@ import { formatPrice } from "@/lib/format";
 import { methodName } from "@/lib/taxonomy";
 import { ErrorState } from "@/components/states/States";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { Empty, Loading, Pill, RowMenu, Toggle } from "./providerParts";
+import { Empty, FirstAidMark, Loading, Pill, RowMenu, Toggle } from "./providerParts";
 import { CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, monthShort, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
 import { awaitingApproval } from "@readtraining/permissions";
 import { pw } from "@/data/providerWorkspace";
@@ -240,6 +240,7 @@ function DateLearners({ cohortId, taken }) {
             <li key={l.key}>
               <Link href={link(`/provider/learners/${l.key}`)} className="rt-adm-strong">{l.name}</Link>
               <span>{l.email}{l.phone ? ` · ${l.phone}` : ""}</span>
+              <FirstAidMark value={l.firstAid} />
               <span>
                 {orders ? <Link href={link(`/provider/orders/${l.orderRef}`)}>{l.orderRef}</Link> : l.orderRef}
                 {l.packageName ? ` · ${l.packageName}` : ""}

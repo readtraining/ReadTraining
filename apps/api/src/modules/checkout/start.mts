@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { ledgerEntries, orderDelegates, orders, payments, providerTerms, sql, walletEntries } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
+import { formatPostcode } from '../../lib/postcode.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { splitOf } from '../../lib/money.mjs'
 import { requireStripe, stripe } from '../../lib/stripe.mjs'
@@ -71,18 +72,19 @@ export const startInput = quoteInput.omit({ own: true }).extend({
     phone,
     street: text(200, 'your street address'),
     city: text(100, 'your town or city'),
-    // extra spaces typed are fine (QA 26-3): kept as one space, in capitals ("sw1a   1aa" → "SW1A 1AA")
+    // extra or missing spaces typed are fine (QA 26-3, L-4): saved in capitals with its one space ("sw1a   1aa", "sw1a1aa" → "SW1A 1AA")
     postcode: z
       .string()
       .trim()
       .max(16, 'Enter a real postcode, like SW1A 1AA.')
       .regex(POSTCODE, 'Enter a real postcode, like SW1A 1AA.')
-      .transform((v) => v.replace(/\s+/g, ' ').toUpperCase()),
+      .transform(formatPostcode),
   }),
   company: z.object({ name: text(120, 'your company name'), role: text(80, 'your role at the company'), size: z.enum(COMPANY_SIZES) }).nullish(),
   // one per place: `line` is the line's position in `lines`
   learners: z
-    .array(z.object({ line: z.number().int().min(0).max(MAX_LINES - 1), firstName: text(80, 'the learner’s first name'), lastName: text(80, 'the learner’s last name'), email, phone }))
+    // `firstAid`: the learner's answer to the SIA first aid question, on a line whose quote asks it (`QuoteLine.firstAid`)
+    .array(z.object({ line: z.number().int().min(0).max(MAX_LINES - 1), firstName: text(80, 'the learner’s first name'), lastName: text(80, 'the learner’s last name'), email, phone, firstAid: z.enum(['have', 'need']).optional() }))
     .max(5000),
 })
 export type StartInput = z.infer<typeof startInput>
@@ -114,7 +116,7 @@ export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId
   const used = [...new Set(paid.flatMap((o) => (o.coupon_id ? [o.coupon_id] : [])))]
   for (const id of used) await tx.execute(sql`update public.coupons set used = used + 1, updated_at = now() where id = ${id}::uuid`)
   await leaveBasket(tx, paid)
-  await logActivity(tx, { actorUserId: by, actorIdentity: by ? 'student' : 'system', action: 'checkout.paid', targetType: 'payment', targetId: p.ref, metadata: { pounds: (p.amount_pence / 100).toFixed(2), orders: paid.length } })
+  await logActivity(tx, { actorUserId: by, actorIdentity: by ? 'student' : 'system', action: 'checkout.paid', targetType: 'payment', targetId: p.ref, metadata: { pounds: (p.amount_pence / 100).toFixed(2), ...(p.wallet_pence > 0 ? { walletPounds: (p.wallet_pence / 100).toFixed(2) } : {}), orders: paid.length } })
   return true
 }
 
@@ -263,6 +265,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       const stuck = q.lines.find((l) => l.problem)
       // the course first, then the server's reason as it stands (a sentence or two: QA 32-2)
       if (stuck) throw refused(`${stuck.title ?? 'A course in your basket'}: ${stuck.problem!.replace(/\.?$/, '.')} Go back to your basket to change it.`)
+      checkFirstAid(input, q.lines.map((l) => l.firstAid))
       if (q.totalPence !== input.seenTotalPence) {
         throw new TRPCError({ code: 'CONFLICT', message: `The price has changed since you opened the checkout: the total is now £${(q.totalPence / 100).toFixed(2)}. Check it, then press Pay again.` })
       }
@@ -382,7 +385,8 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
           })
           .returning({ id: orders.id })
         const mine = input.learners.filter((x) => x.line === i)
-        await tx.insert(orderDelegates).values(mine.map((x) => ({ orderId: order.id, firstName: x.firstName, lastName: x.lastName, email: x.email, phone: x.phone })))
+        // the first aid answer is kept only where it was asked (null otherwise: never a guess)
+        await tx.insert(orderDelegates).values(mine.map((x) => ({ orderId: order.id, firstName: x.firstName, lastName: x.lastName, email: x.email, phone: x.phone, firstAid: q.lines[i]?.firstAid ? x.firstAid ?? null : null })))
       }
       // the wallet credit used is taken now (W6), and given back if the payment fails or its hold runs out (M4-29, M4-31)
       if (walletPence > 0) await tx.insert(walletEntries).values({ userId: who.userId!, amountPence: -walletPence, kind: 'spend', paymentId: payment.id, note: `Booking ${ref}` })
@@ -439,6 +443,13 @@ const TOO_MANY_DECLINES = 'Too many cards were declined for this booking, so it 
 export const lineMethod = (owes: number, wallet: number, klarna = false): 'free' | 'wallet' | 'card' | 'bnpl' => (owes === 0 ? 'free' : owes === wallet ? 'wallet' : klarna ? 'bnpl' : 'card')
 
 // one learner per place on each line, each with their own email on that date (the checkout's own rules, M4-24)
+/** Each learner on a line that asks the SIA first aid question has answered it (`asks[i]`: the quote's `firstAid` for line i).
+ *  The checkout asks it in each learner's block; this refuses a booking sent without the answers. */
+export function checkFirstAid(input: Pick<StartInput, 'learners'>, asks: boolean[]) {
+  const missing = input.learners.find((x) => asks[x.line] && !x.firstAid)
+  if (missing) throw fieldError('learners', `Answer the first aid question for ${missing.firstName} ${missing.lastName}: do they have a valid Emergency First Aid at Work certificate, or need one?`)
+}
+
 export function checkLearners(input: Pick<StartInput, 'lines' | 'learners'>) {
   input.lines.forEach((l, i) => {
     const mine = input.learners.filter((x) => x.line === i)
