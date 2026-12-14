@@ -127,19 +127,11 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, onFinish, c
       {ready ? (
         <Link href={copy.checkout.href} className="button -md -purple-1 text-white rt-bk__go">{copy.checkout.label}<i className="icon-arrow-right text-13 ml-10" aria-hidden="true"></i></Link>
       ) : issues.length > 0 ? (
-        // something to finish first: what, above the button in the site's warning notice, and Proceed stays a working button that
-        // brings the first thing to finish into view (BasketPage goToFirst) instead of a faded one that does nothing
+        // something to finish first: Proceed stays a working button that takes them to it (BasketPage goToFirst: into view, focused,
+        // and the question says what it needs); the reasons are read out to screen readers only
         <>
-          <div className="rt-acc__notice -warn rt-bk__need" id="rt-bk-need" role="status">
-            {issues.length === 1 ? <p>{issues[0]}</p> : (
-              <>
-                <p><b>{copy.finish.many.replace("{n}", issues.length)}</b></p>
-                <ul>{issues.map((i, n) => <li key={n + i}>{i}</li>)}</ul>
-              </>
-            )}
-            <button type="button" className="rt-bk__goto" onClick={onFinish}>{copy.finish.goTo}</button>
-          </div>
           <button type="button" className="button -md -purple-1 text-white rt-bk__go" aria-describedby="rt-bk-need" onClick={onFinish}>{copy.checkout.label}</button>
+          <span className="rt-sr" id="rt-bk-need">{issues.join(" ")}</span>
         </>
       ) : (
         <button type="button" className="button -md -purple-1 text-white rt-bk__go" disabled aria-disabled="true">{copy.checkout.label}</button>

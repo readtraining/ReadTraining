@@ -184,13 +184,13 @@ function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, 
   // the server priced the line and the provider sells no first aid (not: a line the server couldn't price, which says why itself)
   const noPrice = Boolean(price) && each === null;
   const done = answers.filter(Boolean).length;
-  // Proceed was pressed with an answer missing: the box and the first unanswered learner say so in red
+  // Proceed was pressed with an answer missing: the message names the first unanswered learner (the site's notification look)
   const missing = tried && needed && done < answers.length;
   const firstGap = answers.findIndex((a) => !a);
   const many = answers.length > 1;
   const cost = each !== null ? `+${formatPrice(each)}` : waiting ? "…" : "";
   return (
-    <fieldset className={`rt-bk__fs rt-bk__req${done < answers.length ? " is-open" : ""}${missing ? " -missing" : ""}`} data-rt-needs={needed && done < answers.length ? "" : undefined}>
+    <fieldset className={`rt-bk__fs rt-bk__req${done < answers.length ? " is-open" : ""}`} data-rt-needs={needed && done < answers.length ? "" : undefined}>
       <legend>{fa.title}</legend>
       <p className="rt-bk__reqtext">
         {fa.short}{" "}
@@ -216,7 +216,7 @@ function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, 
         {answers.map((a, i) => (
           <li key={i} className="rt-bk__farow" data-rt-gap={i === firstGap ? "" : undefined}>
             {/* one learner: the two answers alone (the box's title asks); several: each learner's name first */}
-            <span className={many ? "rt-bk__faname" : "rt-sr"} id={`${id}-fa-${i}`}>{many ? fa.learner.replace("{n}", i + 1) : fa.title}{many && !a && needed && <span className={`rt-bk__required${missing ? " -error" : ""}`}>{fa.required}</span>}</span>
+            <span className={many ? "rt-bk__faname" : "rt-sr"} id={`${id}-fa-${i}`}>{many ? fa.learner.replace("{n}", i + 1) : fa.title}{many && !a && needed && <span className="rt-bk__required">{fa.required}</span>}</span>
             <span className="rt-bk__faopts" role="radiogroup" aria-labelledby={`${id}-fa-${i}`}>
               <label className={`rt-bk__opt -compact${a === "need" ? " is-on" : ""}`}>
                 <input type="radio" name={`${id}-fa-${i}`} value="need" checked={a === "need"} onChange={() => set(i, "need")} />
@@ -238,7 +238,7 @@ function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, 
         <p className="rt-bk__faline"><span>{fa.line.replace("{n}", price.need).replace("{learners}", price.need === 1 ? "learner" : "learners")}<small>{fa.arranged}</small></span><b>{formatPrice(price.total)}</b></p>
       )}
       {done < answers.length && needed && (missing
-        ? <p className="rt-bk__reqerr" role="alert"><span className="rt-sr">Error: </span>{many ? fa.chooseFor.replace("{n}", firstGap + 1) : fa.chooseOne}</p>
+        ? <p className="rt-bk__reqnote" role="alert">{many ? fa.chooseFor.replace("{n}", firstGap + 1) : fa.chooseOne}</p>
         : <p className="rt-bk__reqwarn" role="status">{many ? fa.answerEach : fa.chooseOne}</p>)}
     </fieldset>
   );

@@ -80,8 +80,6 @@ export const basket = {
   finish: {
     one: "1 thing to finish",
     some: "{n} things to finish", // the phone bar
-    many: "{n} things to finish before payment",
-    goTo: "Go to it",
   },
 
   promo: {
