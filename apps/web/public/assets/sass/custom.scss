@@ -3794,14 +3794,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk-page main, .rt-bk-page .rt-bk { overflow: clip; }
 .rt-bk__head { padding: 40px 0 28px; background: var(--color-light-4); border-bottom: 1px solid var(--color-light-5); }
 .rt-bk__headrow { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
-/* Continue browsing: the design system's text link with an arrow (as fb-textlink on the marketing pages and the admin's), under the
-   list at the left: navigation back to the courses, so a link, not a button that would compete with Checkout */
-.rt-bk__back { display: inline-flex; align-items: center; justify-self: start; gap: 6px; min-height: 44px; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand) !important; text-decoration: none; }
-/* hover, as the workspace's back links: no underline (beside an arrow it reads as a broken line), the arrow nudges back instead */
-.rt-bk__back i { display: inline-block; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
-@media (hover: hover) { .rt-bk__back:hover i { transform: translateX(-3px); } }
-@media (prefers-reduced-motion: reduce) { .rt-bk__back i { transition: none; } }
-.rt-bk__back:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
+/* Continue browsing: the system's back link (.rt-pws__back, as the admin, the provider workspace and the booking pages have it),
+   under the list at the left; a grid item, so it keeps its own width */
+.rt-bk__back { justify-self: start; margin-bottom: 0; }
 .rt-bk__h1 { margin: 0; font-size: clamp(28px, 3vw, 36px); line-height: 1.2; letter-spacing: -0.02em; font-weight: 700; color: var(--color-dark-1); }
 .rt-bk__count { margin: 6px 0 0; font-size: 15px; color: var(--color-light-1); }
 /* booking steps */
@@ -3904,7 +3899,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__fs.rt-bk__req { margin-top: 16px; padding: 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-bk__fs.rt-bk__req.is-open { border-color: var(--color-purple-1); }
 .rt-bk__reqtext { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
-.rt-bk__opts { display: grid; gap: 10px; }
 .rt-bk__opt { display: flex; gap: 12px; padding: 12px 14px; }
 .rt-bk__opt::before { content: ""; flex: none; width: 18px; height: 18px; margin-top: 2px; border: 2px solid var(--color-light-5); border-radius: 50%; background: #fff; }
 .rt-bk__opt.is-on::before { border-color: var(--color-purple-1); background: var(--color-purple-1); box-shadow: inset 0 0 0 3px #fff; }
@@ -3916,17 +3910,43 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* first aid per learner (decided 14 Dec 2026): each choice carries its price on the right; several learners are one row each */
 .rt-bk__opt > span:not(.rt-bk__optprice) { flex: 1; min-width: 0; }
 .rt-bk__optprice { flex: none; align-self: center; font-size: 14px; font-weight: 600; color: var(--color-dark-1); white-space: nowrap; }
-.rt-bk__fahead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 10px; }
+.rt-bk__falist { display: grid; gap: 0; margin: 4px 0 0; padding: 0; list-style: none; }
+/* one line per learner on one grid: the name, then its two answers in fixed columns, so every row's answers line up and the
+   "mark all" links sit over their own column (the header uses the same columns); stacked on phones */
+.rt-bk__fahead, .rt-bk__farow { display: grid; grid-template-columns: minmax(0, 1fr) 15rem 12rem; align-items: center; column-gap: 8px; }
+.rt-bk__fahead { margin: 2px 0 4px; }
 .rt-bk__faprog { font-size: 13px; font-weight: 600; color: var(--color-light-1); }
-.rt-bk__faall { display: flex; flex-wrap: wrap; gap: 8px; }
-.rt-bk .rt-bk__faall .button { margin: 0; }
-.rt-bk__falist { display: grid; gap: 12px; margin: 10px 0 0; padding: 0; list-style: none; }
-.rt-bk__farow { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--rt-c-line); }
-.rt-bk__farow:first-child { padding-top: 0; border-top: 0; }
+.rt-bk__faall-label { display: none; }
+/* quiet links, not buttons: shortcuts that don't compete with the question (the system's link colour, underline on hover) */
+.rt-bk__faall { justify-self: start; padding: 2px 12px; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--color-purple-1); cursor: pointer; }
+.rt-bk__faall:hover { text-decoration: underline; }
+.rt-bk__faall .-row { display: none; }
+.rt-bk__faall:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
+.rt-bk__farow { padding: 8px 0; border-top: 1px solid var(--rt-c-line); }
+.rt-bk__farow:first-child { border-top: 0; }
+.rt-bk__falist.-one .rt-bk__farow { padding-top: 4px; }
 .rt-bk__faname { font-size: 14px; font-weight: 600; color: var(--color-dark-1); }
-.rt-bk__falist .rt-bk__opts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
-.rt-bk__faline { margin: 12px 0 0; font-size: 14px; color: var(--color-dark-1); }
-.rt-ck__faline { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
+.rt-bk__faopts { display: contents; }
+.rt-bk__opt.-compact { align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; }
+.rt-bk__opt.-compact::before { width: 16px; height: 16px; margin-top: 0; }
+.rt-bk__opt.-compact b { white-space: nowrap; }
+/* one learner: the two answers at the start of the line, at their own width */
+.rt-bk__falist.-one .rt-bk__farow { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 575px) {
+  .rt-bk__fahead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; margin-bottom: 8px; }
+  .rt-bk__faprog { flex-basis: 100%; margin-bottom: 2px; }
+  .rt-bk__faall-label { display: inline; font-size: 13px; color: var(--color-light-1); }
+  .rt-bk__faall { padding: 2px 4px; }
+  .rt-bk__faall .-col { display: none; }
+  .rt-bk__faall .-row { display: inline; }
+  .rt-bk__farow { grid-template-columns: 1fr; row-gap: 6px; }
+  .rt-bk__opt.-compact { width: 100%; }
+}
+/* the SIA rule: one line, "Read the rule" opens the rest */
+.rt-bk__more { padding: 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
+.rt-bk__farule { margin: 0 0 10px; padding-left: 18px; list-style: disc; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
+.rt-bk__faline { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--rt-c-line); font-size: 14px; color: var(--color-dark-1); }
+.rt-bk__faline small { display: block; margin-top: 2px; font-size: 13px; color: var(--color-light-1); }
 /* order summary */
 .rt-bk__summary { position: sticky; top: calc(var(--header-offset, 0px) + 16px); padding: 24px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); } /* a card like the lines beside it: no resting shadow (DESIGN-SYSTEM.md section 3) */
 .rt-bk__summary h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; color: var(--color-dark-1); }
@@ -3962,8 +3982,18 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__allinc { margin: 2px 0 16px; font-size: 13px; color: var(--color-light-1); }
 .rt-bk__go { display: flex; width: 100%; align-items: center; justify-content: center; }
 .rt-bk__go:disabled { opacity: 0.5; cursor: not-allowed; }
-.rt-bk__issues { margin: 12px 0 0; padding: 12px 14px 12px 30px; border-radius: 10px; background: var(--color-light-4); font-size: 13px; line-height: 1.5; color: var(--color-dark-1); }
-.rt-bk__issues li { list-style: disc; }
+/* what is left before payment, above Proceed: the site's warning notice (.rt-acc__notice -warn), its reasons and "Go to it" */
+.rt-bk__need { margin: 0 0 12px; font-size: 13px; line-height: 1.5; }
+.rt-bk__need p { margin: 0; }
+.rt-bk__need ul { margin: 4px 0 0; padding-left: 18px; }
+.rt-bk__need li { list-style: disc; }
+.rt-bk__goto { margin-top: 6px; padding: 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
+.rt-bk__goto:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
+/* the first aid box with an answer missing: a "Required" tag on each unanswered learner; once Proceed was pressed, red */
+.rt-bk__required { margin-left: 8px; padding: 1px 8px; border-radius: var(--rt-radius-pill); background: var(--rt-alert-warning-bg); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-text); vertical-align: 1px; }
+.rt-bk__required.-error { background: var(--rt-alert-critical-bg); color: var(--rt-alert-critical); }
+.rt-bk__fs.rt-bk__req.-missing { border-color: var(--rt-alert-critical); box-shadow: inset 0 0 0 1px var(--rt-alert-critical); }
+.rt-bk__reqerr { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--rt-alert-critical); }
 .rt-bk__trust { display: grid; gap: 10px; margin: 18px 0 0; padding: 18px 0 0; border-top: 1px solid var(--color-light-5); list-style: none; }
 .rt-bk__trust li { display: flex; align-items: flex-start; gap: 10px; list-style: none; font-size: 13px; line-height: 1.45; color: var(--color-dark-1); }
 .rt-bk__trust .fb-ticks__icon { flex: 0 0 20px; width: 20px; height: 20px; }
@@ -4007,13 +4037,16 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__meta { margin: 2px 0 12px; font-size: 13px; color: var(--color-light-1); }
 .rt-ck__delegate { margin: 0; padding: 14px 16px 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-ck__delegate + .rt-ck__delegate { margin-top: 12px; }
-/* SIA first aid at checkout: the course's box (the rule, and what the basket's answers bought) and each learner's answer, read only
-   (asked in the basket, decided 14 Dec 2026) */
-.rt-ck__fa { display: grid; gap: 8px; margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--rt-alert-warning-line); border-radius: 12px; background: var(--rt-alert-warning-bg); }
-.rt-ck__fa p { margin: 0; font-size: 14px; color: var(--rt-c-text); }
-.rt-ck__fahead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.rt-ck__fahead h4 { margin: 0; font-size: 15px; font-weight: 700; color: var(--rt-c-text); }
-.rt-ck__faneed { font-weight: 600; }
+/* SIA first aid: the learners grouped by their answer from the basket (decided 14 Dec 2026), each group a heading with how many,
+   then its learners' cards */
+.rt-ck__group + .rt-ck__group { margin-top: 20px; }
+.rt-ck__grouphead { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; line-height: 1.4; font-weight: 700; color: var(--color-dark-1); }
+.rt-ck__count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: var(--rt-radius-pill); background: var(--rt-c-brand-soft); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-brand); }
+.rt-ck__group.-have .rt-ck__count { background: var(--rt-c-success-soft); color: var(--rt-c-success); }
+.rt-ck__grouptext { margin: -6px 0 10px; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
+.rt-ck__groupfix { margin: 14px 0 0; font-size: var(--rt-text-sm); color: var(--color-light-1); }
+.rt-ck__groupfix a { font-weight: 600; color: var(--color-purple-1); text-decoration: underline; } /* as the checkout's Log in link */
+.rt-ck__group { margin-top: 4px; }
 .rt-ck__delegate legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
 .rt-ck__delegate legend + * { clear: both; }
 /* M4-24: "Copy from billing details" beside the legend (the legend stays the fieldset's first child: it names the block), under it on a phone */

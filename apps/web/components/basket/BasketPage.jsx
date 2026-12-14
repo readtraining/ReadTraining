@@ -132,6 +132,22 @@ export default function BasketPage({ recommended }) {
   // what stops payment: the basket's own (a date or package to choose, first aid to answer), then any reason the server gives
   // for a ticked line it can't sell (full, cancelled…), once per line
   const issues = chosen.length ? [...basketIssues(chosen), ...serverIssues(chosen, priced, copy.quote)] : [copy.select.none];
+  // Proceed pressed while something is left to do: the first thing to finish (a line's question it marks with data-rt-needs,
+  // otherwise the lines) is brought into view and focused, and each unanswered question then says in red what it needs
+  const [tried, setTried] = useState(false);
+  const goToFirst = () => {
+    setTried(true);
+    requestAnimationFrame(() => {
+      const target = document.querySelector("[data-rt-needs]") || document.getElementById("rt-bk-lines");
+      if (!target) return;
+      const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+      // the first unanswered question's first choice (a learner's first aid), else the first control in it
+      const field = target.querySelector("[data-rt-gap] input") || target.querySelector("input:not(:checked), button, a[href]") || target;
+      if (field === target && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+      field.focus({ preventScroll: true });
+    });
+  };
   const allOn = chosen.length === cartCourses.length;
   const selectAll = (on) => setCartCourses((list) => list.map((i) => ({ ...i, selected: on })));
   useEffect(() => {
@@ -173,12 +189,12 @@ export default function BasketPage({ recommended }) {
                 )}
                 {noDates && <p className="rt-acc__notice -warn" role="status">{copy.noDatesOpen.replace("{title}", noDates)}</p>}
                 {cartCourses.map((item) => (
-                  <BasketLine key={lineKey(item)} item={item} quoted={priced.lineOf(item)} asked={priced.asks(item)} priced={priced.priced(item)} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => setRemoving(item)} onDates={() => openDates(item)} onPackage={() => openPackages(item)} />
+                  <BasketLine key={lineKey(item)} item={item} tried={tried} quoted={priced.lineOf(item)} asked={priced.asks(item)} priced={priced.priced(item)} onChange={(patch) => change(lineKey(item), patch)} onRemove={() => setRemoving(item)} onDates={() => openDates(item)} onPackage={() => openPackages(item)} />
                 ))}
                 {/* back to the courses, under the list (where people look once they have checked it); the empty basket has its own button */}
-                <Link href={copy.continueLink.href} className="fb-textlink rt-bk__back"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.continueLink.label}</Link>
+                <Link href={copy.continueLink.href} className="rt-pws__back rt-bk__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{copy.continueLink.label}</Link>
               </div>
-              <BasketSummary sums={sums} state={state} issues={issues} promo={promo} onPromo={choosePromo} count={{ chosen: chosen.length, total: cartCourses.length }} />
+              <BasketSummary sums={sums} state={state} issues={issues} promo={promo} onPromo={choosePromo} onFinish={goToFirst} count={{ chosen: chosen.length, total: cartCourses.length }} />
             </div>
           )}
         </div>
@@ -190,7 +206,7 @@ export default function BasketPage({ recommended }) {
         </Suspense>
       )}
 
-      {ready && cartCourses.length > 0 && <BasketBar sums={sums} issues={issues} blocked={waitingForTotal} />}
+      {ready && cartCourses.length > 0 && <BasketBar sums={sums} issues={issues} blocked={waitingForTotal} onFinish={goToFirst} />}
 
       <p className="rt-sr" aria-live="polite">{announce}</p>
       <Confirm

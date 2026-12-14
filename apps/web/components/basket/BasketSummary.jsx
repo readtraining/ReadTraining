@@ -25,7 +25,7 @@ export const SaverLine = ({ saver }) => (
 // that takes nothing off this basket (not for these courses, or Skill Saver saves more) stays applied with its reason.
 const REFUSED = ["invalid", "expired", "limit"];
 const NONE = { delegates: 0, subtotal: 0, saved: 0, saver: null, coupon: null, total: 0, vatPaid: 0, signIn: null };
-export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
+export function BasketSummary({ sums, state, issues, promo, onPromo, onFinish, count }) {
   const s = sums ?? NONE;
   // Proceed waits for the server's total too (said once, above, while it is being worked out or couldn't be)
   const blocked = state.loading || state.error || state.updating;
@@ -126,15 +126,23 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
 
       {ready ? (
         <Link href={copy.checkout.href} className="button -md -purple-1 text-white rt-bk__go">{copy.checkout.label}<i className="icon-arrow-right text-13 ml-10" aria-hidden="true"></i></Link>
-      ) : (
+      ) : issues.length > 0 ? (
+        // something to finish first: what, above the button in the site's warning notice, and Proceed stays a working button that
+        // brings the first thing to finish into view (BasketPage goToFirst) instead of a faded one that does nothing
         <>
-          <button type="button" className="button -md -purple-1 text-white rt-bk__go" disabled aria-disabled="true">{copy.checkout.label}</button>
-          {issues.length > 0 && (
-            <ul className="rt-bk__issues" role="status">
-              {issues.map((i, n) => <li key={n + i}>{i}</li>)}
-            </ul>
-          )}
+          <div className="rt-acc__notice -warn rt-bk__need" id="rt-bk-need" role="status">
+            {issues.length === 1 ? <p>{issues[0]}</p> : (
+              <>
+                <p><b>{copy.finish.many.replace("{n}", issues.length)}</b></p>
+                <ul>{issues.map((i, n) => <li key={n + i}>{i}</li>)}</ul>
+              </>
+            )}
+            <button type="button" className="rt-bk__goto" onClick={onFinish}>{copy.finish.goTo}</button>
+          </div>
+          <button type="button" className="button -md -purple-1 text-white rt-bk__go" aria-describedby="rt-bk-need" onClick={onFinish}>{copy.checkout.label}</button>
         </>
+      ) : (
+        <button type="button" className="button -md -purple-1 text-white rt-bk__go" disabled aria-disabled="true">{copy.checkout.label}</button>
       )}
 
       <ul className="rt-bk__trust">
@@ -146,7 +154,7 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
 
 // From 992px the summary is beside the lines; below that it is under them, so this bar keeps the total and Proceed in reach.
 // `blocked`: the server's total is still being worked out, or couldn't be (the summary says which).
-export function BasketBar({ sums, issues, blocked }) {
+export function BasketBar({ sums, issues, blocked, onFinish }) {
   const ready = issues.length === 0 && !blocked;
   return (
     <div className="rt-bk__bar">
@@ -156,7 +164,7 @@ export function BasketBar({ sums, issues, blocked }) {
       ) : !issues.length ? (
         <button type="button" className="button -md -purple-1 text-white" disabled aria-disabled="true">{copy.checkout.label}</button>
       ) : (
-        <a href="#rt-bk-lines" className="button -md -purple-1 text-white">{issues.length === 1 ? "1 thing to finish" : `${issues.length} things to finish`}</a>
+        <button type="button" className="button -md -purple-1 text-white" onClick={onFinish}>{issues.length === 1 ? copy.finish.one : copy.finish.some.replace("{n}", issues.length)}</button>
       )}
     </div>
   );

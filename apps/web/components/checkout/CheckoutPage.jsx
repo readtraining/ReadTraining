@@ -6,8 +6,7 @@ import { useRouter } from "next/navigation";
 import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
-import { basketIssues, bookingSteps, firstAidAnswers, firstAidCourseHref, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
-import { useNav } from "@/lib/navContext";
+import { basketIssues, bookingSteps, firstAidAnswers, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { MAX_DECLINES, STRIPE_MINIMUM_PENCE, confirmationHref, validPostcode } from "@/lib/checkout";
 import { attemptFor, countDecline, forgetAttempt, forgetDetails, keepDetails, readDetails, useOwnAttempt } from "@/lib/checkoutAttempt";
 import { includesNote } from "@/lib/packages";
@@ -218,7 +217,6 @@ function CheckoutForm() {
   // answers are the basket's, one per learner in order (`answer`, decided 14 Dec 2026), shown here and sent with Pay
   const asksFirstAid = (item) => Boolean(priced.lineOf(item)?.firstAid);
   const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, line: lineKey(item), date: item.sessionId || lineKey(item), n: i + 1, title: item.title, firstAid: asksFirstAid(item), answer: firstAidAnswers(item)[i] }))), [lines, priced.quote]);
-  const firstAidHref = firstAidCourseHref(useNav().courses);
 
 
   const set = (k, format) => (e) => {
@@ -498,53 +496,60 @@ function CheckoutForm() {
 
                 <section className="rt-ck__card" aria-labelledby="rt-ck-del-h">
                   <h2 className="rt-ck__h2" id="rt-ck-del-h"><span className="rt-ck__num" aria-hidden="true">3</span>{copy.delegates.title}</h2>
-                  <p className="rt-ck__lead">{copy.delegates.text}</p>
                   {lines.map((item) => (
                     <div key={lineKey(item)} className="rt-ck__course">
                       <h3 className="rt-ck__h3">{item.title}{item.bundle?.name ? ` · ${item.bundle.name}` : ""}</h3>
                       <p className="rt-ck__meta">{when(item)} · {where(item)}</p>
                       {includesNote(priced.lineOf(item)?.includes, item.provider) && <p className="rt-ck__meta">{includesNote(priced.lineOf(item)?.includes, item.provider)}</p>}
-                      {asksFirstAid(item) && (() => {
-                        const fa = copy.delegates.firstAid;
-                        const p = linePrice(priced.lineOf(item))?.firstAid;
-                        const each = p?.each != null ? formatPrice(p.each) : null;
-                        return (
-                          <div className="rt-ck__fa">
-                            <div className="rt-ck__fahead">
-                              <h4>{fa.title}</h4>
-                              <Link href={BASKET_HREF} className="fb-textlink">{fa.change}<span className="rt-sr"> for {item.title}</span></Link>
+                      {(() => {
+                        const mine = delegateList.filter((d) => d.line === lineKey(item));
+                        // one learner's card, numbered in the order shown
+                        const card = (d, n) => (
+                          <fieldset key={d.key} className="rt-ck__delegate">
+                            {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS */}
+                            <legend>Delegate {n}<span className="rt-sr"> on {item.title}</span></legend>
+                            <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
+                              {copy.delegates.copy}<span className="rt-sr"> to delegate {n} on {item.title}</span>
+                            </button>
+                            <div className="rt-ck__fields">
+                              <div className="rt-contact__pair">
+                                {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off", maxLength: 80 })}
+                                {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off", maxLength: 80 })}
+                              </div>
+                              <div className="rt-contact__pair">
+                                {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off", maxLength: 254 })}
+                                {delegateField(d.key, "phone", "Phone number", { type: "tel", autoComplete: "off", maxLength: 30 })}
+                              </div>
                             </div>
-                            <p>{fa.rule}</p>
-                            {p?.need > 0 && each ? <p className="rt-ck__faneed">{fa.boughtAll(p.need, each, formatPrice(p.total))}</p>
-                              : p?.need > 0 ? <p className="rt-ck__faneed">{fa.needNote}{firstAidHref && <> <Link href={firstAidHref} className="fb-textlink">{fa.findCourse}</Link></>}</p>
-                              : <p className="rt-ck__faneed">{fa.noneNeed}</p>}
-                          </div>
+                          </fieldset>
+                        );
+                        // an SIA line: the learners grouped by their first aid answer from the basket (decided 14 Dec 2026), so the
+                        // buyer types the people who need first aid into its group, never into a place answered for someone else
+                        if (!mine.length || !mine.every((d) => d.firstAid && d.answer)) return mine.map((d) => card(d, d.n));
+                        const fa = copy.delegates.firstAid;
+                        const each = linePrice(priced.lineOf(item))?.firstAid?.each;
+                        const need = mine.filter((d) => d.answer === "need");
+                        const have = mine.filter((d) => d.answer === "have");
+                        // the heading and how many only (the price is the basket's and the summary's); one line only when the provider
+                        // doesn't sell first aid, as the learner must take it elsewhere
+                        const groups = [
+                          need.length > 0 && { key: "need", list: need, title: fa.needTitle, text: each != null ? null : fa.needOwn },
+                          have.length > 0 && { key: "have", list: have, title: fa.haveTitle, text: null },
+                        ].filter(Boolean);
+                        let n = 0;
+                        return (
+                          <>
+                            {groups.map((g) => (
+                              <div key={g.key} className={`rt-ck__group -${g.key}`} role="group" aria-labelledby={`ck-g-${g.key}-${lineKey(item)}`.replace(/[^\w-]/g, "-")}>
+                                <h4 className="rt-ck__grouphead" id={`ck-g-${g.key}-${lineKey(item)}`.replace(/[^\w-]/g, "-")}>{g.title} <span className="rt-ck__count">{g.list.length}</span></h4>
+                                {g.text && <p className="rt-ck__grouptext">{g.text}</p>}
+                                {g.list.map((d) => card(d, ++n))}
+                              </div>
+                            ))}
+                            <p className="rt-ck__groupfix">{fa.wrong} <Link href={BASKET_HREF}>{fa.change}</Link></p>
+                          </>
                         );
                       })()}
-                      {delegateList.filter((d) => d.line === lineKey(item)).map((d) => (
-                        <fieldset key={d.key} className="rt-ck__delegate">
-                          {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS */}
-                          <legend>Delegate {d.n}<span className="rt-sr"> on {item.title}</span></legend>
-                          <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
-                            {copy.delegates.copy}<span className="rt-sr"> to delegate {d.n} on {item.title}</span>
-                          </button>
-                          <div className="rt-ck__fields">
-                            <div className="rt-contact__pair">
-                              {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off", maxLength: 80 })}
-                              {delegateField(d.key, "lastName", "Last name", { type: "text", autoComplete: "off", maxLength: 80 })}
-                            </div>
-                            <div className="rt-contact__pair">
-                              {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off", maxLength: 254 })}
-                              {delegateField(d.key, "phone", "Phone number", { type: "tel", autoComplete: "off", maxLength: 30 })}
-                            </div>
-                            {d.firstAid && d.answer && (() => {
-                              const each = linePrice(priced.lineOf(item))?.firstAid?.each;
-                              const fa = copy.delegates.firstAid;
-                              return <p className="rt-ck__faline"><b>{fa.legend}:</b> {d.answer === "have" ? fa.have : each != null ? fa.bought(formatPrice(each)) : fa.need}</p>;
-                            })()}
-                          </div>
-                        </fieldset>
-                      ))}
                     </div>
                   ))}
                 </section>

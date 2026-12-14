@@ -4,7 +4,7 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { basket as copy } from "@/data/basket";
-import { MAX_DELEGATES, maxDelegates, asksFirstAid, bundleOf, firstAidAnswers, firstAidCourseHref, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage, whenWhere, withFirstAid } from "@/lib/basket";
+import { MAX_DELEGATES, maxDelegates, asksFirstAid, bundleOf, firstAidAnswers, firstAidCourseHref, firstAidDone, lineIssues, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage, whenWhere, withFirstAid } from "@/lib/basket";
 import { useNav } from "@/lib/navContext";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
@@ -24,7 +24,7 @@ import { includesNote } from "@/lib/packages";
 // first answer, faded while a change is re-priced (`stale`); a line the server says can't be bought shows why, with the way to
 // fix it (another date, or a package) and no price. Every price shown is the server's. An unticked line is priced for display (not counted); a line the
 // server can't price (no date yet) shows no price. `priced`: the server prices this line; `asked`: it is ticked and counted.
-export default function BasketLine({ item, quoted = null, asked = false, priced = false, onChange, onRemove, onDates, onPackage }) {
+export default function BasketLine({ item, tried = false, quoted = null, asked = false, priced = false, onChange, onRemove, onDates, onPackage }) {
   const quantity = lineParts(item).quantity;
   const server = linePrice(quoted);
   const { unit, total, was } = server ?? { unit: 0, total: 0, was: 0 };
@@ -54,7 +54,9 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
   ].filter(Boolean);
 
   return (
-    <article className={`rt-bk__line${on ? "" : " is-off"}`} aria-labelledby={`${id}-t`}>
+    // a ticked line with something to finish before payment that isn't first aid (a date or package to choose, a changed date to
+    // keep): Proceed brings it into view (BasketPage goToFirst); first aid marks its own box
+    <article className={`rt-bk__line${on ? "" : " is-off"}`} aria-labelledby={`${id}-t`} data-rt-needs={on && lineIssues(item).length && !(asks && !firstAidDone(item)) ? "" : undefined}>
       <div className="rt-bk__row">
         <Link href={courseHref} className="rt-bk__thumb" tabIndex={-1} aria-hidden="true">
           {item.imageSrc && <Image width={220} height={140} src={item.imageSrc} alt="" />}
@@ -162,67 +164,82 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
         <p className="rt-bk__note rt-bk__inpkg"><i className="icon-check text-10" aria-hidden="true"></i>Emergency First Aid at Work is included in your {/package$/i.test(bundle?.name || "") ? bundle.name : `${bundle?.name || "chosen"} package`}.</p>
       )}
 
-      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} waiting={waiting} href={aidHref} onChange={onChange} />}
+      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} waiting={waiting} href={aidHref} onChange={onChange} needed={on} tried={tried} />}
     </article>
   );
 }
 
-// The first aid question on an SIA classroom line (decided 14 Dec 2026): one place, the two choices on the line;
-// several, one row per learner with how many are answered and "everyone" shortcuts. "I need a first aid course" adds the provider's
-// own price for that learner (the server's: `price.each`); a provider who doesn't sell it gets the learner told to take it first.
-// Every learner answers before payment (lib/basket.js lineIssues).
-function FirstAidBox({ item, id, price, waiting, href, onChange }) {
+// The first aid question on an SIA classroom line (decided 14 Dec 2026). One short line per learner with its two answers as compact
+// radio buttons (one place too: the two answers alone), so 15 learners are 15 lines; several places add plus "everyone" shortcuts and how many are answered (decided 14 Dec 2026, option A;
+// radios, not a switch, so it reads as a question with two answers). "Needs first aid" adds
+// the provider's own price for that learner (the server's: `price.each`); a provider who doesn't sell it gets the learner told to
+// take it first. The SIA rule is one line with "Read the rule" for the rest. Every learner answers before payment (lineIssues).
+// `needed`: the line is ticked, so its answers stop payment; `tried`: Proceed was pressed, so a missing answer says so in red.
+function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, tried = false }) {
   const fa = copy.firstAid;
+  const [rule, setRule] = React.useState(false);
   const answers = firstAidAnswers(item);
   const set = (i, answer) => onChange({ firstAidAnswers: withFirstAid(item, i, answer) });
   const each = price?.each ?? null;
+  // the server priced the line and the provider sells no first aid (not: a line the server couldn't price, which says why itself)
+  const noPrice = Boolean(price) && each === null;
   const done = answers.filter(Boolean).length;
+  // Proceed was pressed with an answer missing: the box and the first unanswered learner say so in red
+  const missing = tried && needed && done < answers.length;
+  const firstGap = answers.findIndex((a) => !a);
   const many = answers.length > 1;
-  const needLabel = each !== null ? fa.needPriced.label : fa.need.label;
-  const needNote = each !== null ? fa.needPriced.note : fa.noPrice;
-  const choices = (i) => (
-    <div className="rt-bk__opts">
-      <label className={`rt-bk__opt${answers[i] === "need" ? " is-on" : ""}`}>
-        <input type="radio" name={`${id}-fa-${i}`} value="need" checked={answers[i] === "need"} onChange={() => set(i, "need")} />
-        <span><b>{needLabel}</b>{!many && <small>{needNote}</small>}</span>
-        <span className="rt-bk__optprice">{each !== null ? `+${formatPrice(each)}` : waiting ? "…" : ""}</span>
-      </label>
-      <label className={`rt-bk__opt${answers[i] === "have" ? " is-on" : ""}`}>
-        <input type="radio" name={`${id}-fa-${i}`} value="have" checked={answers[i] === "have"} onChange={() => set(i, "have")} />
-        <span><b>{fa.have.label}</b>{!many && <small>{fa.have.note}</small>}</span>
-        <span className="rt-bk__optprice">{formatPrice(0)}</span>
-      </label>
-    </div>
-  );
+  const cost = each !== null ? `+${formatPrice(each)}` : waiting ? "…" : "";
   return (
-    <fieldset className={`rt-bk__fs rt-bk__req${done < answers.length ? " is-open" : ""}`}>
+    <fieldset className={`rt-bk__fs rt-bk__req${done < answers.length ? " is-open" : ""}${missing ? " -missing" : ""}`} data-rt-needs={needed && done < answers.length ? "" : undefined}>
       <legend>{fa.title}</legend>
-      <p className="rt-bk__reqtext">{fa.text} {fa.haveRules.join(". ")}.</p>
-      {many ? (
-        <>
-          <div className="rt-bk__fahead">
-            <span className="rt-bk__faprog" role="status">{fa.progress.replace("{done}", done).replace("{n}", answers.length)}</span>
-            <span className="rt-bk__faall">
-              <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => set(null, "need")}>{fa.allNeed}</button>
-              <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => set(null, "have")}>{fa.allHave}</button>
+      <p className="rt-bk__reqtext">
+        {fa.short}{" "}
+        <button type="button" className="rt-bk__more" aria-expanded={rule} aria-controls={`${id}-fa-rule`} onClick={() => setRule((x) => !x)}>{rule ? fa.hideRule : fa.readRule}</button>
+      </p>
+      {rule && <ul className="rt-bk__farule" id={`${id}-fa-rule`}>{[fa.text, ...fa.haveRules].map((r) => <li key={r}>{r}</li>)}</ul>}
+      {/* several learners: how many are answered, and from 3 up the "mark all" shortcuts as quiet links over the two answer columns
+          (on phones, one line under the count) */}
+      {many && (
+        <div className="rt-bk__fahead">
+          <span className="rt-bk__faprog" role="status">{fa.progress.replace("{done}", done).replace("{n}", answers.length)}</span>
+          {answers.length >= 3 && (
+            <>
+              <span className="rt-bk__faall-label" aria-hidden="true">{fa.markAll}</span>
+              {/* "Select all" over its own column on a computer; the answer's name in the phone's one line */}
+              <button type="button" className="rt-bk__faall" aria-label={`${fa.markAll} ${fa.allNeed}`} onClick={() => set(null, "need")}><span className="-col">{fa.selectAll}</span><span className="-row">{fa.allNeed}</span></button>
+              <button type="button" className="rt-bk__faall" aria-label={`${fa.markAll} ${fa.allHave}`} onClick={() => set(null, "have")}><span className="-col">{fa.selectAll}</span><span className="-row">{fa.allHave}</span></button>
+            </>
+          )}
+        </div>
+      )}
+      <ol className={`rt-bk__falist${many ? "" : " -one"}`}>
+        {answers.map((a, i) => (
+          <li key={i} className="rt-bk__farow" data-rt-gap={i === firstGap ? "" : undefined}>
+            {/* one learner: the two answers alone (the box's title asks); several: each learner's name first */}
+            <span className={many ? "rt-bk__faname" : "rt-sr"} id={`${id}-fa-${i}`}>{many ? fa.learner.replace("{n}", i + 1) : fa.title}{many && !a && needed && <span className={`rt-bk__required${missing ? " -error" : ""}`}>{fa.required}</span>}</span>
+            <span className="rt-bk__faopts" role="radiogroup" aria-labelledby={`${id}-fa-${i}`}>
+              <label className={`rt-bk__opt -compact${a === "need" ? " is-on" : ""}`}>
+                <input type="radio" name={`${id}-fa-${i}`} value="need" checked={a === "need"} onChange={() => set(i, "need")} />
+                <span><b>{fa.needShort}</b></span>
+                {cost && <span className="rt-bk__optprice">{cost}</span>}
+              </label>
+              <label className={`rt-bk__opt -compact${a === "have" ? " is-on" : ""}`}>
+                <input type="radio" name={`${id}-fa-${i}`} value="have" checked={a === "have"} onChange={() => set(i, "have")} />
+                <span><b>{fa.haveShort}</b></span>
+              </label>
             </span>
-          </div>
-          {each !== null && <p className="rt-bk__note">{fa.needPriced.note}</p>}
-          <ol className="rt-bk__falist">
-            {answers.map((a, i) => (
-              <li key={i} className="rt-bk__farow">
-                <span className="rt-bk__faname">{fa.learner.replace("{n}", i + 1)}</span>
-                {choices(i)}
-              </li>
-            ))}
-          </ol>
-        </>
-      ) : choices(0)}
-      {each === null && !waiting && answers.includes("need") && (
+          </li>
+        ))}
+      </ol>
+      {noPrice && answers.includes("need") && (
         <p className="rt-bk__note">{fa.noPrice}{href && <> <Link href={href} className="fb-textlink">{fa.findCourse}</Link></>}</p>
       )}
-      {price?.total > 0 && <p className="rt-bk__faline">{fa.line.replace("{n}", price.need).replace("{each}", formatPrice(each))}: <b>{formatPrice(price.total)}</b></p>}
-      {done < answers.length && <p className="rt-bk__reqwarn" role="status">{many ? "Answer for each learner to continue." : "Choose one to continue."}</p>}
+      {price?.total > 0 && (
+        <p className="rt-bk__faline"><span>{fa.line.replace("{n}", price.need).replace("{learners}", price.need === 1 ? "learner" : "learners")}<small>{fa.arranged}</small></span><b>{formatPrice(price.total)}</b></p>
+      )}
+      {done < answers.length && needed && (missing
+        ? <p className="rt-bk__reqerr" role="alert"><span className="rt-sr">Error: </span>{many ? fa.chooseFor.replace("{n}", firstGap + 1) : fa.chooseOne}</p>
+        : <p className="rt-bk__reqwarn" role="status">{many ? fa.answerEach : fa.chooseOne}</p>)}
     </fieldset>
   );
 }

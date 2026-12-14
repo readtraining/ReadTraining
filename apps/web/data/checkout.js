@@ -33,24 +33,17 @@ export const checkout = {
   address: { title: "Billing address", country: "United Kingdom", streetHint: "Include a flat or unit number, like Flat 2, 10 High Street." },
   delegates: {
     title: "Who is attending",
-    text: "Enter each person who will attend. We email each of them their joining instructions as soon as the booking is paid, and their certificate is in their name.",
     // the brief's "Copy From Billing Details": the billing name, email and phone into one block
     copy: "Copy from billing details",
     // SIA first aid, asked for each learner on an SIA classroom course whose package doesn't include it (decided 12 Dec 2026): the
     // learner's own declaration, kept with the booking so the provider knows who needs first aid (the provider checks the certificate)
     firstAid: {
-      title: "First aid for this SIA course",
-      rule: "Each learner needs an Emergency First Aid at Work certificate (or equivalent) before the course starts. Its practical parts must have been taken face to face, and it must stay valid for at least 12 months from the course start. Bring the original: the provider checks it.",
-      legend: "First aid",
-      // each learner's answer, given in the basket (decided 14 Dec 2026)
-      have: "Has a valid certificate",
-      need: "Still needs one: take Emergency First Aid at Work before this course starts",
-      bought: (each) => `Emergency First Aid at Work added (${each}): the provider arranges its date with them`,
-      change: "Change in basket",
-      boughtAll: (n, each, total) => `${n} × Emergency First Aid at Work at ${each}: ${total}, in your total. The provider arranges each date with the learner.`,
-      noneNeed: "Every learner has a valid certificate.",
-      needNote: "Learners who still need one must take Emergency First Aid at Work before this course starts.",
-      findCourse: "Find Emergency First Aid at Work",
+      // the learners grouped by their first aid answer from the basket (decided 14 Dec 2026)
+      needTitle: "Need first aid",
+      haveTitle: "Have a valid certificate",
+      needOwn: "They must take Emergency First Aid at Work before the course starts. This provider doesn’t include it.",
+      wrong: "Different numbers need first aid?",
+      change: "Change it in your basket",
     },
   },
   payment: {

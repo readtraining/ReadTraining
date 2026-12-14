@@ -20,7 +20,7 @@ function Item({ item, quoted, detail }) {
       <div className="rt-ck__itemtop"><b>{item.title}</b><span>{p ? formatPrice(p.total) : "…"}</span></div>
       {detail && <p>{item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)} · {item.city || modeLabel(item.mode)}</p>}
       {p && <p>{quantity} {quantity === 1 ? "delegate" : "delegates"} × {formatPrice(p.unit)}</p>}
-      {p?.firstAid?.total > 0 && <p>{basketCopy.firstAid.line.replace("{n}", p.firstAid.need).replace("{each}", formatPrice(p.firstAid.each))}</p>}
+      {p?.firstAid?.total > 0 && <p>{basketCopy.firstAid.each.replace("{n}", p.firstAid.need).replace("{each}", formatPrice(p.firstAid.each))}</p>}
     </li>
   );
 }

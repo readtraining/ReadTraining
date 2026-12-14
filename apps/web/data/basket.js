@@ -47,26 +47,41 @@ export const basket = {
   // Protection, which needs a higher first aid qualification than Emergency First Aid at Work)
   firstAid: {
     picks: [TOPICS.doorSupervisor, TOPICS.securityOfficer, TOPICS.doorRefresher, TOPICS.securityRefresher],
-    badge: "Required for your SIA licence",
     title: "First aid qualification required",
     text: "To get your SIA licence you must hold an Emergency First Aid at Work qualification (or higher).",
-    needText: "No certificate yet? Take Emergency First Aid at Work, a 1-day course, before this course starts.",
     findCourse: "Find Emergency First Aid at Work",
-    haveTitle: "Already have a first aid certificate?",
     haveRules: ["Bring the original certificate to your course", "Its practical parts must have been taken face to face", "It must stay valid for at least 12 months after your course starts"],
-    pick: "Choose one to continue",
-    have: { label: "I already have a valid first aid certificate", note: "Bring the original certificate. Its practical parts must have been taken face to face, and it must stay valid for at least 12 months after your course.", short: "You have a valid first aid certificate (bring the original)" },
-    need: { label: "I still need one", note: "Take Emergency First Aid at Work before this course starts.", short: "You still need a first aid certificate: take Emergency First Aid at Work before this course starts." },
-    change: "Change first aid answer", // Edit menu: asks the question again
-    // the basket's per-learner question (decided 14 Dec 2026): "need" adds the provider's own first aid price for that learner
-    needPriced: { label: "I need a first aid course", note: "Emergency First Aid at Work, added to this booking. The provider arranges its date with you before the course." },
     noPrice: "This provider doesn’t sell first aid: take Emergency First Aid at Work before this course starts.",
     learner: "Learner {n}",
+    // what's still missing: a tag on each unanswered learner, the line under the box, and in red once Proceed was pressed
+    required: "Required",
+    answerEach: "Answer for each learner to continue.",
+    chooseOne: "Choose one to continue.",
+    chooseFor: "Choose an answer for Learner {n} to continue.",
     progress: "{done} of {n} answered",
-    allNeed: "Everyone needs it",
-    allHave: "Everyone has one",
-    line: "First aid: {n} × {each}",
+    // the shortcuts over the two answer columns (3 learners or more)
+    markAll: "Mark all:",
+    selectAll: "Select all",
+    allNeed: "Need first aid",
+    allHave: "Have a certificate",
+    // one line per learner with its two answers as compact radios (decided 14 Dec 2026, option A)
+    needShort: "Needs first aid",
+    haveShort: "Has a certificate",
+    short: "Each learner needs a valid Emergency First Aid at Work certificate for their SIA licence.",
+    readRule: "Read the rule",
+    hideRule: "Hide the rule",
+    line: "First aid for {n} {learners}",
+    each: "First aid: {n} × {each}", // the checkout summary's short line
+    arranged: "The provider arranges each first aid date with the learner.",
     summary: "First aid",
+  },
+
+  // what is left before payment (the summary's notice above Proceed, and the phone bar)
+  finish: {
+    one: "1 thing to finish",
+    some: "{n} things to finish", // the phone bar
+    many: "{n} things to finish before payment",
+    goTo: "Go to it",
   },
 
   promo: {
