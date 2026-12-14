@@ -67,7 +67,11 @@ export default function ProviderOrder({ reference }) {
           {o.date && <div><dt>Where</dt><dd>{o.date.venue ? venueLine(o.date.venue) : o.date.methodName || "Live online"}</dd></div>}
           <div><dt>Places</dt><dd>{o.quantity} × {pence(o.unitPence)} = {pence(o.unitPence * o.quantity)}</dd></div>
           {/* first aid bought for learners who needed it (decided 14 Dec 2026): arrange each one's date with the learner */}
-          {o.extras?.length > 0 && <div><dt>First aid</dt><dd>{o.extras.length} × Emergency First Aid at Work{o.extras[0].pricePence != null ? ` × ${pence(o.extras[0].pricePence)} = ${pence(o.extras.reduce((n, x) => n + x.pricePence, 0))}` : ""}<small className="rt-adm-dl__sub">{o.extras.map((x) => `${x.learner} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")}. Arrange each date with the learner.</small></dd></div>}
+          {o.extras?.length > 0 && (() => {
+            // a refunded one is listed as refunded and left out of the count (QA FA14-3: the provider isn't paid for it)
+            const live = o.extras.filter((x) => !x.refunded);
+            return <div><dt>First aid</dt><dd>{live.length ? `${live.length} × Emergency First Aid at Work${live[0].pricePence != null ? ` × ${pence(live[0].pricePence)} = ${pence(live.reduce((n, x) => n + x.pricePence, 0))}` : ""}` : "Refunded"}<small className="rt-adm-dl__sub">{o.extras.map((x) => `${x.learner} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")}.{live.length ? " Arrange each date with the learner." : ""}</small></dd></div>;
+          })()}
         </dl>
         {o.date?.cancelled && <p className="rt-acc__notice -warn rt-adm-mt" role="status">These dates were cancelled. Our team will contact you about the learners booked on them.</p>}
         {o.date && <p className="rt-adm-mt"><Link href={link(`/provider/cohorts/${o.date.id}`)} className="rt-cd__link">View cohort</Link></p>}

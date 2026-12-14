@@ -4,7 +4,7 @@ import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useContextElement } from "@/context/Context";
 import { basket as copy } from "@/data/basket";
-import { basketIssues, bookingOf, bookingSteps, choosePackage, isSelected, lineFor, lineKey, maxDelegates, mergeLines, needsFirstAid, needsPackage } from "@/lib/basket";
+import { basketIssues, bookingOf, bookingSteps, choosePackage, isSelected, keepAnswers, lineFor, lineKey, maxDelegates, mergeLines, needsFirstAid, needsPackage } from "@/lib/basket";
 import { serverIssues, summaryOf } from "@/lib/quoteLines";
 import { useQuote } from "@/lib/useQuote";
 import { bookableModes, defaultMode, formatShortDate } from "@/lib/courses";
@@ -58,7 +58,7 @@ export default function BasketPage({ recommended }) {
     } catch {}
   };
 
-  const change = (key, patch) => setCartCourses((list) => mergeLines(list.map((i) => (lineKey(i) === key ? { ...i, ...patch } : i))));
+  const change = (key, patch) => setCartCourses((list) => mergeLines(list.map((i) => (lineKey(i) === key ? keepAnswers({ ...i, ...patch }) : i))));
 
   // the date pop-up opens on the line's own study method (the course page's first choice for a line without one); only the line's
   // current date is marked "Selected", so nothing looks chosen that is not. The course's dates are asked for (API

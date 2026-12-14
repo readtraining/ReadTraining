@@ -230,7 +230,11 @@ const firstAidFor = (l: Line, who: Learner): readonly string[] => {
 }
 const firstAidNeeded = (l: Line): string[] => {
   const need = l.learners.filter((x) => x.firstAid === 'need')
-  const bought = need.filter((x) => boughtFirstAid(l, x)).map((x) => `${x.firstName} ${x.lastName} (${boughtFirstAid(l, x)!.ref})`)
+  // in place order (FA1, FA2…), as every page lists them (QA FA14-6)
+  const bought = (l.extras ?? []).flatMap((e) => {
+    const x = need.find((n) => n.id === e.delegateId)
+    return x ? [`${x.firstName} ${x.lastName} (${e.ref})`] : []
+  })
   const own = need.filter((x) => !boughtFirstAid(l, x)).map((x) => `${x.firstName} ${x.lastName}`)
   return [
     ...(bought.length ? [`First aid booked with you, arrange its date with them: ${bought.join(', ')}`] : []),
@@ -241,6 +245,15 @@ const firstAidNeeded = (l: Line): string[] => {
 const firstAidBought = (l: Line): string[] => {
   const x = l.extras ?? []
   return x.length ? [`Emergency First Aid at Work: ${plural(x.length, 'learner')} × ${money(x[0].pricePence)} (${x.map((e) => `${e.learner ?? 'place'} ${e.ref}`).join(', ')})`] : []
+}
+
+const priceLines = (l: Line): string[] => {
+  const firstAid = (l.extras ?? []).reduce((n, x) => n + x.pricePence, 0)
+  const places = l.grossPence - firstAid
+  return [
+    `Price: ${money(places)}${l.quantity > 1 ? ` for ${plural(l.quantity, 'place')}` : ''}`,
+    ...(firstAid ? [`First aid: ${money(firstAid)} (${plural(l.extras!.length, 'learner')}), ${money(l.grossPence)} in all`] : []),
+  ]
 }
 
 /** A provider's notice: each course with its date, places, learners' names, the full price it is paid on and the order. Never the
@@ -254,7 +267,8 @@ export function providerVars(b: PaidBooking, lines: Line[], provider: string): R
       `${plural(l.quantity, 'place')}${l.learners.length ? `: ${names(l)}` : ''}`,
       ...firstAidNeeded(l),
       ...includesLines(l, 'provider'),
-      `Price: ${money(l.grossPence)}${l.quantity > 1 ? ` for ${plural(l.quantity, 'place')}` : ''}`,
+      // the places and first aid apart, so the price "for 3 places" is the places' (QA FA14-6)
+      ...priceLines(l),
       ...(l.delivery === 'live-online' && !l.joinUrl ? ['No joining link on this date yet: add it in your workspace before the course.'] : []),
       `Order ${l.orderRef}`,
     ].join('\n')

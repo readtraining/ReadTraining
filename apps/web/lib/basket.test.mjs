@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { basketIssues, lineKey, maxDelegates, mergeAccount, MAX_DELEGATES, whenWhere, whenWhereShort } from "@/lib/basket";
+import { basketIssues, firstAidAnswers, keepAnswers, lineKey, maxDelegates, mergeAccount, MAX_DELEGATES, whenWhere, whenWhereShort } from "@/lib/basket";
 import { dateUpdate, quoteLineOf, serverDateOf, serverIssues } from "@/lib/quoteLines";
 
 const DATE = "9c157af2-bb83-4f67-859d-0cfa7e4e0a4c";
@@ -116,5 +116,19 @@ describe("serverIssues: why a ticked line can't be paid for, the course first (Q
   it("a line the server can sell: nothing", () => assert.deepEqual(serverIssues([line()], priced(null), words), []));
   it("a line the request left out (past the 50 one request prices): says so, naming the course", () => {
     assert.deepEqual(serverIssues([line()], { asks: () => false, lineOf: () => null }, words), ["Book up to 50 courses at a time. Untick some to book this one: Fire Marshal"]);
+  });
+});
+
+describe("first aid answers follow the places (QA FA14-1)", () => {
+  it("places going down drop the removed learners' answers, so a place added again starts unanswered", () => {
+    const five = line({ quantity: 5, firstAidAnswers: ["need", "have", "need", "need", "have"] });
+    const two = keepAnswers({ ...five, quantity: 2 });
+    assert.deepEqual(two.firstAidAnswers, ["need", "have"]);
+    assert.deepEqual(firstAidAnswers({ ...two, quantity: 3 }), ["need", "have", null]);
+    assert.equal(quoteLineOf({ ...two, quantity: 3 }, 3).firstAidNeed, 1);
+  });
+  it("places going up keep every answer", () => {
+    const two = line({ quantity: 2, firstAidAnswers: ["need", "have"] });
+    assert.equal(keepAnswers({ ...two, quantity: 4 }).firstAidAnswers.length, 2);
   });
 });

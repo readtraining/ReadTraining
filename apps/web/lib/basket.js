@@ -125,6 +125,9 @@ export const firstAidInBundle = (item) => item.firstAid === "bundle";
 // again for each learner, as "need" now has a price.
 export const firstAidAnswers = (item) => Array.from({ length: lineParts(item).quantity }, (_, i) => (Array.isArray(item.firstAidAnswers) ? item.firstAidAnswers[i] : null) || null);
 export const firstAidDone = (item) => firstAidAnswers(item).every(Boolean);
+// the line with its answers kept to its places: a place removed takes its answer with it, so a place added later starts unanswered
+// (QA FA14-1: an old "need" came back and was charged unasked)
+export const keepAnswers = (item) => (Array.isArray(item.firstAidAnswers) && item.firstAidAnswers.length > lineParts(item).quantity ? { ...item, firstAidAnswers: item.firstAidAnswers.slice(0, lineParts(item).quantity) } : item);
 // the line's answers with learner `i`'s set (or every learner's, `i` null), kept to its places
 export const withFirstAid = (item, i, answer) => firstAidAnswers(item).map((a, n) => (i === null || n === i ? answer : a));
 // the basket asks the first aid question on this line (its SIA classroom course, a package without first aid)

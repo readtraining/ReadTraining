@@ -45,14 +45,16 @@ async function learnerScope(ctx: Parameters<typeof refuse>[0] & { actor: Paramet
 // a learner's answer to the SIA first aid question (order_delegates.first_aid): 'have', 'need', or null when it wasn't asked (not an
 // SIA classroom course, a package with first aid, a buyer with no learner row, or a booking from before the question)
 type FirstAid = 'have' | 'need' | null
+// `first_aid_ref`: the first aid they bought with the booking and not refunded (order_extras), for the "First aid booked" pill (QA FA14-4)
 const places = (organisationId: string) => sql`
   places as (
-    select d.id key, lower(d.email) email, d.first_name, d.last_name, d.phone, o.id order_id, d.first_aid
+    select d.id key, lower(d.email) email, d.first_name, d.last_name, d.phone, o.id order_id, d.first_aid,
+      (select x.ref from public.order_extras x where x.delegate_id = d.id and x.refunded_at is null limit 1) first_aid_ref
     from public.order_delegates d join public.orders o on o.id = d.order_id
     where o.provider_id = ${organisationId}::uuid and o.status in ${SHOWN}
     union all
     select o.id, lower(o.buyer_email), split_part(btrim(o.buyer_name), ' ', 1),
-      nullif(btrim(substr(btrim(o.buyer_name), length(split_part(btrim(o.buyer_name), ' ', 1)) + 1)), ''), o.buyer_phone, o.id, null::text
+      nullif(btrim(substr(btrim(o.buyer_name), length(split_part(btrim(o.buyer_name), ' ', 1)) + 1)), ''), o.buyer_phone, o.id, null::text, null::text
     from public.orders o
     where o.provider_id = ${organisationId}::uuid and o.status in ${SHOWN} and o.quantity = 1
       and not exists (select 1 from public.order_delegates d where d.order_id = o.id)
@@ -197,7 +199,7 @@ export const providerOrdersRouter = createTRPCRouter({
           : null,
         // the learners named on it; an old or staff booking for one place with none: its buyer, as the Learners page lists them
         learners: learners.length
-          ? learners.map((l) => ({ key: l.key, name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid, firstAidRef: extras.find((x) => x.delegateId === l.key)?.ref ?? null }))
+          ? learners.map((l) => ({ key: l.key, name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid, firstAidRef: extras.find((x) => x.delegateId === l.key && !x.refunded)?.ref ?? null }))
           : o.quantity === 1
             ? [{ key: o.id, name: o.buyer_name, email: o.buyer_email.toLowerCase(), phone: o.buyer_phone }]
             : [],
@@ -267,9 +269,9 @@ export const providerLearnersRouter = createTRPCRouter({
     .input(z.object({ cohortId: z.string().uuid() }))
     .query(async ({ ctx, input, path }) => {
       const scope = await learnerScope(ctx, input.organisationId, path)
-      const rows = await ctx.db.execute<{ key: string; first_name: string; last_name: string | null; email: string; phone: string | null; ref: string; status: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; first_aid: FirstAid }>(sql`
+      const rows = await ctx.db.execute<{ key: string; first_name: string; last_name: string | null; email: string; phone: string | null; ref: string; status: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; first_aid: FirstAid; first_aid_ref: string | null }>(sql`
         with ${places(input.organisationId)}
-        select pl.key, pl.first_name, pl.last_name, pl.email, pl.phone, o.ref, o.status::text status, o.package_name, o.package_includes, pl.first_aid
+        select pl.key, pl.first_name, pl.last_name, pl.email, pl.phone, o.ref, o.status::text status, o.package_name, o.package_includes, pl.first_aid, pl.first_aid_ref
         from places pl join public.orders o on o.id = pl.order_id join public.cohorts k on k.id = o.cohort_id
         where o.cohort_id = ${input.cohortId}::uuid and ${scope}
         order by lower(pl.first_name), lower(coalesce(pl.last_name, '')), pl.key`)
@@ -279,7 +281,7 @@ export const providerLearnersRouter = createTRPCRouter({
         where o.cohort_id = ${input.cohortId}::uuid and o.provider_id = ${input.organisationId}::uuid and o.status in ('paid', 'part_refunded') and o.quantity > 1
           and not exists (select 1 from public.order_delegates d where d.order_id = o.id) and ${scope}`)
       return {
-        learners: rows.map((r) => ({ key: r.key, name: `${r.first_name} ${r.last_name ?? ''}`.trim(), email: r.email, phone: r.phone, orderRef: r.ref, status: r.status, packageName: r.package_name, packageIncludes: r.package_includes ?? null, firstAid: r.first_aid })),
+        learners: rows.map((r) => ({ key: r.key, name: `${r.first_name} ${r.last_name ?? ''}`.trim(), email: r.email, phone: r.phone, orderRef: r.ref, status: r.status, packageName: r.package_name, packageIncludes: r.package_includes ?? null, firstAid: r.first_aid, firstAidRef: r.first_aid_ref })),
         unnamedPlaces: unnamed.places,
         // a tutor can't open orders
         orders: can(ctx.actor, 'provider.orders.view', { organisationId: input.organisationId }),
@@ -315,10 +317,11 @@ export const providerLearnersRouter = createTRPCRouter({
         venue_city: string | null
         venue_postcode: string | null
         first_aid: FirstAid
+        first_aid_ref: string | null
       }>(sql`
         with ${places(input.organisationId)},
         who as (select pl.email from places pl join public.orders o on o.id = pl.order_id left join public.cohorts k on k.id = o.cohort_id where pl.key = ${input.key}::uuid and ${scope})
-        select pl.key, pl.email, pl.first_name, pl.last_name, pl.phone, pl.first_aid, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.package_name, o.package_includes,
+        select pl.key, pl.email, pl.first_name, pl.last_name, pl.phone, pl.first_aid, pl.first_aid_ref, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.package_name, o.package_includes,
           o.course_id, o.course_title, o.cohort_id, k.method, dm.name method_name, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
           coalesce(k.ends_on, o.starts_on)::text ends_on, k.cancelled_at is not null date_cancelled,
           v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode
@@ -340,6 +343,7 @@ export const providerLearnersRouter = createTRPCRouter({
           packageName: r.package_name,
           packageIncludes: r.package_includes ?? null,
           firstAid: r.first_aid,
+          firstAidRef: r.first_aid_ref,
           course: { id: r.course_id, title: r.course_title },
           date: r.cohort_id
             ? { id: r.cohort_id, method: r.method, methodName: r.method_name, startsOn: r.starts_on, endsOn: r.ends_on, sessions: r.sessions ?? [], cancelled: r.date_cancelled, venue: r.venue_name ? { name: r.venue_name, street: r.venue_street, city: r.venue_city, postcode: r.venue_postcode } : null }

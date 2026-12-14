@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { payable, providerShareOf, reversalOf, splitOf, type Money, type Split } from './money.mjs'
+import { extraReversalOf, payable, providerShareOf, reversalOf, splitOf, type Money, type Split } from './money.mjs'
 
 // a split as plain numbers (-0, which a reversal of a zero part gives, reads as 0)
 const plain = (s: Split) => [s.grossPence + 0, s.feePence + 0, s.commissionPence + 0, s.providerPence + 0]
@@ -198,5 +198,32 @@ describe('payable: what a provider can be paid now', () => {
     assert.equal(payable(2000, 5000), 0)
     assert.equal(payable(-100, 0), 0)
     assert.equal(payable(-100, 500), 0)
+  })
+})
+
+describe('extraReversalOf: one learner’s first aid refunded on its own (QA FA14-2)', () => {
+  // RT-2026-952601 as the tester booked it: 3 places at £249.99 + 2 first aid at £70 = £889.97, coupon £112.50 on the places,
+  // card fee £26.70, commission £172.65
+  const order: Money = { grossPence: 88997, discountPence: 11250, feePence: 2670, commissionPence: 17265, providerPence: 69062 }
+  it('gives back exactly its price, with no discount part', () => {
+    const r = extraReversalOf(order, 7000)
+    assert.equal(r.grossPence, -7000)
+    assert.equal(r.discountPence, -0)
+    assert.equal(r.commissionPence, -1358) // its share of the commission: 17265 × 7000 / 88997
+    assert.equal(r.providerPence, -5642) // about £56.42, not the £64.59 the general rule took
+    assert.equal(r.feePence, -0)
+  })
+  it('the rest refunded afterwards still nets the order to its card fee', () => {
+    const first = extraReversalOf(order, 7000)
+    const rest = reversalOf(order, 88997 - 11250 - 7000, first)
+    assert.equal(order.grossPence + first.grossPence + rest.grossPence, 0)
+    assert.equal(order.discountPence + first.discountPence + rest.discountPence, 0)
+    assert.equal(order.commissionPence + first.commissionPence + rest.commissionPence, 0)
+  })
+  it('when it is all that is left, it is the last piece', () => {
+    const places = reversalOf(order, 88997 - 11250 - 7000)
+    const last = extraReversalOf(order, 7000, places)
+    assert.equal(order.grossPence + places.grossPence + last.grossPence, 0)
+    assert.equal(order.discountPence + places.discountPence + last.discountPence, 0)
   })
 })

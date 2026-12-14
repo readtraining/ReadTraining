@@ -127,7 +127,7 @@ export default function AdminOrder({ reference }) {
             <h2 className="rt-acc__h2" id="rt-ord-lrn-h">{d.learners}</h2>
             {o.learners.length ? (
               <dl className="rt-adm-dl">
-                {o.learners.map((l) => <div key={l.email}><dt>{l.name}</dt><dd>{l.email}{l.phone && <small className="rt-adm-dl__sub">{l.phone}</small>}{l.firstAid && <small className="rt-adm-dl__sub"><FirstAidMark value={l.firstAid} /></small>}</dd></div>)}
+                {o.learners.map((l) => <div key={l.email}><dt>{l.name}</dt><dd>{l.email}{l.phone && <small className="rt-adm-dl__sub">{l.phone}</small>}{l.firstAid && <small className="rt-adm-dl__sub"><FirstAidMark value={l.firstAid} booked={l.firstAidRef} /></small>}</dd></div>)}
               </dl>
             ) : (
               <p className="rt-acc__note">{d.noLearners}</p>

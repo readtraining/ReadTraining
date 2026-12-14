@@ -67,7 +67,9 @@ export async function completedCourses(db: Writer, users: string[] | 'all', toda
       from attended a
       join public.orders o on o.id = a.order_id
       left join public.courses c on c.id = o.course_id
-      where o.status in ('paid', 'part_refunded') and o.method <> 'free' and o.gross_pence > o.discount_pence and o.unit_pence >= ${minPence}
+      -- the places' own price against the discount: first aid is never discounted, so a place free under a coupon doesn't count
+      -- because first aid was bought with it (QA FA14-7)
+      where o.status in ('paid', 'part_refunded') and o.method <> 'free' and o.unit_pence * o.quantity > o.discount_pence and o.unit_pence >= ${minPence}
     )
     select user_id, max(done_on)::text done_on from taken where done_on is not null group by user_id, course_key`)
   for (const r of rows) out.set(r.user_id, [...(out.get(r.user_id) ?? []), r.done_on])

@@ -9,7 +9,7 @@ import { can } from '@readtraining/permissions'
 import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
-import { reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
+import { extraReversalOf, reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
 import { howBackOf, returnWalletShare, type HowBack } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
@@ -122,13 +122,16 @@ export async function howBack(db: Writer, orderId: string, amount: number): Prom
 // undone in proportion, the card fee kept, plan M13) into the ledger, and the order's status from what has now been given back. A
 // refund or cancellation of an order paid from the wallet puts the wallet's share back in it (M4-44, lib/wallet.mts); a lost dispute
 // is the card's money only.
-async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'dispute', amount: number, link: { refundId?: string; disputeId?: string }, note: string | null, by: string) {
+// `extra`: a refund of one extra on its own (a learner's first aid): its price from the full-price split, no discount part (QA FA14-2)
+async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'dispute', amount: number, link: { refundId?: string; disputeId?: string }, note: string | null, by: string, extra = false) {
   const m = await moneyOf(tx, o)
-  const r = reversalOf(m.purchase, amount, m.back)
+  const r = extra ? extraReversalOf(m.purchase, amount, m.back) : reversalOf(m.purchase, amount, m.back)
   await tx.insert(ledgerEntries).values({ type, providerId: o.provider_id, orderId: o.id, ...link, ...r, note, createdBy: by })
   if (type !== 'dispute') await returnWalletShare(tx, o.id, paidOf(o), m.given, amount, `${type === 'cancel' ? 'Booking cancelled' : 'Refund'}: ${o.course_title}`)
   const status = type === 'cancel' ? 'cancelled' : m.given + amount >= paidOf(o) ? 'refunded' : 'part_refunded'
   await tx.execute(sql`update ${orders} set status = ${status}, updated_at = now() where id = ${o.id}::uuid`)
+  // the whole booking cancelled or refunded in full: its first aid goes with it (QA FA14-5), so no page says "First aid booked"
+  if (status !== 'part_refunded') await tx.execute(sql`update public.order_extras set refunded_at = now() where order_id = ${o.id}::uuid and refunded_at is null`)
   return r
 }
 
@@ -225,8 +228,10 @@ export const ordersRouter = createTRPCRouter({
             select x.ref, x.course_title, g.name provider, x.gross_pence, x.discount_pence, x.status::text status from ${orders} x join ${organisations} g on g.id = x.provider_id
             where x.payment_id = ${o.payment_id}::uuid and x.id <> ${o.id}::uuid order by x.ref`)
         : []
-      const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; first_aid: 'have' | 'need' | null }>(sql`
-        select first_name, last_name, email, phone, first_aid from public.order_delegates where order_id = ${o.id}::uuid order by created_at, lower(first_name), lower(last_name), id`)
+      const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; first_aid: 'have' | 'need' | null; first_aid_ref: string | null }>(sql`
+        select d.first_name, d.last_name, d.email, d.phone, d.first_aid,
+          (select x.ref from public.order_extras x where x.delegate_id = d.id and x.refunded_at is null limit 1) first_aid_ref
+        from public.order_delegates d where d.order_id = ${o.id}::uuid order by d.created_at, lower(d.first_name), lower(last_name), id`)
       const [terms] = o.provider_terms_id ? await ctx.db.execute<{ created_at: string }>(sql`select created_at from public.provider_terms where id = ${o.provider_terms_id}::uuid`) : []
       const ledger = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; by: string | null }>(sql`
         select l.id, l.at, l.type, l.gross_pence, l.discount_pence, l.fee_pence, l.commission_pence, l.provider_pence, l.note, ${who('l.created_by')} as "by"
@@ -280,7 +285,7 @@ export const ordersRouter = createTRPCRouter({
         // the part of what the customer paid that came from their wallet credit (W2: the provider is paid in full)
         wallet: p(o.wallet_pence),
         contact: { phone: o.buyer_phone, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null, companyRole: o.company_role, companySize: o.company_size },
-        learners: learners.map((l) => ({ name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid })),
+        learners: learners.map((l) => ({ name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid, firstAidRef: l.first_aid_ref })),
         // first aid bought for learners who needed it (decided 14 Dec 2026), each with its reference, price and whether refunded
         extras: ((await extrasOf(ctx.db, [o.id])).get(o.id) ?? []).map((x) => ({ ref: x.ref, name: x.name, learner: x.learner ?? `Place ${x.place}`, price: x.pricePence / 100, refunded: x.refunded })),
         // the seller as it stood on the day, for the customer's receipt (plan R1); null for a staff booking or an older order
@@ -563,7 +568,7 @@ export const refundsRouter = createTRPCRouter({
         // a request made on an order that took no money (one asked for before this rule) can only be declined
         if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was never paid, so it can’t be refunded. Decline the request.' })
         const back = input.decision === 'approve' ? await howBack(tx, o.id, r.amount_pence) : null
-        if (input.decision === 'approve') await giveBack(tx, o, 'refund', r.amount_pence, { refundId: r.id }, input.note || null, ctx.user.id)
+        if (input.decision === 'approve') await giveBack(tx, o, 'refund', r.amount_pence, { refundId: r.id }, input.note || null, ctx.user.id, Boolean(r.extra_id))
         // one learner's first aid refunded on its own: that extra shows refunded wherever the order is shown
         if (input.decision === 'approve' && r.extra_id) await tx.execute(sql`update public.order_extras set refunded_at = now() where id = ${r.extra_id}::uuid`)
         await tx.execute(sql`update ${refunds} set status = ${input.decision === 'approve' ? 'approved' : 'declined'}, decided_by = ${ctx.user.id}::uuid, decided_at = now(), decision_note = ${input.note ?? null} where id = ${r.id}::uuid`)

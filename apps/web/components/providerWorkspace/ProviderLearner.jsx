@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
 import { api } from "@/lib/trpc/react";
-import { Empty, Loading, Pill, RowMenu, Stats } from "./providerParts";
+import { Empty, FirstAidMark, Loading, Pill, RowMenu, Stats } from "./providerParts";
 import { ErrorState } from "@/components/states/States";
 import { formatOrderDay } from "./moneyParts";
 import { dateLine, venueLine } from "./ProviderOrder";
@@ -86,6 +86,7 @@ export default function ProviderLearner({ learnerId }) {
                     <div><dt>Order number</dt><dd>{orders ? <Link href={link(`/provider/orders/${b.orderRef}`)}>{b.orderRef}</Link> : b.orderRef}</dd></div>
                     <div><dt>Booked</dt><dd>{formatOrderDay(b.at)}</dd></div>
                     {b.packageName && <div><dt>Package</dt><dd>{b.packageName}</dd></div>}
+                    {b.firstAid && <div><dt>First aid</dt><dd><FirstAidMark value={b.firstAid} booked={b.firstAidRef} /></dd></div>}
                     {b.packageIncludes?.length > 0 && <div><dt>Includes</dt><dd>{includedList(b.packageIncludes, "provider")}</dd></div>}
                     {b.date?.cancelled && <div><dt>Dates</dt><dd>Cancelled</dd></div>}
                   </dl>

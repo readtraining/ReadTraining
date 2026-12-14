@@ -240,7 +240,7 @@ function DateLearners({ cohortId, taken }) {
             <li key={l.key}>
               <Link href={link(`/provider/learners/${l.key}`)} className="rt-adm-strong">{l.name}</Link>
               <span>{l.email}{l.phone ? ` · ${l.phone}` : ""}</span>
-              <FirstAidMark value={l.firstAid} />
+              <FirstAidMark value={l.firstAid} booked={l.firstAidRef} />
               <span>
                 {orders ? <Link href={link(`/provider/orders/${l.orderRef}`)}>{l.orderRef}</Link> : l.orderRef}
                 {l.packageName ? ` · ${l.packageName}` : ""}

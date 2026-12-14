@@ -67,6 +67,17 @@ export function reversalOf(order: Money, cashPence: number, already: Money = NOT
   return { grossPence: -gross, discountPence: -discount, feePence: -0, commissionPence: -commission, providerPence: -(gross - commission) }
 }
 
+// Giving back one extra on its own (a learner's first aid, decided 14 Dec 2026): discounts only ever came off the places, so its
+// refund is exactly its price from the full-price split, with no discount part: the provider gives back their share of that price
+// and Read Training's discount stays as it was. When it is all that is left to give back, it is the last piece (reversalOf).
+export function extraReversalOf(order: Money, cashPence: number, already: Money = NOTHING): Money {
+  const left = { cash: order.grossPence - order.discountPence + (already.grossPence - already.discountPence), commission: order.commissionPence + already.commissionPence }
+  if (!Number.isInteger(cashPence) || cashPence < 0) throw new RangeError('not an amount to give back')
+  if (cashPence >= left.cash) return reversalOf(order, cashPence, already)
+  const commission = Math.min(left.commission, Math.round((order.commissionPence * cashPence) / order.grossPence))
+  return { grossPence: -cashPence, discountPence: -0, feePence: -0, commissionPence: -commission, providerPence: -(cashPence - commission) }
+}
+
 // The provider's part of an amount that may be given back (an open refund request or dispute), as reversalOf would take it from
 // them: what a payout holds back until it is decided. Worked out on the full price, like the reversal.
 export function providerShareOf(order: Money, cashPence: number): number {
