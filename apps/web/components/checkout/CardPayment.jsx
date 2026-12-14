@@ -2,7 +2,7 @@
 
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { loadStripe } from "@stripe/stripe-js";
-import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
+import { Elements, ExpressCheckoutElement, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { checkout as copy } from "@/data/checkout";
 
 // The card payment (M4-21): Stripe's Payment Element, Stripe's own secure fields in Stripe's frame, so card details never reach
@@ -11,10 +11,11 @@ import { checkout as copy } from "@/data/checkout";
 // pressed (M4-26: our server creates it, then Stripe confirms it here).
 // - The billing address is the checkout's own (Stripe doesn't ask for a country): M4-26 MUST pass it (with country GB) in
 //   confirmPayment's payment_method_data.billing_details, or Stripe refuses the payment.
-// - Methods: one at a time, the way the checkout's own choice picked (`method`, M4-52): card, which brings Apple Pay and Google Pay
-//   where the device offers them (plan B12), or Klarna's "Pay in 3" where it is offered. Pay makes Stripe's payment for the same
-//   one way, and Stripe confirms only when the form's list and the payment's are the same (QA 52-1), so the fee on the orders
-//   (card 3%, Klarna 6%) is always the way paid. Stripe's Link is off (B12).
+// - Methods: one at a time, the way the checkout's own choice picked (`method`, M4-52): the card's own fields, or Klarna's "Pay in 3"
+//   where it is offered. Pay makes Stripe's payment for the same one way, and Stripe confirms only when the form's list and the
+//   payment's are the same (QA 52-1), so the fee on the orders (card 3%, Klarna 6%) is always the way paid. Stripe's Link is off (B12).
+// - Apple Pay and Google Pay are their own buttons above the choice (`WalletButtons`, CHK-1, 14 Dec 2026), never a tab in this
+//   form, so "Card" shows once. They pay as a card (3%).
 // - Its look follows the checkout's own fields (.rt-field: 52px, the pale fill, 10px corners, DM Sans), read from our design tokens
 //   at runtime (Stripe's frame can't read our CSS); DM Sans is served from /fonts for Stripe's frame (next.config.ts lets it).
 // - States: Stripe's own placeholder while it loads; "couldn't load" with Try again (offline, blocked); a copy without Stripe's
@@ -70,6 +71,13 @@ export const appearanceOf = () => {
 // Stripe takes a font only from an https address (the preview and live sites); on a local http copy its own fallback is used
 export const fontsOf = () => (typeof window === "undefined" || window.location.protocol !== "https:" ? [] : [{ family: "DM Sans", src: `url(${window.location.origin}/fonts/dm-sans-latin-wght-normal.woff2)`, weight: "100 1000" }]);
 
+// confirm the payment our server made with what the form (or a wallet) holds
+const confirmWith = async (stripe, elements, clientSecret, { billing, returnUrl }) => {
+  if (!stripe || !elements) return { error: { type: "api_connection_error" } };
+  const { error, paymentIntent } = await stripe.confirmPayment({ elements, clientSecret, confirmParams: { return_url: returnUrl, payment_method_data: { billing_details: billing } }, redirect: "if_required" });
+  return { error: error ?? null, status: paymentIntent?.status ?? null };
+};
+
 // inside <Elements>: what the checkout's Pay asks for
 const Fields = forwardRef(function Fields({ onLoadError, onReady }, ref) {
   const elements = useElements();
@@ -84,18 +92,15 @@ const Fields = forwardRef(function Fields({ onLoadError, onReady }, ref) {
     // confirm the payment our server made (M4-26), with the checkout's own billing details (the form asks for no country, so it
     // goes here: GB). A card needing its bank's check shows it in place; only a payment way that leaves the site would go to
     // `returnUrl`. Resolves { error, status } (status: Stripe's for the payment, "succeeded" when the card was charged).
-    async confirm(clientSecret, { billing, returnUrl }) {
-      if (!stripe || !elements) return { error: { type: "api_connection_error" } };
-      const { error, paymentIntent } = await stripe.confirmPayment({ elements, clientSecret, confirmParams: { return_url: returnUrl, payment_method_data: { billing_details: billing } }, redirect: "if_required" });
-      return { error: error ?? null, status: paymentIntent?.status ?? null };
-    },
+    confirm: (clientSecret, how) => confirmWith(stripe, elements, clientSecret, how),
     elements,
   }), [elements, stripe]);
   return (
     <PaymentElement
       id="rt-ck-card"
-      // no country field: the checkout asks for the billing address itself (a UK one), and M4-26 passes it to Stripe when paying
-      options={{ layout: "tabs", wallets: { applePay: "auto", googlePay: "auto", link: "never" }, fields: { billingDetails: { address: { country: "never" } } } }}
+      // no country field: the checkout asks for the billing address itself (a UK one), and M4-26 passes it to Stripe when paying;
+      // no wallets here: they are WalletButtons above
+      options={{ layout: "tabs", wallets: { applePay: "never", googlePay: "never", link: "never" }, fields: { billingDetails: { address: { country: "never" } } } }}
       onLoadError={onLoadError}
       onReady={onReady}
     />
@@ -137,6 +142,57 @@ const CardPayment = forwardRef(function CardPayment({ amountPence, method = "car
     </div>
   );
 });
+
+// Apple Pay and Google Pay as their own buttons (Stripe's Express Checkout Element, CHK-1): only the ones this device offers, none
+// at all elsewhere (`onShown(false)`: the checkout then leaves out the "or" line). A tap first checks the checkout's own form
+// (`onCheck`: true opens the wallet, false keeps it shut and shows the form's messages); the wallet's "pay" then books exactly as
+// Pay does (`onPay(via)` with this wallet's submit and confirm), paying as a card. `onPay` resolves true once paid, false when it
+// wasn't (the wallet then says so).
+export function WalletButtons({ amountPence, onCheck, onPay, onShown }) {
+  const [stripe] = useState(() => loadOnce());
+  const look = useMemo(() => ({ appearance: appearanceOf(), fonts: fontsOf() }), []);
+  if (!KEY) return null;
+  return (
+    <Elements stripe={stripe} options={{ mode: "payment", amount: Math.round(amountPence), currency: "gbp", allowedPaymentMethodTypes: ["card"], locale: "en-GB", ...look }}>
+      <Wallets onCheck={onCheck} onPay={onPay} onShown={onShown} />
+    </Elements>
+  );
+}
+
+function Wallets({ onCheck, onPay, onShown }) {
+  const stripe = useStripe();
+  const elements = useElements();
+  return (
+    <ExpressCheckoutElement
+      id="rt-ck-wallets"
+      options={{
+        paymentMethods: { applePay: "auto", googlePay: "auto", link: "never", paypal: "never", amazonPay: "never", klarna: "never" },
+        buttonType: { applePay: "buy", googlePay: "buy" },
+        buttonHeight: 48,
+        layout: { maxColumns: 2, maxRows: 1, overflow: "never" },
+        // the checkout asks for the name, email and billing address itself, and passes them when paying
+        emailRequired: false,
+        phoneNumberRequired: false,
+        billingAddressRequired: false,
+      }}
+      onReady={({ availablePaymentMethods }) => onShown(Boolean(availablePaymentMethods && Object.values(availablePaymentMethods).some(Boolean)))}
+      onClick={(event) => {
+        if (onCheck()) event.resolve();
+      }}
+      onConfirm={async (event) => {
+        const via = {
+          async submit() {
+            const { error } = await elements.submit();
+            return { ok: !error, error };
+          },
+          confirm: (clientSecret, how) => confirmWith(stripe, elements, clientSecret, how),
+        };
+        const paid = await onPay(via);
+        if (!paid) event.paymentFailed({ reason: "fail" });
+      }}
+    />
+  );
+}
 
 export default CardPayment;
 export const cardPaymentReady = Boolean(KEY);

@@ -108,9 +108,9 @@ export default function AdminOrders() {
                 {rows.map((o) => (
                   <tr key={o.id}>
                     <td data-label={c.ref}><Link href={link(`/admin/orders/${o.ref}`)} className="rt-adm-strong">{o.ref}</Link><small>{formatWhen(Date.parse(o.at))}</small></td>
-                    <td data-label={c.buyer}>{o.buyer.name}<small>{o.buyer.company || o.buyer.email}</small></td>
-                    <td data-label={c.course}>{o.course}<small>{o.startsOn ? `${formatDate(o.startsOn)} · ` : ""}{o.quantity} {o.quantity === 1 ? "place" : "places"}</small></td>
-                    <td data-label={c.provider}>{o.provider}<small>{o.paymentRef ? copy.online.replace("{ref}", o.paymentRef) : o.bookedBy ? copy.staff.replace("{name}", o.bookedBy) : copy.channel.staff}</small></td>
+                    <td data-label={c.buyer} className="rt-adm-wrap">{o.buyer.name}<small>{o.buyer.company || o.buyer.email}</small></td>
+                    <td data-label={c.course} className="rt-adm-wrap">{o.course}<small>{o.startsOn ? `${formatDate(o.startsOn)} · ` : ""}{o.quantity} {o.quantity === 1 ? "place" : "places"}</small></td>
+                    <td data-label={c.provider} className="rt-adm-wrap">{o.provider}<small>{o.paymentRef ? copy.online.replace("{ref}", o.paymentRef) : o.bookedBy ? copy.staff.replace("{name}", o.bookedBy) : copy.channel.staff}</small></td>
                     <td data-label={c.total} className="rt-adm-num-cell"><span className="rt-adm-num-cell">{formatPrice(o.paid)}</span><small>{copy.methods[o.method]}</small></td>
                     <td data-label={c.state}><AdminStatus kind="order" status={o.status}>{copy.statuses[o.status]}</AdminStatus></td>
                     <td className="rt-biz__act"><RowMenu label={`Actions for ${o.ref}`} items={menu(o)} /></td>

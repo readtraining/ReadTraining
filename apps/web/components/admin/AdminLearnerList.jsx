@@ -92,7 +92,7 @@ export default function AdminLearnerList() {
               <tbody>
                 {students.map((st) => (
                   <tr key={st.id}>
-                    <td data-label={c.name}><Link href={link(`/admin/learners/${st.id}`)} className="rt-adm-strong">{st.name}</Link><small>{st.email}</small></td>
+                    <td data-label={c.name} className="rt-adm-wrap"><Link href={link(`/admin/learners/${st.id}`)} className="rt-adm-strong">{st.name}</Link><small>{st.email}</small></td>
                     <td data-label={c.joined}>{formatWhen(Date.parse(st.joinedAt))}</td>
                     <td data-label={c.last}>{st.lastSignInAt ? formatWhen(Date.parse(st.lastSignInAt)) : <span className="rt-adm-muted">{copy.detail.notYet}</span>}</td>
                     <td data-label={c.accounts}>
