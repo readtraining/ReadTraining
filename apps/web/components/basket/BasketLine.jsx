@@ -96,7 +96,11 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
               )}
               {item.changed && !blocked && (
                 <div className="rt-bk__nodate" role="status">
-                  <p><strong>{copy.changed.title}</strong> {copy.changed.now.replace("{when}", whenWhere(item))} {copy.changed.was.replace("{was}", item.changed.was)}</p>
+                  <p><strong>{copy.changed.title}</strong></p>
+                  <dl className="rt-bk__changed">
+                    <div><dt>{copy.changed.now}</dt><dd>{whenWhere(item)}</dd></div>
+                    <div><dt>{copy.changed.was}</dt><dd>{item.changed.was}</dd></div>
+                  </dl>
                   <div className="rt-bk__nodatebtns">
                     <button type="button" className="button -sm -purple-1 text-white" onClick={() => onChange({ changed: undefined })}>{copy.changed.keep}<span className="rt-sr"> for {item.title}</span></button>
                     <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" onClick={onDates}>{copy.changeDate}<span className="rt-sr"> for {item.title}</span></button>

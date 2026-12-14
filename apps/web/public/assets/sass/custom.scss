@@ -3839,6 +3839,10 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; }
 .rt-bk__nodate { margin-top: 12px; padding: 14px 16px; border: 1px dashed var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-bk__nodate p { margin: 0 0 10px; font-size: 14px; color: var(--color-dark-1); }
+/* a date the provider changed: the new one, then the one added, each on its own line */
+.rt-bk__changed { display: grid; gap: 8px; margin: 0 0 12px; font-size: var(--rt-text-sm); line-height: 1.5; }
+.rt-bk__changed dt { font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); }
+.rt-bk__changed dd { margin: 0; color: var(--rt-c-text); }
 /* a date the provider changed: keep it, or change date (M4-16 #4) */
 .rt-bk__nodatebtns { display: flex; flex-wrap: wrap; gap: 8px; }
 /* choosing what to pay for (as Amazon's basket): a tick box beside each title, "Select all" above the lines; an unticked line
@@ -4030,6 +4034,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__terms a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
 /* the same sentence in the order summary, above its Pay button (M4-25) */
 .rt-ck__terms.-summary { margin: 16px 0 12px; }
+/* under 992px the summary sits below the form, whose own Pay ends it: one Pay button and one terms line, not two */
+@media (max-width: 991px) { .rt-ck__summary .rt-ck__terms.-summary, .rt-ck__summary .rt-bk__go { display: none; } }
 /* a provider profile's Terms and policies, where the checkout links (#terms): clear of the sticky header */
 .rt-prov-page #terms { scroll-margin-top: calc(72px + 24px); }
 .rt-ck__paybtn { width: 100%; }
@@ -4176,6 +4182,16 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__stathint { margin-top: 2px; font-size: var(--rt-text-xs); line-height: 16px; color: var(--rt-c-muted); }
 @media (max-width: 575px) { .rt-acc__statlink { padding: 16px; } }
 @media (min-width: 1200px) { .rt-tps__keyfacts.rt-acc__stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* the admin's strips of five numbers (Transactions) never leave an empty grey cell: three over two, then one row of five */
+@media (min-width: 576px) {
+  .rt-adm--platform .rt-tps__keyfacts.rt-acc__stats:has(> li:nth-child(5):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .rt-adm--platform .rt-acc__stats:has(> li:nth-child(5):last-child) > li { grid-column: span 2; }
+  .rt-adm--platform .rt-acc__stats:has(> li:nth-child(5):last-child) > li:nth-child(n+4) { grid-column: span 3; }
+}
+@media (min-width: 1200px) {
+  .rt-adm--platform .rt-tps__keyfacts.rt-acc__stats:has(> li:nth-child(5):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .rt-adm--platform .rt-acc__stats:has(> li:nth-child(5):last-child) > li:nth-child(n) { grid-column: auto; }
+}
 /* the account, business and admin strips stack icon, number and label, so a label keeps the cell's full width and never wraps
    beside the icon */
 .rt-acc__stats .rt-tps__keyfact { flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px 20px; }
@@ -4457,6 +4473,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* admin Orders (seven columns, each with a second line, and a ⋯ menu a scroll area would cut off) stacks into labelled rows below
    1280px, as the workspace's wide tables do (decision D4), instead of pushing the page wide or breaking words (QA UI-30, F2; at
    1200px the table still ended past its card, B2-7) */
+/* a table's name, email, course and provider cells: one long word (an email, a name with no spaces) wraps inside its cell, so the
+   set column widths hold and the row's ⋯ menu stays in the card (ADM-1) */
+.rt-adm-table td.rt-adm-wrap, .rt-adm-table td.rt-adm-wrap small { overflow-wrap: anywhere; }
 @media (min-width: 768px) and (max-width: 1279px) {
   .rt-adm-orders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .rt-adm-orders, .rt-adm-orders tbody, .rt-adm-orders tr { display: block; width: 100%; }
@@ -5290,6 +5309,9 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-fold[open] summary { margin-bottom: 10px; }
 .rt-adm-read__pre { white-space: pre-line; }
 @media (max-width: 575px) { .rt-adm-dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+/* an order's money: the label takes the room it needs and the amount sits at the right, as on a receipt (every width) */
+.rt-adm-dl.-money > div { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
+.rt-adm-dl.-money dd { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rt-adm-inline__row { display: flex; align-items: center; gap: 8px; }
 .rt-adm-num { width: 120px !important; }
 /* a commission rate: the % inside the box (RateForm) */
@@ -8490,6 +8512,10 @@ html { scrollbar-gutter: stable; }
 .rt-pk__tag { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--cd-text); }
 /* the basket's pay-later note (M4-52) */
 /* the checkout's way of paying, where Klarna is offered (M4-52): two choices above Stripe's form */
+/* Apple Pay / Google Pay buttons (Stripe's own, CHK-1) above the card or the Card / Klarna choice, then an "or" line across */
+.rt-ck__walletbtns { margin: 0 0 16px; }
+.rt-ck__or { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; font-size: var(--rt-text-sm); line-height: 20px; color: var(--rt-c-muted); }
+.rt-ck__or::before, .rt-ck__or::after { content: ""; flex: 1; height: 1px; background: var(--rt-c-line); }
 .rt-ck__ways { display: grid; gap: 10px; margin: 0 0 16px; padding: 0; border: 0; }
 @media (min-width: 576px) { .rt-ck__ways { grid-template-columns: 1fr 1fr; } }
 .rt-ck__way { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 12px 14px; border: 1px solid var(--color-light-5); border-radius: 10px; cursor: pointer; }

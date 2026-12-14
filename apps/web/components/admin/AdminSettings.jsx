@@ -48,6 +48,14 @@ function FeesCard({ onSaved }) {
   }, [current.data, v]);
   if (!v) return null;
   const err = (k) => errors[k] && <p className="rt-q__err" id={`rt-adm-${k}-e`}><span className="rt-sr">Error: </span>{errors[k]}</p>;
+  const field = (k) => (
+    <div key={k} className="rt-field">
+      <label htmlFor={`rt-adm-${k}`}>{F[k].label}{F[k].unit && <span className="rt-sr"> (per cent)</span>}<Req /></label>
+      <small className="rt-field__hint" id={`rt-adm-${k}-hint`}>{F[k].hint}</small>
+      {err(k)}
+      <NumberBox unit={F[k].unit} id={`rt-adm-${k}`} inputMode="decimal" value={v[k]} readOnly={!canEdit} onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} aria-invalid={errors[k] ? true : undefined} aria-describedby={`rt-adm-${k}-hint${errors[k] ? ` rt-adm-${k}-e` : ""}`} />
+    </div>
+  );
   const submit = async (e) => {
     e.preventDefault();
     const found = {};
@@ -76,20 +84,14 @@ function FeesCard({ onSaved }) {
         <p className="rt-acc__note">{F.note}</p>
       </div>
       <div className="rt-adm-fees__grid">
-        {Object.keys(LIMITS).map((k) => (
-          <div key={k} className="rt-field">
-            <label htmlFor={`rt-adm-${k}`}>{F[k].label}<Req /></label>
-            <small className="rt-field__hint" id={`rt-adm-${k}-hint`}>{F[k].hint}</small>
-            {err(k)}
-            <input id={`rt-adm-${k}`} type="text" inputMode="decimal" value={v[k]} readOnly={!canEdit} onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} aria-invalid={errors[k] ? true : undefined} aria-describedby={`rt-adm-${k}-hint${errors[k] ? ` rt-adm-${k}-e` : ""}`} className="rt-adm-num" />
-          </div>
-        ))}
+        {["card", "bnpl", "payoutDay"].map(field)}
       </div>
-      {/* Klarna ("Pay in 3") at checkout, from the amount above (M4-52); Stripe's own limit is £8,000 */}
+      {/* Klarna ("Pay in 3") at checkout, from the amount under it (M4-52); Stripe's own limit is £8,000 */}
       <label className="rt-bk__check" htmlFor="rt-adm-bnplOn">
         <input id="rt-adm-bnplOn" type="checkbox" checked={v.bnplOn} disabled={!canEdit} onChange={(e) => setV((x) => ({ ...x, bnplOn: e.target.checked }))} />
         <span>{F.bnplOn}</span>
       </label>
+      <div className="rt-adm-fees__grid">{field("bnplMin")}</div>
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
       {canEdit && <button type="submit" className="button -md -purple-1 text-white" disabled={save.isPending}>{A.content.save}</button>}
     </form>
@@ -150,12 +152,12 @@ function SkillSaverCard({ onSaved }) {
   const set = (patch) => setV((x) => ({ ...x, ...patch }));
   const err = (k) => errors[k] && <p className="rt-q__err" id={`rt-adm-sv-${k}-e`}><span className="rt-sr">Error: </span>{errors[k]}</p>;
   const described = (k, hint) => [hint, errors[k] && `rt-adm-sv-${k}-e`].filter(Boolean).join(" ") || undefined;
-  const number = (k, label, hint) => (
+  const number = (k, label, hint, unit) => (
     <div className="rt-field">
-      <label htmlFor={`rt-adm-sv-${k}`}>{label}<Req /></label>
+      <label htmlFor={`rt-adm-sv-${k}`}>{label}{unit && <span className="rt-sr"> (per cent)</span>}<Req /></label>
       {hint && <small className="rt-field__hint" id={`rt-adm-sv-${k}-hint`}>{hint}</small>}
       {err(k)}
-      <input id={`rt-adm-sv-${k}`} type="text" inputMode="numeric" value={v[k]} readOnly={!canEdit} onChange={(e) => set({ [k]: e.target.value })} aria-invalid={errors[k] ? true : undefined} aria-describedby={described(k, hint && `rt-adm-sv-${k}-hint`)} />
+      <NumberBox unit={unit} id={`rt-adm-sv-${k}`} inputMode="numeric" value={v[k]} readOnly={!canEdit} onChange={(e) => set({ [k]: e.target.value })} aria-invalid={errors[k] ? true : undefined} aria-describedby={described(k, hint && `rt-adm-sv-${k}-hint`)} />
     </div>
   );
   const submit = async (e) => {
@@ -196,7 +198,7 @@ function SkillSaverCard({ onSaved }) {
           <fieldset key={n} className="rt-adm-saver__level">
             <legend className="rt-adm-saver__legend">{S.level.replace("{n}", n)}</legend>
             <div className="rt-adm-fees__grid">
-              {number(`level${n}`, S.percent.label, n === 1 ? S.percent.hint : null)}
+              {number(`level${n}`, S.percent.label, n === 1 ? S.percent.hint : null, S.percent.unit)}
               {n === 1 ? (
                 <p className="rt-acc__note rt-adm-saver__who">{S.signIn}</p>
               ) : (
@@ -223,4 +225,10 @@ function SkillSaverCard({ onSaved }) {
       {canEdit && <button type="submit" className="button -md -purple-1 text-white" disabled={save.isPending}>{A.content.save}</button>}
     </form>
   );
+}
+
+// every number box on this page is one width, and a percentage shows its % inside the box, as the commission's does (RateForm)
+function NumberBox({ unit, ...input }) {
+  const box = <input type="text" className="rt-adm-num" {...input} />;
+  return unit ? <span className="rt-adm-rate">{box}<span aria-hidden="true">{unit}</span></span> : box;
 }

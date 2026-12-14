@@ -105,7 +105,7 @@ export function AdminDisputes() {
               </div>
               {canManage && x.status === "open" && (
                 <div className="rt-adm-item__actions">
-                  <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setLosing(x)} aria-haspopup="dialog" disabled={close.isPending}>{c.lost}</button>
+                  <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setLosing(x)} aria-haspopup="dialog" disabled={close.isPending}>{c.lost}</button>
                   <button type="button" className="button -sm -purple-1 text-white" onClick={() => decide(x, "won")} disabled={close.isPending}>{c.won}</button>
                 </div>
               )}

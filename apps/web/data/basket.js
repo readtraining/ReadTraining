@@ -33,7 +33,7 @@ export const basket = {
     capped: { many: "Only {n} places are left on this date, so your basket keeps {n} delegates.", one: "Only 1 place is left on this date, so your basket keeps 1 delegate." }, count: ", {n} course{s} in your basket", full: { title: "Your basket is full", text: "It holds up to {n} courses and dates. Book or remove some, then add this one." }, go: "Go to basket", more: "Continue shopping" },
   changeDate: "Change date",
   // a date the provider changed after it was added (lib/quoteLines.js dateUpdate): the line's notice, and what blocks payment
-  changed: { title: "The provider changed this date.", now: "It’s now {when}.", was: "You added it for {was}.", keep: "Keep the new date", issue: "Check the new date" },
+  changed: { title: "The provider changed this date.", now: "Now", was: "You added it for", keep: "Keep the new date", issue: "Check the new date" },
   dateChanged: "Date changed to {date}, {place}.",
   noDatesOpen: "{title} has no dates open for booking right now. Remove it, or check back later.",
   // the tick boxes: pay for the ticked courses, keep the rest in the basket (as Amazon's basket does)

@@ -86,7 +86,7 @@ export default function AdminOrder({ reference }) {
           <div className="rt-adm-split" aria-hidden="true">
             {s.gross > 0 && [["fee", s.fee], ["commission", s.commission], ["provider", s.provider]].map(([k, v]) => <span key={k} className={`-${k}`} style={{ flexGrow: v }}></span>)}
           </div>
-          <dl className="rt-adm-dl">
+          <dl className="rt-adm-dl -money">
             <div><dt>{d.gross}</dt><dd><strong>{formatPrice(s.gross)}</strong></dd></div>
             {o.saver > 0 && <div><dt>{d.saver}</dt><dd>−{formatPrice(o.saver)}</dd></div>}
             {o.couponOff > 0 && <div><dt>{o.saver > 0 || o.coupon ? d.couponOff : d.discount}</dt><dd>−{formatPrice(o.couponOff)}</dd></div>}

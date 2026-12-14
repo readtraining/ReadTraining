@@ -11,7 +11,7 @@ import { useNav } from "@/lib/navContext";
 import { MAX_DECLINES, STRIPE_MINIMUM_PENCE, confirmationHref, validPostcode } from "@/lib/checkout";
 import { attemptFor, countDecline, forgetAttempt, forgetDetails, keepDetails, readDetails, useOwnAttempt } from "@/lib/checkoutAttempt";
 import { includesNote } from "@/lib/packages";
-import CardPayment, { cardPaymentReady } from "./CardPayment";
+import CardPayment, { WalletButtons, cardPaymentReady } from "./CardPayment";
 import TermsSentence from "./TermsSentence";
 import { sendForm } from "@/lib/forms";
 import { formatDateRange, formatPrice } from "@/lib/format";
@@ -192,7 +192,7 @@ function CheckoutForm() {
   const coveredPence = leftPence > 0 && leftPence < STRIPE_MINIMUM_PENCE ? leftPence : 0;
   const payPence = leftPence - coveredPence;
   const payable = payPence / 100;
-  // the card (Stripe's Payment Element: card, Apple Pay, Google Pay); nothing to pay (a 100% discount, or the wallet) is booked without it
+  // the card (Stripe's Payment Element, with Apple Pay and Google Pay as their own buttons above it); nothing to pay (a 100% discount, or the wallet) is booked without it
   const method = payPence === 0 ? "none" : "card";
   const cardRef = useRef(null);
   // Klarna ("Pay in 3", M4-52) beside the card where the server offers it for this amount (the quote's payLater): chosen with our own
@@ -201,12 +201,9 @@ function CheckoutForm() {
   const klarnaOffered = Boolean(sums?.payLater && payable >= sums.payLater.min && payable <= sums.payLater.max);
   const [chosen, setChosen] = useState("card");
   const payWith = klarnaOffered && chosen === "klarna" ? "klarna" : "card";
-  // a signed-in learner's saved cards in the payment form, and the offer to save a new one (M4-43): Stripe's session for their own
-  // customer, asked for once the page knows who is signed in (a guest's form has none)
-  const cardSession = api.me.cards.checkoutSession.useMutation();
-  useEffect(() => {
-    if (signedInId && !cardSession.data && !cardSession.isPending && !cardSession.isError) cardSession.mutate();
-  }, [signedInId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // no saved cards at checkout (decided 14 Dec 2026: card, Klarna, Apple Pay and Google Pay only); Account › Payment methods stays.
+  // Apple Pay / Google Pay buttons this device offers (none: the "or" line is left out)
+  const [walletButtons, setWalletButtons] = useState(false);
   // something to finish in the basket first: its own (a date, a package, first aid) or a line the server can't sell now
   // a ticked line the server didn't price (past the 50 one quote reads) stops Pay too, as it stops the basket's Proceed: never left
   // out of the total
@@ -260,14 +257,37 @@ function CheckoutForm() {
       payingRef.current = false;
     }
   };
-  const pay = async () => {
+  // an Apple Pay / Google Pay tap: our own form first (its messages and the focus, as Pay shows them); the wallet opens only when
+  // there is nothing to fix. Then its "pay" books exactly as Pay does, paying as a card (CHK-1)
+  const walletCheck = () => {
+    if (payingRef.current || status === "done" || !sums || !priced.quote?.ready || priced.updating) return false;
+    const found = validate(values, delegateList, delegates);
+    setErrors(found);
+    if (!Object.keys(found).length) return true;
+    focusFirstError(formRef.current);
+    return false;
+  };
+  const walletPay = async (via) => {
+    if (payingRef.current || status === "done") return false;
+    payingRef.current = true;
+    setStatus("paying");
+    try {
+      return await pay(via);
+    } finally {
+      payingRef.current = false;
+    }
+  };
+  // `via`: a wallet's own submit and confirm (WalletButtons), otherwise the card form's; resolves true once paid
+  const pay = async (via = null) => {
+    const form = via ?? cardRef.current;
+    const way = via ? "card" : payWith;
     const found = validate(values, delegateList, delegates);
     setErrors(found);
     // our own fields first: the cursor goes to the first one to fix at once, without waiting for Stripe's check (which can take
     // seconds: QA FT-5)
     if (Object.keys(found).length) focusFirstError(formRef.current);
     // the card fields are checked by Stripe (its own message under each), with ours, so every problem shows at once
-    const card = method === "card" ? await cardRef.current?.submit() : { ok: true };
+    const card = method === "card" ? await form?.submit() : { ok: true };
     if (Object.keys(found).length) {
       setStatus("idle");
       // Stripe's own check can take the focus back a moment later (into its card field, or nowhere): the first of our fields with a
@@ -276,14 +296,14 @@ function CheckoutForm() {
         const at = document.activeElement;
         if (!at || at === document.body || at.tagName === "IFRAME" || !at.closest?.(".rt-field, fieldset")) focusFirstError(formRef.current);
       }, 300);
-      return;
+      return false;
     }
     if (!card?.ok) {
       // Stripe's form refuses (an incomplete card, or the card just declined, until it is changed: QA 29-2): its own message shows
       // under the card, and the last attempt's box stays
       setStatus(status === "declined" || status === "failed" ? status : "idle");
       document.getElementById("rt-ck-pay-h")?.scrollIntoView({ block: "start", behavior: "smooth" });
-      return;
+      return false;
     }
     setStatus("paying");
     setPayMessage("");
@@ -303,11 +323,11 @@ function CheckoutForm() {
     // everything the booking saves is part of the attempt: the way of paying (so the fee and Stripe's payment match it), and the
     // buyer, company, learners and who is signed in, so details corrected after a declined card start a fresh booking in place of
     // the old one instead of paying for the old details (code review, 8 Dec); Pay pressed again with nothing changed is the same one
-    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith, walletPence, buyer, company, learners: learners.map(({ key: _k, ...l }) => l), who: signedInId }));
+    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith: way, walletPence, buyer, company, learners: learners.map(({ key: _k, ...l }) => l), who: signedInId }));
     try {
-      const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: walletPence > 0, seenWalletPence: walletPence, method: payWith, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
+      const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: walletPence > 0, seenWalletPence: walletPence, method: way, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
       if (!started.paid && started.clientSecret) {
-        const confirmed = await cardRef.current?.confirm(started.clientSecret, {
+        const confirmed = await form?.confirm(started.clientSecret, {
           billing: { name: `${buyer.firstName} ${buyer.lastName}`, email: buyer.email, phone: buyer.phone, address: { line1: buyer.street, city: buyer.city, postal_code: buyer.postcode, country: "GB" } },
           returnUrl: `${window.location.origin}${confirmationHref(started.ref, view)}`, // a bank's check that leaves the page comes back here
         });
@@ -320,7 +340,7 @@ function CheckoutForm() {
             setPayMessage(copy.payment.tooManyDeclines);
             setStatus("failed");
             requestAnimationFrame(() => payErrorRef.current?.focus());
-            return;
+            return false;
           }
           // each declined card is counted on this booking (QA L-3): the 5th cancels it on our server (M4-29) when Stripe's event
           // arrives, seconds later, so the page says so now and the next Pay starts a fresh booking; the 4th warns that one more will
@@ -330,7 +350,7 @@ function CheckoutForm() {
             setPayMessage(copy.payment.tooManyDeclines);
             setStatus("failed");
             requestAnimationFrame(() => payErrorRef.current?.focus());
-            return;
+            return false;
           }
           // a card refused or a field Stripe flags: Stripe's own words, written for the learner; anything else (a payment Stripe
           // couldn't start) our own, never a developer's message (QA 52-1)
@@ -338,7 +358,7 @@ function CheckoutForm() {
           setPayMessage(declines === MAX_DECLINES - 1 ? `${said || copy.payment.declined} ${copy.payment.lastTry}` : said);
           setStatus(e?.type === "card_error" ? "declined" : "failed");
           requestAnimationFrame(() => payErrorRef.current?.focus());
-          return;
+          return false;
         }
       }
       // paid (or Stripe has taken the card): the booking's own page from the server (M4-33), which says "Confirming your payment…"
@@ -351,6 +371,7 @@ function CheckoutForm() {
       setStatus("done");
       setCartCourses((list) => list.filter((i) => !isSelected(i)));
       router.push(confirmationHref(started.ref, view));
+      return true;
     } catch (err) {
       // the server's reason (a date now full, the price changed, too many tries…): shown as it says it. An attempt that has ended
       // starts afresh next time; a changed price is asked for again, so the page shows the new total
@@ -362,6 +383,7 @@ function CheckoutForm() {
       setPayMessage(plainReason(err));
       setStatus("failed");
       requestAnimationFrame(() => payErrorRef.current?.focus());
+      return false;
     }
   };
 
@@ -439,7 +461,7 @@ function CheckoutForm() {
                     <div className="rt-contact__pair">
                       {emailLocked
                         ? field("email", "Email address", { type: "email", readOnly: true, autoComplete: "email", className: "rt-ck__locked" })
-                        : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false, maxLength: 254 }, "We send your confirmation here.")}
+                        : field("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", spellCheck: false, maxLength: 254 })}
                       {field("phone", "Phone number", { type: "tel", autoComplete: "tel", maxLength: 30 })}
                     </div>
                     <label className="rt-bk__check rt-ck__company" htmlFor="ck-company">
@@ -550,6 +572,10 @@ function CheckoutForm() {
                   )}
                   {/* Stripe's own secure card fields: what is typed there never reaches our site */}
                   {method === "card" && <>
+                    <div className="rt-ck__walletbtns" hidden={!walletButtons}>
+                      <WalletButtons amountPence={Math.round(payable * 100)} onCheck={walletCheck} onPay={walletPay} onShown={setWalletButtons} />
+                      <p className="rt-ck__or"><span>{klarnaOffered ? copy.payment.or.cardKlarna : copy.payment.or.card}</span></p>
+                    </div>
                     {klarnaOffered && (
                       <fieldset className="rt-ck__ways">
                         <legend className="rt-sr">{copy.payment.ways.legend}</legend>
@@ -561,7 +587,7 @@ function CheckoutForm() {
                         ))}
                       </fieldset>
                     )}
-                    <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} method={payWith} customerSecret={payWith === "card" ? cardSession.data?.clientSecret ?? null : null} />
+                    <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} method={payWith} />
                   </>}
                   <TermsSentence lines={lines} lineOf={priced.lineOf} />
                   <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || priced.updating || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying" || priced.updating}>
