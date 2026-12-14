@@ -2450,6 +2450,10 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-dd__slot-main .rt-sv-badge { align-self: flex-start; margin-top: 4px; }
 .rt-dd__per { font-size: 12px; color: var(--cd-muted); }
 /* M4-19: who provides the date, its places left, and a full date (listed, greyed, "Full" where Book now was) */
+/* a date whose days have no simple pattern: "See all dates" opens its list of days under the count (decided 14 Dec 2026) */
+.rt-dd__alldates { padding: 0; border: 0; background: none; font-size: inherit; font-weight: 600; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
+.rt-dd__alldates:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
+.rt-dd__daylist { display: block; margin-top: 2px; }
 .rt-dd__prov { color: var(--cd-muted); }
 .rt-dd__left { margin-top: 2px; font-size: var(--rt-text-xs); font-weight: 600; color: var(--cd-muted); white-space: nowrap; }
 .rt-dd__left.-none { color: var(--rt-alert-critical); }

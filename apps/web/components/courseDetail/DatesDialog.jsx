@@ -52,7 +52,19 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
   const was = s.wasPrice > s.price ? s.wasPrice : null;
   // sold in packages: the price is the cheapest package's, so it reads "From"
   const from = s.packages ? "From " : "";
-  const meta = [s.days ? `${s.days} ${s.days === 1 ? "day" : "days"}` : "", s.mode === "ondemand" ? "Online" : s.time, !classroom && s.mode === "online" ? "Live online" : ""].filter(Boolean).join(" · ");
+  // the days count with what the first and last day don't say, in a few words ("6 days, weekdays only"); with no pattern, "on set
+  // dates" and a "See all dates" that opens the list; different times on different days keep their day-by-day list (decided 14 Dec 2026)
+  const vary = s.time === "Times vary by day";
+  const spread = !vary && s.schedule ? (s.pattern ? `, ${s.pattern}` : " on set dates") : "";
+  const meta = [s.days ? `${s.days} ${s.days === 1 ? "day" : "days"}${spread}` : "", s.mode === "ondemand" ? "Online" : s.time, !classroom && s.mode === "online" ? "Live online" : ""].filter(Boolean).join(" · ");
+  const list = vary ? s.schedule : !s.pattern && s.schedule ? s.schedule : "";
+  const [allDates, setAllDates] = useState(false);
+  const daysPart = list && (vary ? <span>{list}</span> : (
+    <span>
+      <button type="button" className="rt-dd__alldates" aria-expanded={allDates} onClick={() => setAllDates((x) => !x)}>{allDates ? "Hide all dates" : "See all dates"}</button>
+      {allDates && <span className="rt-dd__daylist">{list}</span>}
+    </span>
+  ));
   const full = !isOpen(s);
   // an open date's places left ("1 place left"); a full one says "Full" once, where Book now was; none for a self-paced place
   const left = !full && s.mode !== "ondemand" && Number.isFinite(s.places) ? `${s.places} ${s.places === 1 ? "place" : "places"} left` : "";
@@ -71,7 +83,7 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
           <span className="rt-dd__slot-main">
             <strong>{whenLabel(s)}</strong>
             {meta && <span>{meta}</span>}
-            {s.schedule && <span>{s.schedule}</span>}
+            {daysPart}
             {s.provider && <span className="rt-dd__prov">Provided by {s.provider}</span>}
             {s.details && <span className="rt-dd__details">{s.details}</span>}
             {/* sold in packages: how many to choose from (Book now asks which) */}
@@ -120,7 +132,7 @@ function DateRow({ s, selected, onSelect, onBook, classroom, markSaver }) {
         <span className="rt-dd__slot-main">
           <strong>{whenLabel(s)}</strong>
           {meta && <span>{meta}</span>}
-          {s.schedule && <span>{s.schedule}</span>}
+          {daysPart}
           {s.provider && <span className="rt-dd__prov">Provided by {s.provider}</span>}
           {s.details && <span className="rt-dd__details">{s.details}</span>}
         </span>

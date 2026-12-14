@@ -130,7 +130,35 @@ export function timetable(list = []) {
   for (const s of sorted) for (let d = s.date; d <= (s.end || s.date); d = nextDay(d)) days.add(d);
   const all = [...days].sort();
   const inARow = all.every((d, i) => i === 0 || nextDay(all[i - 1]) === d);
-  return { time: `${sorted[0].from} to ${sorted[0].to}`, schedule: inARow ? "" : daysText(all) };
+  return { time: `${sorted[0].from} to ${sorted[0].to}`, schedule: inARow ? "" : daysText(all), pattern: inARow ? "" : dayPattern(all) };
+}
+
+// The days of a date that aren't one run in a row, in a few words after its count ("6 days, weekdays only"), so the card never repeats
+// its first and last day (decided 14 Dec 2026): weekdays only (with up to two other days off named), weekends only, every Saturday
+// (one weekday, a week apart), or up to two days off named; "" when there's no such pattern (the card then offers "See all dates").
+const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const named = (days) => {
+  const parts = days.map((d, i) => dayText(d, i === days.length - 1 || monthOf(d) !== monthOf(days[i + 1])));
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} or ${parts[parts.length - 1]}`;
+};
+export function dayPattern(days) {
+  if (days.length < 2) return "";
+  const has = new Set(days);
+  const span = [];
+  for (let d = days[0]; d <= days[days.length - 1]; d = nextDay(d)) span.push(d);
+  const weekend = (d) => [0, 6].includes(utcDay(d).getUTCDay());
+  const missing = span.filter((d) => !has.has(d));
+  // one weekday, every week
+  const wd = utcDay(days[0]).getUTCDay();
+  if (days.every((d, i) => utcDay(d).getUTCDay() === wd && (i === 0 || (utcDay(d) - utcDay(days[i - 1])) / 864e5 === 7))) return `every ${WEEKDAY[wd]}`;
+  if (days.every(weekend) && missing.every((d) => !weekend(d))) return "weekends only";
+  if (!days.some(weekend)) {
+    const off = missing.filter((d) => !weekend(d));
+    if (!off.length) return "weekdays only";
+    if (off.length <= 2) return `weekdays only, not ${named(off)}`;
+    return "";
+  }
+  return missing.length <= 2 ? `not ${named(missing)}` : "";
 }
 
 // A price plan's packages (API publicTiers) as the booking parts read them, in pounds; `key` is the package's name in lower case
