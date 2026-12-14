@@ -12,6 +12,9 @@ import { useSwitchAccount } from "@/lib/useSwitchAccount";
 import { useWorkspace } from "@/lib/workspaceContext";
 import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
 
+// the pages a login can't come back to: the sign-in pages themselves and the email links' landing
+const SIGN_IN_PAGES = [AUTH_ROUTES.login, AUTH_ROUTES.signUp, AUTH_ROUTES.forgotPassword, AUTH_ROUTES.resetPassword, "/auth"];
+
 const initials = (p) => (p.firstName ? `${p.firstName[0]}${p.lastName?.[0] || ""}` : p.email[0]).toUpperCase();
 
 // The header's right-hand side. Signed out: "Log in" and "Sign up", as before. Signed in: the person's initials and first name,
@@ -38,6 +41,13 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
   const workspace = useWorkspace();
   const inBusiness = path.startsWith("/business") && Boolean(workspace?.id);
   const switcher = useSwitchAccount(inBusiness ? { kind: "business", organisationId: workspace.id } : { kind: "student" });
+  // Log in and Sign up bring the visitor back to the page they were on (a course they were about to book, say: decided 14 Dec
+  // 2026), through the login page's own ?next= (checked by lib/safeNext.js); from the home page and the sign-in pages themselves
+  // they go to the account as before. Read from the address once the page has changed, never during the server's render.
+  const [here, setHere] = useState("");
+  useEffect(() => setHere(window.location.pathname + window.location.search), [path]);
+  const backTo = here && here !== "/" && !SIGN_IN_PAGES.some((p) => here === p || here.startsWith(`${p}/`) || here.startsWith(`${p}?`)) ? here : "";
+  const withNext = (route) => (backTo ? `${route}?next=${encodeURIComponent(backTo)}` : route);
   const provider = switcher.entries.find((e) => e.kind === "provider");
 
   useEffect(() => {
@@ -78,8 +88,8 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
       </div>
     ) : (
       <div className="rt-hauth-mobile">
-        <Link href={AUTH_ROUTES.login} className="button -sm -outline-purple-1 text-purple-1" aria-current={pathname === "/login" ? "page" : undefined}>Log in</Link>
-        <Link href={AUTH_ROUTES.signUp} className="button -sm -purple-1 text-white" aria-current={pathname === "/signup" ? "page" : undefined}>Sign up</Link>
+        <Link href={withNext(AUTH_ROUTES.login)} className="button -sm -outline-purple-1 text-purple-1" aria-current={pathname === "/login" ? "page" : undefined}>Log in</Link>
+        <Link href={withNext(AUTH_ROUTES.signUp)} className="button -sm -purple-1 text-white" aria-current={pathname === "/signup" ? "page" : undefined}>Sign up</Link>
       </div>
     );
   }
@@ -87,8 +97,8 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
   if (!person) {
     return (
       <div className="rt-hauth">
-        <Link href={AUTH_ROUTES.login} className="button -sm -outline-white text-white">Log in</Link>
-        <Link href={AUTH_ROUTES.signUp} className="button -sm -purple-1 text-white ml-10">Sign up</Link>
+        <Link href={withNext(AUTH_ROUTES.login)} className="button -sm -outline-white text-white">Log in</Link>
+        <Link href={withNext(AUTH_ROUTES.signUp)} className="button -sm -purple-1 text-white ml-10">Sign up</Link>
       </div>
     );
   }
