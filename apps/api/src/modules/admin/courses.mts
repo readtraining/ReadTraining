@@ -186,7 +186,7 @@ const andList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).j
 // a waiting change shown against the live version, field by field, in the editor's shape (catalogue places as slugs)
 // What learners will pay, for the admin to check before approving: the self-paced option's price or price plan, and each upcoming
 // date's price (Flat: its own, with any was-price; Tiered: its plan's cheapest package), and every plan used, with all its packages.
-async function pricingView(db: typeof Db, course: { id: number; kind: string; methods: string[]; closedMethods: string[]; planId: string | null; pricePence: number | null }) {
+async function pricingView(db: typeof Db, course: { id: number; kind: string; methods: string[]; closedMethods: string[]; planId: string | null; pricePence: number | null; firstAidPence: number | null }) {
   if (course.kind !== 'provider') return null
   const selfPaced = course.methods.includes('self-paced')
   const dates =
@@ -215,6 +215,8 @@ async function pricingView(db: typeof Db, course: { id: number; kind: string; me
     selfPaced: selfPaced ? { pricePence: course.pricePence, planId: course.planId, closed: course.closedMethods.includes('self-paced') } : null,
     // the ways it is taught on dates (classroom, live online), each shown with its own dates, even when it has none yet
     dated: course.methods.filter(isDated),
+    // the provider's first aid price per learner who needs it (an SIA classroom course; decided 14 Dec 2026). Their own price: read only
+    firstAidPence: course.methods.includes('classroom') ? course.firstAidPence : null,
     dates: dates.map((k) => ({ id: k.id, method: k.method, startsOn: k.starts_on, endsOn: k.ends_on, pricePence: k.price_pence, wasPricePence: k.was_price_pence, planId: k.plan_id, bookable: k.bookable, optionClosed: course.closedMethods.includes(k.method), place: k.venue ? [k.venue, k.city, k.postcode].filter(Boolean).join(', ') : null })),
     plans: plans.map((x) => ({ id: x.id, name: x.name, tiers: x.tiers, archived: Boolean(x.archivedAt), used: usedBy.get(x.id) ?? { dates: 0, courses: 0 } })),
   }

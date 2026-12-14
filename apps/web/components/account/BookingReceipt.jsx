@@ -113,8 +113,17 @@ export default function BookingReceipt({ reference, from }) {
                           </td>
                           <td className="-num -places">{l.quantity}</td>
                           <td className="-num -each">{pounds(l.unitPence)}</td>
-                          <td className="-num">{pounds(l.grossPence)}</td>
+                          <td className="-num">{pounds(l.unitPence * l.quantity)}</td>
                         </tr>
+                        {/* first aid bought for learners who needed it, its own row (decided 14 Dec 2026) */}
+                        {l.extras?.length > 0 && (
+                          <tr className="-line">
+                            <td><b>Emergency First Aid at Work</b><small>{l.extras.map((x) => `${x.learner ?? "Place"} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")}</small></td>
+                            <td className="-num -places">{l.extras.length}</td>
+                            <td className="-num -each">{pounds(l.extras[0].pricePence)}</td>
+                            <td className="-num">{pounds(l.extras.reduce((n, x) => n + x.pricePence, 0))}</td>
+                          </tr>
+                        )}
                         {l.saverPence > 0 && <tr className="-off"><td>{copy.saver}</td><td colSpan={2}></td><td className="-num">−{pounds(l.saverPence)}</td></tr>}
                         {l.couponPence > 0 && <tr className="-off"><td>{l.couponCode ? `${copy.coupon} ${l.couponCode}` : copy.discount}</td><td colSpan={2}></td><td className="-num">−{pounds(l.couponPence)}</td></tr>}
                       </React.Fragment>

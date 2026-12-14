@@ -107,6 +107,8 @@ export default function AdminOrder({ reference }) {
           <dl className="rt-adm-dl">
             <div><dt>{d.course}</dt><dd>{o.course.found ? <PageLink href={`/admin/catalogue/${o.course.id}`} className="rt-adm-strong">{o.course.title}</PageLink> : o.course.title}{o.course.startsOn && <small className="rt-adm-dl__sub">{formatDate(o.course.startsOn)}</small>}</dd></div>
             <div><dt>Places</dt><dd>{d.places.replace("{n}", o.quantity).replace("{price}", formatPrice(o.unit))}</dd></div>
+            {/* first aid bought for learners who needed it (decided 14 Dec 2026): each with its reference; refunded on its own from Request refund */}
+            {o.extras?.length > 0 && <div><dt>First aid</dt><dd>{o.extras.length} × {formatPrice(o.extras[0].price)}<small className="rt-adm-dl__sub">{o.extras.map((x) => `${x.learner} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")}</small></dd></div>}
             {o.packageName && <div><dt>{d.package}</dt><dd>{o.packageName}</dd></div>}
             {o.packageIncludes?.length > 0 && <div><dt>Includes</dt><dd>{includedList(o.packageIncludes)}</dd></div>}
             {o.coupon && <div><dt>{d.coupon}</dt><dd>{o.coupon}</dd></div>}

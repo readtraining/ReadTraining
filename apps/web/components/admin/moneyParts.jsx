@@ -12,6 +12,7 @@ import { describedBy, field } from "./contentParts";
 import { Req } from "./adminParts";
 import DateField from "./DateField";
 import TextArea from "@/components/forms/TextArea";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 
 // Shared parts of the money screens (Part B, B4): the status tones, the refund decision (with the limit and own-request rules
 // shown before anyone clicks), and the forms to ask for a refund and to record a dispute. All real (API admin.refunds /
@@ -134,11 +135,15 @@ export function RefundDecision({ refund, limitPence, onDone }) {
 export function RefundRequestForm({ order, onDone }) {
   const request = api.admin.refunds.request.useMutation();
   const refresh = useMoneyRefresh();
-  const [v, setV] = useState({ amount: order.left.toFixed(2), reason: "" });
+  const [v, setV] = useState({ amount: order.left.toFixed(2), reason: "", extra: "" });
   const [errors, setErrors] = useState({});
   const ref = useRef(null);
   const c = A.refunds;
-  const hint = c.amountHint.replace("{left}", formatPrice(order.left));
+  // one learner's first aid refunded on its own (decided 14 Dec 2026): its price, and the order shows it refunded once approved
+  const extras = (order.extras || []).filter((x) => !x.refunded);
+  const extra = extras.find((x) => x.ref === v.extra) || null;
+  const pick = (ref) => setV((x) => ({ ...x, extra: ref, amount: ref ? extras.find((e) => e.ref === ref).price.toFixed(2) : order.left.toFixed(2) }));
+  const hint = extra ? `The price of this first aid: ${formatPrice(extra.price)}.` : c.amountHint.replace("{left}", formatPrice(order.left));
   const submit = async (e) => {
     e.preventDefault();
     const found = {};
@@ -149,7 +154,7 @@ export function RefundRequestForm({ order, onDone }) {
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     try {
-      await request.mutateAsync({ orderId: order.id, amountPence: pence, reason: v.reason.trim() });
+      await request.mutateAsync({ orderId: order.id, amountPence: pence, reason: v.reason.trim(), ...(extra ? { extraRef: extra.ref } : {}) });
       onDone(c.requested);
       refresh().catch(() => {});
     } catch (err) {
@@ -161,7 +166,9 @@ export function RefundRequestForm({ order, onDone }) {
   return (
     <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={submit}>
       <p className="rt-acc__note">{c.requestLead}</p>
-      {field("rt-rf-amount", <>{c.amount}<Req /></>, hint, errors.amountPence, <input id="rt-rf-amount" type="text" inputMode="decimal" className="rt-adm-num" value={v.amount} onChange={(e) => setV((x) => ({ ...x, amount: e.target.value }))} aria-invalid={errors.amountPence ? true : undefined} aria-describedby={describedBy("rt-rf-amount", hint, errors.amountPence)} />)}
+      {extras.length > 0 && field("rt-rf-what", "What to refund", null, errors.extraRef, <FieldSelect id="rt-rf-what" label="What to refund" value={v.extra} onChange={pick} invalid={Boolean(errors.extraRef)}
+        options={[{ value: "", label: "The booking" }, ...extras.map((x) => ({ value: x.ref, label: `First aid for ${x.learner} (${x.ref}), ${formatPrice(x.price)}` }))]} />)}
+      {field("rt-rf-amount", <>{c.amount}<Req /></>, hint, errors.amountPence, <input id="rt-rf-amount" type="text" inputMode="decimal" className="rt-adm-num" value={v.amount} readOnly={Boolean(extra)} onChange={(e) => setV((x) => ({ ...x, amount: e.target.value }))} aria-invalid={errors.amountPence ? true : undefined} aria-describedby={describedBy("rt-rf-amount", hint, errors.amountPence)} />)}
       {field("rt-rf-reason", <>{c.reason}<Req /></>, null, errors.reason, <TextArea id="rt-rf-reason" rows={4} maxLength={500} value={v.reason} onChange={(e) => setV((x) => ({ ...x, reason: e.target.value }))} aria-invalid={errors.reason ? true : undefined} aria-describedby={describedBy("rt-rf-reason", null, errors.reason)} />)}
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
       <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={request.isPending}>{c.requestTitle}</button>

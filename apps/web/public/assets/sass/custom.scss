@@ -3909,6 +3909,20 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__opt b em s { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--color-light-1); }
 .rt-bk__opt small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--color-light-1); }
 .rt-bk__reqwarn { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--color-purple-1); }
+/* first aid per learner (decided 14 Dec 2026): each choice carries its price on the right; several learners are one row each */
+.rt-bk__opt > span:not(.rt-bk__optprice) { flex: 1; min-width: 0; }
+.rt-bk__optprice { flex: none; align-self: center; font-size: 14px; font-weight: 600; color: var(--color-dark-1); white-space: nowrap; }
+.rt-bk__fahead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 10px; }
+.rt-bk__faprog { font-size: 13px; font-weight: 600; color: var(--color-light-1); }
+.rt-bk__faall { display: flex; flex-wrap: wrap; gap: 8px; }
+.rt-bk .rt-bk__faall .button { margin: 0; }
+.rt-bk__falist { display: grid; gap: 12px; margin: 10px 0 0; padding: 0; list-style: none; }
+.rt-bk__farow { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--rt-c-line); }
+.rt-bk__farow:first-child { padding-top: 0; border-top: 0; }
+.rt-bk__faname { font-size: 14px; font-weight: 600; color: var(--color-dark-1); }
+.rt-bk__falist .rt-bk__opts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.rt-bk__faline { margin: 12px 0 0; font-size: 14px; color: var(--color-dark-1); }
+.rt-ck__faline { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--color-dark-1); }
 /* order summary */
 .rt-bk__summary { position: sticky; top: calc(var(--header-offset, 0px) + 16px); padding: 24px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); } /* a card like the lines beside it: no resting shadow (DESIGN-SYSTEM.md section 3) */
 .rt-bk__summary h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; color: var(--color-dark-1); }
@@ -3989,22 +4003,13 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__meta { margin: 2px 0 12px; font-size: 13px; color: var(--color-light-1); }
 .rt-ck__delegate { margin: 0; padding: 14px 16px 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
 .rt-ck__delegate + .rt-ck__delegate { margin-top: 12px; }
-/* SIA first aid at checkout (decided 12 Dec 2026): the course's box (the rule, "same for everyone", the count) and each learner's question */
+/* SIA first aid at checkout: the course's box (the rule, and what the basket's answers bought) and each learner's answer, read only
+   (asked in the basket, decided 14 Dec 2026) */
 .rt-ck__fa { display: grid; gap: 8px; margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--rt-alert-warning-line); border-radius: 12px; background: var(--rt-alert-warning-bg); }
 .rt-ck__fa p { margin: 0; font-size: 14px; color: var(--rt-c-text); }
 .rt-ck__fahead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .rt-ck__fahead h4 { margin: 0; font-size: 15px; font-weight: 700; color: var(--rt-c-text); }
-.rt-ck__facount { font-size: 13px; font-weight: 600; color: var(--rt-c-text); background: var(--rt-c-surface); border: 1px solid var(--rt-alert-warning-line); border-radius: 999px; padding: 3px 10px; font-variant-numeric: tabular-nums; }
-.rt-ck__facount.is-done { color: var(--rt-c-success); border-color: var(--rt-alert-success-line); background: var(--rt-alert-success-bg); }
-.rt-ck__faall { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--rt-c-text); }
 .rt-ck__faneed { font-weight: 600; }
-.rt-ck__faq { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
-.rt-ck__faq legend { float: none; width: auto; margin: 0 0 6px; font-size: 14px; font-weight: 700; }
-.rt-ck__faopts { display: flex; flex-wrap: wrap; gap: 8px; }
-.rt-ck__faopt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--rt-c-line); border-radius: 10px; background: var(--rt-c-surface); font-size: 14px; color: var(--rt-c-text); cursor: pointer; }
-.rt-ck__faopt input { margin: 0; accent-color: var(--rt-c-brand); }
-.rt-ck__faopt.is-on { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); font-weight: 600; }
-.rt-ck__faopt:focus-within { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-ck__delegate legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
 .rt-ck__delegate legend + * { clear: both; }
 /* M4-24: "Copy from billing details" beside the legend (the legend stays the fieldset's first child: it names the block), under it on a phone */
@@ -8537,24 +8542,8 @@ html { scrollbar-gutter: stable; }
 .rt-cd__rsum p { margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-muted); }
 /* every card's header the same height, with or without a date under the name, so the dividers line up across a row */
 .rt-cd__reviews .rt-review__who { min-height: 66px; }
-/* the first aid requirement, after the date and package (PackageChooser FirstAidPanel) */
-.rt-fa { display: flex; flex-direction: column; gap: 12px; background: var(--cd-surface); }
-.rt-fa__tag { align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: var(--cd-band); font-size: 12px; line-height: 18px; font-weight: 600; color: var(--cd-brand); }
-.rt-fa__text { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--cd-text); }
-.rt-fa__add { padding: 12px 14px; border-radius: 10px; background: var(--cd-band); }
-.rt-fa__add p { margin: 0; font-size: 14px; line-height: 21px; color: var(--cd-text); }
-.rt-fa__add a { font-weight: 600; color: var(--cd-brand); text-decoration: underline; text-underline-offset: 2px; }
-.rt-fa__h { margin: 4px 0 0; font-size: 15px; line-height: 22px; font-weight: 700; color: var(--cd-text); }
-.rt-fa__list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.rt-fa__list li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; margin: 0; font-size: 14px; line-height: 20px; color: var(--cd-text); list-style: none; }
-.rt-fa__list .rt-cd__icon { margin-top: 4px; font-size: 10px; color: var(--color-purple-1); }
-.rt-fa__pick { margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--cd-border); font-size: 14px; font-weight: 600; text-align: center; color: var(--cd-text); }
-.rt-fa__choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-@media (min-width: 576px) { .rt-fa__choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.rt-fa__choices .button { height: auto; min-height: 48px; padding: 10px 14px; white-space: normal; line-height: 1.3; }
-.rt-dd__panel:has(.rt-fa) { min-height: 0; }
 
-/* ---- The booking pop-up (PopShell `book`: the dates, the packages, first aid). One width for every course and every step of a
+/* ---- The booking pop-up (PopShell `book`: the dates and the packages). One width for every course and every step of a
    booking (800px, Bootstrap's large size; 900px with three packages side by side and 1160px with four; never over 94% of the screen), so it doesn't jump
    sideways; its height fits each step (the dates keep their minimum), so a short step has no empty space; its list scrolls
    inside. Phones (575px and under): full screen, as every booking pop-up. A container query lays each part out by the pop-up's

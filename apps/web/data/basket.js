@@ -58,6 +58,15 @@ export const basket = {
     have: { label: "I already have a valid first aid certificate", note: "Bring the original certificate. Its practical parts must have been taken face to face, and it must stay valid for at least 12 months after your course.", short: "You have a valid first aid certificate (bring the original)" },
     need: { label: "I still need one", note: "Take Emergency First Aid at Work before this course starts.", short: "You still need a first aid certificate: take Emergency First Aid at Work before this course starts." },
     change: "Change first aid answer", // Edit menu: asks the question again
+    // the basket's per-learner question (decided 14 Dec 2026): "need" adds the provider's own first aid price for that learner
+    needPriced: { label: "I need a first aid course", note: "Emergency First Aid at Work, added to this booking. The provider arranges its date with you before the course." },
+    noPrice: "This provider doesn’t sell first aid: take Emergency First Aid at Work before this course starts.",
+    learner: "Learner {n}",
+    progress: "{done} of {n} answered",
+    allNeed: "Everyone needs it",
+    allHave: "Everyone has one",
+    line: "First aid: {n} × {each}",
+    summary: "First aid",
   },
 
   promo: {

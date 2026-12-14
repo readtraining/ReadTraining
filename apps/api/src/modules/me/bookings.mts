@@ -6,6 +6,7 @@ import { sql } from '@readtraining/db'
 import type { db as Db } from '../../lib/db.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { ukToday } from '../provider/courses.mjs'
+import { extrasOf } from '../../lib/extras.mjs'
 import { createTRPCRouter, protectedProcedure } from '../../trpc/trpc.mjs'
 
 // The learner's own bookings (M4-41 My Learning, M4-42 Purchase history and the receipt, plan A8 and R1). Read only: every figure
@@ -295,6 +296,7 @@ export const bookingsRouter = createTRPCRouter({
 
     const first = rows[0]
     const online = Boolean(first.payment_id)
+    const extras = await extrasOf(ctx.db, rows.map((r) => r.id))
     return {
       role: 'buyer' as const,
       ref: online ? first.payment_ref! : first.ref,
@@ -321,6 +323,8 @@ export const bookingsRouter = createTRPCRouter({
           packageIncludes: r.package_includes ?? null,
           quantity: r.quantity,
           unitPence: r.unit_pence,
+          // first aid bought for learners who needed it, each with its reference (part of grossPence; decided 14 Dec 2026)
+          extras: (extras.get(r.id) ?? []).map((x) => ({ ref: x.ref, name: x.name, pricePence: x.pricePence, learner: x.learner, refunded: x.refunded })),
           grossPence: r.gross_pence,
           saverPence: r.saver_pence,
           couponPence: r.discount_pence - r.saver_pence,

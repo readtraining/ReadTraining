@@ -120,6 +120,15 @@ export const choosePackage = (item, key) => {
 export const bundleOf = (item) => (item.bundle?.key ? item.bundle : null);
 // first aid is part of the line's package: the basket doesn't ask about it, and it is never charged twice
 export const firstAidInBundle = (item) => item.firstAid === "bundle";
+// Each learner's first aid answer on the line (decided 14 Dec 2026), one per place in order: "need" (adds the provider's first aid
+// price) or "have" (a valid certificate); null while unanswered. A line saved before, with one answer for the whole line, is asked
+// again for each learner, as "need" now has a price.
+export const firstAidAnswers = (item) => Array.from({ length: lineParts(item).quantity }, (_, i) => (Array.isArray(item.firstAidAnswers) ? item.firstAidAnswers[i] : null) || null);
+export const firstAidDone = (item) => firstAidAnswers(item).every(Boolean);
+// the line's answers with learner `i`'s set (or every learner's, `i` null), kept to its places
+export const withFirstAid = (item, i, answer) => firstAidAnswers(item).map((a, n) => (i === null || n === i ? answer : a));
+// the basket asks the first aid question on this line (its SIA classroom course, a package without first aid)
+export const asksFirstAid = (item) => hasDate(item) && needsFirstAid(item) && !firstAidInBundle(item);
 // a line on a date sold in packages with none chosen yet (its date was changed in the basket to one on another plan)
 export const needsPackage = (item) => Boolean(item.packages?.length) && !item.packages.some((p) => p.key === item.bundle?.key);
 
@@ -152,7 +161,7 @@ export function lineIssues(item) {
   // the provider changed the date after it was added (QA M4-16 #4): the learner sees the new one and keeps it, or changes date
   else if (item.changed) issues.push(copy.changed.issue);
   else if (needsPackage(item)) issues.push("Choose a package");
-  else if (needsFirstAid(item) && !item.firstAid) issues.push("Confirm your first aid qualification");
+  else if (asksFirstAid(item) && !firstAidDone(item)) issues.push(lineParts(item).quantity > 1 ? "Answer the first aid question for each learner" : "Answer the first aid question");
   return issues;
 }
 

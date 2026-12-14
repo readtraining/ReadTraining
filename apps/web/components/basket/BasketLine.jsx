@@ -4,7 +4,7 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { basket as copy } from "@/data/basket";
-import { MAX_DELEGATES, maxDelegates, bundleOf, firstAidAnswer, firstAidCourseHref, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage, whenWhere } from "@/lib/basket";
+import { MAX_DELEGATES, maxDelegates, asksFirstAid, bundleOf, firstAidAnswers, firstAidCourseHref, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage, whenWhere, withFirstAid } from "@/lib/basket";
 import { useNav } from "@/lib/navContext";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
@@ -16,10 +16,9 @@ import { includesNote } from "@/lib/packages";
 
 // One course on one date. Top: the picture, the title, when and where it runs, the package chosen when the date is sold in
 // packages. On the right the delegates counter, the line's price and two icon buttons under it: Edit (a pencil: a
-// small menu of what this line can change: the date, `onDates`; the package, `onPackage`; the first aid add-on; or straight to
-// the dates when that is all it can change) and Remove (a bin; Undo follows on the page). Under it, on a course whose SIA licence needs first aid: the answer given when booking,
-// or the question itself (.rt-bk__req) while it has none (removing the add-on asks it again: the learner then says they hold a
-// certificate, never assumed); a package that includes first aid says so instead. The tick box beside the title puts the course
+// small menu of what this line can change: the date, `onDates`; the package, `onPackage`; or straight to
+// the dates when that is all it can change) and Remove (a bin; Undo follows on the page). Under it, on a course whose SIA licence needs first aid: each
+// learner's answer to the first aid question (FirstAidBox, always open to change); a package that includes first aid says so instead. The tick box beside the title puts the course
 // in this booking or leaves it in the basket for later.
 // The price is the server's (`quoted`: the line of API checkout.quote, lib/useQuote.js lineOf), for a ticked line: "…" until its
 // first answer, faded while a change is re-priced (`stale`); a line the server says can't be bought shows why, with the way to
@@ -36,7 +35,6 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
   const dated = hasDate(item);
   const courseHref = coursePath(item.slug || item.id);
   const id = `bk-${item.id}-${item.sessionId || "x"}`;
-  const fa = copy.firstAid;
   const max = maxDelegates(item);
   const setQuantity = (next) => onChange({ quantity: Math.min(max, Math.max(1, next)) });
   const on = isSelected(item);
@@ -47,13 +45,12 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
   // the server's reason this line can't be bought, unless the line already asks for the same thing itself (a package to choose)
   const blocked = problem && !(pickPackage && fixFor(problem) === "package") ? problem : null;
   const fix = fixFor(blocked);
-  // the first aid answer, when this line has one of its own (not one its package gives); "need" links to the course
-  const aid = dated && needsFirstAid(item) && !firstAidInBundle(item) ? firstAidAnswer(item) : null;
+  // the first aid question, one answer per learner (decided 14 Dec 2026): on an SIA classroom date whose package doesn't include it
+  const asks = asksFirstAid(item);
   const aidHref = firstAidCourseHref(useNav().courses);
   const edits = [
     { label: copy.changeDate, onClick: onDates },
     planned && bundle && !pickPackage && { label: copy.package.change, onClick: onPackage },
-    aid && { label: fa.change, onClick: () => onChange({ firstAid: undefined }) },
   ].filter(Boolean);
 
   return (
@@ -161,35 +158,67 @@ export default function BasketLine({ item, quoted = null, asked = false, priced 
         <p className="rt-bk__note rt-bk__inpkg"><i className="icon-check text-10" aria-hidden="true"></i>Emergency First Aid at Work is included in your {/package$/i.test(bundle?.name || "") ? bundle.name : `${bundle?.name || "chosen"} package`}.</p>
       )}
 
-      {aid === "have" && (
-        <p className="rt-bk__note rt-bk__inpkg">
-          <i className="icon-check text-10" aria-hidden="true"></i>
-          <span>{fa.have.short}</span>
-        </p>
-      )}
-      {aid === "need" && (
-        <p className="rt-bk__note">
-          {fa.need.short}{aidHref && <> <Link href={aidHref} className="fb-textlink">{fa.findCourse}</Link></>}
-        </p>
-      )}
-
-      {dated && needsFirstAid(item) && !firstAidInBundle(item) && !item.firstAid && (
-        <fieldset className={`rt-bk__fs rt-bk__req${item.firstAid ? "" : " is-open"}`}>
-          <legend>{fa.title}</legend>
-          <p className="rt-bk__reqtext">{fa.text}</p>
-          <div className="rt-bk__opts">
-            <label className={`rt-bk__opt${item.firstAid === "have" ? " is-on" : ""}`}>
-              <input type="radio" name={`${id}-fa`} value="have" checked={item.firstAid === "have"} onChange={() => onChange({ firstAid: "have" })} />
-              <span><b>{fa.have.label}</b><small>{fa.have.note}</small></span>
-            </label>
-            <label className={`rt-bk__opt${item.firstAid === "need" ? " is-on" : ""}`}>
-              <input type="radio" name={`${id}-fa`} value="need" checked={item.firstAid === "need"} onChange={() => onChange({ firstAid: "need" })} />
-              <span><b>{fa.need.label}</b><small>{fa.need.note}</small></span>
-            </label>
-          </div>
-          {!item.firstAid && <p className="rt-bk__reqwarn" role="status">Choose one to continue.</p>}
-        </fieldset>
-      )}
+      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} waiting={waiting} href={aidHref} onChange={onChange} />}
     </article>
+  );
+}
+
+// The first aid question on an SIA classroom line (decided 14 Dec 2026): one place, the two choices on the line;
+// several, one row per learner with how many are answered and "everyone" shortcuts. "I need a first aid course" adds the provider's
+// own price for that learner (the server's: `price.each`); a provider who doesn't sell it gets the learner told to take it first.
+// Every learner answers before payment (lib/basket.js lineIssues).
+function FirstAidBox({ item, id, price, waiting, href, onChange }) {
+  const fa = copy.firstAid;
+  const answers = firstAidAnswers(item);
+  const set = (i, answer) => onChange({ firstAidAnswers: withFirstAid(item, i, answer) });
+  const each = price?.each ?? null;
+  const done = answers.filter(Boolean).length;
+  const many = answers.length > 1;
+  const needLabel = each !== null ? fa.needPriced.label : fa.need.label;
+  const needNote = each !== null ? fa.needPriced.note : fa.noPrice;
+  const choices = (i) => (
+    <div className="rt-bk__opts">
+      <label className={`rt-bk__opt${answers[i] === "need" ? " is-on" : ""}`}>
+        <input type="radio" name={`${id}-fa-${i}`} value="need" checked={answers[i] === "need"} onChange={() => set(i, "need")} />
+        <span><b>{needLabel}</b>{!many && <small>{needNote}</small>}</span>
+        <span className="rt-bk__optprice">{each !== null ? `+${formatPrice(each)}` : waiting ? "…" : ""}</span>
+      </label>
+      <label className={`rt-bk__opt${answers[i] === "have" ? " is-on" : ""}`}>
+        <input type="radio" name={`${id}-fa-${i}`} value="have" checked={answers[i] === "have"} onChange={() => set(i, "have")} />
+        <span><b>{fa.have.label}</b>{!many && <small>{fa.have.note}</small>}</span>
+        <span className="rt-bk__optprice">{formatPrice(0)}</span>
+      </label>
+    </div>
+  );
+  return (
+    <fieldset className={`rt-bk__fs rt-bk__req${done < answers.length ? " is-open" : ""}`}>
+      <legend>{fa.title}</legend>
+      <p className="rt-bk__reqtext">{fa.text} {fa.haveRules.join(". ")}.</p>
+      {many ? (
+        <>
+          <div className="rt-bk__fahead">
+            <span className="rt-bk__faprog" role="status">{fa.progress.replace("{done}", done).replace("{n}", answers.length)}</span>
+            <span className="rt-bk__faall">
+              <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => set(null, "need")}>{fa.allNeed}</button>
+              <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => set(null, "have")}>{fa.allHave}</button>
+            </span>
+          </div>
+          {each !== null && <p className="rt-bk__note">{fa.needPriced.note}</p>}
+          <ol className="rt-bk__falist">
+            {answers.map((a, i) => (
+              <li key={i} className="rt-bk__farow">
+                <span className="rt-bk__faname">{fa.learner.replace("{n}", i + 1)}</span>
+                {choices(i)}
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : choices(0)}
+      {each === null && !waiting && answers.includes("need") && (
+        <p className="rt-bk__note">{fa.noPrice}{href && <> <Link href={href} className="fb-textlink">{fa.findCourse}</Link></>}</p>
+      )}
+      {price?.total > 0 && <p className="rt-bk__faline">{fa.line.replace("{n}", price.need).replace("{each}", formatPrice(each))}: <b>{formatPrice(price.total)}</b></p>}
+      {done < answers.length && <p className="rt-bk__reqwarn" role="status">{many ? "Answer for each learner to continue." : "Choose one to continue."}</p>}
+    </fieldset>
   );
 }

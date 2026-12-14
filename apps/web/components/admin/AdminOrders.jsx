@@ -145,7 +145,7 @@ function BookForm() {
   const refresh = useMoneyRefresh();
   const providers = api.admin.providers.list.useQuery({ tab: "active", limit: 100, sort: "name", dir: "asc" });
   const book = api.admin.orders.book.useMutation();
-  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", cohortId: "", quantity: "1", unit: "", method: "invoice", received: false, note: "" });
+  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", cohortId: "", quantity: "1", unit: "", method: "invoice", received: false, note: "", firstAid: "0" });
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState("");
   const ref = useRef(null);
@@ -174,6 +174,11 @@ function BookForm() {
   const unit = free ? 0 : toPence(v.unit);
   const input = (k, props = {}) => <input id={`rt-bk-${k}`} value={v[k]} onChange={set(k)} aria-invalid={errors[k] ? true : undefined} aria-describedby={describedBy(`rt-bk-${k}`, props.hint, errors[k])} {...props} hint={undefined} />;
 
+  // first aid (decided 14 Dec 2026): an SIA course's classroom date whose course has a first aid price asks how many places need it,
+  // each charged that price on top (not on a free booking)
+  const aidPrice = chosen?.firstAidPence != null && !free ? chosen.firstAidPence : null;
+  const aidNeed = /^\d+$/.test(v.firstAid) ? Number(v.firstAid) : 0;
+  const aidTotal = aidPrice != null ? aidNeed * aidPrice : 0;
   const submit = async (e) => {
     e.preventDefault();
     setGeneral("");
@@ -186,11 +191,12 @@ function BookForm() {
     else if (overPlaces) found.quantity = overPlaces;
     if (!free && !unit) found.unitPence = "Enter the price a place, like 96.50.";
     if (v.method === "invoice" && !v.received) found.received = "Book it once the customer has paid, and tick that they have.";
+    if (aidPrice != null && (!/^\d+$/.test(v.firstAid) || aidNeed > qty)) found.firstAidNeed = `Enter how many of the ${qty || ""} places need first aid, from 0${qty ? ` to ${qty}` : ""}.`;
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     const course = courses.find((x) => String(x.id) === v.courseId);
     try {
-      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, method: v.method, received: v.method === "invoice" ? v.received : undefined, note: v.note.trim() || undefined });
+      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, ...(aidPrice != null ? { firstAidNeed: aidNeed } : {}), method: v.method, received: v.method === "invoice" ? v.received : undefined, note: v.note.trim() || undefined });
       await refresh();
       router.push(`/admin/orders/${r.ref}`);
     } catch (err) {
@@ -233,7 +239,9 @@ function BookForm() {
         {field("rt-bk-quantity", <>{b.quantity}<Req /></>, placesHint, quantityError, <input id="rt-bk-quantity" type="text" inputMode="numeric" className="rt-adm-num" value={v.quantity} onChange={(e) => { set("quantity")(e); setErrors((x) => ({ ...x, quantity: undefined })); }} aria-invalid={quantityError ? true : undefined} aria-describedby={describedBy("rt-bk-quantity", placesHint, quantityError)} />)}
         {field("rt-bk-unit", <>{b.unit}{!free && <Req />}</>, null, errors.unitPence, <input id="rt-bk-unit" type="text" inputMode="decimal" className="rt-adm-num" value={free ? "0.00" : v.unit} readOnly={free} onChange={set("unit")} aria-invalid={errors.unitPence ? true : undefined} aria-describedby={describedBy("rt-bk-unit", null, errors.unitPence)} />)}
       </div>
-      <p className="rt-adm-book__total"><span>{b.total}</span> <strong>{qty && (unit || free) ? formatPrice(((unit || 0) * qty) / 100) : "–"}</strong></p>
+      {aidPrice != null && field("rt-bk-firstaid", "Places that need first aid", `Emergency First Aid at Work at the provider’s price, ${formatPrice(aidPrice / 100)} each. The provider arranges each date with the learner.`, errors.firstAidNeed,
+        <input id="rt-bk-firstaid" type="text" inputMode="numeric" className="rt-adm-num" value={v.firstAid} onChange={set("firstAid")} aria-invalid={errors.firstAidNeed ? true : undefined} aria-describedby={describedBy("rt-bk-firstaid", "x", errors.firstAidNeed)} />)}
+      <p className="rt-adm-book__total"><span>{b.total}</span> <strong>{qty && (unit || free) ? formatPrice(((unit || 0) * qty + aidTotal) / 100) : "–"}</strong></p>
       {field("rt-bk-note", b.note, null, errors.note, <TextArea id="rt-bk-note" rows={2} maxLength={500} value={v.note} onChange={set("note")} />)}
       {general && <p className="rt-q__err rt-acc__formerr" role="alert">{general}</p>}
       <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={book.isPending}>{b.submit}</button>

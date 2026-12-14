@@ -437,6 +437,11 @@ export const courses = pgTable(
     // the self-paced option sold in packages: its price plan, whose cheapest package is price_pence; null = one
     // flat price. Classroom and live-online dates choose their own plan (cohorts.plan_id).
     planId: uuid('plan_id').references((): AnyPgColumn => pricePlans.id, { onDelete: 'restrict' }),
+    // the provider's own price for first aid (Emergency First Aid at Work), per learner who needs it, on an SIA licence course taught in
+    // a classroom (decided 14 Dec 2026, docs/learners-and-first-aid-plan.md): added for each learner who answers "I need a first aid
+    // course" on a package that doesn't include first aid. Null: the provider doesn't sell it, and the learner is told to get it
+    // before the course. A price like the others, so never reviewed.
+    firstAidPence: integer('first_aid_pence'),
     videoUrl: text('video_url'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
@@ -467,6 +472,7 @@ export const courses = pgTable(
     // a shared page belongs to no provider and sits under nothing; a provider course always has its provider
     check('courses_kind_shape', sql`(${t.kind} = 'shared' and ${t.organisationId} is null and ${t.parentId} is null) or (${t.kind} = 'provider' and ${t.organisationId} is not null)`),
     check('courses_price_range', sql`${t.pricePence} is null or ${t.pricePence} between 0 and 10000000`),
+    check('courses_first_aid_price', sql`${t.firstAidPence} is null or ${t.firstAidPence} between 100 and 100000`),
     // the options are the three taught ways, and the primary is one of them (a shared page: neither)
     check('courses_methods_taught', sql`${t.methods} <@ array['classroom', 'live-online', 'self-paced']::text[]`),
     check('courses_method_offered', sql`(${t.method} is null and cardinality(${t.methods}) = 0) or ${t.method} = any(${t.methods})`),
@@ -915,6 +921,10 @@ export const orders = pgTable(
     selfPaced: boolean('self_paced').notNull().default(false),
     quantity: integer('quantity').notNull(),
     unitPence: integer('unit_pence').notNull(),
+    // what the order's extras cost in all (first aid for the learners who need it, decided 14 Dec 2026; one row each in order_extras).
+    // Part of gross_pence, so the card fee, commission, VAT, refunds and payouts take it as part of the booking. Discounts come off
+    // the places only (unit × quantity), never off an extra.
+    extrasPence: integer('extras_pence').notNull().default(0),
     grossPence: integer('gross_pence').notNull(),
     method: paymentMethod('method').notNull(),
     // no default (QA, 5 Dec): every insert says what it is (the checkout pending, a staff booking paid), so one that forgets can't
@@ -967,7 +977,7 @@ export const orders = pgTable(
     index('orders_booked_by_idx').on(t.bookedBy),
     index('orders_cohort_idx').on(t.cohortId),
     index('orders_provider_terms_idx').on(t.providerTermsId),
-    check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity}`),
+    check('orders_amounts', sql`${t.quantity} between 1 and 500 and ${t.unitPence} >= 0 and ${t.extrasPence} >= 0 and ${t.grossPence} = ${t.unitPence} * ${t.quantity} + ${t.extrasPence}`),
     // 'free': nothing was paid for it (a £0 booking, or one a discount covered in full: M4-26 labels each line by what was paid, QA
     // 5 Dec); a £0 order is always free. (Older test orders covered by a discount but labelled otherwise stay as they were.)
     check('orders_free_nothing_paid', sql`(${t.method} <> 'free' or ${t.grossPence} = ${t.discountPence}) and (${t.grossPence} <> 0 or ${t.method} = 'free')`),
@@ -1014,6 +1024,37 @@ export const orderDelegates = pgTable(
   ],
 ).enableRLS()
 
+// What an order's learners bought on top of their places, one row each (decided 14 Dec 2026): today only first aid on an SIA licence
+// course, for a learner who needs it, at the provider's price that day. Each has its own reference (the order's, then -FA1, -FA2…),
+// for the provider arranging it, the learner and our team, and can be refunded on its own. Its learner: the order's delegate, or
+// for a staff booking (no learner names) its place number. Removed with its order.
+export const orderExtras = pgTable(
+  'order_extras',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    ref: text('ref').notNull(),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    pricePence: integer('price_pence').notNull(),
+    delegateId: uuid('delegate_id').references(() => orderDelegates.id, { onDelete: 'set null' }),
+    place: integer('place').notNull(),
+    // when our team refunded this extra on its own (a refund decided for its price); the whole order refunded or cancelled covers it too
+    refundedAt: timestamp('refunded_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('order_extras_ref_key').on(t.ref),
+    uniqueIndex('order_extras_one_each').on(t.orderId, t.kind, t.place),
+    index('order_extras_delegate_idx').on(t.delegateId),
+    check('order_extras_kind', sql`${t.kind} in ('first_aid')`),
+    check('order_extras_amounts', sql`${t.pricePence} > 0 and ${t.place} between 1 and 500`),
+    apiOnly('order_extras'),
+  ],
+).enableRLS()
+
 export const refunds = pgTable(
   'refunds',
   {
@@ -1023,6 +1064,9 @@ export const refunds = pgTable(
       .references(() => orders.id, { onDelete: 'restrict' }),
     amountPence: integer('amount_pence').notNull(),
     reason: text('reason').notNull(),
+    // a refund of one learner's first aid on its own (decided 14 Dec 2026): approving it marks that extra refunded; its amount is the
+    // extra's price. Null: a refund of the booking (part or all)
+    extraId: uuid('extra_id').references((): AnyPgColumn => orderExtras.id, { onDelete: 'restrict' }),
     status: refundStatus('status').notNull().default('requested'),
     requestedBy: uuid('requested_by').references(() => authUsers.id, { onDelete: 'set null' }),
     decidedBy: uuid('decided_by').references(() => authUsers.id, { onDelete: 'set null' }),
@@ -1035,6 +1079,7 @@ export const refunds = pgTable(
     index('refunds_status_idx').on(t.status, t.createdAt.desc()),
     index('refunds_requested_by_idx').on(t.requestedBy),
     index('refunds_decided_by_idx').on(t.decidedBy),
+    index('refunds_extra_idx').on(t.extraId),
     check('refunds_amount_positive', sql`${t.amountPence} > 0`),
     apiOnly('refunds'),
   ],

@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/states/States";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
 import { distanceLabel, nearestVenue } from "@/lib/catalogueFilters";
 import { api } from "@/lib/trpc/react";
-import { firstAidFor, maxDelegates } from "@/lib/basket";
+import { maxDelegates } from "@/lib/basket";
 import PopShell from "./PopShell";
 import { BookingSteps } from "./PackageChooser";
 
@@ -394,16 +394,16 @@ export function DatesPicker({ open: datesOpen, onClose: closeDates, course, mode
   const book = onBook
     ? (id, qty) => {
         const s = course.sessions.find((x) => x.id === id);
-        if (s?.packages || (s && firstAidFor({ mode: s.mode, subject: course.subject, sub: course.sub, topic: course.topic }))) setPkgFor({ id, qty });
+        if (s?.packages) setPkgFor({ id, qty });
         else onBook(id, qty);
       }
     : undefined;
   const pkgSession = pkgFor && course ? course.sessions.find((x) => x.id === pkgFor.id) : null;
   if (!course) return null;
-  // booking a date here goes through these steps: the date, then its package (when sold in packages), then first aid (when the
-  // licence needs it). "Step 1 of N" only when every date takes the same steps, so the next step's own count ("Step 2 of N", the
+  // booking a date here goes through these steps: the date, then its package (when sold in packages; the first aid question is the
+  // basket's, for each learner). "Step 1 of N" only when every date takes the same steps, so the next step's own count ("Step 2 of N", the
   // chosen date's) always agrees; dates that differ say just "Step 1" (QA review: "Step 1 of 3" was followed by "Step 2 of 2")
-  const stepsFor = (s) => 1 + (s.packages?.length ? 1 : 0) + (firstAidFor({ mode: s.mode, subject: course.subject, sub: course.sub, topic: course.topic }) ? 1 : 0);
+  const stepsFor = (s) => 1 + (s.packages?.length ? 1 : 0);
   const counts = onBook ? [...new Set(course.sessions.map(stepsFor))] : [1];
   const steps = Math.max(...counts);
   const stepsKnown = counts.length === 1;
@@ -413,8 +413,8 @@ export function DatesPicker({ open: datesOpen, onClose: closeDates, course, mode
     <PopShell open={datesOpen} onClose={closeDates} labelledBy="rt-dd-title" book wide={wide}>
       {(isDesktop) =>
         pkgSession ? (
-          <BookingSteps titleId="rt-dd-title" course={course} session={pkgSession} quantity={pkgFor.qty} needsAid={firstAidFor({ mode: pkgSession.mode, subject: course.subject, sub: course.sub, topic: course.topic })}
-            onDone={(key, aid) => onBook(pkgSession.id, pkgFor.qty, key, aid)} onBack={() => setPkgFor(null)} onClose={() => closeDates()} />
+          <BookingSteps titleId="rt-dd-title" course={course} session={pkgSession} quantity={pkgFor.qty}
+            onDone={(key) => onBook(pkgSession.id, pkgFor.qty, key)} onBack={() => setPkgFor(null)} onClose={() => closeDates()} />
         ) : (
           <Panel key={mode} course={course} mode={mode} modes={modes} onMode={onMode} selectedId={selectedId} onPick={onPick} onBook={book} onClose={() => closeDates()} isDesktop={isDesktop} steps={steps} stepsKnown={stepsKnown} />
         )

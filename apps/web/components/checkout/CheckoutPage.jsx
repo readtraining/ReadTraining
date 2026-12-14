@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useContextElement } from "@/context/Context";
 import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
-import { basketIssues, bookingSteps, firstAidCourseHref, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
+import { basketIssues, bookingSteps, firstAidAnswers, firstAidCourseHref, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { useNav } from "@/lib/navContext";
 import { MAX_DECLINES, STRIPE_MINIMUM_PENCE, confirmationHref, validPostcode } from "@/lib/checkout";
 import { attemptFor, countDecline, forgetAttempt, forgetDetails, keepDetails, readDetails, useOwnAttempt } from "@/lib/checkoutAttempt";
@@ -25,7 +25,7 @@ import FormGate from "@/components/forms/FormGate";
 import { useMe } from "@/lib/useMe";
 import { api } from "@/lib/trpc/react";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { AUTH_ROUTES, CHECKOUT_HREF } from "@/lib/routes";
+import { AUTH_ROUTES, BASKET_HREF, CHECKOUT_HREF } from "@/lib/routes";
 
 const FORM_ID = "rt-ck-form";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -38,9 +38,8 @@ const EMPTY = { company: false, companyName: "", companyRole: "", companySize: "
 const fromAccount = (me) => ({ firstName: me.profile?.firstName || "", lastName: me.profile?.lastName || "", phone: me.profile?.phone || "", line1: me.profile?.street || "", city: me.profile?.city || "", postcode: me.profile?.postcode || "" });
 // one learner per place (the brief, plan B6): their own name, email and phone, all required (certificates need them; joining
 // instructions and Skill Saver go by the email)
-const NO_DELEGATE = { firstName: "", lastName: "", email: "", phone: "", firstAid: "" };
+const NO_DELEGATE = { firstName: "", lastName: "", email: "", phone: "" };
 // the basket's answer for the whole line (asked on the course page or in the basket) starts each learner's: "add" is an old "need"
-const lineFirstAid = (item) => (item.firstAid === "have" ? "have" : item.firstAid === "need" || item.firstAid === "add" ? "need" : "");
 const digits = (v) => v.replace(/\D/g, "");
 const when = (item) => (item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate));
 const where = (item) => (item.venue ? `${item.venue}, ${item.city}` : modeLabel(item.mode));
@@ -75,7 +74,7 @@ function validate(v, delegateList, delegates) {
   else if (!validPostcode(v.postcode)) e.postcode = "Enter a real postcode, like SW1A 1AA.";
   const seen = new Map(); // a course line's learners' emails: one person can't take two places on one date
   // short words: the field's own block already names the delegate and the course
-  delegateList.forEach(({ key, date, firstAid }) => {
+  delegateList.forEach(({ key, date }) => {
     const d = { ...NO_DELEGATE, ...delegates[key] };
     if (!d.firstName.trim()) e[`d-${key}-firstName`] = "Enter a first name.";
     if (!d.lastName.trim()) e[`d-${key}-lastName`] = "Enter a last name.";
@@ -85,7 +84,6 @@ function validate(v, delegateList, delegates) {
     else if (seen.get(date)?.has(email)) e[`d-${key}-email`] = "Each place on this date needs a different person. Use another email.";
     else seen.set(date, new Set([...(seen.get(date) ?? []), email]));
     if (digits(d.phone).length < 10) e[`d-${key}-phone`] = "Enter a phone number, like 07700 900 982.";
-    if (firstAid && !d.firstAid) e[`d-${key}-firstAid`] = copy.delegates.firstAid.missing;
   });
   return e;
 }
@@ -219,30 +217,12 @@ function CheckoutForm() {
   // one entry per place: { key, n, title, first } (first = the first delegate on that course, who can be "me")
   // the places priced (the server's, else the basket's own limit for the line), never the raw saved number
   const placesOf = (item) => linePrice(priced.lineOf(item))?.quantity ?? lineParts(item).quantity;
-  // `firstAid`: this line's learners each answer the SIA first aid question (the server's quote decides it: QuoteLine.firstAid)
+  // `firstAid`: this line's learners each answer the SIA first aid question (the server's quote decides it: QuoteLine.firstAid); the
+  // answers are the basket's, one per learner in order (`answer`, decided 14 Dec 2026), shown here and sent with Pay
   const asksFirstAid = (item) => Boolean(priced.lineOf(item)?.firstAid);
-  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, line: lineKey(item), date: item.sessionId || lineKey(item), n: i + 1, title: item.title, firstAid: asksFirstAid(item) }))), [lines, priced.quote]);
+  const delegateList = useMemo(() => lines.flatMap((item) => Array.from({ length: placesOf(item) }, (_, i) => ({ key: `${lineKey(item)}:${i}`, line: lineKey(item), date: item.sessionId || lineKey(item), n: i + 1, title: item.title, firstAid: asksFirstAid(item), answer: firstAidAnswers(item)[i] }))), [lines, priced.quote]);
   const firstAidHref = firstAidCourseHref(useNav().courses);
-  // each learner's first aid answer starts from the line's own (the course page's or basket's), never over one already chosen
-  useEffect(() => {
-    const start = new Map(lines.map((item) => [lineKey(item), lineFirstAid(item)]));
-    setDelegates((all) => {
-      let changed = false;
-      const next = { ...all };
-      for (const d of delegateList) {
-        const from = start.get(d.line);
-        if (d.firstAid && from && !all[d.key]?.firstAid) {
-          next[d.key] = { ...NO_DELEGATE, ...all[d.key], firstAid: from };
-          changed = true;
-        }
-      }
-      return changed ? next : all;
-    });
-  }, [delegateList]); // eslint-disable-line react-hooks/exhaustive-deps -- lines are read as they are when the learners change
-  const setLineFirstAid = (line, answer) => {
-    const keys = delegateList.filter((d) => d.line === line && d.firstAid).map((d) => d.key);
-    setDelegates((all) => ({ ...all, ...Object.fromEntries(keys.map((k) => [k, { ...NO_DELEGATE, ...all[k], firstAid: answer }])) }));
-  };
+
 
   const set = (k, format) => (e) => {
     const value = format ? format(e.target.value) : e.target.value;
@@ -313,7 +293,7 @@ function CheckoutForm() {
     const at = new Map(lines.map((item, i) => [lineKey(item), i]));
     const learners = delegateList.map((d) => {
       const x = { ...NO_DELEGATE, ...delegates[d.key] };
-      return { line: at.get(d.line), key: d.line, firstName: x.firstName.trim(), lastName: x.lastName.trim(), email: x.email.trim().toLowerCase(), phone: x.phone.trim(), ...(d.firstAid ? { firstAid: x.firstAid } : {}) };
+      return { line: at.get(d.line), key: d.line, firstName: x.firstName.trim(), lastName: x.lastName.trim(), email: x.email.trim().toLowerCase(), phone: x.phone.trim(), ...(d.firstAid && d.answer ? { firstAid: d.answer } : {}) };
     });
     const coupon = couponInput(promo);
     const seenTotalPence = Math.round(total * 100);
@@ -503,25 +483,19 @@ function CheckoutForm() {
                       <p className="rt-ck__meta">{when(item)} · {where(item)}</p>
                       {includesNote(priced.lineOf(item)?.includes, item.provider) && <p className="rt-ck__meta">{includesNote(priced.lineOf(item)?.includes, item.provider)}</p>}
                       {asksFirstAid(item) && (() => {
-                        const mine = delegateList.filter((d) => d.line === lineKey(item));
-                        const done = mine.filter((d) => delegates[d.key]?.firstAid).length;
                         const fa = copy.delegates.firstAid;
-                        const anyNeed = mine.some((d) => delegates[d.key]?.firstAid === "need");
+                        const p = linePrice(priced.lineOf(item))?.firstAid;
+                        const each = p?.each != null ? formatPrice(p.each) : null;
                         return (
                           <div className="rt-ck__fa">
                             <div className="rt-ck__fahead">
                               <h4>{fa.title}</h4>
-                              <span className={`rt-ck__facount${done === mine.length ? " is-done" : ""}`} aria-live="polite">{fa.answered(done, mine.length)}</span>
+                              <Link href={BASKET_HREF} className="fb-textlink">{fa.change}<span className="rt-sr"> for {item.title}</span></Link>
                             </div>
                             <p>{fa.rule}</p>
-                            {mine.length > 1 && (
-                              <div className="rt-ck__faall">
-                                <span>{fa.everyone}</span>
-                                <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setLineFirstAid(lineKey(item), "have")}>{fa.allHave}<span className="rt-sr"> on {item.title}</span></button>
-                                <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setLineFirstAid(lineKey(item), "need")}>{fa.allNeed}<span className="rt-sr"> on {item.title}</span></button>
-                              </div>
-                            )}
-                            {anyNeed && <p className="rt-ck__faneed">{fa.needNote}{firstAidHref && <> <Link href={firstAidHref} className="fb-textlink">{fa.findCourse}</Link></>}</p>}
+                            {p?.need > 0 && each ? <p className="rt-ck__faneed">{fa.boughtAll(p.need, each, formatPrice(p.total))}</p>
+                              : p?.need > 0 ? <p className="rt-ck__faneed">{fa.needNote}{firstAidHref && <> <Link href={firstAidHref} className="fb-textlink">{fa.findCourse}</Link></>}</p>
+                              : <p className="rt-ck__faneed">{fa.noneNeed}</p>}
                           </div>
                         );
                       })()}
@@ -541,24 +515,10 @@ function CheckoutForm() {
                               {delegateField(d.key, "email", "Email address", { type: "email", inputMode: "email", spellCheck: false, autoComplete: "off", maxLength: 254 })}
                               {delegateField(d.key, "phone", "Phone number", { type: "tel", autoComplete: "off", maxLength: 30 })}
                             </div>
-                            {d.firstAid && (() => {
-                              const id = `ck-d-${d.key}-firstAid`.replace(/[^\w-]/g, "-");
-                              const err = errors[`d-${d.key}-firstAid`];
-                              const value = delegates[d.key]?.firstAid || "";
-                              return (
-                                <fieldset className="rt-ck__faq" id={id} aria-describedby={err ? `${id}-e` : undefined}>
-                                  <legend>{copy.delegates.firstAid.legend}</legend>
-                                  {err && <p className="rt-q__err" id={`${id}-e`}><span className="rt-sr">Error: </span>{err}</p>}
-                                  <div className="rt-ck__faopts">
-                                    {["have", "need"].map((a) => (
-                                      <label key={a} className={`rt-ck__faopt${value === a ? " is-on" : ""}`}>
-                                        <input type="radio" name={id} value={a} checked={value === a} onChange={() => setDelegate(d.key, { firstAid: a })} aria-invalid={err ? true : undefined} />
-                                        <span>{copy.delegates.firstAid[a]}</span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                </fieldset>
-                              );
+                            {d.firstAid && d.answer && (() => {
+                              const each = linePrice(priced.lineOf(item))?.firstAid?.each;
+                              const fa = copy.delegates.firstAid;
+                              return <p className="rt-ck__faline"><b>{fa.legend}:</b> {d.answer === "have" ? fa.have : each != null ? fa.bought(formatPrice(each)) : fa.need}</p>;
                             })()}
                           </div>
                         </fieldset>

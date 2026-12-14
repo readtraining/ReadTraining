@@ -32,7 +32,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { IMAGE_TYPES, MEDIA_PATH, MIN_COURSE_IMAGE, copyMedia, mediaUploadUrl, mediaUrl, removeMedia, storedImageSize } from '../../lib/media.mjs'
 import { afterAnswer, notify, notifyApprovers, ownerOf, personOf } from '../../lib/notify.mjs'
 import { freeSlug, slugify } from '../../lib/slug.mjs'
-import { siaFirstAidProblem, type Tier, usablePlan } from './plans.mjs'
+import { firstAidPriceable, siaFirstAidProblem, type Tier, usablePlan } from './plans.mjs'
 import { createTRPCRouter, limit, notBeforeApproval, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 
 // A provider's courses (Milestone 2): create one (under a shared course page or on its own), write its page, add images, send it
@@ -163,6 +163,9 @@ export const settings = {
   seoKeywords: z.array(line(40, 'keyword').min(1)).max(20, 'Add up to 20 keywords.'),
   pricePence: z.number().int().min(100, 'Enter a price of at least £1.').max(10000000, 'Enter a price of £100,000 or less.').nullable(),
   planId: z.string().uuid().nullable(), // the self-paced option sold in packages (its price is then the plan's cheapest package)
+  // the provider's first aid price per learner who needs it, on an SIA licence course taught in a classroom (decided 14 Dec 2026);
+  // null: not sold, learners get it elsewhere
+  firstAidPence: z.number().int().min(100, 'Enter a first aid price of at least £1.').max(100000, 'Enter a first aid price of £1,000 or less.').nullable(),
   skillSaver: z.boolean(),
   // Visibility (the gear's Public / Private, "Publish on marketplace"): one choice for the provider. It sets both
   // stored values, `is_public` and `listed`, which the catalogue always reads together (a private course still opens from its link).
@@ -173,7 +176,7 @@ export const settings = {
 }
 const ENQUIRIES_LATER = 'Enquiries (pay per lead) is coming later. Choose Bookings for now.'
 const PAGE_ONLY = new Set(['title', 'summary', 'description', 'audience', 'entryRequirements', 'outcomes', 'features', 'videoUrl', 'seoTitle', 'seoDescription', 'seoKeywords'])
-const PRICING = new Set(['pricePence', 'skillSaver', 'planId'])
+const PRICING = new Set(['pricePence', 'skillSaver', 'planId', 'firstAidPence'])
 // Settings our team doesn't check at approval (where it is listed follows its subject, placeOn): changing only these leaves a
 // course that is waiting for review as it was sent. Anything else (its wording, pictures, price, how it is taught) is a new
 // version for our team to check (keepInReview).
@@ -406,6 +409,9 @@ export async function courseDetail(db: Writer, course: typeof courses.$inferSele
       .orderBy(sql`${courseRevisions.decidedAt} desc nulls last`)
       .limit(1),
   ])
+  // a course that may have a first aid price: an SIA licence course, or a draft filed under the SIA sub-categories before our team
+  // gives it its topic (decided 14 Dec 2026); its classroom bookings then ask each learner about first aid
+  const [sia] = await db.execute<{ sia: boolean }>(sql`select ${firstAidPriceable('c')} sia from public.courses c where c.id = ${course.id}`)
   const { categoryId, subcategoryId, topicId, ...rest } = course
   void categoryId
   void subcategoryId
@@ -415,6 +421,7 @@ export async function courseDetail(db: Writer, course: typeof courses.$inferSele
     category: cat[0]?.category ?? null,
     subcategory: cat[0]?.subcategory ?? null,
     topic: cat[0]?.topic ?? null,
+    sia: Boolean(sia?.sia),
     units: units.map((u) => ({ title: u.title, body: u.body ?? '' })),
     exams: exams.map((e) => ({ unit: e.unit, passMark: e.passMark ?? '', duration: e.duration ?? '', assessment: e.assessment ?? '' })),
     faqs: faqs.map((f) => ({ question: f.question, answer: f.answer })),
@@ -682,6 +689,14 @@ async function setLearningOptions(tx: Tx, now: Course, direct: Record<string, un
   // a live course offering self-paced shows its price: turning the option on (or clearing its price) needs one
   const priceAfter = directSet.pricePence !== undefined ? directSet.pricePence : now.pricePence
   if (isLive && selfPaced && priceAfter === null) throw bad('Enter the price for the self-paced option: a live course offering it needs one.', 'price')
+  // first aid: priced only on an SIA licence course taught in a classroom (the courses whose booking asks it, quote.mts)
+  if (direct.firstAidPence !== undefined) {
+    if (direct.firstAidPence !== null) {
+      const [c] = await tx.execute<{ sia: boolean }>(sql`select ${firstAidPriceable('c')} sia from public.courses c where c.id = ${now.id}`)
+      if (!c?.sia || !methodsAfter.includes('classroom')) throw bad('First aid can be priced only on an SIA licence course taught in a classroom.', 'firstAidPence')
+    }
+    directSet.firstAidPence = direct.firstAidPence as number | null
+  }
 }
 
 /** A learning option's name as Catalogue settings has it ("Live online"). */

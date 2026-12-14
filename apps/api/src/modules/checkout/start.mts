@@ -4,7 +4,7 @@ import { TRPCError } from '@trpc/server'
 import type Stripe from 'stripe'
 import { z } from 'zod'
 
-import { ledgerEntries, orderDelegates, orders, payments, providerTerms, sql, walletEntries } from '@readtraining/db'
+import { ledgerEntries, orderDelegates, orderExtras, orders, payments, providerTerms, sql, walletEntries } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { formatPostcode } from '../../lib/postcode.mjs'
@@ -18,7 +18,7 @@ import { existingAccount } from './account.mjs'
 import { afterPayment } from './after.mjs'
 import { endOwnLapsed, giveWalletBack } from './holds.mjs'
 import { klarnaFits, payLaterOf } from './payLater.mjs'
-import { couponCode, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
+import { couponCode, FIRST_AID_NAME, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
 
 // Starting a payment (M4-26, the brief's steps 4–6): the learner pressed Pay. The browser sends what it is booking (each line's date
 // or self-paced course, package and places: never a price), the code applied, the billing details, the company, one learner per
@@ -214,7 +214,9 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
   // a signed-in learner's booking is theirs: their account's email (plan B2); a guest's is the email typed
   const buyerEmail = who.userId && who.email ? who.email.toLowerCase() : input.buyer.email
   const code = couponCode(input.coupon)
-  const lines = input.lines
+  // each line's first aid is counted from its learners' own answers (never a number the browser sends): the quote charges the
+  // course's first aid price for each who needs it (decided 14 Dec 2026)
+  const lines = input.lines.map((l, i) => ({ ...l, firstAidNeed: input.learners.filter((x) => x.line === i && x.firstAid === 'need').length }))
   if (!lines.length) throw refused('Choose at least one course to book.')
   checkLearners(input)
 
@@ -365,6 +367,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
             selfPaced: !l.cohortId, // a line is a date or the course's self-paced option (the quote's rule)
             quantity: l.quantity,
             unitPence: l.unitPence!,
+            extrasPence: l.extrasPence,
             grossPence: l.totalPence!,
             discountPence: l.discountPence + l.saverPence + penniesOff[i],
             saverPence: l.saverPence,
@@ -383,10 +386,15 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
             sellerCity: s.city,
             providerTermsId: termsOf.get(s.organisation_id) ?? null,
           })
-          .returning({ id: orders.id })
+          .returning({ id: orders.id, ref: orders.ref })
         const mine = input.learners.filter((x) => x.line === i)
         // the first aid answer is kept only where it was asked (null otherwise: never a guess)
-        await tx.insert(orderDelegates).values(mine.map((x) => ({ orderId: order.id, firstName: x.firstName, lastName: x.lastName, email: x.email, phone: x.phone, firstAid: q.lines[i]?.firstAid ? x.firstAid ?? null : null })))
+        const kept = await tx.insert(orderDelegates).values(mine.map((x) => ({ orderId: order.id, firstName: x.firstName, lastName: x.lastName, email: x.email, phone: x.phone, firstAid: l.firstAid ? x.firstAid ?? null : null }))).returning({ id: orderDelegates.id, email: orderDelegates.email })
+        // first aid bought for each learner who needs it, at the provider's price today, each with its own reference
+        if (l.firstAidPence && l.extrasPence > 0) {
+          const needing = mine.filter((x) => x.firstAid === 'need')
+          await tx.insert(orderExtras).values(needing.map((x, n) => ({ orderId: order.id, ref: `${order.ref}-FA${n + 1}`, kind: 'first_aid', name: FIRST_AID_NAME, pricePence: l.firstAidPence!, delegateId: kept.find((d) => d.email === x.email)?.id ?? null, place: n + 1 })))
+        }
       }
       // the wallet credit used is taken now (W6), and given back if the payment fails or its hold runs out (M4-29, M4-31)
       if (walletPence > 0) await tx.insert(walletEntries).values({ userId: who.userId!, amountPence: -walletPence, kind: 'spend', paymentId: payment.id, note: `Booking ${ref}` })

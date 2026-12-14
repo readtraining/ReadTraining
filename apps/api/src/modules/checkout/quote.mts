@@ -41,6 +41,9 @@ const line = z
     courseId: z.number().int().positive().optional(), // or a provider course's self-paced option
     package: z.string().trim().min(1).max(60).optional(), // the package chosen (its name, any case), on a date or course sold in packages
     quantity: z.number().int('Enter a whole number of places.').min(1, 'Book at least 1 place.').max(MAX_PLACES, `Book ${MAX_PLACES} places or fewer.`),
+    // how many of the line's learners answered "I need a first aid course" (an SIA classroom line; the checkout counts it from each
+    // learner's answer): each is charged the course's own first aid price. Never a price: the server reads that.
+    firstAidNeed: z.number().int().min(0).max(MAX_PLACES).optional(),
   })
   .refine((l) => Boolean(l.cohortId) !== Boolean(l.courseId), { message: 'Each line is a date or a self-paced course.' })
 export const quoteInput = z.object({
@@ -50,6 +53,8 @@ export const quoteInput = z.object({
   own: z.string().regex(/^[0-9a-f]{64}$/).nullish(),
 })
 export type QuoteLineInput = z.infer<typeof line>
+// what first aid bought for a learner is called on the order, receipts and emails (one name, whatever the provider's own course is called)
+export const FIRST_AID_NAME = 'Emergency First Aid at Work'
 
 /** A typed coupon code as coupons store it (capitals, no spaces around it), or null for none. */
 export const couponCode = (typed: string | null | undefined) => typed?.trim().toUpperCase() || null
@@ -60,7 +65,7 @@ const CODE_FORMAT = /^[A-Z0-9][A-Z0-9-]{2,29}$/
 // the provider course behind a line: for a coupon that names courses or categories, its number and its shared page's, and the
 // category each is filed under (a coupon may name either, an admin picking from the catalogue); for VAT, whether its provider
 // is VAT registered
-type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean; skillSaver: boolean; sia?: boolean }
+type Course = { title: string; provider: string; providerSlug: string; pageId: number | null; category: string | null; pageCategory: string | null; vatRegistered: boolean; skillSaver: boolean; sia?: boolean; firstAidPence?: number | null }
 // a date's days and times (cohorts.sessions) and its venue, as the course page shows them: the basket shows the date as it is now
 // (QA M4-16 #4: a provider may change a date nobody has booked)
 export type DateSession = { date: string; end: string; from: string; to: string }
@@ -95,9 +100,9 @@ export type QuoteData = {
 const COURSE = sql`c.title, o.name provider, o.slug provider_slug, o.vat_registered, c.skill_saver, c.parent_id page_id,
   (select g.slug from public.categories g where g.id = c.category_id) category,
   (select g.slug from public.courses p join public.categories g on g.id = p.category_id where p.id = c.parent_id) page_category,
-  coalesce(${siaCourse('c')}, false) sia`
-type CourseRow = { title: string; provider: string; provider_slug: string; vat_registered: boolean; skill_saver: boolean; page_id: number | null; category: string | null; page_category: string | null; sia: boolean }
-const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered, skillSaver: r.skill_saver, sia: Boolean(r.sia) })
+  coalesce(${siaCourse('c')}, false) sia, c.first_aid_pence`
+type CourseRow = { title: string; provider: string; provider_slug: string; vat_registered: boolean; skill_saver: boolean; page_id: number | null; category: string | null; page_category: string | null; sia: boolean; first_aid_pence: number | null }
+const course = (r: CourseRow): Course => ({ title: r.title, provider: r.provider, providerSlug: r.provider_slug, pageId: r.page_id, category: r.category, pageCategory: r.page_category, vatRegistered: r.vat_registered, skillSaver: r.skill_saver, sia: Boolean(r.sia), firstAidPence: r.first_aid_pence })
 
 /** Everything the lines, the coupon code and Skill Saver need, read from the database; `learner` is the signed-in person, if any. */
 export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: string | null = null, learner: string | null = null, own: string | null = null): Promise<QuoteData> {
@@ -173,10 +178,16 @@ export type QuoteLine = {
   // one): an SIA licence course taught in a classroom whose package doesn't include first aid (decided 12 Dec 2026; the same rule
   // as the basket's firstAidFor, now the server's, so Pay can't skip it)
   firstAid: boolean
+  // the provider's first aid price per learner on a line that asks (null: it asks, but the provider doesn't sell first aid, so the
+  // learner gets it elsewhere before the course; also null on a line that doesn't ask), how many learners need it (as sent, at most
+  // the places) and what they cost in all (part of totalPence; discounts never come off it)
+  firstAidPence: number | null
+  firstAidNeed: number
+  extrasPence: number
   quantity: number
   unitPence: number | null // what one place costs (null when the line can't say: not found, or a package to choose)
   wasPence: number | null // the price before its saving (the date's was-price, or the package's price plus its "Save £")
-  totalPence: number | null // unit × places, for a line that can be bought (before any coupon)
+  totalPence: number | null // unit × places plus extrasPence, for a line that can be bought (before any coupon)
   vatPence: number // how much of totalPence is VAT: the provider's, when it is VAT registered (0 otherwise, and for a line that can't be bought)
   vatPaidPence: number // how much of what the learner pays for this line (after the coupon or Skill Saver) is VAT, for the basket
   discountPence: number // what the coupon takes off this line (0 without one)
@@ -285,7 +296,7 @@ export function shareOut(amount: number, totals: number[]): number[] {
 export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
-    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, firstAid: false, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
+    const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, firstAid: false, firstAidPence: null, firstAidNeed: 0, extrasPence: 0, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
     // a course that isn't on sale (a draft, one in review or paused, or its provider not active) gives its reason and nothing else:
     // never its title, provider or dates, which anyone could otherwise read by trying course numbers one by one
     if (l.cohortId) {
@@ -299,7 +310,10 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       const price = priceOf(d.tiers, d, l.package, data.included)
       if ('problem' in price) return { ...known, problem: price.problem }
       const { firstAidIncluded, ...priced } = price
-      return { ...known, ...priced, firstAid: d.method === 'classroom' && Boolean(d.sia) && !firstAidIncluded }
+      const asks = d.method === 'classroom' && Boolean(d.sia) && !firstAidIncluded
+      const firstAidPence = asks ? (d.firstAidPence ?? null) : null
+      const firstAidNeed = asks ? Math.min(l.firstAidNeed ?? 0, l.quantity) : 0
+      return { ...known, ...priced, firstAid: asks, firstAidPence, firstAidNeed, extrasPence: firstAidPence ? firstAidPence * firstAidNeed : 0 }
     }
     const c = data.selfPaced.get(l.courseId!)
     courses.push(c?.open ? c : null)
@@ -331,15 +345,17 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
   // the VAT inside each line: on its full price, as the provider is paid that even when Read Training pays a discount
   lines.forEach((l, i) => {
     if (l.problem || l.unitPence === null) return
-    l.totalPence = l.unitPence * l.quantity
+    l.totalPence = l.unitPence * l.quantity + l.extrasPence
     l.vatPence = courses[i]?.vatRegistered ? vatIn(l.totalPence) : 0
   })
   const subtotalPence = lines.reduce((sum, l) => sum + (l.totalPence ?? 0), 0)
   const buyable = (l: QuoteLine) => !l.problem && Boolean(l.totalPence)
+  // the places' part of a line: every discount comes off this only, never off first aid (decided 14 Dec 2026)
+  const places = (l: QuoteLine) => l.totalPence! - l.extrasPence
 
   // Skill Saver: the signed-in learner's percentage off each line in it that can be bought
   const saver = data.saver
-  if (saver) for (const l of lines) if (l.skillSaver && buyable(l)) l.saverPence = Math.round((l.totalPence! * saver.percent) / 100)
+  if (saver) for (const l of lines) if (l.skillSaver && buyable(l)) l.saverPence = Math.round((places(l) * saver.percent) / 100)
 
   // the coupon: checked, then taken off the lines it covers that can be bought (a percentage off each line; a fixed amount once
   // for the basket, shared across them and never more than they cost), except a line where Skill Saver takes off more
@@ -350,7 +366,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     let kind: CouponProblem | null = !c || !c.active || !c.started ? 'invalid' : c.ended || c.usedUp ? 'expired' : !covered.length ? 'elsewhere' : null
     if (c && !kind) {
       let taken = covered.filter(buyable)
-      const offs = (on: QuoteLine[]) => (c.kind === 'percent' ? on.map((l) => Math.round((l.totalPence! * c.value) / 100)) : shareOut(c.value, on.map((l) => l.totalPence!)))
+      const offs = (on: QuoteLine[]) => (c.kind === 'percent' ? on.map((l) => Math.round((places(l) * c.value) / 100)) : shareOut(c.value, on.map(places)))
       // while Skill Saver takes off as much or more than the coupon on some line, that line keeps Skill Saver: drop ONE such line (the
       // one Skill Saver wins by most; the later one on a tie) and share the coupon again across the rest, as a fixed amount grows on
       // each line that is left. One at a time, so none of the coupon is lost needlessly: 3 lines at £150, 15% Skill Saver (£22.50

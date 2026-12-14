@@ -77,7 +77,7 @@ export default function BasketPage({ recommended }) {
   const pickDate = (id) => {
     const session = dates.detail.sessions.find((s) => s.id === id);
     if (!session) return;
-    // delegates, first aid and the tick stay as they were; so does the package when the new date has one of the same name. A
+    // delegates, each learner's first aid answer and the tick stay as they were; so does the package when the new date has one of the same name. A
     // date sold in packages without it asks "Choose your package" at once, as the course page's Book now does (the line's own
     // "Choose a package" stays for a learner who closes it without choosing)
     const was = cartCourses.find((i) => lineKey(i) === dates.key);
@@ -108,9 +108,9 @@ export default function BasketPage({ recommended }) {
     setPkg({ open: true, key: lineKey(item), item: { ...item, packages } });
   };
   const closePkg = () => setPkg((x) => ({ ...x, open: false }));
-  const pickPackage = (pkgKey, aid) => {
+  const pickPackage = (pkgKey) => {
     const patch = pkg.item && choosePackage(pkg.item, pkgKey);
-    if (patch) change(pkg.key, aid && aid !== "bundle" ? { ...patch, firstAid: aid } : patch);
+    if (patch) change(pkg.key, patch);
     closePkg();
   };
   // the bin asks first; Remove takes out that line (by its key: the same course on another date stays)

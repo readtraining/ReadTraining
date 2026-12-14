@@ -195,6 +195,7 @@ function OrderConfirmation() {
                     <div className="rt-ck__itemtop"><b>{l.title}{l.packageName ? ` (${l.packageName})` : ""}</b><span>{formatPrice(l.paidPence / 100)}</span></div>
                     <p>{[l.startsOn && l.method !== "self-paced" ? formatDateRange(l.startsOn, l.endsOn) : null, l.place ?? (l.method ? methodName(l.method) : null), l.provider ? `Provided by ${l.provider}` : null].filter(Boolean).join(" · ")}</p>
                     {l.learners.length > 0 && <p>Attending: {l.learners.join(", ")}</p>}
+                    {l.extras?.length > 0 && <p>First aid booked: {l.extras.map((x) => `${x.learner ?? "Place"} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")} ({l.extras.length} × {formatPrice(l.extras[0].pricePence / 100)}). {l.provider || "The provider"} arranges each date with the learner.</p>}
                     {includesNote(l.packageIncludes, l.provider) && <p>{includesNote(l.packageIncludes, l.provider)}</p>}
                   </li>
                 ))}

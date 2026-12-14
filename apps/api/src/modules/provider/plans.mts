@@ -117,8 +117,15 @@ export async function includedCourses(db: Writer, ids: number[]) {
 // The SIA courses whose licence needs first aid (the booking's first-aid question asks on the same ones: apps/web/data/basket.js
 // firstAid.picks), by their topic, or their shared page's when they have none yet.
 export const SIA_TOPICS = ['door-supervisor', 'security-officer', 'door-supervisor-refresher', 'security-officer-refresher']
-export const siaCourse = (c: string) =>
-  sql.raw(`(select t.slug from public.topics t where t.id = coalesce(${c}.topic_id, (select p.topic_id from public.courses p where p.id = ${c}.parent_id))) in (${SIA_TOPICS.map((s) => `'${s}'`).join(', ')})`)
+const siaText = (c: string) =>
+  `(select t.slug from public.topics t where t.id = coalesce(${c}.topic_id, (select p.topic_id from public.courses p where p.id = ${c}.parent_id))) in (${SIA_TOPICS.map((s) => `'${s}'`).join(', ')})`
+export const siaCourse = (c: string) => sql.raw(siaText(c))
+// A course whose provider may set a first aid price (decided 14 Dec 2026): an SIA licence course, or one filed under the SIA
+// sub-categories while our team hasn't given it its topic yet (a draft: topics are chosen at approval), so the price is ready when
+// it goes live. Learners are charged only on an SIA course (siaCourse, quote.mts).
+export const SIA_SUBCATEGORIES = ['sia-licence-training', 'sia-refresher']
+export const firstAidPriceable = (c: string) =>
+  sql.raw(`(coalesce(${siaText(c)}, false) or coalesce((select s.slug from public.subcategories s where s.id = ${c}.subcategory_id) in (${SIA_SUBCATEGORIES.map((s) => `'${s}'`).join(', ')}), false))`)
 
 /** The SIA rule for a plan's packages on these courses: a package on an SIA licence course may include only first aid taught in a
  *  classroom (the SIA's rule). The reason, in the provider's words, or null. Read by the plan's save, a date or a self-paced

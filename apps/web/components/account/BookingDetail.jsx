@@ -104,6 +104,9 @@ function PlaceLine({ place: p, line }) {
       {p.learners.length > 0 && (
         <p className="rt-acc__attending"><b>{copy.attending}:</b> {p.learners.map((l) => (l.me ? `${l.name} (you)` : l.name)).join(", ")}{line ? ` (${line.quantity} × ${pounds(line.unitPence)})` : ""}</p>
       )}
+      {line?.extras?.length > 0 && (
+        <p className="rt-acc__attending"><b>First aid booked:</b> {line.extras.map((x) => `${x.learner ?? "Place"} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")} ({line.extras.length} × {pounds(line.extras[0].pricePence)}). {p.provider} arranges each date with the learner.</p>
+      )}
       {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{copy.lineRefunded.replace("{amount}", pounds(line.givenPence))}</p>}
       {p.dateCancelled && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
       {/* the terms this course was booked under: the provider's own (their profile's terms), or ours */}

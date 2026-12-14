@@ -347,3 +347,59 @@ describe('checkout.quote: a self-paced line', () => {
     assert.equal(q.ready, true)
   })
 })
+
+describe('first aid on an SIA classroom date (decided 14 Dec 2026)', () => {
+  // the SIA course, £150 a place, its provider's first aid £70 a learner
+  const sia = (over: Partial<QuoteDate> = {}) => date('a', { sia: true, firstAidPence: 7000, ...over })
+  const line = (quantity: number, firstAidNeed?: number) => [{ cohortId: 'a', quantity, ...(firstAidNeed !== undefined ? { firstAidNeed } : {}) }]
+  it('adds the provider’s price for each learner who needs it', () => {
+    const q = priceQuote(line(8, 4), data([sia()]))
+    const l = q.lines[0]
+    assert.equal(l.firstAid, true)
+    assert.equal(l.firstAidPence, 7000)
+    assert.equal(l.extrasPence, 28000)
+    assert.equal(l.totalPence, 8 * 15000 + 28000)
+    assert.equal(q.totalPence, 8 * 15000 + 28000)
+  })
+  it('all, one or none', () => {
+    assert.equal(priceQuote(line(8, 8), data([sia()])).totalPence, 8 * 15000 + 8 * 7000)
+    assert.equal(priceQuote(line(8, 1), data([sia()])).totalPence, 8 * 15000 + 7000)
+    assert.equal(priceQuote(line(8), data([sia()])).totalPence, 8 * 15000)
+  })
+  it('never more learners than places', () => {
+    const l = priceQuote(line(2, 9), data([sia()])).lines[0]
+    assert.equal(l.firstAidNeed, 2)
+    assert.equal(l.extrasPence, 14000)
+  })
+  it('a provider who doesn’t sell it: asked, nothing charged', () => {
+    const l = priceQuote(line(3, 2), data([sia({ firstAidPence: null })])).lines[0]
+    assert.equal(l.firstAid, true)
+    assert.equal(l.firstAidPence, null)
+    assert.equal(l.extrasPence, 0)
+    assert.equal(l.totalPence, 3 * 15000)
+  })
+  it('not asked on a live online date or a course that isn’t SIA', () => {
+    assert.equal(priceQuote(line(2, 2), data([sia({ method: 'live-online' })])).lines[0].extrasPence, 0)
+    assert.equal(priceQuote(line(2, 2), data([date('a', { sia: false, firstAidPence: 7000 })])).lines[0].firstAid, false)
+  })
+  it('a percentage coupon comes off the places only', () => {
+    const q = priceQuote(line(2, 2), data([sia()], tenOff), 'TEN')
+    assert.equal(q.lines[0].discountPence, 3000) // 10% of £300, not of £440
+    assert.equal(q.totalPence, 30000 + 14000 - 3000)
+  })
+  it('a fixed coupon bigger than the places never takes first aid down', () => {
+    const big: QuoteCoupon = { ...tenOff, kind: 'amount', value: 100000 }
+    const q = priceQuote(line(1, 1), data([sia()], big), 'TEN')
+    assert.equal(q.lines[0].discountPence, 15000)
+    assert.equal(q.totalPence, 7000)
+  })
+  it('Skill Saver comes off the places only', () => {
+    const q = priceQuote(line(2, 1), data([sia({ skillSaver: true })], null, { saver: { level: 2, percent: 15 } }))
+    assert.equal(q.lines[0].saverPence, 4500) // 15% of £300
+    assert.equal(q.totalPence, 30000 + 7000 - 4500)
+  })
+  it('VAT is inside the whole line, first aid included, for a VAT-registered provider', () => {
+    const l = priceQuote(line(1, 1), data([sia()])).lines[0]
+    assert.equal(l.vatPence, Math.round(22000 / 6))
+  })
+})

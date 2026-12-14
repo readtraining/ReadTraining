@@ -1,23 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
-import { basket as basketCopy } from "@/data/basket";
+import React from "react";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import { Icon } from "./Icon";
 import PopShell from "./PopShell";
-import { firstAidCourseHref } from "@/lib/basket";
-import { useNav } from "@/lib/navContext";
 import { includesNote } from "@/lib/packages";
 
-// The steps between a date's Book now and the basket: "Choose your package" when the date is sold in packages (a
-// provider's price plan, or the client's own on a course page), then, on a course the SIA licence needs first aid for, the first
-// aid requirement (I already have a certificate, or add Emergency First Aid at Work), unless the package chosen includes it.
+// The step between a date's Book now and the basket: "Choose your package" when the date is sold in packages (a provider's price
+// plan). The SIA first aid question is the basket's, asked for each learner (decided 14 Dec 2026).
 
 const when = (s) => (s.mode === "ondemand" ? s.time : formatDateRange(s.date, s.endDate));
-const fa = basketCopy.firstAid;
 
-// `step`: "Step 2 of 3" while booking a date goes through more than one step (the dates, the package, first aid)
+// `step`: "Step 2 of 2" while booking a date goes through the dates and then the package
 function Head({ titleId, title, sub, step, onBack, backLabel, onClose }) {
   return (
     <div className="rt-dd__head">
@@ -102,75 +96,26 @@ function PackagePanel({ titleId, sub, step, session, quantity, current, onSelect
   );
 }
 
-// The SIA's first aid requirement: one of the two answers to go on (the basket asks again if it is skipped some other way). Nothing
-// is added to the price: a learner without a certificate takes Emergency First Aid at Work (its own course) before this one.
-function FirstAidPanel({ titleId, sub, step, quantity, pkg, unit, onChoose, onBack, backLabel, onClose }) {
-  const aidHref = firstAidCourseHref(useNav().courses);
-  return (
-    <>
-      <Head titleId={titleId} title={fa.title} sub={sub} step={step} onBack={onBack} backLabel={backLabel} onClose={onClose} />
-      <div className="rt-dd__list rt-fa">
-        <span className="rt-fa__tag">{fa.badge}</span>
-        <p className="rt-fa__text">{fa.text}</p>
-        <div className="rt-fa__add">
-          <p>{fa.needText}{aidHref && <> <Link href={aidHref} target="_blank" rel="noopener">{fa.findCourse}<span className="rt-sr"> (opens in a new tab)</span></Link></>}</p>
-        </div>
-        <h3 className="rt-fa__h">{fa.haveTitle}</h3>
-        <ul className="rt-fa__list">{fa.haveRules.map((r) => <li key={r}><Icon name="check" /> <span>{r}</span></li>)}</ul>
-        <p className="rt-fa__pick">{fa.pick}</p>
-        <div className="rt-fa__choices">
-          <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => onChoose("have")}>{fa.have.label}</button>
-          <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => onChoose("need")}>{fa.need.label}</button>
-        </div>
-      </div>
-      {unit != null && (
-        <div className="rt-dd__total" aria-live="polite">
-          <span>{[pkg?.name, `${quantity} ${quantity === 1 ? "delegate" : "delegates"}`].filter(Boolean).join(" · ")}</span>
-          <strong>{formatPrice(unit * quantity)}<small> so far, before discounts</small></strong>
-        </div>
-      )}
-    </>
-  );
-}
-
-// The steps for one date: `needsAid` (the course needs first aid for the licence), `onDone(packageKey, firstAid)`. `onBack`: back
-// to the dates (inside the dates pop-up, which is then step 1). `current`: the basket line's package ("Change package").
-export function BookingSteps({ titleId, course, session, quantity = 1, needsAid = false, current = null, onDone, onBack, onClose }) {
-  const packaged = Boolean(session.packages?.length);
-  const [stage, setStage] = useState(packaged ? "package" : "firstaid");
-  const [key, setKey] = useState(null);
+// The steps for one date: its package, `onDone(packageKey, firstAid)` ("bundle" when the package includes first aid, so the basket
+// doesn't ask; otherwise the basket asks each learner, decided 14 Dec 2026). `onBack`: back to the dates (inside the dates pop-up,
+// which is then step 1). `current`: the basket line's package ("Change package").
+export function BookingSteps({ titleId, course, session, quantity = 1, current = null, onDone, onBack, onClose }) {
   // the course, date, time and venue repeated at the top (brief 11.2; QA L-1): the venue's name and town for a classroom date, "Live
   // online" for an online one, the self-paced line's own words
   const place = session.mode === "ondemand" ? "" : session.venue ? [session.venue, session.city].filter(Boolean).join(", ") : session.location;
   const sub = [course.title, when(session), session.mode !== "ondemand" ? session.time : "", place, quantity > 1 ? `${quantity} delegates` : ""].filter(Boolean).join(" · ");
-  // the steps: the dates (when this follows them), the package, first aid (skipped when the package includes it)
-  const total = (onBack ? 1 : 0) + (packaged ? 1 : 0) + (needsAid ? 1 : 0);
-  const stepOf = (n) => (total > 1 ? `Step ${n} of ${total}` : null);
-  if (stage === "package") {
-    return (
-      <PackagePanel titleId={titleId} sub={sub} step={stepOf(onBack ? 2 : 1)} session={session} quantity={quantity} current={current} onBack={onBack} onClose={onClose}
-        onSelect={(k) => {
-          const pkg = session.packages.find((p) => p.key === k);
-          if (needsAid && !pkg?.firstAid) {
-            setKey(k);
-            setStage("firstaid");
-          } else onDone(k, pkg?.firstAid ? "bundle" : null);
-        }} />
-    );
-  }
   return (
-    <FirstAidPanel titleId={titleId} sub={sub} step={stepOf(total)} quantity={quantity} pkg={session.packages?.find((p) => p.key === key)}
-      unit={session.packages?.find((p) => p.key === key)?.price ?? session.price} onClose={onClose} onChoose={(c) => onDone(key, c)}
-      onBack={packaged ? () => setStage("package") : onBack} backLabel={packaged ? "Back to packages" : "Back to dates"} />
+    <PackagePanel titleId={titleId} sub={sub} step={onBack ? "Step 2 of 2" : null} session={session} quantity={quantity} current={current} onBack={onBack} onClose={onClose}
+      onSelect={(k) => onDone(k, session.packages.find((p) => p.key === k)?.firstAid ? "bundle" : null)} />
   );
 }
 
 // The steps on their own pop-up: the booking card's and mobile bar's Book now, a self-paced course, and the basket's "Change
 // package". `session` stays set while it closes; a new opening starts again from the first step.
-export default function PackageDialog({ open, onClose, course, session, quantity, needsAid, current, onDone }) {
+export default function PackageDialog({ open, onClose, course, session, quantity, current, onDone }) {
   return (
     <PopShell open={open && Boolean(session)} onClose={onClose} labelledBy="rt-pk-title" book wide={session?.packages?.length || 0}>
-      {() => (session ? <BookingSteps key={`${session.id}:${current ?? ""}`} titleId="rt-pk-title" course={course} session={session} quantity={quantity} needsAid={needsAid} current={current} onDone={onDone} onClose={onClose} /> : null)}
+      {() => (session ? <BookingSteps key={`${session.id}:${current ?? ""}`} titleId="rt-pk-title" course={course} session={session} quantity={quantity} current={current} onDone={onDone} onClose={onClose} /> : null)}
     </PopShell>
   );
 }

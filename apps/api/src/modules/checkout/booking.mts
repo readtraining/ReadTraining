@@ -6,6 +6,7 @@ import { sql } from '@readtraining/db'
 import type { db as Db } from '../../lib/db.mjs'
 import { offersPassword } from './account.mjs'
 import { GRACE_MINUTES } from './tidy.mjs'
+import { extrasOf } from '../../lib/extras.mjs'
 
 // A booking as its confirmation page shows it (M4-33 and M4-34: /checkout/confirmation?payment=<ref>&v=<code>). Read from the
 // database, never from the browser's memory, so a reload, a 3-D Secure return or a link opened later shows the same thing, and the
@@ -44,6 +45,8 @@ export type BookingLine = {
   paidPence: number // what this course cost after its discounts (before any wallet credit)
   saverPence: number
   learners: string[]
+  // first aid bought for learners who needed it (decided 14 Dec 2026), each with its own reference
+  extras: { ref: string; name: string; pricePence: number; learner: string | null; refunded: boolean }[]
 }
 // `setPassword`: booked without signing in, paid, and its account (made for it, M4-55) has no password yet: the page offers to email
 // a link to set one
@@ -78,9 +81,12 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
            (select array_agg(d.first_name || ' ' || d.last_name order by d.created_at, d.id) from public.order_delegates d where d.order_id = o.id) learners
     from public.orders o left join public.cohorts k on k.id = o.cohort_id left join public.venues v on v.id = k.venue_id
     where o.payment_id = ${p.id}::uuid order by o.created_at, o.id`)
+  const extras = await extrasOf(db, rows.map((r) => r.id))
   const lines = rows.map((r) => ({
     title: r.title, provider: r.provider, packageName: r.package_name, packageIncludes: r.package_includes ?? null, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, place: r.place,
     places: r.quantity, paidPence: r.gross_pence - r.discount_pence, saverPence: r.saver_pence, learners: r.learners ?? [],
+    // first aid bought for learners who needed it, each with its reference (decided 14 Dec 2026)
+    extras: (extras.get(r.id) ?? []).map((x) => ({ ref: x.ref, name: x.name, pricePence: x.pricePence, learner: x.learner, refunded: x.refunded })),
   }))
   return {
     ref: p.ref,

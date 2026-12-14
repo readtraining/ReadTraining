@@ -74,7 +74,9 @@ export function BasketSummary({ sums, state, issues, promo, onPromo, count }) {
         </div>
       ) : (
         <dl className="rt-bk__sums">
-          <div><dt>Subtotal ({s.delegates} {s.delegates === 1 ? "delegate" : "delegates"})</dt><dd>{formatPrice(s.subtotal)}</dd></div>
+          {s.firstAid > 0 && <div><dt>Courses ({s.delegates} {s.delegates === 1 ? "delegate" : "delegates"})</dt><dd>{formatPrice(s.subtotal - s.firstAid)}</dd></div>}
+          {s.firstAid > 0 && <div><dt>{copy.firstAid.summary}</dt><dd>{formatPrice(s.firstAid)}</dd></div>}
+          <div><dt>Subtotal{s.firstAid > 0 ? "" : ` (${s.delegates} ${s.delegates === 1 ? "delegate" : "delegates"})`}</dt><dd>{formatPrice(s.subtotal)}</dd></div>
           {s.saver && <SaverLine saver={s.saver} />}
           {idle && promo && (
             <div className="-promo"><dt>{promo.trim().toUpperCase()}<button type="button" onClick={() => onPromo(null)}>Remove<span className="rt-sr"> promo code</span></button><span className="rt-bk__promowhy">{copy.promo.noneTicked}</span></dt><dd></dd></div>

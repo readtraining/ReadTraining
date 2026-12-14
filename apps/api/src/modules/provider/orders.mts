@@ -6,6 +6,7 @@ import { can } from '@readtraining/permissions'
 
 import { splitOf } from '../../lib/money.mjs'
 import { createTRPCRouter, orgProcedure, refuse } from '../../trpc/trpc.mjs'
+import { extrasOf } from '../../lib/extras.mjs'
 
 // A provider's real orders and learners (M4-35, plan A9): what learners booked with it online (the checkout, M4-26) and what our
 // team booked for it (staff bookings). Read only: every figure is what was saved on the order; refunds, cancellations and lost
@@ -180,6 +181,8 @@ export const providerOrdersRouter = createTRPCRouter({
         from public.ledger_entries where order_id = ${o.id}::uuid and type in ('refund', 'cancel', 'dispute')`)
       const finance = can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId })
       const split = splitOf(o.gross_pence, o.fee_bps, o.commission_bps)
+      // first aid bought for learners who needed it (decided 14 Dec 2026): the provider arranges each one's date
+      const extras = (await extrasOf(ctx.db, [o.id])).get(o.id) ?? []
       return {
         ...orderOf(o),
         bookedByUs: !o.online,
@@ -187,12 +190,14 @@ export const providerOrdersRouter = createTRPCRouter({
         packageName: o.package_name,
         packageIncludes: o.package_includes ?? null,
         unitPence: o.unit_pence,
+        // the price of each first aid for the roles that see money; every role sees who has it and its reference
+        extras: extras.map((x) => ({ ref: x.ref, name: x.name, learner: x.learner ?? `Place ${x.place}`, refunded: x.refunded, pricePence: finance ? x.pricePence : null })),
         date: o.cohort_id
           ? { id: o.cohort_id, method: o.k_method, methodName: o.method_name, startsOn: o.starts_on, endsOn: o.ends_on, sessions: o.sessions ?? [], cancelled: o.date_cancelled, venue: o.venue_name ? { name: o.venue_name, street: o.venue_street, city: o.venue_city, postcode: o.venue_postcode } : null, joinUrl: o.join_url }
           : null,
         // the learners named on it; an old or staff booking for one place with none: its buyer, as the Learners page lists them
         learners: learners.length
-          ? learners.map((l) => ({ key: l.key, name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid }))
+          ? learners.map((l) => ({ key: l.key, name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid, firstAidRef: extras.find((x) => x.delegateId === l.key)?.ref ?? null }))
           : o.quantity === 1
             ? [{ key: o.id, name: o.buyer_name, email: o.buyer_email.toLowerCase(), phone: o.buyer_phone }]
             : [],

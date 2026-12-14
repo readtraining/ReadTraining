@@ -9,6 +9,7 @@ import { sendEmail } from '../../lib/email.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { siteUrl } from '../../lib/supabase.mjs'
 import { offersPassword } from './account.mjs'
+import { extrasOf } from '../../lib/extras.mjs'
 
 // The booking emails (M4-37 to M4-40), sent after the commit that changes the booking, never inside it: an email that can't be sent
 // never undoes or holds up a booking, it is only reported (console.error, with the booking's reference and never an address or the
@@ -49,6 +50,8 @@ export type Line = {
   joinUrl: string | null
   details: string | null
   learners: Learner[]
+  // first aid bought for learners who needed it (decided 14 Dec 2026): its reference, price and learner (the delegate's id)
+  extras?: { ref: string; pricePence: number; delegateId: string | null; learner: string | null }[]
 }
 export type PaidBooking = {
   id: string
@@ -138,6 +141,7 @@ export function receiptCourse(l: Line): string {
     ...whenOf(l),
     where,
     `${plural(l.quantity, 'place')}${l.learners.length ? `: ${names(l)}` : ''}`,
+    ...firstAidBought(l),
     ...includesLines(l, 'buyer'),
     seller,
     `${money(paidFor(l))}${vat ? `, including ${money(vat)} VAT` : ''}`,
@@ -153,7 +157,7 @@ export function receiptPayment(b: PaidBooking): string {
   const vat = b.lines.reduce((n, l) => n + vatPaid(l), 0)
   return [
     b.paidOn ? `Paid on ${dayText(b.paidOn)}` : 'Payment',
-    `Courses: ${money(gross)}`,
+    `${b.lines.some((l) => l.extras?.length) ? 'Courses and first aid' : 'Courses'}: ${money(gross)}`,
     ...(saver ? [`Skill Saver discount: −${money(saver)}`] : []),
     ...(other ? [`${code ? `Discount code ${code}` : 'Discount'}: −${money(other)}`] : []),
     `Total: ${money(gross - saver - other)}`,
@@ -197,7 +201,7 @@ export function joiningVars(b: PaidBooking, l: Line, who: Learner): Record<strin
     ...(when.length ? [['When', ...when]] : []),
     where,
     ...(includesLines(l, 'learner').length ? [['Also in your package', ...includesLines(l, 'learner')]] : []),
-    ...(who.firstAid ? [['First aid', ...FIRST_AID_LINES[who.firstAid]]] : []),
+    ...(who.firstAid ? [['First aid', ...firstAidFor(l, who)]] : []),
     ...(l.details?.trim() ? [[`From ${l.seller.name}`, ...l.details.trim().split('\n')]] : []),
     ['Your booking', `Booking reference ${b.ref}`, ...(self ? [] : [`Booked by ${b.buyer.name}`])],
   ]
@@ -216,9 +220,27 @@ const FIRST_AID_LINES = {
   have: ['Bring your original Emergency First Aid at Work certificate. Its practical parts must have been taken face to face, and it must stay valid for at least 12 months from the course start. The provider checks it.'],
   need: ['You told us you still need an Emergency First Aid at Work certificate. Take one before this course starts: you can’t start the SIA course without it.'],
 } as const
+// a learner who needs first aid and bought it with this booking: the provider arranges its date (decided 14 Dec 2026)
+const boughtFirstAid = (l: Line, who: Learner) => (l.extras ?? []).find((x) => x.delegateId === who.id)
+const firstAidFor = (l: Line, who: Learner): readonly string[] => {
+  const bought = who.firstAid === 'need' ? boughtFirstAid(l, who) : undefined
+  return bought
+    ? [`You booked Emergency First Aid at Work with this course (reference ${bought.ref}). ${l.seller.name} will contact you to arrange its date: take it before this course starts, as you can’t start the SIA course without it.`]
+    : FIRST_AID_LINES[who.firstAid!]
+}
 const firstAidNeeded = (l: Line): string[] => {
-  const need = l.learners.filter((x) => x.firstAid === 'need').map((x) => `${x.firstName} ${x.lastName}`)
-  return need.length ? [`Still needs first aid (their own answer, check the certificate on the day): ${need.join(', ')}`] : []
+  const need = l.learners.filter((x) => x.firstAid === 'need')
+  const bought = need.filter((x) => boughtFirstAid(l, x)).map((x) => `${x.firstName} ${x.lastName} (${boughtFirstAid(l, x)!.ref})`)
+  const own = need.filter((x) => !boughtFirstAid(l, x)).map((x) => `${x.firstName} ${x.lastName}`)
+  return [
+    ...(bought.length ? [`First aid booked with you, arrange its date with them: ${bought.join(', ')}`] : []),
+    ...(own.length ? [`Still needs first aid (their own answer, check the certificate on the day): ${own.join(', ')}`] : []),
+  ]
+}
+// the receipt's first aid line for a course: how many, at what price each, and their references
+const firstAidBought = (l: Line): string[] => {
+  const x = l.extras ?? []
+  return x.length ? [`Emergency First Aid at Work: ${plural(x.length, 'learner')} × ${money(x[0].pricePence)} (${x.map((e) => `${e.learner ?? 'place'} ${e.ref}`).join(', ')})`] : []
 }
 
 /** A provider's notice: each course with its date, places, learners' names, the full price it is paid on and the order. Never the
@@ -291,6 +313,7 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
         where order_id in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) order by created_at, id`)
     : []
   const first = rows[0]
+  const extras = await extrasOf(db, rows.map((r) => r.id))
   return {
     id: p.id,
     ref: p.ref,
@@ -326,6 +349,7 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
       joinUrl: r.join_url,
       details: r.details,
       learners: learners.filter((x) => x.order_id === r.id).map((x) => ({ id: x.id, firstName: x.first_name, lastName: x.last_name, email: x.email, firstAid: x.first_aid })),
+      extras: (extras.get(r.id) ?? []).map((x) => ({ ref: x.ref, pricePence: x.pricePence, delegateId: x.delegateId, learner: x.learner })),
     })),
   }
 }

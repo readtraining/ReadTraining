@@ -8,7 +8,7 @@ import { toItem, trackEvent } from "@/lib/analytics";
 import { allFull, defaultMode as defaultModeOf, firstSession, hasDates, isOpen, offeredModes } from "@/lib/courseModes";
 import { contactHref } from "@/lib/forms";
 import { formatShortDate } from "@/lib/format";
-import { firstAidFor, lineFor } from "@/lib/basket";
+import { lineFor } from "@/lib/basket";
 import { TEAM } from "@/lib/teamTraining";
 import { QUOTE_HREF } from "@/lib/routes";
 import PackageDialog from "./PackageChooser";
@@ -174,23 +174,22 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   const [status, setStatus] = useState("idle"); // idle | loading | error
   const [added, setAdded] = useState(null); // what the last Book now put in the basket, for the panel
   const [pkgFor, setPkgFor] = useState({ open: false, id: null, qty: 1 }); // the steps pop-up (its date stays set while closing)
-  const needsAid = useCallback((s) => firstAidFor({ mode: s.mode, subject: course.subject, sub: course.sub, topic: course.topic }), [course]);
   const timers = useRef([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
   const inBasket = isAddedToCartCourses(course.id, session?.id || "");
   const book = useCallback(
-    (sessionId, quantity = 1, pkgKey = null, firstAid = null) => {
+    (sessionId, quantity = 1, pkgKey = null) => {
       const target = sessionId ? course.sessions.find((s) => s.id === sessionId) : session;
       if (status === "loading" || !target || isInHouse || !isOpen(target)) return; // a full date is never added
       const pkg = target.packages?.find((p) => p.key === pkgKey) ?? null;
-      // the package, then the first aid requirement, before the basket
-      if ((target.packages && !pkg) || (needsAid(target) && !firstAid && !pkg?.firstAid)) return setPkgFor({ open: true, id: target.id, qty: quantity });
+      // the package before the basket (the first aid question is the basket's, for each learner: decided 14 Dec 2026)
+      if (target.packages && !pkg) return setPkgFor({ open: true, id: target.id, qty: quantity });
       // the editors' Preview of a course that may not be live yet: nothing goes in the basket
       if (course.preview) return notify({ message: "This is a preview, so booking is off. Learners see the dates once the course is live; online booking opens in a later update." });
       setStatus("loading");
       try {
-        const line = { ...lineFor(course, target, pkg?.key), quantity, ...(firstAid && firstAid !== "bundle" ? { firstAid } : {}) };
+        const line = { ...lineFor(course, target, pkg?.key), quantity };
         const result = addCourseToCart(course.id, line);
         trackEvent("add_to_cart", { currency: "GBP", value: line.price * quantity, items: [{ ...toItem(course), item_variant: pkg ? `${target.id}:${pkg.key}` : target.id, price: line.price, quantity }] });
         setStatus("idle");
@@ -205,7 +204,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
         later(() => setStatus("idle"), 1500);
       }
     },
-    [status, session, isInHouse, addCourseToCart, course, notify, needsAid, datesOpen, pkgFor.open, closeDates],
+    [status, session, isInHouse, addCourseToCart, course, notify, datesOpen, pkgFor.open, closeDates],
   );
   const addToBasket = useCallback(() => book(), [book]);
   // Book now, wherever it is on the page (hero, card, mobile bar): nothing is chosen for the learner. A course with
@@ -269,8 +268,8 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   return (
     <BookingContext.Provider value={value}>
       {children}
-      <PackageDialog open={pkgFor.open} onClose={closePackages} course={course} session={pkgSession} quantity={pkgFor.qty} needsAid={pkgSession ? needsAid(pkgSession) : false}
-        onDone={(key, aid) => { closePackages(); book(pkgFor.id, pkgFor.qty, key, aid); }} />
+      <PackageDialog open={pkgFor.open} onClose={closePackages} course={course} session={pkgSession} quantity={pkgFor.qty}
+        onDone={(key) => { closePackages(); book(pkgFor.id, pkgFor.qty, key); }} />
       <AddedPanel added={added} onClose={() => setAdded(null)} />
       <Toast toast={toast} onDone={() => setToast(null)} duration={2600} />
     </BookingContext.Provider>

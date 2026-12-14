@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto'
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
-import { disputes, ledgerEntries, orders, organisations, platformSettings, refunds, sql } from '@readtraining/db'
+import { disputes, ledgerEntries, orderExtras, orders, organisations, platformSettings, refunds, sql } from '@readtraining/db'
 import { can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
@@ -15,6 +15,9 @@ import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { ukToday } from '../provider/courses.mjs'
+import { siaCourse } from '../provider/plans.mjs'
+import { extrasOf } from '../../lib/extras.mjs'
+import { FIRST_AID_NAME } from '../checkout/quote.mjs'
 import { defaultCommission } from './commission.mjs'
 import { takeOutOfPayouts } from './payouts.mjs'
 import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
@@ -278,6 +281,8 @@ export const ordersRouter = createTRPCRouter({
         wallet: p(o.wallet_pence),
         contact: { phone: o.buyer_phone, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null, companyRole: o.company_role, companySize: o.company_size },
         learners: learners.map((l) => ({ name: `${l.first_name} ${l.last_name}`.trim(), email: l.email, phone: l.phone, firstAid: l.first_aid })),
+        // first aid bought for learners who needed it (decided 14 Dec 2026), each with its reference, price and whether refunded
+        extras: ((await extrasOf(ctx.db, [o.id])).get(o.id) ?? []).map((x) => ({ ref: x.ref, name: x.name, learner: x.learner ?? `Place ${x.place}`, price: x.pricePence / 100, refunded: x.refunded })),
         // the seller as it stood on the day, for the customer's receipt (plan R1); null for a staff booking or an older order
         seller: o.seller_name ? { name: o.seller_name, city: o.seller_city, vatNumber: o.seller_vat_number, ownTerms: Boolean(o.provider_terms_id), termsAt: terms ? new Date(terms.created_at).toISOString() : null } : null,
         // the online payment (the whole basket: one Stripe payment for every provider's order in it); null for a staff booking
@@ -320,9 +325,11 @@ export const ordersRouter = createTRPCRouter({
         where k.course_id = ${input.courseId} and k.cancelled_at is null and k.ends_on >= ${today}::date
         order by k.starts_on, k.created_at
         limit 200`)
+      // the course's first aid price on its classroom dates when it is an SIA licence course (the booking asks how many need it)
+      const [c] = await ctx.db.execute<{ first_aid_pence: number | null; sia: boolean }>(sql`select c.first_aid_pence, coalesce(${siaCourse('c')}, false) sia from public.courses c where c.id = ${input.courseId}`)
       return rows
         .filter((r) => !dateProblem(r, today, { startedOk: true }))
-        .map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null }))
+        .map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null, firstAidPence: r.method === 'classroom' && c?.sia ? (c.first_aid_pence ?? null) : null }))
     }),
 
   // A "date to be arranged" booking given its date (decided 10 Dec): one of its course's dates that can be sold to staff, with room
@@ -379,6 +386,9 @@ export const ordersRouter = createTRPCRouter({
         method: z.enum(['invoice', 'free']),
         received: z.boolean().optional(),
         note: z.string().trim().max(500).optional(),
+        // how many of the places need first aid (an SIA course's classroom date whose course has a first aid price: the same question
+        // learners answer at checkout, decided 14 Dec 2026); each is charged the course's first aid price. Not asked on a free booking.
+        firstAidNeed: z.number().int().min(0).max(500).optional(),
       }),
     )
     .mutation(async ({ ctx, input, path }) => {
@@ -390,12 +400,12 @@ export const ordersRouter = createTRPCRouter({
       if (!prov) throw fieldError('providerId', 'Choose a training provider.')
       if (prov.status !== 'active') throw fieldError('providerId', 'This provider is not active, so it can’t take bookings.')
       // the course: one of this provider's live courses (its title is kept on the order as it is today)
-      const [course] = await ctx.db.execute<{ title: string }>(sql`select title from public.courses where id = ${input.courseId} and organisation_id = ${prov.id} and kind = 'provider' and status = 'live'`)
+      const [course] = await ctx.db.execute<{ title: string; first_aid_pence: number | null; sia: boolean }>(sql`select c.title, c.first_aid_pence, coalesce(${siaCourse('c')}, false) sia from public.courses c where c.id = ${input.courseId} and c.organisation_id = ${prov.id} and c.kind = 'provider' and c.status = 'live'`)
       if (!course) throw fieldError('courseId', 'Choose one of this provider’s live courses.')
       const f = await fees(ctx.db)
       const commissionBps = prov.commission_bps ?? (await defaultCommission(ctx.db)).bps
       const feeBps = feeFor(input.method, f)
-      const gross = input.unitPence * input.quantity
+      if ((input.firstAidNeed ?? 0) > input.quantity) throw fieldError('firstAidNeed', `Enter ${input.quantity} or fewer: one for each place.`)
       const [buyer] = await ctx.db.execute<{ id: string }>(sql`select id from auth.users where lower(email) = ${input.buyerEmail} and deleted_at is null limit 1`)
       const ref = await newRef(ctx.db, 'RT')
       const id = await ctx.db.transaction(async (tx) => {
@@ -407,6 +417,7 @@ export const ordersRouter = createTRPCRouter({
         // whether it is cancelled are read as they are, and a second booking or a change to its places at the same moment waits
         let startsOn: string | null = null
         let selfPaced = false
+        let firstAidPence: number | null = null
         if (input.cohortId) {
           // the same rules as learners' checkout (lib/bookings.mts dateProblem), with a date under way allowed for staff; the course
           // and provider were checked above (its course's row is held), and its learning option is read under that lock
@@ -417,6 +428,7 @@ export const ordersRouter = createTRPCRouter({
           const left = k.capacity - (await placesBooked(tx, input.cohortId))
           if (input.quantity > left) throw fieldError('quantity', left > 0 ? `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date.` : 'This date is full. Choose another.')
           startsOn = k.starts_on
+          firstAidPence = k.method === 'classroom' && course.sia && input.method !== 'free' ? course.first_aid_pence : null
         } else {
           // no date: a place on its self-paced option, refused when that option isn't taking bookings (a course without one keeps
           // "date to be arranged")
@@ -427,10 +439,15 @@ export const ordersRouter = createTRPCRouter({
           if (sp?.closed) throw fieldError('cohortId', `${sp.name} isn’t taking bookings on this course: its provider has stopped new bookings for it. Choose a date instead.`)
           selfPaced = Boolean(sp?.offered) // otherwise "date to be arranged", paid out once it is given a date that has passed
         }
+        // first aid for the places that need it, at the course's first aid price (its own row each, by place: a staff booking has no names)
+        const need = firstAidPence ? (input.firstAidNeed ?? 0) : 0
+        const extras = need * (firstAidPence ?? 0)
+        const gross = input.unitPence * input.quantity + extras
         const [row] = await tx
           .insert(orders)
-          .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, selfPaced, quantity: input.quantity, unitPence: input.unitPence, grossPence: gross, method: input.method, status: 'paid', feeBps, commissionBps, vatPence: prov.vat_registered ? vatIn(gross) : 0, bookedBy: ctx.user.id, note: input.note || null })
+          .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, selfPaced, quantity: input.quantity, unitPence: input.unitPence, extrasPence: extras, grossPence: gross, method: input.method, status: 'paid', feeBps, commissionBps, vatPence: prov.vat_registered ? vatIn(gross) : 0, bookedBy: ctx.user.id, note: input.note || null })
           .returning({ id: orders.id })
+        if (need) await tx.insert(orderExtras).values(Array.from({ length: need }, (_, n) => ({ orderId: row.id, ref: `${ref}-FA${n + 1}`, kind: 'first_aid', name: FIRST_AID_NAME, pricePence: firstAidPence!, place: n + 1 })))
         await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: prov.id, orderId: row.id, ...splitOf(gross, feeBps, commissionBps), note: `Staff booking (${input.method.replace('_', ' ')})`, createdBy: ctx.user.id })
         // the bell (M4-45): the customer, when the email is an account's (the booking shows in it), and the provider's roles that
         // see orders; saved with the booking, so neither is told of a booking that wasn't made
@@ -494,17 +511,30 @@ export const refundsRouter = createTRPCRouter({
 
   // Ask for a refund on an order (support can): up to what is left on it.
   request: adminProcedure('admin.orders.view')
-    .input(z.object({ orderId: z.string().uuid(), amountPence: pence, reason: text(3, 500, 'why the refund is asked for') }))
+    // `extraRef`: one learner's first aid refunded on its own (decided 14 Dec 2026): the amount is its price
+    .input(z.object({ orderId: z.string().uuid(), amountPence: pence, reason: text(3, 500, 'why the refund is asked for'), extraRef: z.string().max(60).optional() }))
     .mutation(async ({ ctx, input }) => {
       return ctx.db.transaction(async (tx) => {
         const o = await lockOrder(tx, input.orderId)
         if (!tookMoney(o) || o.method === 'free') throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so there is nothing to refund.' : 'This booking has nothing to refund.' })
         const m = await moneyOf(tx, o)
         if (input.amountPence > m.left) throw fieldError('amountPence', m.left > 0 ? `Enter £${(m.left / 100).toFixed(2)} or less: that is what is left on this order.` : 'Nothing is left to refund on this order.')
-        const [row] = await tx.insert(refunds).values({ orderId: o.id, amountPence: input.amountPence, reason: input.reason, requestedBy: ctx.user.id }).returning({ id: refunds.id })
+        let extraId: string | null = null
+        if (input.extraRef) {
+          const [x] = await tx.execute<{ id: string; price_pence: number; refunded: boolean; asked: boolean }>(sql`
+            select x.id, x.price_pence, x.refunded_at is not null refunded,
+              exists (select 1 from ${refunds} r where r.extra_id = x.id and r.status = 'requested') asked
+            from public.order_extras x where x.ref = ${input.extraRef} and x.order_id = ${o.id}::uuid`)
+          if (!x) throw fieldError('extraRef', 'Choose first aid on this order.')
+          if (x.refunded) throw fieldError('extraRef', 'This first aid has already been refunded.')
+          if (x.asked) throw fieldError('extraRef', 'A refund for this first aid is already waiting for a decision.')
+          if (input.amountPence !== x.price_pence) throw fieldError('amountPence', `A refund of this first aid is its price, £${(x.price_pence / 100).toFixed(2)}.`)
+          extraId = x.id
+        }
+        const [row] = await tx.insert(refunds).values({ orderId: o.id, amountPence: input.amountPence, reason: input.reason, requestedBy: ctx.user.id, extraId }).returning({ id: refunds.id })
         // the booking waits for the decision: out of any payout not sent yet (plan M12, QA AR-6)
         await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'refund')
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.refund_requested', targetType: 'order', targetId: o.ref, metadata: { pounds: (input.amountPence / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.refund_requested', targetType: 'order', targetId: o.ref, metadata: { pounds: (input.amountPence / 100).toFixed(2), reason: input.reason, ...(input.extraRef ? { firstAid: input.extraRef } : {}) }, ip: ctx.ip })
         return { id: row.id }
       })
     }),
@@ -516,7 +546,7 @@ export const refundsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input, path }) => {
       if (input.decision === 'decline' && !input.note) throw fieldError('note', 'Enter why the refund is declined. The admin who started it will see it.')
       return ctx.db.transaction(async (tx) => {
-        const [r] = await tx.execute<{ id: string; order_id: string; amount_pence: number; status: string; requested_by: string | null }>(sql`select id, order_id, amount_pence, status, requested_by from ${refunds} where id = ${input.id}::uuid for update`)
+        const [r] = await tx.execute<{ id: string; order_id: string; amount_pence: number; status: string; requested_by: string | null; extra_id: string | null }>(sql`select id, order_id, amount_pence, status, requested_by, extra_id from ${refunds} where id = ${input.id}::uuid for update`)
         if (!r) throw notFound('refund request')
         if (r.status !== 'requested') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This refund has already been approved or declined.' })
         const o = await lockOrder(tx, r.order_id)
@@ -534,6 +564,8 @@ export const refundsRouter = createTRPCRouter({
         if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was never paid, so it can’t be refunded. Decline the request.' })
         const back = input.decision === 'approve' ? await howBack(tx, o.id, r.amount_pence) : null
         if (input.decision === 'approve') await giveBack(tx, o, 'refund', r.amount_pence, { refundId: r.id }, input.note || null, ctx.user.id)
+        // one learner's first aid refunded on its own: that extra shows refunded wherever the order is shown
+        if (input.decision === 'approve' && r.extra_id) await tx.execute(sql`update public.order_extras set refunded_at = now() where id = ${r.extra_id}::uuid`)
         await tx.execute(sql`update ${refunds} set status = ${input.decision === 'approve' ? 'approved' : 'declined'}, decided_by = ${ctx.user.id}::uuid, decided_at = now(), decision_note = ${input.note ?? null} where id = ${r.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: input.decision === 'approve' ? 'admin.refund_approved' : 'admin.refund_declined', targetType: 'order', targetId: o.ref, metadata: { pounds: (r.amount_pence / 100).toFixed(2), ...(input.note ? { reason: input.note } : {}) }, ip: ctx.ip })
         if (own) await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.own_request_decided', targetType: 'order', targetId: o.ref, metadata: { decision: input.decision === 'approve' ? 'refund approved' : 'refund declined', pounds: (r.amount_pence / 100).toFixed(2), reason: input.ownReason!.trim() }, ip: ctx.ip })

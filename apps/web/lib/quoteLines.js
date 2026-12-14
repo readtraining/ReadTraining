@@ -18,7 +18,9 @@ export function quoteLineOf(item, quantity) {
   const where = UUID.test(id) ? { cohortId: id.toLowerCase() } : sp ? { courseId: Number(sp[1]) } : null;
   if (!where) return null;
   const pkg = typeof item.bundle?.name === "string" ? item.bundle.name.trim().slice(0, 60) : "";
-  return { ...where, ...(pkg ? { package: pkg } : {}), quantity };
+  // how many of its learners need first aid (their answers in the basket, decided 14 Dec 2026): the server adds its own price for each
+  const need = Array.isArray(item.firstAidAnswers) ? item.firstAidAnswers.slice(0, quantity).filter((a) => a === "need").length : 0;
+  return { ...where, ...(pkg ? { package: pkg } : {}), quantity, ...(need ? { firstAidNeed: need } : {}) };
 }
 
 /** A typed coupon code as the quote takes it: spaces around it dropped, none as null (the server checks the rest). */
@@ -43,6 +45,8 @@ export function summaryOf(quote) {
   return {
     delegates: bought.reduce((sum, l) => sum + l.quantity, 0),
     subtotal: pounds(quote.subtotalPence),
+    // first aid bought for learners who need it (in the subtotal; discounts never come off it, decided 14 Dec 2026)
+    firstAid: pounds(bought.reduce((sum, l) => sum + (l.extrasPence ?? 0), 0)),
     saved: pounds(saved),
     saver: quote.saver ? { level: quote.saver.level, percent: quote.saver.percent, amount: pounds(quote.saver.discountPence) } : null,
     coupon: quote.coupon ? { code: quote.coupon.code, amount: pounds(quote.coupon.discountPence), problem: quote.coupon.problem, kind: quote.coupon.kind } : null,
@@ -85,11 +89,14 @@ export function serverIssues(chosen, priced, words) {
   });
 }
 
-/** A line's price from the server's answer, in pounds: what one place costs, the line's total and its was-price (0 without one). */
+/** A line's price from the server's answer, in pounds: what one place costs, the line's total (with any first aid) and its
+ *  was-price (0 without one), and its first aid when it asks: how many need it, the provider's price each (null: not sold) and in all. */
 export function linePrice(quoted) {
   if (!quoted || quoted.problem || quoted.totalPence === null) return null;
-  const was = quoted.wasPence && quoted.wasPence > quoted.unitPence ? (quoted.wasPence * quoted.quantity) / 100 : 0;
-  return { unit: quoted.unitPence / 100, total: quoted.totalPence / 100, was, quantity: quoted.quantity };
+  const extras = (quoted.extrasPence ?? 0) / 100;
+  const was = quoted.wasPence && quoted.wasPence > quoted.unitPence ? (quoted.wasPence * quoted.quantity) / 100 + extras : 0;
+  const firstAid = quoted.firstAid ? { need: quoted.firstAidNeed ?? 0, each: quoted.firstAidPence == null ? null : quoted.firstAidPence / 100, total: extras } : null;
+  return { unit: quoted.unitPence / 100, total: quoted.totalPence / 100, was, quantity: quoted.quantity, firstAid };
 }
 
 // ---- the date as the server has it now (QA M4-16 #4) ----

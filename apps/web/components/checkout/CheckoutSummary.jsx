@@ -20,6 +20,7 @@ function Item({ item, quoted, detail }) {
       <div className="rt-ck__itemtop"><b>{item.title}</b><span>{p ? formatPrice(p.total) : "…"}</span></div>
       {detail && <p>{item.mode === "ondemand" ? item.time : formatDateRange(item.date, item.endDate)} · {item.city || modeLabel(item.mode)}</p>}
       {p && <p>{quantity} {quantity === 1 ? "delegate" : "delegates"} × {formatPrice(p.unit)}</p>}
+      {p?.firstAid?.total > 0 && <p>{basketCopy.firstAid.line.replace("{n}", p.firstAid.need).replace("{each}", formatPrice(p.firstAid.each))}</p>}
     </li>
   );
 }
@@ -75,6 +76,8 @@ export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse 
       ) : sums && (
         <>
           <dl className="rt-bk__sums">
+            {sums.firstAid > 0 && <div><dt>Courses</dt><dd>{formatPrice(sums.subtotal - sums.firstAid)}</dd></div>}
+            {sums.firstAid > 0 && <div><dt>{basketCopy.firstAid.summary}</dt><dd>{formatPrice(sums.firstAid)}</dd></div>}
             <div><dt>Subtotal</dt><dd>{formatPrice(sums.subtotal)}</dd></div>
             {sums.saver && <SaverLine saver={sums.saver} />}
             {coupon && <div className="-promo"><dt>{coupon.code}{coupon.problem && <span className="rt-bk__promowhy">{coupon.problem}</span>}</dt><dd>{coupon.amount > 0 ? `−${formatPrice(coupon.amount)}` : "£0.00"}</dd></div>}
