@@ -11,7 +11,7 @@ import { useAdminAccess } from "@/lib/adminContext";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
-import { errorsFrom, errorText } from "@/lib/useMe";
+import { errorsFrom } from "@/lib/useMe";
 import { formatWhen, Said, DetailSkeleton, Empty, Req } from "./adminParts";
 import { entryLabel } from "./activityWords";
 import { AdminStatus, AdminTag } from "./AdminStatus";
@@ -25,24 +25,13 @@ const d = copy.detail;
 const when = (iso) => (iso ? formatWhen(Date.parse(iso)) : <span className="rt-adm-muted">{d.notYet}</span>);
 const given = (v) => v || <span className="rt-adm-muted">{d.missing}</span>;
 
-// Download everything held about a learner as a file (the "export" switch): the record page and the Learners list's ⋯ menu.
-export function useDownloadData({ onDone, onFail }) {
-  const exporter = api.admin.students.export.useMutation();
-  const run = async (l) => {
-    try {
-      const file = await exporter.mutateAsync({ userId: l.id });
-      const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${l.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-data.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      onDone(d.exported);
-    } catch (error) {
-      onFail(errorText(error));
-    }
-  };
-  return { run, pending: exporter.isPending };
+// Everything held about a learner (the "export" switch), from the record page and the Learners list's ⋯ menu: their report page
+// (decided 15 Dec 2026, AdminLearnerData.jsx), which prints or saves as PDF and downloads the machine-readable copy. Opening it is
+// logged there; the page itself says what happens, so the callers' onDone / onFail aren't needed.
+export function useDownloadData() {
+  const router = useRouter();
+  const run = (l) => router.push(`/admin/learners/${l.id}/data`);
+  return { run, pending: false };
 }
 
 // One learner's record (API admin.students.get): who they are, how they sign in, their provider and business accounts and

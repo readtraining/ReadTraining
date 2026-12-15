@@ -9,9 +9,9 @@ import type { db as Db } from '../../lib/db.mjs'
 import { addNotice } from '../../lib/notifications.mjs'
 import { signedPhotoUrl, supabase } from '../../lib/supabase.mjs'
 import { walletOf } from '../../lib/wallet.mjs'
-import { beforeClosure } from '../me/bookings.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
+import { subjectData } from './subjectData.mjs'
 
 // Students (Part B, B1): every account on the site, from the real data. Every admin can find a person and open their record
 // (profile, how they sign in, their provider and business accounts, their activity). Blocking needs the "suspend" switch and
@@ -214,61 +214,15 @@ export const studentsRouter = createTRPCRouter({
       return { ok: true }
     }),
 
-  // Everything held about a person (a subject access request): account, profile, organisations and their whole activity log.
+  // Everything held about a person, for a subject access request (decided 15 Dec 2026, docs/architecture-review-m4.md Task 3):
+  // only data about them, in plain words, with no staff IP addresses (subjectData.mts). The admin's report page shows it to print or
+  // save as PDF, with the same data as a machine-readable copy. Each opening is logged.
   export: adminProcedure('admin.data.export')
     .input(id)
     .mutation(async ({ ctx, input }) => {
       await person(ctx.db, input.userId)
-      const [account] = await ctx.db.execute(sql`
-        select u.id, u.email, u.phone, u.created_at, u.email_confirmed_at, u.last_sign_in_at, u.raw_app_meta_data->'providers' sign_in_methods
-        from auth.users u where u.id = ${input.userId}::uuid`)
-      const [profile] = await ctx.db.execute(sql`
-        select first_name, last_name, date_of_birth, phone, address_line1, address_line2, city, postcode, marketing_opt_in, marketing_opt_in_at,
-               avatar_url is not null has_photo, created_at, updated_at
-        from public.profiles where id = ${input.userId}::uuid`)
-      const organisations = await ctx.db.execute(sql`
-        select o.type, o.name, o.status, m.role, m.job_title, m.created_at joined_at
-        from public.organisation_members m join public.organisations o on o.id = m.organisation_id where m.user_id = ${input.userId}::uuid`)
-      const activity = await ctx.db.execute(sql`
-        select at, action, actor_identity, target_type, target_id, metadata, ip from public.activity_log
-        where actor_user_id = ${input.userId}::uuid or target_id = ${input.userId} order by id`)
-      // bookings and money (Milestone 4): their orders as the buyer, with the billing details they gave; the courses they are named on
-      // as a learner (by their account's email); their payments, wallet, saved basket, notifications and Skill Saver level; and whether
-      // a Stripe customer exists for them (its id is Stripe's, not theirs, so it isn't exported)
-      const email = String((account as { email?: string } | undefined)?.email ?? '').toLowerCase()
-      const [orders, learner, payments, wallet, basket, notifications, skillSaver, stripe] = await Promise.all([
-        ctx.db.execute(sql`
-          select ref, created_at, course_title, starts_on, quantity, gross_pence, discount_pence, method, status, buyer_name, buyer_email, buyer_phone,
-                 buyer_company, billing_line1, billing_city, billing_postcode, company_role, company_size, coupon_code, package_name, package_includes
-          from public.orders where buyer_user_id = ${input.userId}::uuid order by created_at`),
-        email
-          ? ctx.db.execute(sql`
-              select o.ref, o.course_title, o.starts_on, d.first_name, d.last_name, d.email, d.phone, d.created_at
-              from public.order_delegates d join public.orders o on o.id = d.order_id
-              where d.email = ${email} and not ${beforeClosure(email, sql`o.created_at`)} order by d.created_at`)
-          : [],
-        ctx.db.execute(sql`select ref, amount_pence, discount_pence, wallet_pence, status, created_at from public.payments where buyer_user_id = ${input.userId}::uuid order by created_at`),
-        ctx.db.execute(sql`select at, amount_pence, note from public.wallet_entries where user_id = ${input.userId}::uuid order by at`),
-        ctx.db.execute(sql`select items, updated_at from public.saved_baskets where user_id = ${input.userId}::uuid`),
-        ctx.db.execute(sql`select kind, title, link, read_at, created_at from public.notifications where user_id = ${input.userId}::uuid order by created_at`),
-        ctx.db.execute(sql`select level, reached_at from public.skill_saver_levels where user_id = ${input.userId}::uuid`),
-        ctx.db.execute(sql`select 1 from public.stripe_customers where user_id = ${input.userId}::uuid`),
-      ])
+      const data = await subjectData(ctx.db, input.userId)
       await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.data_exported', targetType: 'account', targetId: input.userId, metadata: {}, ip: ctx.ip })
-      return {
-        exportedAt: new Date().toISOString(),
-        account,
-        profile: profile ?? null,
-        organisations: [...organisations],
-        activity: [...activity],
-        orders: [...orders],
-        coursesAsLearner: [...learner],
-        payments: [...payments],
-        wallet: [...wallet],
-        savedBasket: basket[0] ?? null,
-        notifications: [...notifications],
-        skillSaverLevel: skillSaver[0] ?? null,
-        hasStripeCustomer: stripe.length > 0,
-      }
+      return data
     }),
 })

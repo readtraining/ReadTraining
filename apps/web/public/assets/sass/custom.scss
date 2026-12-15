@@ -4457,6 +4457,43 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
   .rt-plearn td + td { margin-top: 2px; }
   .rt-plearn__facell:not(:empty), .rt-plearn__order { margin-top: 6px !important; }
 }
+/* A learner's personal data report (Admin › Learners › a learner › Export data, decided 15 Dec 2026): the admin's tools above,
+   then the report written to the learner, one card with its sections; printing shows the report only */
+.rt-datarep__wrap { display: grid; gap: 16px; }
+.rt-datarep__tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.rt-datarep__tools .rt-acc__note { flex: 1 1 320px; margin: 0; }
+.rt-datarep__buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+.rt-datarep { display: grid; gap: 28px; padding: 32px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); color: var(--rt-c-text); }
+.rt-datarep__head h1 { margin: 0; font-size: var(--rt-app-h2); line-height: 1.25; color: var(--rt-c-dark); }
+.rt-datarep__head p { margin: 6px 0 0; color: var(--rt-c-muted); }
+.rt-datarep__part { display: grid; gap: 10px; padding-top: 20px; border-top: 1px solid var(--rt-c-line); }
+.rt-datarep__part h2 { margin: 0; font-size: var(--rt-app-h3); color: var(--rt-c-dark); }
+.rt-datarep__part p { margin: 0; }
+.rt-datarep__about p { max-width: 72ch; }
+.rt-datarep__none, .rt-datarep__lead { color: var(--rt-c-muted); }
+.rt-datarep__dl { display: grid; margin: 0; }
+.rt-datarep__dl > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rt-c-line); }
+.rt-datarep__dl > div:last-child { border-bottom: 0; }
+.rt-datarep__dl dt { font-weight: 400; color: var(--rt-c-muted); }
+.rt-datarep__dl dd { margin: 0; overflow-wrap: anywhere; }
+.rt-datarep__scroll { overflow-x: auto; }
+.rt-datarep__table { width: 100%; border-collapse: collapse; font-size: var(--rt-text-sm); }
+.rt-datarep__table th { padding: 0 12px 8px 0; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-xs); font-weight: 600; text-align: left; text-transform: uppercase; letter-spacing: 0.04em; color: var(--rt-c-muted); white-space: nowrap; }
+.rt-datarep__table td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rt-c-line); vertical-align: top; overflow-wrap: break-word; }
+.rt-datarep__table td.-keep { white-space: nowrap; }
+.rt-datarep__table tr:last-child td { border-bottom: 0; }
+.rt-datarep__table small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
+@media (max-width: 575px) {
+  .rt-datarep { padding: 20px 16px; }
+  .rt-datarep__dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+@media print {
+  body:has(.rt-datarep) * { visibility: hidden; }
+  body:has(.rt-datarep) .rt-datarep, body:has(.rt-datarep) .rt-datarep * { visibility: visible; }
+  body:has(.rt-datarep) .rt-datarep { position: absolute; top: 0; left: 0; width: 100%; padding: 0; border: 0; border-radius: 0; }
+  .rt-datarep__scroll { overflow: visible; }
+  .rt-datarep__table tr, .rt-datarep__dl > div { break-inside: avoid; }
+}
 .rt-receipt { display: grid; gap: 24px; color: var(--rt-c-text); }
 /* the head: the receipt's own details on the left and ReadTraining's on the right, row for row (the title beside the name, then two
    22px lines each side) */
