@@ -63,7 +63,11 @@ const whose = (userId: string, email: string | null) => sql`
   )`
 
 type Session = { date: string; end: string; from: string; to: string }
-type Learner = { firstName: string; lastName: string; email: string }
+// `firstAid`: the learner's first aid as the booking page shows it (decided 15 Dec 2026): 'booked' (bought with the booking),
+// 'refunded' (bought, then refunded on its own), 'have' (a valid certificate), 'need' (still needs one; the provider sells none), or
+// null when the course doesn't ask (not an SIA classroom course, or a package that includes first aid)
+export type FirstAidState = 'booked' | 'refunded' | 'have' | 'need' | null
+type Learner = { firstName: string; lastName: string; email: string; firstAid: FirstAidState }
 
 // One booked course (an order) with its date as it stands now: the date's days, times, venue or joining link are the provider's
 // (a date with paid places keeps its days, times and venue: provider.cohorts.update refuses a change).
@@ -108,8 +112,9 @@ const PLACE = sql`
   o.self_paced, -- as booked, never the course's options as they are now (QA: a self-paced place read as "date to be arranged")
   coalesce(c.status = 'live' and org.status = 'active', false) course_public,
   w.bought, w.attends,
-  (select json_agg(json_build_object('firstName', d.first_name, 'lastName', d.last_name, 'email', d.email) order by d.created_at, d.id)
-     from public.order_delegates d where d.order_id = o.id) learners`
+  (select json_agg(json_build_object('firstName', d.first_name, 'lastName', d.last_name, 'email', d.email,
+       'firstAid', case when x.id is not null then (case when x.refunded_at is null then 'booked' else 'refunded' end) else d.first_aid end) order by d.created_at, d.id)
+     from public.order_delegates d left join public.order_extras x on x.delegate_id = d.id where d.order_id = o.id) learners`
 const PLACE_FROM = sql`
   who w join public.orders o on o.id = w.order_id
   join public.organisations org on org.id = o.provider_id
@@ -133,7 +138,7 @@ function stateOf(r: PlaceRow, today: string): 'upcoming' | 'in_progress' | 'comp
 
 // A booked place as the account shows it. `me` is the person's own name on it (a learner who didn't buy it sees only themself).
 function placeOf(r: PlaceRow, today: string, email: string | null) {
-  const learners = (r.learners ?? []).map((l) => ({ name: `${l.firstName} ${l.lastName}`.trim(), email: l.email, me: email !== null && l.email === email }))
+  const learners = (r.learners ?? []).map((l) => ({ name: `${l.firstName} ${l.lastName}`.trim(), email: l.email, me: email !== null && l.email === email, firstAid: l.firstAid ?? null }))
   const finished = stateOf(r, today) === 'completed'
   return {
     ref: r.ref,

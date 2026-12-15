@@ -31,3 +31,18 @@ describe("Add to calendar", () => {
   });
   it("a place with no days has no file", () => assert.equal(calendarFile({ ...place, sessions: [] }), null));
 });
+
+describe("attendingShort: a place's learners on its My learning card (15 Dec)", async () => {
+  const { attendingShort } = await import("@/lib/myBookings");
+  const L = (name, me = false) => ({ name, me });
+  it("one or two by name, the signed-in learner as You first", () => {
+    assert.equal(attendingShort([L("Sam Patel")]), "Sam Patel");
+    assert.equal(attendingShort([L("Ali Khan", true)]), "You");
+    assert.equal(attendingShort([L("Sam Patel"), L("Ali Khan", true)]), "You and Sam Patel");
+    assert.equal(attendingShort([L("Sam Patel"), L("Jo Lee")]), "Sam Patel and Jo Lee");
+  });
+  it("three or more as a count", () => {
+    assert.equal(attendingShort([L("A"), L("B"), L("C"), L("D"), L("E"), L("F")]), "6 learners");
+    assert.equal(attendingShort([L("A"), L("B", true), L("C"), L("D"), L("E"), L("F")]), "you and 5 others");
+  });
+});

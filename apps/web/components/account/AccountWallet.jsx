@@ -39,7 +39,7 @@ export default function AccountWallet() {
       <section className="rt-acc__card rt-biz__tablecard" aria-labelledby="rt-wl-tx-h">
         <h2 className="rt-acc__h2" id="rt-wl-tx-h">{copy.history}</h2>
         {rows.length ? (
-          <table className="rt-biz__table">
+          <table className="rt-biz__table rt-acc__wallet">
             <thead><tr>{copy.columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
             <tbody>
               {rows.map((t, i) => (

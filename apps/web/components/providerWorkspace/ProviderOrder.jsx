@@ -5,7 +5,7 @@ import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
 import { api } from "@/lib/trpc/react";
 import { contactHref } from "@/lib/forms";
-import { Empty, FirstAidMark, Loading, Pill } from "./providerParts";
+import { Empty, Loading, Pill } from "./providerParts";
 import { ErrorState } from "@/components/states/States";
 import { formatOrderDay } from "./moneyParts";
 import { dayRange, timeRange } from "./ProviderCohorts";
@@ -13,6 +13,7 @@ import { pence } from "./ProviderOrders";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
 import { includedList } from "@/lib/packages";
+import LearnersList from "./LearnersList";
 
 const copy = pw.orders;
 const pct = (bps) => `${(bps / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}%`;
@@ -66,11 +67,11 @@ export default function ProviderOrder({ reference }) {
           <div><dt>When</dt><dd>{o.date ? dateLine(o.date) : o.startsOn ? formatOrderDay(`${o.startsOn}T12:00:00Z`) : "No date: self-paced, or to be arranged"}</dd></div>
           {o.date && <div><dt>Where</dt><dd>{o.date.venue ? venueLine(o.date.venue) : o.date.methodName || "Live online"}</dd></div>}
           <div><dt>Places</dt><dd>{o.quantity} × {pence(o.unitPence)} = {pence(o.unitPence * o.quantity)}</dd></div>
-          {/* first aid bought for learners who needed it (decided 14 Dec 2026): arrange each one's date with the learner */}
+          {/* first aid bought on this order (decided 14 Dec 2026): how many and what they come to; who has it is the Learners
+              table's (15 Dec: no names or reference codes repeated here). A refunded one is left out (QA FA14-3). */}
           {o.extras?.length > 0 && (() => {
-            // a refunded one is listed as refunded and left out of the count (QA FA14-3: the provider isn't paid for it)
             const live = o.extras.filter((x) => !x.refunded);
-            return <div><dt>First aid</dt><dd>{live.length ? `${live.length} × Emergency First Aid at Work${live[0].pricePence != null ? ` × ${pence(live[0].pricePence)} = ${pence(live.reduce((n, x) => n + x.pricePence, 0))}` : ""}` : "Refunded"}<small className="rt-adm-dl__sub">{o.extras.map((x) => `${x.learner} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")}.{live.length ? " Arrange each date with the learner." : ""}</small></dd></div>;
+            return <div><dt>First aid</dt><dd>{live.length ? `${live.length} × Emergency First Aid at Work${live[0].pricePence != null ? ` · ${pence(live.reduce((n, x) => n + x.pricePence, 0))}` : ""}` : "Refunded"}</dd></div>;
           })()}
         </dl>
         {o.date?.cancelled && <p className="rt-acc__notice -warn rt-adm-mt" role="status">These dates were cancelled. Our team will contact you about the learners booked on them.</p>}
@@ -80,15 +81,7 @@ export default function ProviderOrder({ reference }) {
       <section className="rt-acc__card" aria-labelledby="rt-pws-ord-lrn">
         <h2 className="rt-acc__h2" id="rt-pws-ord-lrn">Learners</h2>
         {o.learners.length ? (
-          <ul className="rt-pws-ord__learners">
-            {o.learners.map((l) => (
-              <li key={l.key}>
-                <Link href={link(`/provider/learners/${l.key}`)} className="rt-adm-strong">{l.name}</Link>
-                <span>{l.email}{l.phone ? ` · ${l.phone}` : ""}</span>
-                <FirstAidMark value={l.firstAid} booked={l.firstAidRef} />
-              </li>
-            ))}
-          </ul>
+          <LearnersList learners={o.learners} link={link} />
         ) : (
           <p className="rt-acc__note">{o.quantity} {o.quantity === 1 ? "place" : "places"}: our team booked them without the learners’ names. Contact us for them.</p>
         )}

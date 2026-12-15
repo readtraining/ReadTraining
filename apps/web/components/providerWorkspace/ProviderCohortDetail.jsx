@@ -12,11 +12,12 @@ import { formatPrice } from "@/lib/format";
 import { methodName } from "@/lib/taxonomy";
 import { ErrorState } from "@/components/states/States";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
-import { Empty, FirstAidMark, Loading, Pill, RowMenu, Toggle } from "./providerParts";
+import { Empty, Loading, Pill, RowMenu, Toggle } from "./providerParts";
 import { CancelSheet, CohortForm, CohortStatus, DeleteSheet, MoveSheet, Seats, cohortState, dayRange, deletable, monthShort, timeRange, todayIso, tutorOptions } from "./ProviderCohorts";
 import { awaitingApproval } from "@readtraining/permissions";
 import { pw } from "@/data/providerWorkspace";
 import { includedList } from "@/lib/packages";
+import LearnersList from "./LearnersList";
 
 // One run of a course (Manage cohort), from the API: its course, dates and times, venue or joining link, places, price,
 // whether it takes bookings and its tutor, with Edit, Move to another course, Cancel and Delete. Learners appear under it once booking opens (a later
@@ -235,21 +236,15 @@ function DateLearners({ cohortId, taken }) {
   return (
     <>
       {learners.length > 0 && (
-        <ul className="rt-pws-ord__learners">
-          {learners.map((l) => (
-            <li key={l.key}>
-              <Link href={link(`/provider/learners/${l.key}`)} className="rt-adm-strong">{l.name}</Link>
-              <span>{l.email}{l.phone ? ` · ${l.phone}` : ""}</span>
-              <FirstAidMark value={l.firstAid} booked={l.firstAidRef} />
-              <span>
-                {orders ? <Link href={link(`/provider/orders/${l.orderRef}`)}>{l.orderRef}</Link> : l.orderRef}
-                {l.packageName ? ` · ${l.packageName}` : ""}
-                {l.packageIncludes?.length ? ` · Includes ${includedList(l.packageIncludes, "provider")}` : ""}
-                {l.status !== "paid" && ` · ${copy.statuses[l.status]}`}
-              </span>
-            </li>
-          ))}
-        </ul>
+        // the same table as an order's learners, with each learner's order (its package and status) as one more column
+        <LearnersList learners={learners} link={link} order={(l) => (
+          <>
+            {orders ? <Link href={link(`/provider/orders/${l.orderRef}`)}>{l.orderRef}</Link> : l.orderRef}
+            {(l.packageName || l.packageIncludes?.length || l.status !== "paid") && (
+              <small>{[l.packageName, l.packageIncludes?.length ? `Includes ${includedList(l.packageIncludes, "provider")}` : "", l.status !== "paid" ? copy.statuses[l.status] : ""].filter(Boolean).join(" · ")}</small>
+            )}
+          </>
+        )} />
       )}
       {unnamedPlaces > 0 && <p className={`rt-acc__note${learners.length ? " rt-adm-mt" : ""}`}>{unnamedPlaces}{learners.length ? " more" : ""} {unnamedPlaces === 1 ? "place was" : "places were"} booked by our team without the learners’ names. Contact us for them.</p>}
     </>

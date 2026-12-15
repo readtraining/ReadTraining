@@ -7,6 +7,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { offersPassword } from './account.mjs'
 import { GRACE_MINUTES } from './tidy.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
+import type { FirstAidState } from '../me/bookings.mjs'
 
 // A booking as its confirmation page shows it (M4-33 and M4-34: /checkout/confirmation?payment=<ref>&v=<code>). Read from the
 // database, never from the browser's memory, so a reload, a 3-D Secure return or a link opened later shows the same thing, and the
@@ -44,7 +45,8 @@ export type BookingLine = {
   places: number
   paidPence: number // what this course cost after its discounts (before any wallet credit)
   saverPence: number
-  learners: string[]
+  // each learner with their first aid state (me/bookings.mts FirstAidState: booked, refunded, have, need, or null when not asked)
+  learners: { name: string; firstAid: FirstAidState }[]
   // first aid bought for learners who needed it (decided 14 Dec 2026), each with its own reference
   extras: { ref: string; name: string; pricePence: number; learner: string | null; refunded: boolean }[]
 }
@@ -74,11 +76,12 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
            (idempotency_key is not null and encode(sha256(convert_to('view:' || idempotency_key, 'UTF8')), 'hex') = ${input.view ?? null}) viewable
     from public.payments where ref = ${input.ref}`)
   if (!p || !(p.mine || p.viewable)) throw NOT_FOUND()
-  const rows = await db.execute<{ id: string; title: string; provider: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; pay_method: string; method: string | null; starts_on: string | null; ends_on: string | null; place: string | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; learners: string[] | null }>(sql`
+  const rows = await db.execute<{ id: string; title: string; provider: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; pay_method: string; method: string | null; starts_on: string | null; ends_on: string | null; place: string | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; learners: { name: string; firstAid: FirstAidState }[] | null }>(sql`
     select o.id, o.course_title title, o.seller_name provider, o.package_name, o.package_includes, o.method::text pay_method, case when o.cohort_id is null then 'self-paced' else k.method::text end method,
            coalesce(k.starts_on, o.starts_on)::text starts_on, k.ends_on::text ends_on, coalesce(v.city, v.name) place,
            o.quantity, o.gross_pence, o.discount_pence, o.saver_pence,
-           (select array_agg(d.first_name || ' ' || d.last_name order by d.created_at, d.id) from public.order_delegates d where d.order_id = o.id) learners
+           (select json_agg(json_build_object('name', d.first_name || ' ' || d.last_name, 'firstAid', case when x.id is not null then (case when x.refunded_at is null then 'booked' else 'refunded' end) else d.first_aid end) order by d.created_at, d.id)
+              from public.order_delegates d left join public.order_extras x on x.delegate_id = d.id where d.order_id = o.id) learners
     from public.orders o left join public.cohorts k on k.id = o.cohort_id left join public.venues v on v.id = k.venue_id
     where o.payment_id = ${p.id}::uuid order by o.created_at, o.id`)
   const extras = await extrasOf(db, rows.map((r) => r.id))

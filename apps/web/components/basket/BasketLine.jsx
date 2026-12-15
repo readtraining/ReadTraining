@@ -4,7 +4,7 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { basket as copy } from "@/data/basket";
-import { MAX_DELEGATES, maxDelegates, asksFirstAid, bundleOf, firstAidAnswers, firstAidCourseHref, firstAidDone, lineIssues, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage, whenWhere, withFirstAid } from "@/lib/basket";
+import { MAX_DELEGATES, maxDelegates, asksFirstAid, bundleOf, firstAidAnswers, firstAidCourseHref, firstAidDone, firstAidInBundle, hasDate, isSelected, lineParts, modeLabel, needsFirstAid, needsPackage, whenWhere, withFirstAid } from "@/lib/basket";
 import { useNav } from "@/lib/navContext";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
@@ -47,6 +47,9 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
   const fix = fixFor(blocked);
   // the first aid question, one answer per learner (decided 14 Dec 2026): on an SIA classroom date whose package doesn't include it
   const asks = asksFirstAid(item);
+  // the line's own reasons come before first aid (lib/basket.js lineIssues): a date to choose, a changed date, a package
+  const lineFirst = !hasDate(item) || Boolean(item.changed) || needsPackage(item);
+  const aidMissing = asks && !firstAidDone(item);
   const aidHref = firstAidCourseHref(useNav().courses);
   const edits = [
     { label: copy.changeDate, onClick: onDates },
@@ -54,9 +57,10 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
   ].filter(Boolean);
 
   return (
-    // a ticked line with something to finish before payment that isn't first aid (a date or package to choose, a changed date to
-    // keep): Proceed brings it into view (BasketPage goToFirst); first aid marks its own box
-    <article className={`rt-bk__line${on ? "" : " is-off"}`} aria-labelledby={`${id}-t`} data-rt-needs={on && lineIssues(item).length && !(asks && !firstAidDone(item)) ? "" : undefined}>
+    // what Proceed brings into view first on a ticked line (BasketPage goToFirst), in the order its reasons are given (lineIssues, then
+    // the server's): the line itself for a date or package to choose or a changed date to keep (its fix button is focused, QA BSK-1),
+    // else the first aid box, else the line for a reason the server gives (full, cancelled…)
+    <article className={`rt-bk__line${on ? "" : " is-off"}`} aria-labelledby={`${id}-t`} data-rt-needs={on && (lineFirst || (blocked && !aidMissing)) ? "" : undefined}>
       <div className="rt-bk__row">
         <Link href={courseHref} className="rt-bk__thumb" tabIndex={-1} aria-hidden="true">
           {item.imageSrc && <Image width={220} height={140} src={item.imageSrc} alt="" />}
@@ -90,7 +94,7 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
                 <div className="rt-bk__nodate" role="status">
                   <p>{blocked}</p>
                   {fix && (
-                    <button type="button" className="button -sm -purple-1 text-white" aria-haspopup="dialog" onClick={fix === "package" ? onPackage : onDates}>
+                    <button type="button" className="button -sm -purple-1 text-white" data-rt-fix="" aria-haspopup="dialog" onClick={fix === "package" ? onPackage : onDates}>
                       {fix === "package" ? copy.package.choose : copy.changeDate}<span className="rt-sr"> for {item.title}</span>
                     </button>
                   )}
@@ -104,7 +108,7 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
                     <div><dt>{copy.changed.was}</dt><dd>{item.changed.was}</dd></div>
                   </dl>
                   <div className="rt-bk__nodatebtns">
-                    <button type="button" className="button -sm -purple-1 text-white" onClick={() => onChange({ changed: undefined })}>{copy.changed.keep}<span className="rt-sr"> for {item.title}</span></button>
+                    <button type="button" className="button -sm -purple-1 text-white" data-rt-fix="" onClick={() => onChange({ changed: undefined })}>{copy.changed.keep}<span className="rt-sr"> for {item.title}</span></button>
                     <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" onClick={onDates}>{copy.changeDate}<span className="rt-sr"> for {item.title}</span></button>
                   </div>
                 </div>
@@ -112,14 +116,14 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
               {pickPackage && (
                 <div className="rt-bk__nodate" role="status">
                   <p>{copy.package.none}</p>
-                  <button type="button" className="button -sm -purple-1 text-white" aria-haspopup="dialog" onClick={onPackage}>{copy.package.choose}<span className="rt-sr"> for {item.title}</span></button>
+                  <button type="button" className="button -sm -purple-1 text-white" data-rt-fix="" aria-haspopup="dialog" onClick={onPackage}>{copy.package.choose}<span className="rt-sr"> for {item.title}</span></button>
                 </div>
               )}
             </>
           ) : (
             <div className="rt-bk__nodate" role="status">
               <p>{copy.noDate}</p>
-              <button type="button" className="button -sm -purple-1 text-white" aria-haspopup="dialog" onClick={onDates}>{copy.chooseDate}<span className="rt-sr"> for {item.title}</span></button>
+              <button type="button" className="button -sm -purple-1 text-white" data-rt-fix="" aria-haspopup="dialog" onClick={onDates}>{copy.chooseDate}<span className="rt-sr"> for {item.title}</span></button>
             </div>
           )}
         </div>
@@ -164,7 +168,7 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
         <p className="rt-bk__note rt-bk__inpkg"><i className="icon-check text-10" aria-hidden="true"></i>Emergency First Aid at Work is included in your {/package$/i.test(bundle?.name || "") ? bundle.name : `${bundle?.name || "chosen"} package`}.</p>
       )}
 
-      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} waiting={waiting} href={aidHref} onChange={onChange} needed={on} tried={tried} />}
+      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} waiting={waiting} href={aidHref} onChange={onChange} needed={on && !lineFirst} tried={tried} />}
     </article>
   );
 }
@@ -184,7 +188,8 @@ function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, 
   // the server priced the line and the provider sells no first aid (not: a line the server couldn't price, which says why itself)
   const noPrice = Boolean(price) && each === null;
   const done = answers.filter(Boolean).length;
-  // Proceed was pressed with an answer missing: the message names the first unanswered learner (the site's notification look)
+  // Proceed was pressed with an answer missing: one line, no names or counts, as each unanswered learner has its "Required" tag
+  // (the user's wording, 15 Dec); focus still goes to the first unanswered learner (firstGap, BasketPage goToFirst)
   const missing = tried && needed && done < answers.length;
   const firstGap = answers.findIndex((a) => !a);
   const many = answers.length > 1;
@@ -238,7 +243,7 @@ function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, 
         <p className="rt-bk__faline"><span>{fa.line.replace("{n}", price.need).replace("{learners}", price.need === 1 ? "learner" : "learners")}<small>{fa.arranged}</small></span><b>{formatPrice(price.total)}</b></p>
       )}
       {done < answers.length && needed && (missing
-        ? <p className="rt-bk__reqnote" role="alert">{many ? fa.chooseFor.replace("{n}", firstGap + 1) : fa.chooseOne}</p>
+        ? <p className="rt-bk__reqnote" role="alert">{many ? fa.chooseEach : fa.chooseOne}</p>
         : <p className="rt-bk__reqwarn" role="status">{many ? fa.answerEach : fa.chooseOne}</p>)}
     </fieldset>
   );

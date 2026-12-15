@@ -142,8 +142,11 @@ export default function BasketPage({ recommended }) {
       if (!target) return;
       const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       target.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
-      // the first unanswered question's first choice (a learner's first aid), else the first control in it
-      const field = target.querySelector("[data-rt-gap] input") || target.querySelector("input:not(:checked), button, a[href]") || target;
+      // the line's own fix button (Choose a date, Choose a package, Keep the new date), else the first unanswered learner's first choice
+      // (first aid), else the first control a keyboard reaches in it (never the course picture, out of the tab order: QA BSK-1)
+      const field = (target.id === "rt-bk-lines" && target.querySelector("input[name='selected']:not(:checked)")) // nothing ticked: a tick box
+        || target.querySelector("[data-rt-fix]") || target.querySelector("[data-rt-gap] input")
+        || target.querySelector("button, a[href]:not([tabindex='-1'])") || target;
       if (field === target && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
       field.focus({ preventScroll: true });
     });

@@ -4082,6 +4082,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__paybtn[disabled] { opacity: 0.7; cursor: progress; }
 /* the summary's course list */
 .rt-ck__items, .rt-ck__booked { margin: 0 0 8px; padding: 0; list-style: none; }
+/* the page after paying: each course's learners table with room above it, and its first aid line clear of the last row */
+.rt-ck__booked .rt-people { margin-top: 12px; }
+.rt-ck__booked .rt-ck__fanote { margin-top: 8px; }
 .rt-ck__items li, .rt-ck__booked li { padding: 12px 0; border-bottom: 1px solid var(--color-light-5); list-style: none; }
 .rt-ck__items li:first-child, .rt-ck__booked li:first-child { padding-top: 0; }
 .rt-ck__itemtop { display: flex; justify-content: space-between; gap: 12px; }
@@ -4294,6 +4297,31 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__linetop { display: flex; justify-content: space-between; gap: 12px; }
 .rt-acc__linetop strong { flex: none; font-size: 15px; color: var(--color-dark-1); }
 .rt-acc__linestatus { display: inline-flex; flex: none; align-items: center; gap: 8px; } /* a cancelled course's label beside what was paid */
+/* a booking's learners (LearnersTable, decided 15 Dec 2026): the heading with the count and the places' price, a small table
+   (Learner | First aid), "Show more" as the course page's lists, and one line on first aid */
+.rt-acc__attending p { margin: 0; }
+/* the learners as their own block on the booking page: a line and space above it (apart from the date and place) and below it
+   (apart from the terms and joining instructions) */
+.rt-acc__attending:has(.rt-people) { margin: 20px 0 16px; padding: 16px 0; border-top: 1px solid var(--rt-c-line); border-bottom: 1px solid var(--rt-c-line); }
+.rt-acc__whohead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.rt-acc__whohead span { color: var(--color-light-1); }
+.rt-acc__whonote { margin-top: 10px !important; font-size: 13px; color: var(--color-light-1); }
+.rt-people { margin-top: 8px; }
+.rt-people__table { width: 100%; border-collapse: collapse; font-size: var(--rt-text-sm); }
+.rt-people__table th { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; text-align: left; color: var(--color-light-1); }
+.rt-people__table td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rt-c-line); color: var(--color-dark-1); overflow-wrap: anywhere; }
+.rt-people__table tr:last-child td { border-bottom: 0; }
+.rt-people__table th + th, .rt-people__table td + td { width: 40%; }
+.rt-people__you { color: var(--color-light-1); }
+.rt-people__fa.-booked { font-weight: 600; color: var(--rt-c-brand); }
+.rt-people__fa.-refunded, .rt-people__fa.-none { color: var(--color-light-1); }
+/* as the course page's "Show more" (.rt-cd__link), in the site's purple */
+.rt-people__more { display: inline-flex; align-items: center; margin-top: 4px; padding: 8px 0; min-height: 0; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
+.rt-people__more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rt-people__more:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
+/* the learner's own tables (Purchase history, Wallet): a long word breaks inside its cell, so one long unbroken course title or email
+   never widens its column and pushes the others past the card (as the admin's tables, ADM-1) */
+.rt-acc__purch td, .rt-acc__wallet td { overflow-wrap: anywhere; }
 .rt-acc__attending { margin: 10px 0 0; font-size: 14px; color: var(--color-dark-1); }
 .rt-acc__lineactions { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; }
 .rt-acc__cancelbtn { margin-left: auto; }
@@ -4391,9 +4419,44 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* the payment receipt (plan R1): a document in a card, printed on its own */
 /* the provider's real orders (M4-35): an order's or a date's learners, one row each (name, contact, order) */
 .rt-pws-ord__learners { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.rt-pws-ord__learners > li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); }
-.rt-pws-ord__learners > li:first-child { border-top: 0; padding-top: 0; }
-.rt-pws-ord__learners > li > span { color: var(--rt-c-muted); }
+/* the provider's learners on an order or a date (LearnersList, decided 15 Dec 2026): a compact table on a computer, short stacked
+   lines on a phone; first aid a pill only as wide as its words */
+.rt-plearn { width: 100%; border-collapse: collapse; font-size: var(--rt-text-sm); }
+.rt-plearn th { padding: 0 12px 8px 0; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; text-align: left; color: var(--rt-c-muted); }
+.rt-plearn td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--rt-c-line); vertical-align: top; color: var(--rt-c-text); overflow-wrap: anywhere; }
+.rt-plearn tr:last-child td { border-bottom: 0; }
+/* computer: each column a set share of the width by what it holds, so the table fills its card evenly and every row has the same
+   rhythm (Email the longest field gets the most); a long name or email wraps inside its column. The date page adds an Order column. */
+@media (min-width: 768px) {
+  .rt-plearn { table-layout: fixed; }
+  .rt-plearn th:nth-child(1) { width: 24%; }
+  .rt-plearn th:nth-child(2) { width: 36%; }
+  .rt-plearn th:nth-child(3) { width: 18%; }
+  .rt-plearn th:nth-child(4) { width: 22%; }
+  .rt-plearn.-order th:nth-child(1) { width: 20%; }
+  .rt-plearn.-order th:nth-child(2) { width: 30%; }
+  .rt-plearn.-order th:nth-child(3) { width: 15%; }
+  .rt-plearn.-order th:nth-child(4) { width: 17%; }
+  .rt-plearn.-order th:nth-child(5) { width: 18%; }
+}
+.rt-plearn td a:not(.rt-adm-strong) { color: var(--rt-c-text); text-decoration: none; }
+.rt-plearn td a:not(.rt-adm-strong):hover { color: var(--rt-c-brand); text-decoration: underline; }
+.rt-plearn__none { color: var(--rt-c-muted); }
+.rt-plearn .rt-pill { width: auto; white-space: nowrap; }
+.rt-plearn__order small { display: block; margin-top: 2px; color: var(--rt-c-muted); }
+.rt-plearn__more { display: inline-flex; align-items: center; margin-top: 4px; padding: 8px 0; border: 0; background: none; font-size: 14px; font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
+.rt-plearn__more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rt-plearn__more:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
+/* phones: no header row; each learner as stacked lines (name in bold, email, phone, then first aid), a thin line between learners */
+@media (max-width: 767px) {
+  .rt-plearn thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rt-plearn, .rt-plearn tbody, .rt-plearn tr, .rt-plearn td { display: block; width: 100%; }
+  .rt-plearn tr { padding: 12px 0; border-bottom: 1px solid var(--rt-c-line); }
+  .rt-plearn tr:last-child { border-bottom: 0; }
+  .rt-plearn td { padding: 0; border: 0; }
+  .rt-plearn td + td { margin-top: 2px; }
+  .rt-plearn__facell:not(:empty), .rt-plearn__order { margin-top: 6px !important; }
+}
 .rt-receipt { display: grid; gap: 24px; color: var(--rt-c-text); }
 /* the head: the receipt's own details on the left and ReadTraining's on the right, row for row (the title beside the name, then two
    22px lines each side) */
@@ -8686,6 +8749,10 @@ html { scrollbar-gutter: stable; }
 /* tables: a 24px gutter between columns, numbers on the right, and a row that opens its record is one big link with a hover */
 @media (min-width: 576px) {
   .rt-adm--platform .rt-adm-table { width: calc(100% + 32px); margin: 0 -16px; }
+  /* a table that scrolls sideways (the ledger, Owed now): its scroll box runs to the card's edges instead of the table, so the
+     table fills the box exactly and a scroll bar shows only when its columns really need more room */
+  .rt-adm--platform .rt-adm-scroll { margin: 0 -16px; }
+  .rt-adm--platform .rt-adm-scroll > .rt-adm-table { width: 100%; margin: 0; }
   .rt-adm--platform .rt-adm-table th, .rt-adm--platform .rt-adm-table td { padding: 12px 16px; }
   .rt-adm--platform .rt-adm-table th.rt-adm-num, .rt-adm--platform .rt-adm-table td.rt-adm-num-cell { text-align: right; }
   .rt-adm--platform .rt-adm-table th.rt-adm-num .rt-adm-sort { margin-left: auto; }
@@ -8763,10 +8830,6 @@ html { scrollbar-gutter: stable; }
    provider workspace); on a laptop it fills the space and nothing changes */
 @media (min-width: 992px) { .rt-adm--platform .rt-adm__main { padding-inline: max(32px, calc((100% - 1440px) / 2)); } }
 /* G8, G9, N3: one header height on desktop (tabs start at the same place on every page) and the main action stays at the top
-  /* a table that scrolls sideways (the ledger, Owed now): its scroll box runs to the card's edges instead of the table, so the
-     table fills the box exactly and a scroll bar shows only when its columns really need more room */
-  .rt-adm--platform .rt-adm-scroll { margin: 0 -16px; }
-  .rt-adm--platform .rt-adm-scroll > .rt-adm-table { width: 100%; margin: 0; }
    right beside the title instead of dropping under the description */
 @media (min-width: 992px) {
   .rt-adm--platform .rt-adm__head { flex-wrap: nowrap; }

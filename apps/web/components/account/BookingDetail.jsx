@@ -10,6 +10,7 @@ import { METHOD, PURCHASE_STATUS, calendarFile, courseDays, directionsHref, goin
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
 import { includedList } from "@/lib/packages";
+import LearnersTable from "./LearnersTable";
 
 const copy = account.detail;
 const rcopy = account.receipt;
@@ -101,11 +102,17 @@ function PlaceLine({ place: p, line }) {
       {time === "Times vary by day" && (
         <ul className="rt-acc__days">{days.map((d) => <li key={d.date}>{formatWeekdayDate(d.date)}: {d.from} to {d.to}</li>)}</ul>
       )}
+      {/* everyone on the place as a small table with their first aid, under a count (decided 15 Dec 2026: a group booking can hold
+          hundreds, so the first 5 and "Show more"; no reference codes here, the receipt has them) */}
       {p.learners.length > 0 && (
-        <p className="rt-acc__attending"><b>{copy.attending}:</b> {p.learners.map((l) => (l.me ? `${l.name} (you)` : l.name)).join(", ")}{line ? ` (${line.quantity} × ${pounds(line.unitPence)})` : ""}</p>
-      )}
-      {line?.extras?.length > 0 && (
-        <p className="rt-acc__attending"><b>First aid booked:</b> {line.extras.map((x) => `${x.learner ?? "Place"} (${x.ref}${x.refunded ? ", refunded" : ""})`).join(", ")} ({line.extras.length} × {pounds(line.extras[0].pricePence)}). {p.provider} arranges each date with the learner.</p>
+        <div className="rt-acc__attending">
+          <p className="rt-acc__whohead"><b>{copy.whoAttending.replace("{n}", p.learners.length)}</b>{line ? <span>{line.quantity} × {pounds(line.unitPence)}</span> : null}</p>
+          <LearnersTable learners={p.learners} />
+          {(() => {
+            const booked = (line?.extras ?? []).filter((x) => !x.refunded);
+            return booked.length > 0 && <p className="rt-acc__whonote">{copy.firstAidNote.replace("{n}", booked.length).replace("{price}", pounds(booked[0].pricePence)).replace("{provider}", p.provider)}</p>;
+          })()}
+        </div>
       )}
       {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{copy.lineRefunded.replace("{amount}", pounds(line.givenPence))}</p>}
       {p.dateCancelled && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}

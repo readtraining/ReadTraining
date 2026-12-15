@@ -64,6 +64,15 @@ export const PURCHASE_STATUS = { paid: ["completed", "Paid"], part_refunded: ["r
 export const METHOD = { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" };
 
 // The page a place opens: the buyer's whole booking (BK-…, or a staff booking's RT-…), a learner their own place (RT-…)
+// A place's learners on its My learning card (decided 15 Dec 2026): one or two by name, the signed-in learner first as "You" ("You and
+// Sam Patel"); more as a count ("you and 5 others", "6 learners"), as a group booking can hold hundreds; the booking page lists them all.
+export function attendingShort(learners = []) {
+  const me = learners.find((l) => l.me);
+  const others = learners.filter((l) => !l.me);
+  if (learners.length <= 2) return [me ? "You" : null, ...others.map((l) => l.name)].filter(Boolean).join(" and ");
+  return me ? `you and ${others.length} others` : `${learners.length} learners`;
+}
+
 export const bookingHref = (p) => `/account/bookings/${p.bought && p.paymentRef ? p.paymentRef : p.ref}`;
 
 // The UK's time zone as a calendar file describes it (GMT, and BST from the last Sunday of March to the last Sunday of October),

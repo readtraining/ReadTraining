@@ -56,8 +56,8 @@ export const basket = {
     // what's still missing: a tag on each unanswered learner, the line under the box, and in red once Proceed was pressed
     required: "Required",
     answerEach: "Answer for each learner to continue.",
-    chooseOne: "Choose one to continue.",
-    chooseFor: "Choose an answer for Learner {n} to continue.",
+    chooseOne: "Choose an answer to continue.",
+    chooseEach: "Choose an answer for each learner to continue.",
     progress: "{done} of {n} answered",
     // the shortcuts over the two answer columns (3 learners or more)
     markAll: "Mark all:",

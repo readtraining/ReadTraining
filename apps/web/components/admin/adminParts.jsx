@@ -47,7 +47,7 @@ export const Pill = ({ tone = "info", children }) => <span className={`rt-pill r
 // A learner's answer to the SIA first aid question (order_delegates.first_aid, decided 12 Dec 2026): their own declaration; the
 // provider checks the certificate. Nothing when it wasn't asked (not an SIA classroom course, a package with first aid, an older booking).
 // a learner's first aid answer; `booked`: the first aid they bought with the booking (its reference: the provider arranges its date)
-export const FirstAidMark = ({ value, booked = null }) => (value === "need" ? <Pill tone="warn">{booked ? `First aid booked · ${booked}` : "Needs first aid"}</Pill> : value === "have" ? <Pill tone="ok">Has first aid</Pill> : null);
+export const FirstAidMark = ({ value, booked = null }) => (value === "need" ? <Pill tone="warn">{booked ? `First aid booked · ${booked}` : "Needs first aid"}</Pill> : value === "have" ? <Pill tone="ok">Has a certificate</Pill> : null);
 
 // An action's confirmation ("Credit saved", "Approved: …"): read out by screen readers and shown as the site's toast for a few
 // seconds, so a change made from a menu or a sheet is never silent.

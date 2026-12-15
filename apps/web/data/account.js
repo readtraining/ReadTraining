@@ -243,6 +243,8 @@ export const account = {
     course: "Your course",
     courses: "Your courses",
     attending: "Attending",
+    whoAttending: "Who's attending ({n})", // the booking page's list
+    firstAidNote: "First aid: {n} × {price}. {provider} will contact each learner to arrange the date.",
     // a learner on a booking someone else paid for sees only their own place
     asLearner: "Someone booked this place for you. They have the payment details and the receipt.",
     joining: "Joining instructions: we email them to each learner as soon as the booking is paid.",

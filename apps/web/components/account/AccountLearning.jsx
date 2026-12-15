@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
-import { bookingHref, calendarFile, directionsHref, goingAhead, statusOf, timeText, whenText, whereText } from "@/lib/myBookings";
+import { attendingShort, bookingHref, calendarFile, directionsHref, goingAhead, statusOf, timeText, whenText, whereText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 
 const copy = account.learning;
@@ -80,7 +80,7 @@ export function PlaceCard({ place: p }) {
         <h3 className="rt-acc__rowtitle" id={`rt-ln-${p.ref}`}>{p.href ? <Link href={p.href} className="rt-acc__plainlink">{p.title}</Link> : p.title}</h3>
         <p className="rt-acc__rowmeta">{whenText(p)}{time ? ` · ${time}` : ""}</p>
         <p className="rt-acc__rowmeta">{whereText(p)} · {p.provider}</p>
-        {p.learners.length > 0 && <p className="rt-acc__rowsub">{account.detail.attending}: {p.learners.map((l) => (l.me ? `${l.name} (you)` : l.name)).join(", ")}</p>}
+        {p.learners.length > 0 && <p className="rt-acc__rowsub">{account.detail.attending}: {attendingShort(p.learners)}</p>}
         {p.dateCancelled && <p className="rt-acc__note">{copy.dateCancelled}</p>}
         {toCome && p.joinUrl && (
           <p className="rt-acc__note">{copy.join.text} <a href={p.joinUrl} target="_blank" rel="noopener noreferrer" className="fb-textlink">{copy.join.link}<span className="rt-sr"> for {p.title}</span></a></p>
