@@ -4503,8 +4503,8 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* admin Orders (seven columns, each with a second line, and a ⋯ menu a scroll area would cut off) stacks into labelled rows below
    1280px, as the workspace's wide tables do (decision D4), instead of pushing the page wide or breaking words (QA UI-30, F2; at
    1200px the table still ended past its card, B2-7) */
-/* a table's name, email, course and provider cells: one long word (an email, a name with no spaces) wraps inside its cell, so the
-   set column widths hold and the row's ⋯ menu stays in the card (ADM-1) */
+/* a table's name, course and provider cells: they wrap at spaces, and only one long word with none (a name with no spaces) breaks
+   inside its cell, so the set column widths hold and the row's ⋯ menu stays in the card (ADM-1) */
 .rt-adm-table td.rt-adm-wrap, .rt-adm-table td.rt-adm-wrap small { overflow-wrap: anywhere; }
 @media (min-width: 768px) and (max-width: 1279px) {
   .rt-adm-orders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -4569,6 +4569,14 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 @container rt-pws-main (width < 855px) { @include rt-pws-stacked-tables; }
 /* pop-ups: add a learner, a learner's details, pay, an invoice */
 .rt-biz__sheetform { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+/* and their main line shows at most two lines, then "…" (Clamp.jsx: the full text on hover and on the record's page), so every
+   row stays about the same height */
+.rt-adm-table .rt-adm-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* a reference (RT-2026-199299, BK-…) never wraps at its hyphens: its column is at least one reference wide */
+.rt-adm-table .rt-adm-ref { white-space: nowrap; }
+/* an email stays on one line, cut with "…" when it doesn't fit (the full email in its title, and on its page); width 0 with
+   min-width 100% fills the cell without widening its column */
+.rt-adm-table .rt-adm-clip { display: block; width: 0; min-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* a long name or email in a pop-up wraps instead of making the pop-up scroll sideways */
 .rt-biz__sheetform > p, .rt-biz__sheetform small { overflow-wrap: anywhere; min-width: 0; }
 .rt-biz__sheetform .rt-adm-strong small { display: block; margin-top: 2px; font-size: var(--rt-text-sm); font-weight: 400; color: var(--color-light-1); }
@@ -8382,7 +8390,7 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 .rt-datefield__btn svg { flex: none; color: var(--rt-c-muted); }
 .rt-datefield__placeholder { color: var(--rt-c-muted); }
 .rt-datefield.-compact .rt-datefield__btn { height: 44px; background: var(--rt-c-surface); }
-.rt-datefield__pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: 300px; padding: 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); box-shadow: var(--rt-shadow-dialog); }
+.rt-datefield__pop { position: fixed; top: 0; left: 0; z-index: 1300; width: 300px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 12px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: var(--rt-c-surface); box-shadow: var(--rt-shadow-dialog); }
 .rt-datefield__pop .react-calendar { width: 100%; border: 0; font-family: inherit; }
 .rt-datefield__pop .react-calendar__navigation { margin-bottom: 6px; }
 .rt-datefield__pop .react-calendar__navigation button { min-width: 36px; border-radius: var(--rt-radius-sm); font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
@@ -8755,6 +8763,10 @@ html { scrollbar-gutter: stable; }
    provider workspace); on a laptop it fills the space and nothing changes */
 @media (min-width: 992px) { .rt-adm--platform .rt-adm__main { padding-inline: max(32px, calc((100% - 1440px) / 2)); } }
 /* G8, G9, N3: one header height on desktop (tabs start at the same place on every page) and the main action stays at the top
+  /* a table that scrolls sideways (the ledger, Owed now): its scroll box runs to the card's edges instead of the table, so the
+     table fills the box exactly and a scroll bar shows only when its columns really need more room */
+  .rt-adm--platform .rt-adm-scroll { margin: 0 -16px; }
+  .rt-adm--platform .rt-adm-scroll > .rt-adm-table { width: 100%; margin: 0; }
    right beside the title instead of dropping under the description */
 @media (min-width: 992px) {
   .rt-adm--platform .rt-adm__head { flex-wrap: nowrap; }
@@ -8829,7 +8841,6 @@ html { scrollbar-gutter: stable; }
 /* Activity log: From and To sit inside their fields, so the toolbar is one even row; the person's role tag sits beside their
    name instead of under it, and the name lines stay left aligned at every width */
 .rt-datefield__prefix { font-weight: 600; color: var(--rt-c-text); }
-.rt-datefield__pop.-right { right: 0; left: auto; }
 .rt-adm--platform .rt-adm-activity__dates label.rt-sr + .rt-datefield { margin: 0; }
 .rt-adm--platform .rt-adm-activity__dates .rt-datefield { min-width: 170px; }
 .rt-adm--platform .rt-adm-activity__who { display: inline-block; vertical-align: top; text-align: left; }

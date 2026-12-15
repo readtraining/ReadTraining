@@ -9,6 +9,7 @@ import { api } from "@/lib/trpc/react";
 import { useFromLink } from "@/lib/backLink";
 import { ColWidths, Search, Tabs, formatWhen, getQuery, setQuery, TableSkeleton, Pager, SortTh, usePaging, Empty, RowMenu, Said } from "./adminParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
+import Clamp from "./Clamp";
 import { BlockSheet, useDownloadData } from "./AdminLearner";
 import { CloseAccountSheet } from "./AdminClosures";
 
@@ -92,7 +93,7 @@ export default function AdminLearnerList() {
               <tbody>
                 {students.map((st) => (
                   <tr key={st.id}>
-                    <td data-label={c.name} className="rt-adm-wrap"><Link href={link(`/admin/learners/${st.id}`)} className="rt-adm-strong">{st.name}</Link><small>{st.email}</small></td>
+                    <td data-label={c.name} className="rt-adm-wrap"><Clamp text={st.name}><Link href={link(`/admin/learners/${st.id}`)} className="rt-adm-strong">{st.name}</Link></Clamp><small className="rt-adm-clip" title={st.email}>{st.email}</small></td>
                     <td data-label={c.joined}>{formatWhen(Date.parse(st.joinedAt))}</td>
                     <td data-label={c.last}>{st.lastSignInAt ? formatWhen(Date.parse(st.lastSignInAt)) : <span className="rt-adm-muted">{copy.detail.notYet}</span>}</td>
                     <td data-label={c.accounts}>
