@@ -112,8 +112,10 @@ const PLACE = sql`
   o.self_paced, -- as booked, never the course's options as they are now (QA: a self-paced place read as "date to be arranged")
   coalesce(c.status = 'live' and org.status = 'active', false) course_public,
   w.bought, w.attends,
+  -- a booking's learners by name, as every page and email lists them: they are saved at the same moment, so the order they were
+  -- typed in isn't kept (decided 15 Dec 2026, QA STF-3); the signed-in learner is put first on the page
   (select json_agg(json_build_object('firstName', d.first_name, 'lastName', d.last_name, 'email', d.email,
-       'firstAid', case when x.id is not null then (case when x.refunded_at is null then 'booked' else 'refunded' end) else d.first_aid end) order by d.created_at, d.id)
+       'firstAid', case when x.id is not null then (case when x.refunded_at is null then 'booked' else 'refunded' end) else d.first_aid end) order by lower(d.first_name), lower(d.last_name), d.id)
      from public.order_delegates d left join public.order_extras x on x.delegate_id = d.id where d.order_id = o.id) learners`
 const PLACE_FROM = sql`
   who w join public.orders o on o.id = w.order_id

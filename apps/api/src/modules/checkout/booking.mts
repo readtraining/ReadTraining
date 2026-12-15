@@ -80,7 +80,7 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
     select o.id, o.course_title title, o.seller_name provider, o.package_name, o.package_includes, o.method::text pay_method, case when o.cohort_id is null then 'self-paced' else k.method::text end method,
            coalesce(k.starts_on, o.starts_on)::text starts_on, k.ends_on::text ends_on, coalesce(v.city, v.name) place,
            o.quantity, o.gross_pence, o.discount_pence, o.saver_pence,
-           (select json_agg(json_build_object('name', d.first_name || ' ' || d.last_name, 'firstAid', case when x.id is not null then (case when x.refunded_at is null then 'booked' else 'refunded' end) else d.first_aid end) order by d.created_at, d.id)
+           (select json_agg(json_build_object('name', d.first_name || ' ' || d.last_name, 'firstAid', case when x.id is not null then (case when x.refunded_at is null then 'booked' else 'refunded' end) else d.first_aid end) order by lower(d.first_name), lower(d.last_name), d.id)
               from public.order_delegates d left join public.order_extras x on x.delegate_id = d.id where d.order_id = o.id) learners
     from public.orders o left join public.cohorts k on k.id = o.cohort_id left join public.venues v on v.id = k.venue_id
     where o.payment_id = ${p.id}::uuid order by o.created_at, o.id`)

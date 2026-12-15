@@ -126,16 +126,24 @@ export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string 
       where i.payout_id = ${w.id}::uuid and l.order_id = ${order.id}::uuid`)
     const left = w.amount_pence - out
     const why = what === 'refund' ? `A refund was started on ${order.ref}` : what === 'dispute' ? `A dispute was opened on ${order.ref}` : `${order.ref} was cancelled`
-    if (left > 0) {
-      // its amount changed, so any approval goes, a held one's too (released, it waits for a Full admin again)
+    // a cancelled booking is over (nothing to wait for): when it was all an unsent payout held, the payout is withdrawn, so it can
+    // never pay for the cancelled booking; the booking's purchase and its cancellation, both unpaid again, cancel each other out in
+    // the next run (QA, 15 Dec 2026). A refund request or a dispute waits for its outcome, so that payout is held instead.
+    if (what === 'cancel' && left <= 0) {
+      await tx.execute(sql`delete from public.payout_items where payout_id = ${w.id}::uuid`)
+      await tx.execute(sql`delete from ${payouts} where id = ${w.id}::uuid`)
+      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_withdrawn', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2), order: order.ref, reason: why }, ip: actor.ip })
+    } else if (left > 0) {
+      // its amount changed, so any approval goes, a held one's too (released, it waits for a Full admin again); a cancelled
+      // booking's share isn't held back (nothing is waiting on it)
       const wasApproved = Boolean(w.approved_by)
       await tx.execute(sql`delete from public.payout_items i using ${ledgerEntries} l where i.payout_id = ${w.id}::uuid and l.id = i.ledger_entry_id and l.order_id = ${order.id}::uuid`)
-      await tx.execute(sql`update ${payouts} set amount_pence = ${left}, held_back_pence = held_back_pence + ${Math.max(out, 0)},
+      await tx.execute(sql`update ${payouts} set amount_pence = ${left}, held_back_pence = held_back_pence + ${what === 'cancel' ? 0 : Math.max(out, 0)},
         status = (case when status = 'approved' then 'draft' else status end), approved_by = null, approved_at = null
         where id = ${w.id}::uuid`)
       await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_reduced', targetType: 'payout', targetId: w.ref, metadata: { from: (w.amount_pence / 100).toFixed(2), to: (left / 100).toFixed(2), order: order.ref, reason: why, ...(wasApproved ? { approval: 'needed again' } : {}) }, ip: actor.ip })
     } else if (w.status !== 'held') {
-      const reason = what === 'cancel' ? `${why}: check this payout, then release it.` : `${why}: decide it, then release this payout.`
+      const reason = `${why}: decide it, then release this payout.`
       await tx.execute(sql`update ${payouts} set status = 'held', hold_reason = ${reason} where id = ${w.id}::uuid`)
       await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason }, ip: actor.ip })
     }

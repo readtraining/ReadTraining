@@ -236,7 +236,7 @@ export const ordersRouter = createTRPCRouter({
       const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; first_aid: 'have' | 'need' | null; first_aid_ref: string | null }>(sql`
         select d.first_name, d.last_name, d.email, d.phone, d.first_aid,
           (select x.ref from public.order_extras x where x.delegate_id = d.id and x.refunded_at is null limit 1) first_aid_ref
-        from public.order_delegates d where d.order_id = ${o.id}::uuid order by d.created_at, lower(d.first_name), lower(last_name), id`)
+        from public.order_delegates d where d.order_id = ${o.id}::uuid order by lower(d.first_name), lower(d.last_name), d.id`)
       const [terms] = o.provider_terms_id ? await ctx.db.execute<{ created_at: string }>(sql`select created_at from public.provider_terms where id = ${o.provider_terms_id}::uuid`) : []
       const ledger = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; by: string | null }>(sql`
         select l.id, l.at, l.type, l.gross_pence, l.discount_pence, l.fee_pence, l.commission_pence, l.provider_pence, l.note, ${who('l.created_by')} as "by"

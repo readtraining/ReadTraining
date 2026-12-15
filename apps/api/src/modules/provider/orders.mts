@@ -176,7 +176,7 @@ export const providerOrdersRouter = createTRPCRouter({
       if (!o) throw new TRPCError({ code: 'NOT_FOUND', message: `Order ${input.ref} was not found.` })
       const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; key: string; first_aid: FirstAid }>(sql`
         select d.id key, d.first_name, d.last_name, d.email, d.phone, d.first_aid from public.order_delegates d where d.order_id = ${o.id}::uuid
-        order by d.created_at, lower(d.first_name), lower(d.last_name), d.id`)
+        order by lower(d.first_name), lower(d.last_name), d.id`)
       // what was given back (refunds, a cancellation, a lost dispute): to the buyer, and off the provider's share
       const [back] = await ctx.db.execute<{ gross: number; discount: number; provider: number }>(sql`
         select coalesce(sum(gross_pence), 0)::int gross, coalesce(sum(discount_pence), 0)::int discount, coalesce(sum(provider_pence), 0)::int provider

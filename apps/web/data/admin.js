@@ -474,6 +474,7 @@ export const admin = {
       "admin.order_date_set": "Gave a booking its date",
       "admin.payout_reduced": "Took a booking out of a payout (a refund, dispute or cancellation)",
       "admin.payout_released": "Released a held payout",
+      "admin.payout_withdrawn": "Withdrew a payout (its only booking was cancelled)",
       "admin.payout_sent": "Marked a payout as sent",
       "admin.payout_send_failed": "Stripe refused a payout (it can be sent again)",
       "admin.balance_adjusted": "Adjusted a provider's balance",

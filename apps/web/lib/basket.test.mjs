@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { basketIssues, firstAidAnswers, keepAnswers, lineKey, maxDelegates, mergeAccount, MAX_DELEGATES, whenWhere, whenWhereShort } from "@/lib/basket";
+import { asksFirstAid, basketIssues, firstAidAnswers, keepAnswers, lineKey, maxDelegates, mergeAccount, MAX_DELEGATES, whenWhere, whenWhereShort } from "@/lib/basket";
 import { dateUpdate, quoteLineOf, serverDateOf, serverIssues } from "@/lib/quoteLines";
 
 const DATE = "9c157af2-bb83-4f67-859d-0cfa7e4e0a4c";
@@ -131,4 +131,14 @@ describe("first aid answers follow the places (QA FA14-1)", () => {
     const two = line({ quantity: 2, firstAidAnswers: ["need", "have"] });
     assert.equal(keepAnswers({ ...two, quantity: 4 }).firstAidAnswers.length, 2);
   });
+});
+
+// QA BSK-2 (15 Dec 2026): on an SIA date sold in packages, the package comes first; it decides whether first aid is asked at all
+describe("asksFirstAid: the first aid question waits for the package", () => {
+  const sia = { sessionId: "d1", date: "2027-02-20", mode: "classroom", subject: "security", sub: "sia-licence-training", topic: "door-supervisor" };
+  const packages = [{ key: "only", name: "Course only" }, { key: "fa", name: "Course + first aid" }];
+  it("asked on an SIA classroom date with one price", () => assert.equal(asksFirstAid(sia), true));
+  it("not asked while the line's package isn't chosen", () => assert.equal(asksFirstAid({ ...sia, packages, bundle: null }), false));
+  it("asked once a package without first aid is chosen", () => assert.equal(asksFirstAid({ ...sia, packages, bundle: packages[0] }), true));
+  it("never asked when the package includes first aid", () => assert.equal(asksFirstAid({ ...sia, packages, bundle: packages[1], firstAid: "bundle" }), false));
 });

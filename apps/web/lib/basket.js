@@ -131,9 +131,10 @@ export const keepAnswers = (item) => (Array.isArray(item.firstAidAnswers) && ite
 // the line's answers with learner `i`'s set (or every learner's, `i` null), kept to its places
 export const withFirstAid = (item, i, answer) => firstAidAnswers(item).map((a, n) => (i === null || n === i ? answer : a));
 // the basket asks the first aid question on this line (its SIA classroom course, a package without first aid)
-export const asksFirstAid = (item) => hasDate(item) && needsFirstAid(item) && !firstAidInBundle(item);
 // a line on a date sold in packages with none chosen yet (its date was changed in the basket to one on another plan)
 export const needsPackage = (item) => Boolean(item.packages?.length) && !item.packages.some((p) => p.key === item.bundle?.key);
+// the first aid question waits for the package (QA BSK-2, 15 Dec 2026): the package decides whether it is asked at all
+export const asksFirstAid = (item) => hasDate(item) && needsFirstAid(item) && !needsPackage(item) && !firstAidInBundle(item);
 
 // A line as the browser holds it: its places (within what the date allows) and the price it was added at. Only the places are
 // sent for pricing; the price is shown only on an unticked line, which isn't being booked (every other figure is the server's).

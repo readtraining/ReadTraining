@@ -348,7 +348,7 @@ async function linesOf(db: Writer, rows: OrderRow[]): Promise<Line[]> {
   const learners = rows.length
     ? await db.execute<{ id: string; order_id: string; first_name: string; last_name: string; email: string; first_aid: 'have' | 'need' | null }>(sql`
         select id, order_id, first_name, last_name, email, first_aid from public.order_delegates
-        where order_id in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) order by created_at, id`)
+        where order_id in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) order by lower(first_name), lower(last_name), id`)
     : []
   const extras = await extrasOf(db, rows.map((r) => r.id))
   return rows.map((r) => ({
