@@ -69,16 +69,14 @@ export default function AdminLearner({ id }) {
       <Said text={said} />
       {/* they asked to close their account and delete their data (UK GDPR: done within one month of the request) */}
       {l.closureRequest && (
-        <p className="rt-acc__notice -warn" role="status">
-          <strong>Asked to close their account</strong> on {new Date(l.closureRequest.requestedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. Close it and delete their personal details by {((x) => (x.setMonth(x.getMonth() + 1), x))(new Date(l.closureRequest.requestedAt)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, then email them.
-          {l.closureRequest.reason && <><br />Their reason: {l.closureRequest.reason}</>}
-          {can("suspend") && !mine && (
-            <>
-              <br />
-              <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setClosing({ id: l.closureRequest.id, userId: l.id, name: l.name, email: l.email })}>{d.closeAccount}</button>
-            </>
-          )}
-        </p>
+        // the notice's words, then its action under them (as the order page's "date to be arranged" notice)
+        <div className="rt-acc__notice -warn rt-adm-arrange" role="status">
+          <p>
+            <strong>Asked to close their account</strong> on {new Date(l.closureRequest.requestedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. Close it and delete their personal details by {((x) => (x.setMonth(x.getMonth() + 1), x))(new Date(l.closureRequest.requestedAt)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, then email them.
+            {l.closureRequest.reason && <><br />Their reason: {l.closureRequest.reason}</>}
+          </p>
+          {can("suspend") && !mine && <button type="button" className="button -sm -outline-red-3 text-red-3" onClick={() => setClosing({ id: l.closureRequest.id, userId: l.id, name: l.name, email: l.email })}>{d.closeAccount}</button>}
+        </div>
       )}
 
       <section className="rt-acc__card rt-adm-hero" aria-label={d.profile}>
