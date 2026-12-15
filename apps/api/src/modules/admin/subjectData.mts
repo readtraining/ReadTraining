@@ -82,7 +82,9 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'auth.signup': return `You created your account${str(m, 'provider') && str(m, 'provider') !== 'email' ? ` with ${SIGN_IN[str(m, 'provider')!] ?? 'another sign-in'}` : ''}`
     case 'auth.email_confirmed': return 'You confirmed your email address'
     case 'auth.login': return 'You signed in'
-    case 'auth.logout': return 'You signed out'
+    // a session ending is logged whoever ended it (they signed out, our team blocked or closed the account, it expired), so it is
+    // never worded as something they did (QA DSR-1, 15 Dec 2026)
+    case 'auth.logout': return 'You were signed out'
     case 'auth.password_changed': return 'You changed your password'
     case 'auth.password_check_failed': return 'A wrong password was entered for your account'
     case 'auth.password_reset_requested': return 'A password reset email was asked for'
@@ -159,6 +161,8 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
   return identity ? `${by(identity)} made a change about your account` : null
 }
 
+export const BLOCK_SIGN_OUT = 'You were signed out because our team blocked your account'
+
 export type SubjectData = Awaited<ReturnType<typeof subjectData>>
 
 export async function subjectData(db: Writer, userId: string) {
@@ -205,6 +209,7 @@ export async function subjectData(db: Writer, userId: string) {
             (l.target_type = 'order' and l.target_id in (select ref from public.orders where buyer_user_id = ${userId}::uuid))
          or (l.target_type = 'payment' and l.target_id in (select ref from public.payments where buyer_user_id = ${userId}::uuid))))
     order by l.id`)
+  const blocks = lines.filter((l) => l.action === 'admin.account_blocked').map((l) => Date.parse(l.at))
   // pages and actions their account couldn't open: one summary line, not hundreds
   const [refused] = await db.execute<{ n: number; first: string | null; last: string | null }>(sql`
     select count(*)::int n, min(at) first, max(at) last from public.activity_log where actor_user_id = ${userId}::uuid and action = 'access.denied'`)
@@ -259,7 +264,10 @@ export async function subjectData(db: Writer, userId: string) {
     activity: [
       ...lines.flatMap((l) => {
         const ref = l.target_type === 'order' || l.target_type === 'payment' ? l.target_id : null
-        const what = activityLine(l.action, l.metadata ?? {}, l.self ? '' : l.identity, ref)
+        // a sign-out within a minute of our team blocking the account is the block ending their sessions (it is logged a moment
+        // before the block's own line)
+        const byBlock = l.action === 'auth.logout' && blocks.some((at) => Math.abs(at - Date.parse(l.at)) <= 60_000)
+        const what = byBlock ? BLOCK_SIGN_OUT : activityLine(l.action, l.metadata ?? {}, l.self ? '' : l.identity, ref)
         return what ? [{ date: iso(l.at), what, ...(l.ip ? { ipAddress: l.ip } : {}) }] : []
       }),
       ...(refused.n ? [{ date: iso(refused.last), what: `${refused.n} ${refused.n === 1 ? 'time' : 'times'} a page or action wasn’t open to your account (between ${ukDay(iso(refused.first)!)} and ${ukDay(iso(refused.last)!)})` }] : []),
