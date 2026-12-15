@@ -159,27 +159,23 @@ export default function AdminLearner({ id }) {
       {(can("export") || can("suspend")) && (
         <section className="rt-acc__card" aria-labelledby="rt-adm-pr-h">
           <h2 className="rt-acc__h2" id="rt-adm-pr-h">{d.privacy}</h2>
-          <div className="rt-adm-privacy">
+          {/* one row per action, as the page's other lists: what it is and does on the left, its button on the right */}
+          <ul className="rt-adm-list">
             {can("export") && (
-              <div>
+              <li>
+                <div><span className="rt-adm-strong">{d.exportTitle}</span><small>{d.exportNote}</small></div>
                 <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => download.run(l)} disabled={download.pending}>{d.exportData}</button>
-                <p className="rt-acc__note">{d.exportNote}</p>
-              </div>
+              </li>
             )}
             {can("suspend") && (
-              <div>
-                {mine ? <p className="rt-acc__notice" role="status">{d.selfNote}</p> : l.admin ? <p className="rt-acc__notice" role="status">{d.adminNote}</p> : l.status === "blocked" ? (
-                  <>
-                    <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("unblock")}>{d.unblock}</button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("block")}>{d.block}</button>
-                  </>
-                )}
-              </div>
+              <li>
+                <div><span className="rt-adm-strong">{d.accessTitle}</span><small>{mine ? d.selfNote : l.admin ? d.adminNote : l.status === "blocked" ? d.unblockNote : d.blockNote}</small></div>
+                {!mine && !l.admin && (l.status === "blocked"
+                  ? <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("unblock")}>{d.unblock}</button>
+                  : <button type="button" className="button -sm -outline-red-3 text-red-3" onClick={() => setSheet("block")}>{d.block}</button>)}
+              </li>
             )}
-          </div>
+          </ul>
         </section>
       )}
 

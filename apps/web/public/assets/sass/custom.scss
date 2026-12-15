@@ -4606,6 +4606,14 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* a table's name, course and provider cells: they wrap at spaces, and only one long word with none (a name with no spaces) breaks
    inside its cell, so the set column widths hold and the row's ⋯ menu stays in the card (ADM-1) */
 .rt-adm-table td.rt-adm-wrap, .rt-adm-table td.rt-adm-wrap small { overflow-wrap: anywhere; }
+/* and their main line shows at most two lines, then "…", so every row stays about the same height; the row is a link to the
+   record's page, which shows it in full (a row link inside it stays a direct child of the cell: the cut goes inside the link) */
+.rt-adm-table .rt-adm-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* a reference (RT-2026-199299, BK-…) never wraps at its hyphens: its column is at least one reference wide */
+.rt-adm-table .rt-adm-ref { white-space: nowrap; }
+/* an email stays on one line, cut with "…" when it doesn't fit (in full on the record's page); width 0 with min-width 100%
+   fills the cell without widening its column */
+.rt-adm-table .rt-adm-clip { display: block; width: 0; min-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (min-width: 768px) and (max-width: 1279px) {
   .rt-adm-orders thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .rt-adm-orders, .rt-adm-orders tbody, .rt-adm-orders tr { display: block; width: 100%; }
@@ -4669,14 +4677,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 @container rt-pws-main (width < 855px) { @include rt-pws-stacked-tables; }
 /* pop-ups: add a learner, a learner's details, pay, an invoice */
 .rt-biz__sheetform { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-/* and their main line shows at most two lines, then "…" (Clamp.jsx: the full text on hover and on the record's page), so every
-   row stays about the same height */
-.rt-adm-table .rt-adm-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-/* a reference (RT-2026-199299, BK-…) never wraps at its hyphens: its column is at least one reference wide */
-.rt-adm-table .rt-adm-ref { white-space: nowrap; }
-/* an email stays on one line, cut with "…" when it doesn't fit (the full email in its title, and on its page); width 0 with
-   min-width 100% fills the cell without widening its column */
-.rt-adm-table .rt-adm-clip { display: block; width: 0; min-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* a long name or email in a pop-up wraps instead of making the pop-up scroll sideways */
 .rt-biz__sheetform > p, .rt-biz__sheetform small { overflow-wrap: anywhere; min-width: 0; }
 .rt-biz__sheetform .rt-adm-strong small { display: block; margin-top: 2px; font-size: var(--rt-text-sm); font-weight: 400; color: var(--color-light-1); }
@@ -5405,6 +5405,8 @@ a.rt-adm-strong:hover { color: var(--color-purple-1) !important; text-decoration
 .rt-adm-list li > :first-child, .rt-pws-course-list li > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .rt-adm-list li:first-child { border-top: 0; padding-top: 0; }
 .rt-adm-list small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--color-light-1); }
+/* a row's button keeps its words on one line, as in the toolbars (the learner's Data and account rows) */
+.rt-adm-list li > .button { flex: none; white-space: nowrap; }
 .rt-adm-list__side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .rt-adm-help { display: flex; align-items: center; gap: 6px; margin: 0; }
 .rt-adm-hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
@@ -5456,6 +5458,9 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-rate { position: relative; display: inline-flex; flex: none; }
 .rt-adm-rate .rt-adm-num { padding-right: 32px !important; text-align: right; font-variant-numeric: tabular-nums; }
 .rt-adm-rate > span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: var(--rt-text-sm); color: var(--rt-c-muted); pointer-events: none; }
+/* a box straight in a form field (Financial settings' fees and Skill Saver, Team's refund limit): its own width, not the
+   field's stretched column, so the unit sits inside it; and not the field's label text (.rt-field > span) */
+.rt-field > .rt-adm-rate { align-self: flex-start; font-size: inherit; font-weight: inherit; color: inherit; }
 .rt-adm-inline .rt-adm-rate__save { min-width: 88px; }
 .rt-adm-hold { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-light-5); }
 .rt-adm-hold .rt-bk__check { font-weight: 600; }
@@ -5508,8 +5513,6 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm-switch { font-weight: 600; }
 .rt-adm-checks { display: grid; gap: 12px; }
 .rt-adm-checks .rt-bk__check { font-weight: 500; }
-.rt-adm-privacy { display: grid; gap: 20px; }
-.rt-adm-privacy .rt-acc__note { margin-top: 6px; }
 .rt-adm-fees { display: grid; justify-items: start; gap: 20px; }
 .rt-adm-fees .rt-adm-cardnote { margin: 0; }
 /* activity log (/admin/activity) */
@@ -5812,8 +5815,9 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 .rt-adm--platform .rt-adm-toolbar.-oneline { justify-content: space-between; align-items: center; }
 .rt-adm--platform .rt-adm-toolbar.-oneline > .rt-acc__tabs { flex: 0 1 auto; }
 .rt-adm--platform .rt-adm-toolbar.-oneline > .rt-adm-toolbar__end { margin-left: auto; }
-/* a button that can't be used yet looks it (e.g. "Approve selected" with nothing ticked) */
-.rt-adm--platform .button:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
+/* a button that can't be used yet looks it (e.g. "Approve selected" with nothing ticked), on the page and in its pop-ups, which
+   open outside .rt-adm--platform (e.g. Block account while it is being blocked) */
+:is(.rt-adm--platform, body.rt-adm-open .rt-dd) .button:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 /* the page never shifts sideways when a scrollbar appears or goes */
 html:has(.rt-adm--platform) { scrollbar-gutter: stable; }
 /* recent activity: long record ids are cut short so each line stays on one row */
