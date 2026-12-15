@@ -242,7 +242,9 @@ function SetDateForm({ order, onDone }) {
   const setDate = api.admin.orders.setDate.useMutation();
   const refresh = useMoneyRefresh();
   const dates = api.admin.orders.bookingDates.useQuery({ courseId: order.course.id });
-  const fits = (dates.data ?? []).filter((x) => x.placesLeft >= order.quantity);
+  // a booking with first aid answers takes a classroom date only (decided 15 Dec 2026): first aid is for classroom dates
+  const withFirstAid = (order.learners ?? []).some((l) => l.firstAid);
+  const fits = (dates.data ?? []).filter((x) => x.placesLeft >= order.quantity && (!withFirstAid || x.method === "classroom"));
   const [cohortId, setCohortId] = useState("");
   const [error, setError] = useState("");
   const ref = useRef(null);

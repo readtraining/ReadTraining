@@ -352,11 +352,15 @@ export const ordersRouter = createTRPCRouter({
   bookingSelfPaced: adminProcedure('admin.orders.book')
     .input(z.object({ courseId: z.number().int().positive() }))
     .query(async ({ ctx, input }) => {
-      const [c] = await ctx.db.execute<{ offered: boolean; closed: boolean; price_pence: number | null; tiers: Tier[] | null; sia: boolean }>(sql`
-        select 'self-paced' = any(coalesce(c.methods, '{}')) offered, 'self-paced' = any(c.closed_methods) closed, c.price_pence, p.tiers, coalesce(${siaCourse('c')}, false) sia
+      const [c] = await ctx.db.execute<{ offered: boolean; closed: boolean; price_pence: number | null; tiers: Tier[] | null; sia: boolean; classroom: boolean; first_aid_pence: number | null }>(sql`
+        select 'self-paced' = any(coalesce(c.methods, '{}')) offered, 'self-paced' = any(c.closed_methods) closed, c.price_pence, p.tiers, coalesce(${siaCourse('c')}, false) sia,
+               'classroom' = any(coalesce(c.methods, '{}')) classroom, c.first_aid_pence
         from public.courses c left join public.price_plans p on p.id = c.plan_id where c.id = ${input.courseId}`)
-      if (!c?.offered || c.closed) return { selfPaced: false, pricePence: null, packages: null }
-      return { selfPaced: true, pricePence: c.price_pence, packages: packagesOf(c.tiers, { pricePence: c.price_pence, wasPricePence: null, sia: c.sia }, await includedCourses(ctx.db, includedIds([c.tiers]))) }
+      // without a self-paced option a booking with no date is a date to be arranged: on an SIA course taught in a classroom it asks
+      // each learner's first aid answer (decided 15 Dec 2026), with the course's first aid price
+      const arranged = { firstAid: Boolean(c?.sia && c.classroom), firstAidPence: c?.sia && c.classroom ? (c.first_aid_pence ?? null) : null }
+      if (!c?.offered || c.closed) return { selfPaced: false, pricePence: null, packages: null, arranged }
+      return { selfPaced: true, pricePence: c.price_pence, packages: packagesOf(c.tiers, { pricePence: c.price_pence, wasPricePence: null, sia: c.sia }, await includedCourses(ctx.db, includedIds([c.tiers]))), arranged: { firstAid: false, firstAidPence: null } }
     }),
 
   // A "date to be arranged" booking given its date (decided 10 Dec): one of its course's dates that can be sold to staff, with room
@@ -377,6 +381,11 @@ export const ordersRouter = createTRPCRouter({
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking already has its date, or isn’t a booking with a date to be arranged.' })
         }
         if (!k || k.course_id !== o.course_id) throw fieldError('cohortId', 'Choose one of this course’s dates.')
+        // first aid is for classroom dates (decided 15 Dec 2026): a booking whose learners answered it, or bought it, takes one
+        const [aid] = await tx.execute<{ asked: boolean }>(sql`
+          select exists (select 1 from public.order_delegates d where d.order_id = ${o.id}::uuid and d.first_aid is not null)
+              or exists (select 1 from public.order_extras x where x.order_id = ${o.id}::uuid) asked`)
+        if (aid?.asked && k.method !== 'classroom') throw fieldError('cohortId', 'This booking includes first aid, so choose a classroom date.')
         const problem = dateProblem(k, ukToday(), { startedOk: true })
         if (problem) throw fieldError('cohortId', STAFF_DATE_PROBLEM[problem](k.method_name ?? k.method))
         const left = k.capacity - (await placesBooked(tx, input.cohortId))
@@ -455,7 +464,7 @@ export const ordersRouter = createTRPCRouter({
       if (!prov) throw fieldError('providerId', 'Choose a training provider.')
       if (prov.status !== 'active') throw fieldError('providerId', 'This provider is not active, so it can’t take bookings.')
       // the course: one of this provider's live courses (its title is kept on the order as it is today)
-      const [course] = await ctx.db.execute<{ title: string; first_aid_pence: number | null; sia: boolean }>(sql`select c.title, c.first_aid_pence, coalesce(${siaCourse('c')}, false) sia from public.courses c where c.id = ${input.courseId} and c.organisation_id = ${prov.id} and c.kind = 'provider' and c.status = 'live'`)
+      const [course] = await ctx.db.execute<{ title: string; first_aid_pence: number | null; sia: boolean; classroom: boolean }>(sql`select c.title, c.first_aid_pence, coalesce(${siaCourse('c')}, false) sia, 'classroom' = any(coalesce(c.methods, '{}')) classroom from public.courses c where c.id = ${input.courseId} and c.organisation_id = ${prov.id} and c.kind = 'provider' and c.status = 'live'`)
       // the seller as it stands, kept on the order for the receipt (plan R1), as the checkout keeps it
       const [seller] = await ctx.db.execute<{ vat_number: string | null; city: string | null; cancellation_policy: string | null; booking_terms: string | null }>(sql`select vat_number, city, cancellation_policy, booking_terms from ${organisations} where id = ${prov.id}::uuid`)
       if (!course) throw fieldError('courseId', 'Choose one of this provider’s live courses.')
@@ -523,6 +532,12 @@ export const ordersRouter = createTRPCRouter({
             selfPaced = Boolean(sp?.offered) // otherwise "date to be arranged", paid out once it is given a date that has passed
             // a self-paced place on a plan takes its package; a date to be arranged has none (its date isn't known yet)
             priced = await packageOf(tx, selfPaced ? sp!.tiers : null, { pricePence: sp?.price_pence ?? null, wasPricePence: null })
+            // a date to be arranged on an SIA course taught in a classroom: each learner's first aid answer is asked now, as on its
+            // classroom dates (decided 15 Dec 2026), so nobody reaches the date without one; first aid bought as there
+            if (!selfPaced && course.sia && course.classroom) {
+              asksFirstAid = true
+              firstAidPence = input.method !== 'free' ? course.first_aid_pence : null
+            }
           }
           const missing = asksFirstAid && input.learners.find((x) => !x.firstAid)
           if (missing) throw fieldError('learners', `Answer the first aid question for ${missing.firstName} ${missing.lastName}: do they have a valid Emergency First Aid at Work certificate, or need one?`)

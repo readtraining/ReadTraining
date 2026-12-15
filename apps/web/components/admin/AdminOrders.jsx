@@ -202,11 +202,14 @@ function BookForm() {
 
   // first aid (decided 14–15 Dec 2026): an SIA course's classroom date asks each learner's answer; those who need it are charged the
   // provider's first aid price on top, unless the provider doesn't sell it or the booking is free (then they take it themselves)
-  const asksAid = Boolean(chosen?.firstAid) && !pack?.firstAid;
-  const aidPrice = asksAid && chosen.firstAidPence != null && !free ? chosen.firstAidPence : null;
+  // no date picked and no self-paced option: a date to be arranged, which on an SIA classroom course asks too (decided 15 Dec 2026)
+  const arranged = !v.cohortId && selfPaced.data && !selfPaced.data.selfPaced ? selfPaced.data.arranged : null;
+  const aidSource = chosen ?? arranged;
+  const asksAid = Boolean(aidSource?.firstAid) && !pack?.firstAid;
+  const aidPrice = asksAid && aidSource.firstAidPence != null && !free ? aidSource.firstAidPence : null;
   const aidNeed = aidPrice != null ? learners.filter((l) => l.firstAid === "need").length : 0;
   const aidTotal = aidNeed * (aidPrice ?? 0);
-  const aidNote = chosen?.firstAid && pack?.firstAid ? b.firstAidInPackage : !asksAid ? null : free ? b.firstAidFree : chosen.firstAidPence == null ? b.firstAidNotSold : b.firstAidBought(formatPrice(chosen.firstAidPence / 100));
+  const aidNote = aidSource?.firstAid && pack?.firstAid ? b.firstAidInPackage : !asksAid ? null : free ? b.firstAidFree : aidSource.firstAidPence == null ? b.firstAidNotSold : b.firstAidBought(formatPrice(aidSource.firstAidPence / 100));
   // the learner blocks follow the places typed (1 to 500): new ones empty, the last ones dropped
   const setQuantity = (e) => {
     const raw = e.target.value;
