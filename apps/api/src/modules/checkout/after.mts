@@ -2,8 +2,8 @@ import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
-import { accountForBookingSoon } from './account.mjs'
-import { sendBookingEmails, sendPaymentFailedEmail, type FailedWhy } from './emails.mjs'
+import { accountForBookingSoon, accountForOrder } from './account.mjs'
+import { sendBookingEmails, sendPaymentFailedEmail, sendStaffBookingEmails, type FailedWhy } from './emails.mjs'
 
 // What follows a change to a booking's payment, after the commit that made it (CLAUDE.md: emails go after the commit, and a failed
 // one never undoes a booking). Called by Stripe's webhook (paid, refunded, a card refused, a payment cancelled), a £0 booking at
@@ -57,7 +57,7 @@ export async function afterPayment(db: typeof Db, paymentId: string): Promise<vo
 
 /**
  * The daily job's catch-up (code review, 8 Dec): bookings that changed in the last `days` days (paid, refunded, or ended) go
- * through afterPayment again, so an email the email service refused at the time (or a step cut short) is sent now. Each email and
+ * through afterPayment again (and bookings our team made in those days through afterStaffBooking), so an email the email service refused at the time (or a step cut short) is sent now. Each email and
  * notice goes once (`once` in emails.mts, the notices' own check), so what was sent is never sent again. Called by the daily job on
  * the live site only (tidy.mts tidyHoldsCron), never by the dev command. Returns how many bookings were looked at.
  */
@@ -66,7 +66,41 @@ export async function catchUpAfterPayment(db: typeof Db, days = 2, limit = 300):
     select id from public.payments where updated_at > now() - make_interval(days => ${days})
       and status::text in ('paid', 'refunded', 'failed', 'cancelled') order by updated_at limit ${limit}`)
   for (const r of rows) await afterPayment(db, r.id)
-  return rows.length
+  // bookings our team made in the same days (their emails, and the account for a new email, each once)
+  const staff = await db.execute<{ id: string }>(sql`
+    select o.id from public.orders o where o.payment_id is null and o.booked_by is not null and o.status = 'paid'
+      and o.created_at > now() - make_interval(days => ${days})
+      -- only bookings made with their learners (architecture review G7): one booked before learners were asked is never emailed now
+      and exists (select 1 from public.order_delegates d where d.order_id = o.id)
+    order by o.created_at limit ${limit}`)
+  for (const r of staff) await afterStaffBooking(db, r.id)
+  return rows.length + staff.length
+}
+
+/**
+ * After a booking our team made (Admin › Orders › Book for a customer, decided 15 Dec 2026), the same as a paid online booking: into
+ * its email's account (made for a new email, no password), the buyer's bell when that account is new to it (the booking itself rang
+ * an existing one's), then the three booking emails, each once. After the commit; never throws, never undoes the booking.
+ */
+export async function afterStaffBooking(db: typeof Db, orderId: string): Promise<void> {
+  try {
+    const linked = await accountForOrder(db, orderId).catch((e) => {
+      console.error(`booking account for order ${orderId}: ${(e as Error)?.message ?? 'error'}`)
+      return null
+    })
+    if (linked) {
+      await db.transaction(async (tx) => {
+        const [o] = await tx.execute<{ ref: string; title: string; starts_on: string | null }>(sql`select ref, course_title title, starts_on::text starts_on from public.orders where id = ${orderId}::uuid`)
+        const link = `/account/bookings/${o.ref}`
+        const [had] = await tx.execute(sql`select 1 from public.notifications where kind = 'learner.booking' and link = ${link} limit 1`)
+        const when = o.starts_on ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${o.starts_on}T00:00:00Z`))}` : ''
+        if (!had) await addNotice(tx, linked, { kind: 'learner.booking', title: `Booking confirmed: ${o.title}${when}`, link })
+      }).catch((e) => console.error(`booking notice for order ${orderId}: ${(e as Error)?.message ?? 'error'}`))
+    }
+    await sendStaffBookingEmails(db, orderId)
+  } catch (e) {
+    console.error(`after staff booking ${orderId}: ${(e as Error)?.message ?? 'error'}`)
+  }
 }
 
 // The bell for a paid online booking (M4-45, lib/notifications.mts), each order once however often this runs (a lock on the payment,

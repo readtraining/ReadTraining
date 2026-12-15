@@ -225,7 +225,7 @@ const DATE_WORDS: Record<DateProblem, (method: string) => string> = {
   bookings_off: () => 'This date isn’t taking bookings.',
   option_closed: (method) => `${method} isn’t taking bookings on this course.`,
 }
-const PACKAGE_WORDS = {
+export const PACKAGE_WORDS = {
   choose: 'Choose a package.',
   gone: 'This package is no longer offered. Choose a package.',
   flat: 'This is no longer sold in packages. Remove it and add it again.',
@@ -248,7 +248,9 @@ export const COUPON_WORDS = {
 
 type Price = { unitPence: number; wasPence: number | null; packageName: string | null; includes: QuoteLine['includes']; firstAidIncluded: boolean } | { problem: string }
 // the price of one place: the package chosen on a plan (Tiered), or the date's or course's own (Flat)
-function priceOf(tiers: Tier[] | null, own: { pricePence: number | null; wasPricePence: number | null; sia?: boolean }, chosen: string | undefined, included: Map<number, IncludedCourse>): Price {
+// a date's or self-paced course's price and package, by the provider's plan; also used by our team's booking (admin/money.mts book),
+// so a package, what it includes and whether first aid is asked come out the same however the booking is made
+export function priceOf(tiers: Tier[] | null, own: { pricePence: number | null; wasPricePence: number | null; sia?: boolean }, chosen: string | undefined, included: Map<number, IncludedCourse>): Price {
   if (tiers?.length) {
     if (!chosen) return { problem: PACKAGE_WORDS.choose }
     const tier = tiers.find((t) => t.name.trim().toLowerCase() === chosen.trim().toLowerCase())

@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto'
-
 import { TRPCError } from '@trpc/server'
 import type Stripe from 'stripe'
 import { z } from 'zod'
 
-import { ledgerEntries, orderDelegates, orderExtras, orders, payments, providerTerms, sql, walletEntries } from '@readtraining/db'
+import { ledgerEntries, orderDelegates, orderExtras, orders, payments, sql, walletEntries } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
+import { learnerOnDate } from '../../lib/bookings.mjs'
+import { termsVersion } from '../../lib/sellers.mjs'
 import { formatPostcode } from '../../lib/postcode.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { splitOf } from '../../lib/money.mjs'
@@ -193,18 +193,6 @@ const answer = (p: PaymentRow, clientSecret: string | null): StartResult => ({
   holdExpiresAt: p.hold_expires_at ? new Date(p.hold_expires_at).toISOString() : null,
 })
 
-// ---- the seller as it stood: its terms kept once per wording (provider_terms, never changed) ----------------------------------------
-async function termsVersion(tx: Tx, organisationId: string, cancellation: string | null, booking: string | null): Promise<string | null> {
-  const c = cancellation?.trim() || null
-  const b = booking?.trim() || null
-  if (!c && !b) return null // none of its own: ReadTraining's terms applied
-  const hash = createHash('sha256').update(`${c ?? ''}\u0000${b ?? ''}`).digest('hex')
-  const [added] = await tx.insert(providerTerms).values({ organisationId, hash, cancellationPolicy: c, bookingTerms: b }).onConflictDoNothing().returning({ id: providerTerms.id })
-  if (added) return added.id
-  const [had] = await tx.execute<{ id: string }>(sql`select id from public.provider_terms where organisation_id = ${organisationId}::uuid and hash = ${hash}`)
-  return had.id
-}
-
 // ---- checkout.start ------------------------------------------------------------------------------------------------------------
 export async function startCheckout(db: typeof Db, input: StartInput, who: { userId: string | null; email: string | null; ip: string | null }): Promise<StartResult> {
   // the same attempt again (Pay pressed twice, a retry after Stripe was out of reach): its payment as it is
@@ -278,23 +266,16 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         const l = lines[x.line]
         return l?.cohortId ? [{ cohort: l.cohortId, email: x.email, name: `${x.firstName} ${x.lastName}`.trim() }] : []
       })
-      if (onDates.length) {
-        const [taken] = await tx.execute<{ email: string; ref: string | null; held: boolean; mine: boolean }>(sql`
-          select d.email, coalesce(p.ref, o.ref) ref, (o.status = 'pending') held,
-                 (lower(o.buyer_email) = ${buyerEmail} or (${who.userId}::uuid is not null and o.buyer_user_id = ${who.userId}::uuid)) mine
-          from public.order_delegates d join public.orders o on o.id = d.order_id left join public.payments p on p.id = o.payment_id
-          where (o.cohort_id, d.email) in (${sql.join(onDates.map((x) => sql`(${x.cohort}::uuid, ${x.email})`), sql`, `)})
-            and (o.status in ('paid', 'part_refunded') or (o.status = 'pending' and p.hold_expires_at > now()))
-          limit 1`)
-        if (taken) {
-          const name = onDates.find((x) => x.email === taken.email)?.name || taken.email
-          // the buyer's own booking (another tab or window): what it is and its reference; someone else's: nothing about it, not
-          // even that it exists (QA FT-6: typing a person's email must not tell a stranger where they are booked)
-          if (!taken.mine) throw refused(`${name} can’t be booked on this date. Check their email address, or choose another date.`)
-          throw refused(taken.held
-            ? `${name} already has a place on this date that is being paid for (booking ${taken.ref}). If that was you in another tab or window, check your email for its confirmation; otherwise try again in 15 minutes.`
-            : `${name} is already booked on this date (booking ${taken.ref}). Each person can be booked once on a date: choose another learner or date.`)
-        }
+      const taken = await learnerOnDate(tx, onDates)
+      if (taken) {
+        const name = onDates.find((x) => x.email === taken.email)?.name || taken.email
+        const mine = taken.buyerEmail === buyerEmail || (who.userId !== null && taken.buyerUserId === who.userId)
+        // the buyer's own booking (another tab or window): what it is and its reference; someone else's: nothing about it, not
+        // even that it exists (QA FT-6: typing a person's email must not tell a stranger where they are booked)
+        if (!mine) throw refused(`${name} can’t be booked on this date. Check their email address, or choose another date.`)
+        throw refused(taken.held
+          ? `${name} already has a place on this date that is being paid for (booking ${taken.ref}). If that was you in another tab or window, check your email for its confirmation; otherwise try again in 15 minutes.`
+          : `${name} is already booked on this date (booking ${taken.ref}). Each person can be booked once on a date: choose another learner or date.`)
       }
 
       // 3. the wallet (only what the learner's own wallet holds, W1–W6; never the browser's figure), then what the card pays

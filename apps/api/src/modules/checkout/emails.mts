@@ -8,7 +8,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { sendEmail } from '../../lib/email.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { siteUrl } from '../../lib/supabase.mjs'
-import { offersPassword } from './account.mjs'
+import { offersPassword, offersPasswordOrder } from './account.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
 
 // The booking emails (M4-37 to M4-40), sent after the commit that changes the booking, never inside it: an email that can't be sent
@@ -43,7 +43,8 @@ export type Line = {
   saverPence: number
   couponCode: string | null
   seller: { name: string; city: string | null; vatNumber: string | null }
-  delivery: 'classroom' | 'live-online' | 'self-paced'
+  // 'arranged': a booking our team made with no date yet (architecture review G3): never worded as self-paced
+  delivery: 'classroom' | 'live-online' | 'self-paced' | 'arranged'
   sessions: Session[]
   startsOn: string | null
   venue: { name: string; street: string | null; city: string | null; postcode: string | null } | null
@@ -62,6 +63,10 @@ export type PaidBooking = {
   amountPence: number // what the card paid
   walletPence: number
   klarna?: boolean // paid with Klarna (M4-52): its orders are 'bnpl'
+  // booked by our team (Admin › Orders › Book for a customer, decided 15 Dec 2026): one order, no online payment; how it was paid
+  staff?: 'invoice' | 'free'
+  // the receipt's button: a staff booking's page in the buyer's account (an online one opens its own booking page with its view code)
+  page?: string
   lines: Line[]
 }
 
@@ -132,8 +137,15 @@ export const vatPaid = (l: Line) => (l.seller.vatNumber ? vatIn(paidFor(l)) : 0)
 const names = (l: Line) => l.learners.map((x) => `${x.firstName} ${x.lastName}`).join(', ')
 
 /** The receipt's box for one course: what, when, where, who, the seller as it stood, and what it cost (VAT only when registered). */
+// a booking our team made with no date yet (decided 15 Dec 2026): the date comes later, and the learners' joining instructions with it
+export const ARRANGED_BUYER = 'Date to be arranged: each learner gets their joining instructions by email once it is set.'
+export const ARRANGED_PROVIDER = 'Date to be arranged: our team will set it and tell you.'
+// the provider notice's closing line: what the learners have been sent
+export const PROVIDER_JOINING = 'We have emailed each learner their joining instructions: the days and times, and the venue or the date’s joining link.'
+export const PROVIDER_JOINING_LATER = 'For a date still to be arranged, each learner gets their joining instructions once our team sets it.'
+
 export function receiptCourse(l: Line): string {
-  const where = l.delivery === 'classroom' && l.venue ? `${l.venue.name}, ${address(l.venue)}` : l.delivery === 'live-online' ? 'Live online' : 'Self-paced'
+  const where = l.delivery === 'classroom' && l.venue ? `${l.venue.name}, ${address(l.venue)}` : l.delivery === 'live-online' ? 'Live online' : l.delivery === 'arranged' ? ARRANGED_BUYER : 'Self-paced'
   const seller = `Sold by ${l.seller.name}${l.seller.city ? `, ${l.seller.city}` : ''}${l.seller.vatNumber ? `. VAT number ${l.seller.vatNumber}` : ''}`
   const vat = vatPaid(l)
   return [
@@ -156,19 +168,23 @@ export function receiptPayment(b: PaidBooking): string {
   const code = b.lines.find((l) => l.couponCode)?.couponCode
   const vat = b.lines.reduce((n, l) => n + vatPaid(l), 0)
   return [
-    b.paidOn ? `Paid on ${dayText(b.paidOn)}` : 'Payment',
+    // a free place booked by our team had nothing paid: the day it was booked
+    b.paidOn ? `${b.staff === 'free' ? 'Booked on' : 'Paid on'} ${dayText(b.paidOn)}` : 'Payment',
     `${b.lines.some((l) => l.extras?.length) ? 'Courses and first aid' : 'Courses'}: ${money(gross)}`,
     ...(saver ? [`Skill Saver discount: −${money(saver)}`] : []),
     ...(other ? [`${code ? `Discount code ${code}` : 'Discount'}: −${money(other)}`] : []),
     `Total: ${money(gross - saver - other)}`,
     ...(b.walletPence ? [`Paid from your wallet credit: ${money(b.walletPence)}`] : []),
     ...(b.amountPence ? [`${b.klarna ? 'Paid with Klarna' : 'Paid by card'}: ${money(b.amountPence)}`] : []),
+    ...(b.staff === 'invoice' ? [`Paid by invoice: ${money(gross - saver - other)}`] : b.staff === 'free' ? ['No charge: a free place booked by our team'] : []),
     ...(vat ? [`Includes ${money(vat)} VAT`] : []),
     `Billed to ${[b.buyer.name, b.buyer.company, b.buyer.address].filter(Boolean).join(', ')}`,
   ].join('\n')
 }
 
 export const SET_PASSWORD_NOTE = 'We saved this booking to a ReadTraining account for this email address. To log in and see your bookings there, open your booking and choose Set your password.'
+// a staff booking has no booking page outside the account: the way in is the log-in page's Forgot password? (as LoginForm says too)
+export const SET_PASSWORD_NOTE_STAFF = 'We saved this booking to a ReadTraining account for this email address. To see your bookings there, set a password first: on the log-in page choose Forgot password? and enter this email address.'
 
 /** The receipt's placeholders. `setPassword`: booked without signing in, its account made for it with no password yet. */
 export function receiptVars(b: PaidBooking, setPassword: boolean): Record<string, string> {
@@ -179,8 +195,9 @@ export function receiptVars(b: PaidBooking, setPassword: boolean): Record<string
     total: money(b.lines.reduce((n, l) => n + paidFor(l), 0)),
     courses: b.lines.map(receiptCourse).join('\n\n'),
     payment: receiptPayment(b),
-    account: setPassword ? SET_PASSWORD_NOTE : '',
+    account: setPassword ? (b.staff ? SET_PASSWORD_NOTE_STAFF : SET_PASSWORD_NOTE) : '',
     ...(b.view ? { view: b.view } : {}),
+    ...(b.page ? { page: b.page } : {}),
   }
 }
 
@@ -256,6 +273,10 @@ const priceLines = (l: Line): string[] => {
   ]
 }
 
+// how the booking was paid, in the provider's notice: online, or booked by our team (decided 15 Dec 2026)
+const paidLine = (b: PaidBooking) =>
+  b.staff === 'invoice' ? 'Booked by our team, paid by invoice' : b.staff === 'free' ? 'Booked by our team as a free place: no payment' : 'Paid online'
+
 /** A provider's notice: each course with its date, places, learners' names, the full price it is paid on and the order. Never the
  *  buyer's payment details. A live online date with no joining link yet says so, so the provider adds one. */
 export function providerVars(b: PaidBooking, lines: Line[], provider: string): Record<string, string> {
@@ -263,12 +284,13 @@ export function providerVars(b: PaidBooking, lines: Line[], provider: string): R
     [
       titleOf(l),
       ...whenOf(l),
-      l.delivery === 'classroom' && l.venue ? [l.venue.name, l.venue.city].filter(Boolean).join(', ') : l.delivery === 'live-online' ? 'Live online' : 'Self-paced',
+      l.delivery === 'classroom' && l.venue ? [l.venue.name, l.venue.city].filter(Boolean).join(', ') : l.delivery === 'live-online' ? 'Live online' : l.delivery === 'arranged' ? ARRANGED_PROVIDER : 'Self-paced',
       `${plural(l.quantity, 'place')}${l.learners.length ? `: ${names(l)}` : ''}`,
       ...firstAidNeeded(l),
       ...includesLines(l, 'provider'),
       // the places and first aid apart, so the price "for 3 places" is the places' (QA FA14-6)
       ...priceLines(l),
+      paidLine(b),
       ...(l.delivery === 'live-online' && !l.joinUrl ? ['No joining link on this date yet: add it in your workspace before the course.'] : []),
       `Order ${l.orderRef}`,
     ].join('\n')
@@ -278,6 +300,12 @@ export function providerVars(b: PaidBooking, lines: Line[], provider: string): R
     course: courseSummary(lines.map((l) => l.title)),
     reference: b.ref,
     bookings: lines.map(box).join('\n\n'),
+    // a date our team hasn't set yet has no joining instructions sent yet (they go when it is set: sendStaffJoining)
+    joining: lines.every((l) => l.delivery === 'arranged')
+      ? PROVIDER_JOINING_LATER
+      : lines.some((l) => l.delivery === 'arranged')
+        ? `${PROVIDER_JOINING} ${PROVIDER_JOINING_LATER}`
+        : PROVIDER_JOINING,
   }
 }
 
@@ -306,65 +334,91 @@ type OrderRow = {
   delivery: string; sessions: Session[] | null; starts_on: string | null; join_url: string | null; details: string | null; venue_name: string | null; street: string | null; venue_city: string | null; postcode: string | null
 }
 
+// the orders' columns every booking email reads (an online payment's orders, or one staff order)
+const ORDER_COLS = sql`o.id, o.ref, o.provider_id, o.course_title, o.package_name, o.package_includes, o.method::text method, o.quantity, o.gross_pence, o.discount_pence, o.saver_pence, o.coupon_code,
+           coalesce(o.seller_name, org.name) seller_name, o.seller_city, o.seller_vat_number, o.buyer_name, o.buyer_email, o.buyer_company,
+           o.billing_line1, o.billing_city, o.billing_postcode,
+           case when o.cohort_id is not null then k.method when o.self_paced then 'self-paced' else 'arranged' end delivery, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
+           k.join_url, k.details, v.name venue_name, v.street, v.city venue_city, v.postcode`
+const ORDER_FROM = sql`public.orders o join public.organisations org on org.id = o.provider_id
+    left join public.cohorts k on k.id = o.cohort_id left join public.venues v on v.id = k.venue_id`
+
+/** Each order as a booking email's line, with its learners and the first aid bought for them. */
+async function linesOf(db: Writer, rows: OrderRow[]): Promise<Line[]> {
+  const learners = rows.length
+    ? await db.execute<{ id: string; order_id: string; first_name: string; last_name: string; email: string; first_aid: 'have' | 'need' | null }>(sql`
+        select id, order_id, first_name, last_name, email, first_aid from public.order_delegates
+        where order_id in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) order by created_at, id`)
+    : []
+  const extras = await extrasOf(db, rows.map((r) => r.id))
+  return rows.map((r) => ({
+    orderId: r.id,
+    orderRef: r.ref,
+    providerId: r.provider_id,
+    title: r.course_title,
+    packageName: r.package_name,
+    packageIncludes: r.package_includes ?? null,
+    quantity: r.quantity,
+    grossPence: r.gross_pence,
+    discountPence: r.discount_pence,
+    saverPence: r.saver_pence,
+    couponCode: r.coupon_code,
+    seller: { name: r.seller_name, city: r.seller_city, vatNumber: r.seller_vat_number },
+    delivery: r.delivery === 'classroom' || r.delivery === 'live-online' || r.delivery === 'arranged' ? r.delivery : 'self-paced',
+    sessions: r.sessions ?? [],
+    startsOn: r.starts_on,
+    venue: r.venue_name ? { name: r.venue_name, street: r.street, city: r.venue_city, postcode: r.postcode } : null,
+    joinUrl: r.join_url,
+    details: r.details,
+    learners: learners.filter((x) => x.order_id === r.id).map((x) => ({ id: x.id, firstName: x.first_name, lastName: x.last_name, email: x.email, firstAid: x.first_aid })),
+    extras: (extras.get(r.id) ?? []).map((x) => ({ ref: x.ref, pricePence: x.pricePence, delegateId: x.delegateId, learner: x.learner })),
+  }))
+}
+
+const addressOf = (r: OrderRow | undefined) => (r ? [r.billing_line1, r.billing_city, r.billing_postcode].filter(Boolean).join(', ') : '')
+
 async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[]): Promise<(PaidBooking & { status: string }) | null> {
   const [p] = await db.execute<PaymentRow>(sql`
     select id, ref, status::text status, buyer_email, amount_pence, wallet_pence, idempotency_key, to_char(paid_at at time zone 'Europe/London', 'YYYY-MM-DD') paid_on
     from public.payments where id = ${paymentId}::uuid`)
   if (!p) return null
   const rows = await db.execute<OrderRow>(sql`
-    select o.id, o.ref, o.provider_id, o.course_title, o.package_name, o.package_includes, o.method::text method, o.quantity, o.gross_pence, o.discount_pence, o.saver_pence, o.coupon_code,
-           coalesce(o.seller_name, org.name) seller_name, o.seller_city, o.seller_vat_number, o.buyer_name, o.buyer_email, o.buyer_company,
-           o.billing_line1, o.billing_city, o.billing_postcode,
-           case when o.cohort_id is null then 'self-paced' else k.method end delivery, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
-           k.join_url, k.details, v.name venue_name, v.street, v.city venue_city, v.postcode
-    from public.orders o join public.organisations org on org.id = o.provider_id
-    left join public.cohorts k on k.id = o.cohort_id left join public.venues v on v.id = k.venue_id
+    select ${ORDER_COLS} from ${ORDER_FROM}
     where o.payment_id = ${paymentId}::uuid and o.status::text in (${sql.join(orderStatuses.map((s) => sql`${s}`), sql`, `)})
     order by o.created_at, o.id`)
-  const learners = rows.length
-    ? await db.execute<{ id: string; order_id: string; first_name: string; last_name: string; email: string; first_aid: 'have' | 'need' | null }>(sql`
-        select id, order_id, first_name, last_name, email, first_aid from public.order_delegates
-        where order_id in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)}) order by created_at, id`)
-    : []
   const first = rows[0]
-  const extras = await extrasOf(db, rows.map((r) => r.id))
   return {
     id: p.id,
     ref: p.ref,
     status: p.status,
     view: p.idempotency_key ? viewCode(p.idempotency_key) : null,
     paidOn: p.paid_on,
-    buyer: {
-      name: first?.buyer_name ?? '',
-      email: p.buyer_email ?? first?.buyer_email ?? '',
-      company: first?.buyer_company ?? null,
-      address: first ? [first.billing_line1, first.billing_city, first.billing_postcode].filter(Boolean).join(', ') : '',
-    },
+    buyer: { name: first?.buyer_name ?? '', email: p.buyer_email ?? first?.buyer_email ?? '', company: first?.buyer_company ?? null, address: addressOf(first) },
     amountPence: p.amount_pence,
     walletPence: p.wallet_pence,
     klarna: rows.some((r) => r.method === 'bnpl'),
-    lines: rows.map((r) => ({
-      orderId: r.id,
-      orderRef: r.ref,
-      providerId: r.provider_id,
-      title: r.course_title,
-      packageName: r.package_name,
-      packageIncludes: r.package_includes ?? null,
-      quantity: r.quantity,
-      grossPence: r.gross_pence,
-      discountPence: r.discount_pence,
-      saverPence: r.saver_pence,
-      couponCode: r.coupon_code,
-      seller: { name: r.seller_name, city: r.seller_city, vatNumber: r.seller_vat_number },
-      delivery: r.delivery === 'classroom' || r.delivery === 'live-online' ? r.delivery : 'self-paced',
-      sessions: r.sessions ?? [],
-      startsOn: r.starts_on,
-      venue: r.venue_name ? { name: r.venue_name, street: r.street, city: r.venue_city, postcode: r.postcode } : null,
-      joinUrl: r.join_url,
-      details: r.details,
-      learners: learners.filter((x) => x.order_id === r.id).map((x) => ({ id: x.id, firstName: x.first_name, lastName: x.last_name, email: x.email, firstAid: x.first_aid })),
-      extras: (extras.get(r.id) ?? []).map((x) => ({ ref: x.ref, pricePence: x.pricePence, delegateId: x.delegateId, learner: x.learner })),
-    })),
+    lines: await linesOf(db, rows),
+  }
+}
+
+/** A staff booking (no online payment) as a paid booking: its RT reference, the day it was booked, how it was paid; null unless paid. */
+async function loadStaffBooking(db: Writer, orderId: string, statuses: string[] = ['paid']): Promise<PaidBooking | null> {
+  const rows = await db.execute<OrderRow & { booked_on: string }>(sql`
+    select ${ORDER_COLS}, to_char(o.created_at at time zone 'Europe/London', 'YYYY-MM-DD') booked_on from ${ORDER_FROM}
+    where o.id = ${orderId}::uuid and o.payment_id is null and o.booked_by is not null and o.status::text in (${sql.join(statuses.map((x) => sql`${x}`), sql`, `)})`)
+  const o = rows[0]
+  if (!o || (o.method !== 'invoice' && o.method !== 'free')) return null
+  return {
+    id: o.id,
+    ref: o.ref,
+    view: null,
+    paidOn: o.booked_on,
+    buyer: { name: o.buyer_name, email: o.buyer_email, company: o.buyer_company, address: addressOf(o) },
+    amountPence: 0,
+    walletPence: 0,
+    staff: o.method,
+    page: `/account/bookings/${encodeURIComponent(o.ref)}`,
+    lines: await linesOf(db, rows),
   }
 }
 
@@ -373,19 +427,19 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
  * Sends one email unless the log already has it for this booking (and this learner or provider, `to`: an id, never an address):
  * under a lock on that one email, so two callers at once send it once; logged as it is sent. False when skipped or not sent.
  */
-async function once(db: Writer, ref: string, action: string, to: string | null, organisationId: string | null, send: () => Promise<boolean>): Promise<boolean> {
+async function once(db: Writer, ref: string, action: string, to: string | null, organisationId: string | null, send: () => Promise<boolean>, targetType: 'payment' | 'order' = 'payment'): Promise<boolean> {
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${ref}:${to ?? ''}`}))`)
       const [had] = await tx.execute(sql`
-        select 1 from public.activity_log where target_type = 'payment' and target_id = ${ref} and action = ${action}
+        select 1 from public.activity_log where target_type = ${targetType} and target_id = ${ref} and action = ${action}
           and coalesce(metadata->>'to', '') = ${to ?? ''} limit 1`)
       if (had) return false
       if (!(await send())) {
         console.error(`booking emails: ${action} for ${ref} could not be sent`)
         return false
       }
-      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId, action, targetType: 'payment', targetId: ref, metadata: to ? { to } : {}, ip: null })
+      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId, action, targetType, targetId: ref, metadata: to ? { to } : {}, ip: null })
       return true
     })
   } catch (e) {
@@ -414,34 +468,79 @@ export async function sendBookingEmails(db: Writer, paymentId: string): Promise<
   }
   if (!b || b.status !== 'paid' || !b.lines.length) return sent
   const booking = b
+  return sendPaid(db, booking, () => offersPassword(db, booking.id), 'payment')
+}
+
+/**
+ * The same three emails for a booking our team made (Admin › Orders › Book for a customer, decided 15 Dec 2026): one order with no
+ * online payment, after the commit that saved it and after afterStaffBooking put it in the buyer's account. Logged against the
+ * order's RT reference; each once. Never throws.
+ */
+export async function sendStaffBookingEmails(db: Writer, orderId: string): Promise<BookingEmailsSent> {
+  let b: Awaited<ReturnType<typeof loadStaffBooking>>
+  try {
+    b = await loadStaffBooking(db, orderId)
+  } catch (e) {
+    console.error(`booking emails: could not read order ${orderId}: ${(e as Error)?.message ?? 'error'}`)
+    return { buyer: false, learners: 0, providers: 0 }
+  }
+  if (!b) return { buyer: false, learners: 0, providers: 0 }
+  return sendPaid(db, b, () => offersPasswordOrder(db, orderId), 'order')
+}
+
+// Each learner's joining instructions, one per learner per course, each once; none yet for a date still to be arranged (they go when
+// our team sets it: sendStaffJoining). Returns how many this call sent.
+async function sendJoining(db: Writer, booking: PaidBooking, targetType: 'payment' | 'order'): Promise<number> {
+  let n = 0
+  try {
+    const w = await wordsOf(db, 'joining-instructions')
+    for (const l of booking.lines) {
+      if (l.delivery === 'arranged') continue
+      for (const who of l.learners) {
+        const ok = await once(db, booking.ref, 'email.joining_instructions_sent', who.id, null, () =>
+          sendEmail(renderEmail('joining-instructions', w, joiningVars(booking, l, who), siteUrl, who.email)),
+        targetType)
+        if (ok) n++
+      }
+    }
+  } catch (e) {
+    console.error(`booking emails: joining instructions for ${booking.ref}: ${(e as Error)?.message ?? 'error'}`)
+  }
+  return n
+}
+
+/**
+ * A staff booking's date set by our team (admin.orders.setDate, decided 15 Dec 2026): each learner now gets their joining instructions,
+ * once, after the commit that set it. Never throws; returns how many were sent.
+ */
+export async function sendStaffJoining(db: Writer, orderId: string): Promise<number> {
+  try {
+    const b = await loadStaffBooking(db, orderId, ['paid', 'part_refunded'])
+    return b ? await sendJoining(db, b, 'order') : 0
+  } catch (e) {
+    console.error(`booking emails: joining instructions for order ${orderId}: ${(e as Error)?.message ?? 'error'}`)
+    return 0
+  }
+}
+
+async function sendPaid(db: Writer, booking: PaidBooking, setPasswordOf: () => Promise<boolean>, targetType: 'payment' | 'order'): Promise<BookingEmailsSent> {
+  const sent: BookingEmailsSent = { buyer: false, learners: 0, providers: 0 }
 
   // M4-37: the buyer's confirmation and receipt
   if (booking.buyer.email) {
     try {
-      const setPassword = await offersPassword(db, booking.id)
+      const setPassword = await setPasswordOf()
       const w = await wordsOf(db, 'booking-confirmed')
       sent.buyer = await once(db, booking.ref, 'email.booking_confirmation_sent', null, null, () =>
         sendEmail(renderEmail('booking-confirmed', w, receiptVars(booking, setPassword), siteUrl, booking.buyer.email)),
-      )
+      targetType)
     } catch (e) {
       console.error(`booking emails: receipt for ${booking.ref}: ${(e as Error)?.message ?? 'error'}`)
     }
   }
 
   // M4-38: each learner's joining instructions, one per learner per course
-  try {
-    const w = await wordsOf(db, 'joining-instructions')
-    for (const l of booking.lines) {
-      for (const who of l.learners) {
-        const ok = await once(db, booking.ref, 'email.joining_instructions_sent', who.id, null, () =>
-          sendEmail(renderEmail('joining-instructions', w, joiningVars(booking, l, who), siteUrl, who.email)),
-        )
-        if (ok) sent.learners++
-      }
-    }
-  } catch (e) {
-    console.error(`booking emails: joining instructions for ${booking.ref}: ${(e as Error)?.message ?? 'error'}`)
-  }
+  sent.learners = await sendJoining(db, booking, targetType)
 
   // M4-39: each provider's notice, to its order notice address (or its owner's until it saves one)
   try {
@@ -464,7 +563,7 @@ export async function sendBookingEmails(db: Writer, paymentId: string): Promise<
       const firstName = o.order_email ? '' : o.owner_first ?? ''
       const ok = await once(db, booking.ref, 'email.provider_booking_sent', id, id, () =>
         sendEmail(renderEmail('provider-new-booking', w, { ...providerVars(booking, lines, lines[0].seller.name), firstName }, siteUrl, email)),
-      )
+      targetType)
       if (ok) sent.providers++
     }
   } catch (e) {

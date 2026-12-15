@@ -3,21 +3,26 @@ import { randomInt } from 'node:crypto'
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
-import { disputes, ledgerEntries, orderExtras, orders, organisations, platformSettings, refunds, sql } from '@readtraining/db'
+import { disputes, ledgerEntries, orderDelegates, orderExtras, orders, organisations, platformSettings, refunds, sql } from '@readtraining/db'
 import { can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { DATE_FROM, DATE_STATE, dateProblem, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
+import { DATE_FROM, DATE_STATE, dateProblem, learnerOnDate, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
+import { termsVersion } from '../../lib/sellers.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { extraReversalOf, reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
 import { howBackOf, returnWalletShare, type HowBack } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
+import { afterAnswer } from '../../lib/notify.mjs'
+import { formatPostcode } from '../../lib/postcode.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { ukToday } from '../provider/courses.mjs'
-import { siaCourse } from '../provider/plans.mjs'
+import { includedCourses, includedIds, siaCourse, type IncludedCourse, type Tier } from '../provider/plans.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
-import { FIRST_AID_NAME } from '../checkout/quote.mjs'
+import { afterStaffBooking } from '../checkout/after.mjs'
+import { sendStaffJoining } from '../checkout/emails.mjs'
+import { FIRST_AID_NAME, PACKAGE_WORDS, priceOf, type QuoteLine } from '../checkout/quote.mjs'
 import { defaultCommission } from './commission.mjs'
 import { takeOutOfPayouts } from './payouts.mjs'
 import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
@@ -324,17 +329,34 @@ export const ordersRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const today = ukToday()
       // (not cancelled and not finished only narrows the list to read; dateProblem decides)
-      const rows = await ctx.db.execute<DateState & { taken: number; venue: string | null; city: string | null }>(sql`
-        select ${DATE_STATE}, ${placesBookedSql(sql`k.id`)} taken, v.name venue, v.city
-        from ${DATE_FROM} left join public.venues v on v.id = k.venue_id
+      const rows = await ctx.db.execute<DateState & { taken: number; venue: string | null; city: string | null; price_pence: number; was_price_pence: number | null; tiers: Tier[] | null }>(sql`
+        select ${DATE_STATE}, ${placesBookedSql(sql`k.id`)} taken, v.name venue, v.city, k.price_pence, k.was_price_pence, p.tiers
+        from ${DATE_FROM} left join public.venues v on v.id = k.venue_id left join public.price_plans p on p.id = k.plan_id
         where k.course_id = ${input.courseId} and k.cancelled_at is null and k.ends_on >= ${today}::date
         order by k.starts_on, k.created_at
         limit 200`)
-      // the course's first aid price on its classroom dates when it is an SIA licence course (the booking asks how many need it)
+      // the course's first aid price on its classroom dates when it is an SIA licence course (each learner is asked on such a date)
       const [c] = await ctx.db.execute<{ first_aid_pence: number | null; sia: boolean }>(sql`select c.first_aid_pence, coalesce(${siaCourse('c')}, false) sia from public.courses c where c.id = ${input.courseId}`)
-      return rows
-        .filter((r) => !dateProblem(r, today, { startedOk: true }))
-        .map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null, firstAidPence: r.method === 'classroom' && c?.sia ? (c.first_aid_pence ?? null) : null }))
+      const open = rows.filter((r) => !dateProblem(r, today, { startedOk: true }))
+      const included = await includedCourses(ctx.db, includedIds(open.map((r) => r.tiers)))
+      return open.map((r) => ({ id: r.id, method: r.method, startsOn: r.starts_on, endsOn: r.ends_on, placesLeft: Math.max(0, r.capacity - r.taken), capacity: r.capacity, place: r.venue ? [r.venue, r.city].filter(Boolean).join(', ') : null,
+        // the date's price a place (on a plan, its cheapest package, as the course page's "From"): the form starts from it
+        pricePence: r.price_pence,
+        // sold in packages: each with its price, what it includes and whether it includes first aid (the checkout's own rule)
+        packages: packagesOf(r.tiers, { pricePence: r.price_pence, wasPricePence: r.was_price_pence, sia: Boolean(c?.sia) }, included),
+        firstAid: r.method === 'classroom' && Boolean(c?.sia), firstAidPence: r.method === 'classroom' && c?.sia ? (c.first_aid_pence ?? null) : null }))
+    }),
+
+  // A course's self-paced option for Book for a customer (no date chosen): whether it takes bookings, its price, and its packages when
+  // it is sold in them. Without one, a booking with no date is a date to be arranged.
+  bookingSelfPaced: adminProcedure('admin.orders.book')
+    .input(z.object({ courseId: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const [c] = await ctx.db.execute<{ offered: boolean; closed: boolean; price_pence: number | null; tiers: Tier[] | null; sia: boolean }>(sql`
+        select 'self-paced' = any(coalesce(c.methods, '{}')) offered, 'self-paced' = any(c.closed_methods) closed, c.price_pence, p.tiers, coalesce(${siaCourse('c')}, false) sia
+        from public.courses c left join public.price_plans p on p.id = c.plan_id where c.id = ${input.courseId}`)
+      if (!c?.offered || c.closed) return { selfPaced: false, pricePence: null, packages: null }
+      return { selfPaced: true, pricePence: c.price_pence, packages: packagesOf(c.tiers, { pricePence: c.price_pence, wasPricePence: null, sia: c.sia }, await includedCourses(ctx.db, includedIds([c.tiers]))) }
     }),
 
   // A "date to be arranged" booking given its date (decided 10 Dec): one of its course's dates that can be sold to staff, with room
@@ -343,7 +365,7 @@ export const ordersRouter = createTRPCRouter({
   setDate: adminProcedure('admin.orders.book')
     .input(z.object({ orderId: z.string().uuid(), cohortId: z.string().uuid('Choose a date.') }))
     .mutation(async ({ ctx, input }) => {
-      return ctx.db.transaction(async (tx) => {
+      const set = await ctx.db.transaction(async (tx) => {
         const [o] = await tx.execute<{ id: string; ref: string; provider_id: string; course_id: number; course_title: string; status: string; quantity: number; cohort_id: string | null; starts_on: string | null; self_paced: boolean; buyer_user_id: string | null }>(sql`
           select id, ref, provider_id, course_id, course_title, status, quantity, cohort_id, starts_on, self_paced, buyer_user_id from ${orders} where id = ${input.orderId}::uuid`)
         if (!o) throw notFound('order')
@@ -368,12 +390,19 @@ export const ordersRouter = createTRPCRouter({
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.order_date_set', targetType: 'order', targetId: o.ref, metadata: { startsOn: k.starts_on }, ip: ctx.ip })
         return { ok: true, startsOn: k.starts_on }
       })
+      // the learners now get their joining instructions with the date, venue and times (decided 15 Dec 2026), each once, after the answer
+      afterAnswer(() => sendStaffJoining(ctx.db, input.orderId))
+      return set
     }),
 
   // A staff booking ("Booked by" staff sales): invoice or payment link, or free with the "free bookings" switch. The order
   // takes today's payment fee and the provider's commission rate, and its purchase goes into the ledger. It is for one of the
   // course's dates (`cohortId`, which it then belongs to: its places count against that date) or, without one, a self-paced place
-  // or a date to be arranged.
+  // or a date to be arranged. Its learners are entered as at the checkout (decided 15 Dec 2026, docs/staff-booking-learners-plan.md):
+  // one per place, each email once on the date (this booking and every other), the first aid answer on an SIA course's classroom
+  // date, first aid bought for those who need it at the provider's price (never on a free booking: the provider didn't agree to give
+  // it); the seller saved as it stands. After the commit the same as an online booking: the buyer's account (made for a new email)
+  // and the three booking emails (afterStaffBooking).
   book: adminProcedure('admin.orders.book')
     .input(
       z.object({
@@ -391,13 +420,34 @@ export const ordersRouter = createTRPCRouter({
         method: z.enum(['invoice', 'free']),
         received: z.boolean().optional(),
         note: z.string().trim().max(500).optional(),
-        // how many of the places need first aid (an SIA course's classroom date whose course has a first aid price: the same question
-        // learners answer at checkout, decided 14 Dec 2026); each is charged the course's first aid price. Not asked on a free booking.
-        firstAidNeed: z.number().int().min(0).max(500).optional(),
+        // one per opening of the form (architecture review G5): Book pressed twice, or again after a timeout, is one booking
+        key: z.string().trim().min(16).max(80),
+        // the package, on a date or self-paced course sold in packages (its name, as the checkout sends it)
+        package: z.string().trim().max(120).optional(),
+        // optional for staff (decided 15 Dec 2026), saved where the online checkout keeps them, so the receipt and order pages show them
+        buyerPhone: z.string().trim().max(30).refine((v) => !v || v.replace(/\D/g, '').length >= 10, 'Enter a phone number, like 07700 900 982, or leave it empty.').optional(),
+        billingLine1: z.string().trim().max(160).optional(),
+        billingCity: z.string().trim().max(80).optional(),
+        billingPostcode: z.string().trim().max(10).refine((v) => !v || /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(v), 'Enter a real postcode, like SW1A 1AA, or leave it empty.').optional(),
+        // one per place (phone optional: our team may not have it); `firstAid` on an SIA course's classroom date only
+        learners: z
+          .array(
+            z.object({
+              firstName: text(1, 80, 'the learner’s first name'),
+              lastName: text(1, 80, 'the learner’s last name'),
+              email: z.string().trim().toLowerCase().max(254).email('Enter the learner’s email address, like name@example.com.'),
+              phone: z.string().trim().max(30).refine((v) => !v || v.replace(/\D/g, '').length >= 10, 'Enter a phone number, like 07700 900 982, or leave it empty.').optional(),
+              firstAid: z.enum(['have', 'need']).optional(),
+            }),
+          )
+          .max(500),
       }),
     )
     .mutation(async ({ ctx, input, path }) => {
       if (input.method === 'free' && !can(ctx.actor, 'admin.orders.bookFree')) await refuse(ctx, 'admin.orders.bookFree', null, path)
+      // the same opening of the form again (Book pressed twice, a retry after a timeout): the booking it already made
+      const [made] = await ctx.db.execute<{ id: string; ref: string }>(sql`select id, ref from ${orders} where idempotency_key = ${input.key}`)
+      if (made) return { id: made.id, ref: made.ref, already: true }
       if (input.method === 'free' && input.unitPence !== 0) throw fieldError('unitPence', 'A free booking has a price of £0.')
       if (input.method !== 'free' && input.unitPence === 0) throw fieldError('unitPence', 'Enter the price a place, or choose a free booking.')
       if (input.method === 'invoice' && input.received !== true) throw fieldError('received', 'Book it once the customer has paid, and tick that they have.')
@@ -406,67 +456,114 @@ export const ordersRouter = createTRPCRouter({
       if (prov.status !== 'active') throw fieldError('providerId', 'This provider is not active, so it can’t take bookings.')
       // the course: one of this provider's live courses (its title is kept on the order as it is today)
       const [course] = await ctx.db.execute<{ title: string; first_aid_pence: number | null; sia: boolean }>(sql`select c.title, c.first_aid_pence, coalesce(${siaCourse('c')}, false) sia from public.courses c where c.id = ${input.courseId} and c.organisation_id = ${prov.id} and c.kind = 'provider' and c.status = 'live'`)
+      // the seller as it stands, kept on the order for the receipt (plan R1), as the checkout keeps it
+      const [seller] = await ctx.db.execute<{ vat_number: string | null; city: string | null; cancellation_policy: string | null; booking_terms: string | null }>(sql`select vat_number, city, cancellation_policy, booking_terms from ${organisations} where id = ${prov.id}::uuid`)
       if (!course) throw fieldError('courseId', 'Choose one of this provider’s live courses.')
       const f = await fees(ctx.db)
       const commissionBps = prov.commission_bps ?? (await defaultCommission(ctx.db)).bps
       const feeBps = feeFor(input.method, f)
-      if ((input.firstAidNeed ?? 0) > input.quantity) throw fieldError('firstAidNeed', `Enter ${input.quantity} or fewer: one for each place.`)
+      if (input.learners.length !== input.quantity) throw fieldError('learners', `Enter one learner for each place: ${input.quantity} ${input.quantity === 1 ? 'place needs 1 learner' : `places need ${input.quantity} learners`}.`)
+      const twice = input.learners.find((x, i) => input.learners.findIndex((y) => y.email === x.email) !== i)
+      if (twice) throw fieldError('learners', `${twice.email} is entered twice. Each place needs a different person.`)
       const [buyer] = await ctx.db.execute<{ id: string }>(sql`select id from auth.users where lower(email) = ${input.buyerEmail} and deleted_at is null limit 1`)
       const ref = await newRef(ctx.db, 'RT')
-      const id = await ctx.db.transaction(async (tx) => {
-        // the course's row is held until the booking is saved: a provider deleting the course at the same moment (it locks the same
-        // row, modules/provider/courses.mts deleteCourse) either goes first, and this booking is refused, or sees the booking
-        const [held] = await tx.execute(sql`select 1 from public.courses where id = ${input.courseId} and organisation_id = ${prov.id}::uuid and kind = 'provider' and status = 'live' for share`)
-        if (!held) throw fieldError('courseId', 'Choose one of this provider’s live courses.')
-        // the date: locked after the course (the order the provider's own changes to it take), so its places, its bookings switch and
-        // whether it is cancelled are read as they are, and a second booking or a change to its places at the same moment waits
-        let startsOn: string | null = null
-        let selfPaced = false
-        let firstAidPence: number | null = null
-        if (input.cohortId) {
-          // the same rules as learners' checkout (lib/bookings.mts dateProblem), with a date under way allowed for staff; the course
-          // and provider were checked above (its course's row is held), and its learning option is read under that lock
-          const [k] = await tx.execute<DateState>(sql`select ${DATE_STATE} from ${DATE_FROM} where k.id = ${input.cohortId}::uuid for update of k`)
-          if (!k || k.course_id !== input.courseId) throw fieldError('cohortId', 'Choose one of this course’s dates.')
-          const problem = dateProblem(k, ukToday(), { startedOk: true })
-          if (problem) throw fieldError('cohortId', STAFF_DATE_PROBLEM[problem](k.method_name ?? k.method))
-          const left = k.capacity - (await placesBooked(tx, input.cohortId))
-          if (input.quantity > left) throw fieldError('quantity', left > 0 ? `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date.` : 'This date is full. Choose another.')
-          startsOn = k.starts_on
-          firstAidPence = k.method === 'classroom' && course.sia && input.method !== 'free' ? course.first_aid_pence : null
-        } else {
-          // no date: a place on its self-paced option, refused when that option isn't taking bookings (a course without one keeps
-          // "date to be arranged")
-          const [sp] = await tx.execute<{ name: string; closed: boolean; offered: boolean }>(sql`
-            select (select name from public.delivery_methods where slug = 'self-paced') name, 'self-paced' = any(c.closed_methods) closed,
-              'self-paced' = any(coalesce(c.methods, '{}')) offered
-            from public.courses c where c.id = ${input.courseId}`)
-          if (sp?.closed) throw fieldError('cohortId', `${sp.name} isn’t taking bookings on this course: its provider has stopped new bookings for it. Choose a date instead.`)
-          selfPaced = Boolean(sp?.offered) // otherwise "date to be arranged", paid out once it is given a date that has passed
-        }
-        // first aid for the places that need it, at the course's first aid price (its own row each, by place: a staff booking has no names)
-        const need = firstAidPence ? (input.firstAidNeed ?? 0) : 0
-        const extras = need * (firstAidPence ?? 0)
-        const gross = input.unitPence * input.quantity + extras
-        const [row] = await tx
-          .insert(orders)
-          .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, selfPaced, quantity: input.quantity, unitPence: input.unitPence, extrasPence: extras, grossPence: gross, method: input.method, status: 'paid', feeBps, commissionBps, vatPence: prov.vat_registered ? vatIn(gross) : 0, bookedBy: ctx.user.id, note: input.note || null })
-          .returning({ id: orders.id })
-        if (need) await tx.insert(orderExtras).values(Array.from({ length: need }, (_, n) => ({ orderId: row.id, ref: `${ref}-FA${n + 1}`, kind: 'first_aid', name: FIRST_AID_NAME, pricePence: firstAidPence!, place: n + 1 })))
-        await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: prov.id, orderId: row.id, ...splitOf(gross, feeBps, commissionBps), note: `Staff booking (${input.method.replace('_', ' ')})`, createdBy: ctx.user.id })
-        // the bell (M4-45): the customer, when the email is an account's (the booking shows in it), and the provider's roles that
-        // see orders; saved with the booking, so neither is told of a booking that wasn't made
-        const when = startsOn ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${startsOn}T00:00:00Z`))}` : ''
-        if (buyer) await addNotice(tx, buyer.id, { kind: 'learner.booking', title: `Booking confirmed: ${course.title}${when}`, link: `/account/bookings/${ref}` })
-        await addNotice(tx, await providerRecipients(tx, prov.id, 'provider.orders.view'), {
-          kind: 'provider.booking',
-          title: `${prov.name}: new booking ${ref} for ${course.title}${when}, ${input.quantity} ${input.quantity === 1 ? 'place' : 'places'}, made by our team`,
-          link: `/provider/orders/${ref}`,
+      // the package and what it includes, by the checkout's own rule (quote.mts priceOf): whether first aid is asked follows it
+      const packageOf = async (tx: Tx, tiers: Tier[] | null, own: { pricePence: number | null; wasPricePence: number | null }) => {
+        if (!tiers?.length && !input.package) return { packageName: null, includes: null, firstAidIncluded: false }
+        const p = priceOf(tiers, { ...own, sia: course.sia }, input.package, await includedCourses(tx, includedIds([tiers])))
+        if ('problem' in p) throw fieldError('package', p.problem === PACKAGE_WORDS.flat ? 'This is sold at one price, not in packages.' : p.problem)
+        return p
+      }
+      let id: string
+      try {
+        id = await ctx.db.transaction(async (tx) => {
+          // the course's row is held until the booking is saved: a provider deleting the course at the same moment (it locks the same
+          // row, modules/provider/courses.mts deleteCourse) either goes first, and this booking is refused, or sees the booking
+          const [held] = await tx.execute(sql`select 1 from public.courses where id = ${input.courseId} and organisation_id = ${prov.id}::uuid and kind = 'provider' and status = 'live' for share`)
+          if (!held) throw fieldError('courseId', 'Choose one of this provider’s live courses.')
+          // the date: locked after the course (the order the provider's own changes to it take), so its places, its bookings switch and
+          // whether it is cancelled are read as they are, and a second booking or a change to its places at the same moment waits
+          let startsOn: string | null = null
+          let selfPaced = false
+          let firstAidPence: number | null = null
+          let asksFirstAid = false
+          let priced: { packageName: string | null; includes: QuoteLine['includes']; firstAidIncluded: boolean } = { packageName: null, includes: null, firstAidIncluded: false }
+          if (input.cohortId) {
+            // the same rules as learners' checkout (lib/bookings.mts dateProblem), with a date under way allowed for staff; the course
+            // and provider were checked above (its course's row is held), and its learning option is read under that lock
+            const [k] = await tx.execute<DateState & { price_pence: number; was_price_pence: number | null; tiers: Tier[] | null }>(sql`
+              select ${DATE_STATE}, k.price_pence, k.was_price_pence, p.tiers from ${DATE_FROM} left join public.price_plans p on p.id = k.plan_id
+              where k.id = ${input.cohortId}::uuid for update of k`)
+            if (!k || k.course_id !== input.courseId) throw fieldError('cohortId', 'Choose one of this course’s dates.')
+            const problem = dateProblem(k, ukToday(), { startedOk: true })
+            if (problem) throw fieldError('cohortId', STAFF_DATE_PROBLEM[problem](k.method_name ?? k.method))
+            const left = k.capacity - (await placesBooked(tx, input.cohortId))
+            if (input.quantity > left) throw fieldError('quantity', left > 0 ? `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date.` : 'This date is full. Choose another.')
+            startsOn = k.starts_on
+            priced = await packageOf(tx, k.tiers, { pricePence: k.price_pence, wasPricePence: k.was_price_pence })
+            // the SIA first aid question, as the checkout asks it (each learner answers; not when the package includes first aid); first
+            // aid bought at the provider's price for those who need it, never on a free booking (decided 15 Dec 2026: a free place is our
+            // team's decision, not the provider's)
+            asksFirstAid = k.method === 'classroom' && course.sia && !priced.firstAidIncluded
+            firstAidPence = asksFirstAid && input.method !== 'free' ? course.first_aid_pence : null
+            // one person once per date, across every booking on it (paid, or a place still being paid for), under the date's lock
+            const taken = await learnerOnDate(tx, input.learners.map((x) => ({ cohort: input.cohortId!, email: x.email })))
+            if (taken) {
+              const who = input.learners.find((x) => x.email === taken.email)
+              throw fieldError('learners', `${who ? `${who.firstName} ${who.lastName}` : taken.email} is already booked on this date (booking ${taken.ref}${taken.held ? ', still being paid for' : ''}). Each person can be booked once on a date.`)
+            }
+          } else {
+            // no date: a place on its self-paced option, refused when that option isn't taking bookings (a course without one keeps
+            // "date to be arranged")
+            const [sp] = await tx.execute<{ name: string; closed: boolean; offered: boolean; price_pence: number | null; tiers: Tier[] | null }>(sql`
+              select (select name from public.delivery_methods where slug = 'self-paced') name, 'self-paced' = any(c.closed_methods) closed,
+                'self-paced' = any(coalesce(c.methods, '{}')) offered, c.price_pence, p.tiers
+              from public.courses c left join public.price_plans p on p.id = c.plan_id where c.id = ${input.courseId}`)
+            if (sp?.closed) throw fieldError('cohortId', `${sp.name} isn’t taking bookings on this course: its provider has stopped new bookings for it. Choose a date instead.`)
+            selfPaced = Boolean(sp?.offered) // otherwise "date to be arranged", paid out once it is given a date that has passed
+            // a self-paced place on a plan takes its package; a date to be arranged has none (its date isn't known yet)
+            priced = await packageOf(tx, selfPaced ? sp!.tiers : null, { pricePence: sp?.price_pence ?? null, wasPricePence: null })
+          }
+          const missing = asksFirstAid && input.learners.find((x) => !x.firstAid)
+          if (missing) throw fieldError('learners', `Answer the first aid question for ${missing.firstName} ${missing.lastName}: do they have a valid Emergency First Aid at Work certificate, or need one?`)
+          // first aid for each learner who needs it, at the course's first aid price, each with its own reference
+          const needing = firstAidPence ? input.learners.filter((x) => x.firstAid === 'need') : []
+          const extras = needing.length * (firstAidPence ?? 0)
+          const gross = input.unitPence * input.quantity + extras
+          const [row] = await tx
+            .insert(orders)
+            .values({ ref, buyerUserId: buyer?.id ?? null, buyerName: input.buyerName, buyerEmail: input.buyerEmail, buyerCompany: input.buyerCompany || null, providerId: prov.id, courseId: input.courseId, courseTitle: course.title, cohortId: input.cohortId, startsOn, selfPaced, quantity: input.quantity, unitPence: input.unitPence, extrasPence: extras, grossPence: gross, method: input.method, status: 'paid', feeBps, commissionBps, vatPence: prov.vat_registered ? vatIn(gross) : 0, bookedBy: ctx.user.id, note: input.note || null,
+              sellerName: prov.name, sellerVatNumber: prov.vat_registered ? seller?.vat_number ?? null : null, sellerCity: seller?.city ?? null, providerTermsId: await termsVersion(tx, prov.id, seller?.cancellation_policy ?? null, seller?.booking_terms ?? null),
+              packageName: priced.packageName, packageIncludes: priced.includes, idempotencyKey: input.key,
+              buyerPhone: input.buyerPhone || null, billingLine1: input.billingLine1 || null, billingCity: input.billingCity || null, billingPostcode: input.billingPostcode ? formatPostcode(input.billingPostcode) : null })
+            .returning({ id: orders.id })
+          // the first aid answer is kept only where it was asked (null otherwise: never a guess)
+          const kept = await tx.insert(orderDelegates).values(input.learners.map((x) => ({ orderId: row.id, firstName: x.firstName, lastName: x.lastName, email: x.email, phone: x.phone || null, firstAid: asksFirstAid ? x.firstAid ?? null : null }))).returning({ id: orderDelegates.id, email: orderDelegates.email })
+          if (needing.length) await tx.insert(orderExtras).values(needing.map((x, n) => ({ orderId: row.id, ref: `${ref}-FA${n + 1}`, kind: 'first_aid', name: FIRST_AID_NAME, pricePence: firstAidPence!, delegateId: kept.find((d) => d.email === x.email)?.id ?? null, place: n + 1 })))
+          await tx.insert(ledgerEntries).values({ type: 'purchase', providerId: prov.id, orderId: row.id, ...splitOf(gross, feeBps, commissionBps), note: `Staff booking (${input.method.replace('_', ' ')})`, createdBy: ctx.user.id })
+          // the bell (M4-45): the customer, when the email is an account's (the booking shows in it), and the provider's roles that
+          // see orders; saved with the booking, so neither is told of a booking that wasn't made
+          const when = startsOn ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${startsOn}T00:00:00Z`))}` : ''
+          if (buyer) await addNotice(tx, buyer.id, { kind: 'learner.booking', title: `Booking confirmed: ${course.title}${when}`, link: `/account/bookings/${ref}` })
+          await addNotice(tx, await providerRecipients(tx, prov.id, 'provider.orders.view'), {
+            kind: 'provider.booking',
+            title: `${prov.name}: new booking ${ref} for ${course.title}${when}, ${input.quantity} ${input.quantity === 1 ? 'place' : 'places'}, made by our team`,
+            link: `/provider/orders/${ref}`,
+          })
+          await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: prov.id, action: 'admin.order_booked', targetType: 'order', targetId: ref, metadata: { pounds: (gross / 100).toFixed(2), method: input.method, ...(input.method === 'invoice' ? { received: true } : {}) }, ip: ctx.ip })
+          return row.id
         })
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: prov.id, action: 'admin.order_booked', targetType: 'order', targetId: ref, metadata: { pounds: (gross / 100).toFixed(2), method: input.method, ...(input.method === 'invoice' ? { received: true } : {}) }, ip: ctx.ip })
-        return row.id
-      })
-      return { id, ref }
+      } catch (e) {
+        // the same key saved at the same moment by a second press: its booking, made once
+        const [again] = await ctx.db.execute<{ id: string; ref: string }>(sql`select id, ref from ${orders} where idempotency_key = ${input.key}`)
+        if (again) return { id: again.id, ref: again.ref, already: true }
+        throw e
+      }
+      // after the answer (a large group's 20-odd emails must not hold it up), never undoing the booking: the buyer's account and the
+      // booking emails, each once; the daily job catches up anything not sent
+      const bookingId = id
+      afterAnswer(() => afterStaffBooking(ctx.db, bookingId))
+      return { id, ref, already: false }
     }),
 
   // Cancel the whole booking: whatever has not been given back is reversed ("cancel" in the ledger). Like a refund, it needs the
@@ -492,6 +589,17 @@ export const ordersRouter = createTRPCRouter({
       })
     }),
 })
+
+// A plan's packages as Book for a customer offers them, each worked out by the checkout's own rule (quote.mts priceOf): its price,
+// what it includes and whether that includes first aid; one that can't be booked (an SIA course's first aid not in a classroom) is
+// left out. Null when the date or course has one price.
+function packagesOf(tiers: Tier[] | null, own: { pricePence: number | null; wasPricePence: number | null; sia: boolean }, included: Map<number, IncludedCourse>) {
+  if (!tiers?.length) return null
+  return tiers.flatMap((t) => {
+    const p = priceOf(tiers, own, t.name, included)
+    return 'problem' in p ? [] : [{ name: t.name, pricePence: p.unitPence, includes: (p.includes ?? []).map((x) => x.name), firstAid: p.firstAidIncluded }]
+  })
+}
 
 const REFUND_STATUS = ['requested', 'approved', 'declined'] as const
 export const refundsRouter = createTRPCRouter({

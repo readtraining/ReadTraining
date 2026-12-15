@@ -118,3 +118,19 @@ export async function unlinkCourseDeadOrders(db: Writer, courseId: number): Prom
   await db.execute(sql`update public.orders o set cohort_id = null, updated_at = now()
     where o.cohort_id in (select k.id from public.cohorts k where k.course_id = ${courseId}) and ${deadOrder}`)
 }
+
+/**
+ * One person once per date (QA FT-2, plan H): the first of these learners already on their date, paid (online or by our team) or with
+ * a place still being paid for, with that booking's reference and whose it is. Read under the dates' locks, so two bookings at the same
+ * moment can't both pass. Used by the checkout (start.mts) and our team's booking (admin/money.mts book).
+ */
+export async function learnerOnDate(db: Writer, pairs: { cohort: string; email: string }[]): Promise<{ email: string; ref: string; held: boolean; buyerEmail: string; buyerUserId: string | null } | null> {
+  if (!pairs.length) return null
+  const [taken] = await db.execute<{ email: string; ref: string; held: boolean; buyer_email: string; buyer_user_id: string | null }>(sql`
+    select d.email, coalesce(p.ref, o.ref) ref, (o.status = 'pending') held, lower(o.buyer_email) buyer_email, o.buyer_user_id
+    from public.order_delegates d join public.orders o on o.id = d.order_id left join public.payments p on p.id = o.payment_id
+    where (o.cohort_id, d.email) in (${sql.join(pairs.map((x) => sql`(${x.cohort}::uuid, ${x.email})`), sql`, `)})
+      and (o.status in ('paid', 'part_refunded') or (o.status = 'pending' and p.hold_expires_at > now()))
+    limit 1`)
+  return taken ? { email: taken.email, ref: taken.ref, held: taken.held, buyerEmail: taken.buyer_email, buyerUserId: taken.buyer_user_id } : null
+}

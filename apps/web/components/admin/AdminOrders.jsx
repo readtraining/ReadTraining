@@ -21,9 +21,12 @@ import { CancelForm } from "./AdminOrder";
 import { AdminStatus } from "./AdminStatus";
 import Clamp from "./Clamp";
 import TextArea from "@/components/forms/TextArea";
+import BookLearners, { BLANK_LEARNER, learnerErrors, sizedLearners } from "./BookLearners";
 
 const copy = A.orders;
 const d = copy.detail;
+// the checkout's own postcode rule (lib/checkout.js validPostcode), for the optional billing postcode
+const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 const TABS = Object.keys(copy.tabs);
 // the order page's own forms, opened from a row's ⋯ menu
 const SHEETS = { refund: [A.refunds.requestTitle, RefundRequestForm], dispute: [A.disputes.openTitle, DisputeForm], cancel: [d.cancelTitle, CancelForm] };
@@ -146,7 +149,10 @@ function BookForm() {
   const refresh = useMoneyRefresh();
   const providers = api.admin.providers.list.useQuery({ tab: "active", limit: 100, sort: "name", dir: "asc" });
   const book = api.admin.orders.book.useMutation();
-  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", cohortId: "", quantity: "1", unit: "", method: "invoice", received: false, note: "", firstAid: "0" });
+  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", buyerPhone: "", billingLine1: "", billingCity: "", billingPostcode: "", providerId: "", courseId: "", cohortId: "", package: "", quantity: "1", unit: "", method: "invoice", received: false, note: "" });
+  // one key per opening of the form (architecture review G5): Book pressed twice, or again after a timeout, makes one booking
+  const [key] = useState(() => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`));
+  const [learners, setLearners] = useState([{ ...BLANK_LEARNER }]);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState("");
   const ref = useRef(null);
@@ -160,26 +166,56 @@ function BookForm() {
   const openDates = (dates.data ?? []).filter((d) => d.placesLeft > 0);
   const dateLabel = (d) => [formatDate(d.startsOn) + (d.endsOn !== d.startsOn ? ` to ${formatDate(d.endsOn)}` : ""), WAY[d.method] || d.method, d.place, `${d.placesLeft} ${d.placesLeft === 1 ? "place" : "places"} left`].filter(Boolean).join(" · ");
   const dateHint = !v.courseId ? null : dates.isLoading ? b.datesLoading : openDates.length ? b.dateHint : b.noDates;
+  // with no date: the course's self-paced option (its price and packages), or else a date to be arranged
+  const selfPaced = api.admin.orders.bookingSelfPaced.useQuery({ courseId: Number(v.courseId) }, { enabled: Boolean(v.courseId) });
+  // the price a place starts from (15 Dec 2026): the chosen date's own price (on a plan, its cheapest package, the course page's "From"),
+  // or the course's lowest price with no date chosen; staff may change it to a price agreed with the customer
+  const priceOf = (pence, fallback) => (pence != null ? (pence / 100).toFixed(2) : fallback);
   const pickCourse = (id) => {
     const course = courses.find((x) => String(x.id) === id);
-    setV((x) => ({ ...x, courseId: id, cohortId: x.courseId === id ? x.cohortId : "", unit: x.method === "free" ? "0" : course?.fromPence != null ? (course.fromPence / 100).toFixed(2) : x.unit }));
+    setV((x) => (x.courseId === id ? x : { ...x, courseId: id, cohortId: "", package: "", unit: priceOf(course?.fromPence, x.unit) }));
+  };
+  const pickDate = (id) => {
+    const date = openDates.find((d) => d.id === id);
+    const course = courses.find((x) => String(x.id) === v.courseId);
+    setV((x) => ({ ...x, cohortId: id, package: "", unit: priceOf(date ? date.pricePence : selfPaced.data?.pricePence ?? course?.fromPence, x.unit) }));
+    setErrors((x) => ({ ...x, quantity: undefined, unitPence: undefined, package: undefined }));
   };
   const free = v.method === "free";
   const qty = /^\d+$/.test(v.quantity) ? Number(v.quantity) : 0;
   // the chosen date's places left: said under Places, and more than that is refused here before Book, as soon as it is typed
   // (QA: an admin learnt it only from the server's refusal); none chosen (self-paced, a date to be arranged) has no limit here
   const chosen = openDates.find((d) => d.id === v.cohortId) ?? null;
+  // a date or self-paced course sold in packages (decided 15 Dec 2026): the package is chosen, its price fills in (staff may change
+  // it), and one that includes first aid isn't asked about it, as at the checkout
+  const packages = chosen ? chosen.packages : !v.cohortId && selfPaced.data?.selfPaced ? selfPaced.data.packages : null;
+  const pack = packages?.find((p) => p.name === v.package) ?? null;
+  const pickPackage = (name) => {
+    const p = packages?.find((x) => x.name === name);
+    setV((x) => ({ ...x, package: name, unit: p ? (p.pricePence / 100).toFixed(2) : x.unit }));
+    setErrors((x) => ({ ...x, package: undefined, unitPence: undefined }));
+  };
   const placesHint = chosen ? b.placesLeft(chosen.placesLeft) : null;
   const overPlaces = chosen && qty > chosen.placesLeft ? b.tooMany(chosen.placesLeft) : "";
   const quantityError = errors.quantity || overPlaces;
   const unit = free ? 0 : toPence(v.unit);
   const input = (k, props = {}) => <input id={`rt-bk-${k}`} value={v[k]} onChange={set(k)} aria-invalid={errors[k] ? true : undefined} aria-describedby={describedBy(`rt-bk-${k}`, props.hint, errors[k])} {...props} hint={undefined} />;
 
-  // first aid (decided 14 Dec 2026): an SIA course's classroom date whose course has a first aid price asks how many places need it,
-  // each charged that price on top (not on a free booking)
-  const aidPrice = chosen?.firstAidPence != null && !free ? chosen.firstAidPence : null;
-  const aidNeed = /^\d+$/.test(v.firstAid) ? Number(v.firstAid) : 0;
-  const aidTotal = aidPrice != null ? aidNeed * aidPrice : 0;
+  // first aid (decided 14–15 Dec 2026): an SIA course's classroom date asks each learner's answer; those who need it are charged the
+  // provider's first aid price on top, unless the provider doesn't sell it or the booking is free (then they take it themselves)
+  const asksAid = Boolean(chosen?.firstAid) && !pack?.firstAid;
+  const aidPrice = asksAid && chosen.firstAidPence != null && !free ? chosen.firstAidPence : null;
+  const aidNeed = aidPrice != null ? learners.filter((l) => l.firstAid === "need").length : 0;
+  const aidTotal = aidNeed * (aidPrice ?? 0);
+  const aidNote = chosen?.firstAid && pack?.firstAid ? b.firstAidInPackage : !asksAid ? null : free ? b.firstAidFree : chosen.firstAidPence == null ? b.firstAidNotSold : b.firstAidBought(formatPrice(chosen.firstAidPence / 100));
+  // the learner blocks follow the places typed (1 to 500): new ones empty, the last ones dropped
+  const setQuantity = (e) => {
+    const raw = e.target.value;
+    setV((x) => ({ ...x, quantity: raw }));
+    setErrors((x) => ({ ...x, quantity: undefined }));
+    if (/^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500) setLearners((list) => sizedLearners(list, Number(raw)));
+  };
+  const clearError = (k) => setErrors((x) => (x[k] || x.learners ? { ...x, [k]: undefined, learners: undefined } : x));
   const submit = async (e) => {
     e.preventDefault();
     setGeneral("");
@@ -188,16 +224,22 @@ function BookForm() {
     if (!/^\S+@\S+\.\S+$/.test(v.buyerEmail.trim())) found.buyerEmail = "Enter a valid email address.";
     if (!v.providerId) found.providerId = "Choose a training provider.";
     if (!v.courseId) found.courseId = "Choose a course.";
+    if (v.buyerPhone.trim() && v.buyerPhone.replace(/\D/g, "").length < 10) found.buyerPhone = b.errPhone;
+    if (v.billingPostcode.trim() && !POSTCODE.test(v.billingPostcode.trim())) found.billingPostcode = b.errPostcode;
+    if (packages?.length && !pack) found.package = b.choosePackage;
     if (!qty || qty > 500) found.quantity = "Enter a whole number from 1 to 500.";
     else if (overPlaces) found.quantity = overPlaces;
     if (!free && !unit) found.unitPence = "Enter the price a place, like 96.50.";
     if (v.method === "invoice" && !v.received) found.received = "Book it once the customer has paid, and tick that they have.";
-    if (aidPrice != null && (!/^\d+$/.test(v.firstAid) || aidNeed > qty)) found.firstAidNeed = `Enter how many of the ${qty || ""} places need first aid, from 0${qty ? ` to ${qty}` : ""}.`;
+    Object.assign(found, learnerErrors(learners, asksAid));
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     const course = courses.find((x) => String(x.id) === v.courseId);
     try {
-      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, ...(aidPrice != null ? { firstAidNeed: aidNeed } : {}), method: v.method, received: v.method === "invoice" ? v.received : undefined, note: v.note.trim() || undefined });
+      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, method: v.method, key,
+        ...(pack ? { package: pack.name } : {}),
+        ...Object.fromEntries(["buyerPhone", "billingLine1", "billingCity", "billingPostcode"].flatMap((k) => (v[k].trim() ? [[k, v[k].trim()]] : []))),
+        learners: learners.map((l) => ({ firstName: l.firstName.trim(), lastName: l.lastName.trim(), email: l.email.trim(), ...(l.phone.trim() ? { phone: l.phone.trim() } : {}), ...(asksAid ? { firstAid: l.firstAid } : {}) })), received: v.method === "invoice" ? v.received : undefined, note: v.note.trim() || undefined });
       await refresh();
       router.push(`/admin/orders/${r.ref}`);
     } catch (err) {
@@ -214,6 +256,13 @@ function BookForm() {
       {field("rt-bk-buyerName", <>{b.buyerName}<Req /></>, null, errors.buyerName, input("buyerName", { type: "text", autoComplete: "off" }))}
       {field("rt-bk-buyerEmail", <>{b.buyerEmail}<Req /></>, b.buyerEmailHint, errors.buyerEmail, input("buyerEmail", { type: "email", autoComplete: "off", hint: b.buyerEmailHint }))}
       {field("rt-bk-buyerCompany", b.buyerCompany, null, errors.buyerCompany, input("buyerCompany", { type: "text" }))}
+      {/* optional (decided 15 Dec 2026): saved where the online checkout keeps them, and printed on the receipt when given */}
+      {field("rt-bk-buyerPhone", b.buyerPhone, null, errors.buyerPhone, input("buyerPhone", { type: "tel", autoComplete: "off" }))}
+      {field("rt-bk-billingLine1", b.billingLine1, null, errors.billingLine1, input("billingLine1", { type: "text", autoComplete: "off" }))}
+      <div className="rt-adm-couponform__two">
+        {field("rt-bk-billingCity", b.billingCity, null, errors.billingCity, input("billingCity", { type: "text", autoComplete: "off" }))}
+        {field("rt-bk-billingPostcode", b.billingPostcode, null, errors.billingPostcode, input("billingPostcode", { type: "text", autoComplete: "off" }))}
+      </div>
       {field("rt-bk-providerId", <>{b.provider}<Req /></>, b.providerHint, errors.providerId, (
         <FieldSelect id="rt-bk-providerId" label={b.provider} value={v.providerId} onChange={(id) => setV((x) => ({ ...x, providerId: id, courseId: x.providerId === id ? x.courseId : "", cohortId: x.providerId === id ? x.cohortId : "" }))} options={(providers.data?.providers ?? []).map((p) => ({ value: p.id, label: p.name }))} invalid={Boolean(errors.providerId)} describedBy={describedBy("rt-bk-providerId", b.providerHint, errors.providerId)} />
       ))}
@@ -221,11 +270,15 @@ function BookForm() {
         <FieldSelect id="rt-bk-courseId" label={b.course} value={v.courseId} onChange={pickCourse} options={courses.map((x) => ({ value: String(x.id), label: x.title }))} disabled={!courses.length} invalid={Boolean(errors.courseId)} describedBy={describedBy("rt-bk-courseId", v.providerId ? (courses.length ? null : b.noCourses) : b.courseFirst, errors.courseId)} />
       ))}
       {field("rt-bk-cohortId", b.startsOn, dateHint, errors.cohortId, (
-        <FieldSelect id="rt-bk-cohortId" label={b.startsOn} value={v.cohortId} onChange={(id) => { setV((x) => ({ ...x, cohortId: id })); setErrors((x) => ({ ...x, quantity: undefined })); }} placeholder={b.noDate}
+        <FieldSelect id="rt-bk-cohortId" label={b.startsOn} value={v.cohortId} onChange={pickDate} placeholder={b.noDate}
           options={[{ value: "", label: b.noDate }, ...openDates.map((d) => ({ value: d.id, label: dateLabel(d) }))]} disabled={!v.courseId || !openDates.length}
           invalid={Boolean(errors.cohortId)} describedBy={describedBy("rt-bk-cohortId", dateHint, errors.cohortId)} />
       ))}
-      <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m, unit: m === "free" ? "0" : x.unit === "0" ? "" : x.unit }))} options={["invoice", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
+      {packages?.length > 0 && (
+        <Choice name="rt-bk-package" legend={<>{b.package}<Req /></>} hint={b.packageHint} value={v.package} onChange={pickPackage} error={errors.package}
+          options={packages.map((p) => ({ value: p.name, label: <>{p.name} · {formatPrice(p.pricePence / 100)}{p.includes.length > 0 && <small className="rt-adm-book__inc">{b.packageIncludes(p.includes.join(", "))}</small>}</> }))} />
+      )}
+      <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m }))} options={["invoice", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
       {v.method === "invoice" && (
         <div className="rt-field">
           {errors.received && <p className="rt-q__err" id="rt-bk-received-e"><span className="rt-sr">Error: </span>{errors.received}</p>}
@@ -236,13 +289,18 @@ function BookForm() {
           <small className="rt-field__hint" id="rt-bk-received-hint">{b.receivedHint}</small>
         </div>
       )}
+      {/* a free booking has no price to show: the box goes, and the total says Free */}
       <div className="rt-adm-couponform__two">
-        {field("rt-bk-quantity", <>{b.quantity}<Req /></>, placesHint, quantityError, <input id="rt-bk-quantity" type="text" inputMode="numeric" className="rt-adm-num" value={v.quantity} onChange={(e) => { set("quantity")(e); setErrors((x) => ({ ...x, quantity: undefined })); }} aria-invalid={quantityError ? true : undefined} aria-describedby={describedBy("rt-bk-quantity", placesHint, quantityError)} />)}
-        {field("rt-bk-unit", <>{b.unit}{!free && <Req />}</>, null, errors.unitPence, <input id="rt-bk-unit" type="text" inputMode="decimal" className="rt-adm-num" value={free ? "0.00" : v.unit} readOnly={free} onChange={set("unit")} aria-invalid={errors.unitPence ? true : undefined} aria-describedby={describedBy("rt-bk-unit", null, errors.unitPence)} />)}
+        {/* the places left go under the box (15 Dec 2026), so Places and Price start on one line whatever the hint says */}
+        {field("rt-bk-quantity", <>{b.quantity}<Req /></>, null, quantityError, <>
+          <input id="rt-bk-quantity" type="text" inputMode="numeric" className="rt-adm-num" value={v.quantity} onChange={setQuantity} aria-invalid={quantityError ? true : undefined} aria-describedby={describedBy("rt-bk-quantity", placesHint, quantityError)} />
+          {placesHint && <small className="rt-field__hint" id="rt-bk-quantity-hint">{placesHint}</small>}
+        </>)}
+        {!free && field("rt-bk-unit", <>{b.unit}<Req /></>, null, errors.unitPence, <input id="rt-bk-unit" type="text" inputMode="decimal" className="rt-adm-num" value={v.unit} onChange={set("unit")} aria-invalid={errors.unitPence ? true : undefined} aria-describedby={describedBy("rt-bk-unit", null, errors.unitPence)} />)}
       </div>
-      {aidPrice != null && field("rt-bk-firstaid", "Places that need first aid", `Emergency First Aid at Work at the provider’s price, ${formatPrice(aidPrice / 100)} each. The provider arranges each date with the learner.`, errors.firstAidNeed,
-        <input id="rt-bk-firstaid" type="text" inputMode="numeric" className="rt-adm-num" value={v.firstAid} onChange={set("firstAid")} aria-invalid={errors.firstAidNeed ? true : undefined} aria-describedby={describedBy("rt-bk-firstaid", "x", errors.firstAidNeed)} />)}
-      <p className="rt-adm-book__total"><span>{b.total}</span> <strong>{qty && (unit || free) ? formatPrice(((unit || 0) * qty + aidTotal) / 100) : "–"}</strong></p>
+      <BookLearners learners={learners} onChange={setLearners} errors={errors} clearError={clearError} buyer={{ name: v.buyerName, email: v.buyerEmail }} firstAid={aidNote} />
+      {aidNeed > 0 && <p className="rt-adm-book__aid">{b.firstAidLine(aidNeed, formatPrice(aidPrice / 100))} <span>{formatPrice(aidTotal / 100)}</span></p>}
+      <p className="rt-adm-book__total"><span>{b.total}</span> <strong>{free ? b.free : qty && unit ? formatPrice((unit * qty + aidTotal) / 100) : "–"}</strong></p>
       {field("rt-bk-note", b.note, null, errors.note, <TextArea id="rt-bk-note" rows={2} maxLength={500} value={v.note} onChange={set("note")} />)}
       {general && <p className="rt-q__err rt-acc__formerr" role="alert">{general}</p>}
       <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={book.isPending}>{b.submit}</button>

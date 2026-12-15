@@ -8369,6 +8369,22 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 .rt-adm-ledger td.-minus strong { color: var(--rt-c-error); }
 .rt-adm-book__total { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0 8px; padding: 12px 14px; border-radius: var(--rt-radius-control); background: var(--rt-c-soft); font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
 .rt-adm-book__total strong { font-size: 20px; color: var(--rt-c-text); font-variant-numeric: tabular-nums; }
+/* Book for a customer's learners (decided 15 Dec 2026): one bordered block per place, its legend "Learner n of N", "Copy from customer"
+   as a quiet link on its right, the two pairs of fields side by side from 576px, and the first aid answer under them */
+.rt-adm-book__learners { display: grid; gap: 12px; margin: 8px 0 4px; }
+.rt-adm-book__lh { margin: 0; font-size: var(--rt-text); font-weight: var(--rt-heading-weight); color: var(--rt-c-text); }
+.rt-adm-book__learners > .rt-acc__note { margin: 0; }
+.rt-adm-book__learner { position: relative; display: grid; gap: 12px; min-width: 0; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); }
+.rt-adm-book__learner > legend { float: left; width: auto; margin: 0; padding: 0; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-adm-book__learner > legend + * { clear: both; }
+.rt-adm-book__copy { position: absolute; top: 12px; right: 16px; padding: 2px 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-brand); cursor: pointer; }
+.rt-adm-book__copy:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rt-adm-book__copy:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: 2px; }
+.rt-adm-book__learner .rt-field { margin: 0; }
+.rt-adm-book__aid { display: flex; justify-content: space-between; margin: 0; padding: 0 14px; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
+.rt-adm-book__aid span { color: var(--rt-c-text); font-variant-numeric: tabular-nums; }
+/* a package's other courses, under its name and price in the Package choice */
+.rt-adm-book__inc { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
 .rt-adm-labelled { display: flex; align-items: center; gap: 10px; margin: 0; }
 .rt-adm-labelled label { margin: 0; font-size: var(--rt-text-sm); font-weight: 600; white-space: nowrap; color: var(--rt-c-text); }
 /* a pop-up holding a table (a payout's ledger lines): wide enough for its columns on a computer; a phone keeps the full-screen sheet */

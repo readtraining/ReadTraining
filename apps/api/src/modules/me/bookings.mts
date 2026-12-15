@@ -223,7 +223,7 @@ const statusOf = (rows: MoneyRow[]) => {
 }
 
 // One purchase: an online booking (a payment, BK-…, with one order per course) or a staff booking (one order, RT-…, booked by our
-// team: no payment and no receipt snapshot, so no printable receipt).
+// team: no payment; a receipt when it was paid by invoice, none for a free place).
 function purchaseOf(rows: MoneyRow[]) {
   const first = rows[0]
   const online = Boolean(first.payment_id)
@@ -239,7 +239,8 @@ function purchaseOf(rows: MoneyRow[]) {
     status: statusOf(rows),
     // a late payment refunded in full gave back all of it (no ledger line: nothing was booked)
     givenPence: lateRefunded(rows) ? paid : rows.reduce((n, r) => n + r.given_pence, 0),
-    receipt: online && !lateRefunded(rows),
+    // an online booking, or one our team booked on a paid invoice (decided 15 Dec 2026); a free place has nothing paid, so no receipt
+    receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows),
   }
 }
 
@@ -308,7 +309,7 @@ export const bookingsRouter = createTRPCRouter({
       places,
       money: {
         online,
-        receipt: online && !lateRefunded(rows), // nothing was booked: no receipt
+        receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows), // a late refund: nothing was booked; a free place: nothing paid
         status: statusOf(rows),
         paidAt: new Date(first.paid_at ?? first.created_at).toISOString(),
         method: methodOf(rows),

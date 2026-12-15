@@ -73,6 +73,35 @@ export async function accountForBooking(db: typeof Db, paymentId: string): Promi
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: made ? 'account.created_from_booking' : 'checkout.booking_linked', targetType: 'payment', targetId: p.ref, metadata: {} })
   })
 }
+/** A staff booking (decided 15 Dec 2026, the same as an online guest's): into its email's account, made for it (no password) when there
+ *  is none. After the commit; true when an account was made or linked by this call (the caller then rings the bell). */
+export async function accountForOrder(db: typeof Db, orderId: string): Promise<string | null> {
+  const [o] = await db.execute<{ ref: string; email: string; name: string }>(sql`
+    select ref, buyer_email email, buyer_name name from public.orders where id = ${orderId}::uuid and payment_id is null and buyer_user_id is null and status = 'paid'`)
+  if (!o?.email) return null
+  let userId = await existingAccount(db, o.email)
+  let made = false
+  if (!userId) {
+    const [first, ...rest] = (o.name ?? '').trim().split(/\s+/)
+    userId = await makeAccount(db, o.email, first ?? '', rest.join(' ')) // nothing is emailed by making it
+    made = true
+  }
+  return db.transaction(async (tx) => {
+    const [linked] = await tx.execute(sql`update public.orders set buyer_user_id = ${userId}::uuid, updated_at = now() where id = ${orderId}::uuid and buyer_user_id is null returning id`)
+    if (!linked) return null
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: made ? 'account.created_from_booking' : 'checkout.booking_linked', targetType: 'order', targetId: o.ref, metadata: {} })
+    return userId
+  })
+}
+
+/** Whether a staff booking's receipt offers setting a password: its account was made for a booking and has none yet. */
+export async function offersPasswordOrder(db: Writer, orderId: string): Promise<boolean> {
+  const [r] = await db.execute<{ offer: boolean }>(sql`
+    select coalesce(u.encrypted_password, '') = '' and coalesce(u.raw_user_meta_data->>'from_booking', '') = 'true' offer
+    from public.orders o join auth.users u on u.id = o.buyer_user_id where o.id = ${orderId}::uuid and o.status = 'paid'`)
+  return r?.offer ?? false
+}
+
 /** accountForBooking, never stopping what called it (the webhook's answer, the booking): a failure is logged and retried by
  *  "Set your password", which makes the account the same way. */
 export const accountForBookingSoon = (db: typeof Db, paymentId: string) =>

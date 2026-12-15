@@ -964,11 +964,15 @@ export const orders = pgTable(
     sellerVatNumber: text('seller_vat_number'),
     sellerCity: text('seller_city'),
     providerTermsId: uuid('provider_terms_id').references(() => providerTerms.id, { onDelete: 'restrict' }),
+    // a staff booking's once-only key (decided 15 Dec 2026, architecture review G5): one per opening of Book for a customer, so pressing
+    // Book twice, or again after a timeout, makes one booking; null for an online order (its payment holds the key)
+    idempotencyKey: text('idempotency_key'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('orders_ref_key').on(t.ref),
+    uniqueIndex('orders_idempotency_key').on(t.idempotencyKey),
     index('orders_payment_idx').on(t.paymentId),
     index('orders_coupon_idx').on(t.couponId),
     index('orders_provider_idx').on(t.providerId, t.createdAt.desc()),

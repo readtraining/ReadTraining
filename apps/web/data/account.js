@@ -157,7 +157,7 @@ export const account = {
     terms: { own: "Booked under {seller}'s terms.", ours: "Booked under ReadTraining's terms." },
     // on a booking's page: the terms it was booked under, as a link (QA review: the receipt named them, the booking page didn't)
     termsLink: { own: "{seller}'s booking terms", ours: "ReadTraining's terms", before: "Booked under" },
-    totals: { subtotal: "Full price", paid: "Total paid", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", how: "Paid", given: "Refunded to you" },
+    totals: { subtotal: "Full price", paid: "Total paid", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", invoice: "Paid by invoice", how: "Paid", given: "Refunded to you" },
     // the button opens the browser's print window (window.print); the site makes no PDF file itself
     print: "Print receipt",
     // plan M9: Read Training is the booking agent and the provider the seller, so a business customer never takes this for a VAT

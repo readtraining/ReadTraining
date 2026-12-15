@@ -47,7 +47,8 @@ export default function BookingReceipt({ reference, from }) {
   // every table on the receipt has these columns, so the figures line up from one provider's courses to the next and the totals
   const columns = <colgroup><col /><col className="-places" /><col className="-money" /><col className="-money" /></colgroup>;
   // how it was paid, in a word or two: the card or Klarna, the wallet, both, or nothing to pay
-  const outside = m.chargedPence > 0 ? (m.method === "bnpl" ? METHOD.bnpl : METHOD.card) : null;
+  // (an invoice our team booked, decided 15 Dec 2026: "Invoice", as its email says "Paid by invoice")
+  const outside = m.chargedPence > 0 ? (m.method === "bnpl" ? METHOD.bnpl : METHOD.card) : m.method === "invoice" ? METHOD.invoice : null;
   const methodWords = m.paidPence === 0 ? METHOD.free : outside && m.walletPence > 0 ? copy.summary.both.replace("{a}", outside).replace("{b}", METHOD.wallet.toLowerCase()) : outside || METHOD.wallet;
 
   return (
@@ -151,6 +152,7 @@ export default function BookingReceipt({ reference, from }) {
             <tr className="-total"><td></td><th scope="row" colSpan={2}>{copy.totals.paid}</th><td className="-num">{pounds(m.paidPence)}</td></tr>
             {m.walletPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.wallet}</th><td className="-num">{pounds(m.walletPence)}</td></tr>}
             {m.chargedPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{m.method === "bnpl" ? copy.totals.klarna : copy.totals.card}</th><td className="-num">{pounds(m.chargedPence)}</td></tr>}
+            {m.method === "invoice" && m.paidPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.invoice}</th><td className="-num">{pounds(m.paidPence)}</td></tr>}
             {m.paidPence === 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.how}</th><td className="-num">{METHOD.free}</td></tr>}
             {m.givenPence > 0 && <tr><td></td><th scope="row" colSpan={2}>{copy.totals.given}</th><td className="-num">−{pounds(m.givenPence)}</td></tr>}
           </tbody>

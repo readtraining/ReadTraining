@@ -16,6 +16,7 @@ import {
   receiptVars,
   refundSentence,
   SET_PASSWORD_NOTE,
+  SET_PASSWORD_NOTE_STAFF,
   vatPaid,
   viewCode,
   whenLines,
@@ -154,6 +155,46 @@ describe('the receipt (M4-37): the seller as it stood, VAT only for a VAT-regist
     const guest = renderEmail('booking-confirmed', TEMPLATES['booking-confirmed'].words, receiptVars(b, true), 'https://example.com', 'sam@example.com')
     assert.match(guest.html, /choose Set your password/)
     assert.doesNotMatch(guest.html, /\/login|auth\/confirm/) // no sign-in link: the booking's page emails one
+  })
+})
+
+describe('a booking our team made (decided 15 Dec 2026): invoice or free, no card or wallet', () => {
+  const staff = (method: 'invoice' | 'free', grossPence: number) =>
+    booking([line({ grossPence, discountPence: 0, saverPence: 0, couponCode: null })], { id: 'o1', ref: 'RT-2026-000001', view: null, amountPence: 0, walletPence: 0, staff: method, page: '/account/bookings/RT-2026-000001' })
+  it('invoice: paid by invoice, the full total', () => {
+    const box = receiptPayment(staff('invoice', 25000)).split('\n')
+    assert.equal(box[0], 'Paid on Mon 2 Nov 2026')
+    assert.ok(box.includes('Paid by invoice: £250.00'))
+    assert.ok(!box.some((x) => /card|wallet/i.test(x)))
+  })
+  it('free: booked on, no charge, nothing said to be paid', () => {
+    const box = receiptPayment(staff('free', 0)).split('\n')
+    assert.equal(box[0], 'Booked on Mon 2 Nov 2026')
+    assert.ok(box.includes('No charge: a free place booked by our team'))
+    assert.ok(!box.some((x) => /^Paid/.test(x)))
+  })
+  it('the receipt’s button opens the booking in the account; a new account is pointed to Forgot password?', () => {
+    const b = staff('invoice', 25000)
+    assert.equal(receiptVars(b, true).account, SET_PASSWORD_NOTE_STAFF)
+    const email = renderEmail('booking-confirmed', TEMPLATES['booking-confirmed'].words, receiptVars(b, true), 'https://example.com', 'sam@example.com')
+    assert.match(email.html, /href="https:\/\/example\.com\/account\/bookings\/RT-2026-000001"/)
+    assert.doesNotMatch(email.html, /checkout\/confirmation/)
+    assert.match(email.text, /Forgot password\?/)
+  })
+  it('a date to be arranged is never worded as self-paced, and the provider is told the learners hear later', () => {
+    const arranged = line({ delivery: 'arranged', sessions: [], startsOn: null, venue: null })
+    const b = booking([arranged], { staff: 'invoice', view: null })
+    assert.match(receiptCourse(arranged), /Date to be arranged: each learner gets their joining instructions by email once it is set\./)
+    assert.doesNotMatch(receiptCourse(arranged), /Self-paced/)
+    const p = providerVars(b, b.lines, 'A')
+    assert.match(p.bookings, /Date to be arranged: our team will set it and tell you\./)
+    assert.equal(p.joining, 'For a date still to be arranged, each learner gets their joining instructions once our team sets it.')
+    assert.match(providerVars(booking([line()]), booking([line()]).lines, 'A').joining, /^We have emailed each learner/)
+  })
+  it('the provider’s notice says who booked it and how it was paid', () => {
+    assert.match(providerVars(staff('invoice', 25000), staff('invoice', 25000).lines, 'A').bookings, /Booked by our team, paid by invoice/)
+    assert.match(providerVars(staff('free', 0), staff('free', 0).lines, 'A').bookings, /Booked by our team as a free place: no payment/)
+    assert.match(providerVars(booking([line()]), booking([line()]).lines, 'A').bookings, /Paid online/)
   })
 })
 

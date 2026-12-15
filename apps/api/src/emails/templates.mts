@@ -316,15 +316,16 @@ export const TEMPLATES: Record<string, Template> = {
     required: ['courses', 'payment'], // the boxes made in code (BLOCKS): the receipt and details can't be deleted (QA review)
     name: 'Booking confirmed and receipt',
     audience: 'Learner',
-    trigger: 'When a booking is paid (one email per booking, to whoever booked it, with every course in it).',
+    trigger: 'When a booking is paid, or our team books for a customer (one email per booking, to whoever booked it, with every course in it).',
     status: 'live',
     placeholders: ['firstName', 'reference', 'course', 'total', 'courses', 'payment', 'account'],
-    link: (s, v) => `${s}/checkout/confirmation?payment=${encodeURIComponent(v.reference ?? '')}${v.view ? `&v=${v.view}` : ''}`,
+    // a staff booking's page is in the buyer's account (`page`); an online one opens its own booking page with its view code
+    link: (s, v) => (v.page ? `${s}${v.page}` : `${s}/checkout/confirmation?payment=${encodeURIComponent(v.reference ?? '')}${v.view ? `&v=${v.view}` : ''}`),
     footer: 'You are receiving this because you booked a course on ReadTraining.',
     words: {
       subject: 'Booking confirmed: {course}',
       heading: 'Your booking is confirmed',
-      body: 'Hi {firstName},\n\nThank you for booking with ReadTraining. Your booking {reference} is confirmed and paid. This email is your receipt.\n\n{courses}\n\n{payment}\n\nEach learner gets their own email with the joining instructions: the days and times, and the venue or the joining link.\n\n{account}\n\nReadTraining takes bookings and payments as the booking agent for the training providers named above: each provider sells and runs its own course. This is a payment receipt, not a VAT invoice.',
+      body: 'Hi {firstName},\n\nThank you for booking with ReadTraining. Your booking {reference} is confirmed. This email is your receipt.\n\n{courses}\n\n{payment}\n\nEach learner gets their own email with the joining instructions: the days and times, and the venue or the joining link.\n\n{account}\n\nReadTraining takes bookings and payments as the booking agent for the training providers named above: each provider sells and runs its own course. This is a payment receipt, not a VAT invoice.',
       button: 'View your booking',
     },
     sample: {
@@ -342,7 +343,7 @@ export const TEMPLATES: Record<string, Template> = {
     required: ['sessions'], // the boxes made in code (BLOCKS): the receipt and details can't be deleted (QA review)
     name: 'Joining instructions',
     audience: 'Learner',
-    trigger: 'When a booking is paid: one email to each learner on it, for each course they have a place on.',
+    trigger: 'When a booking is paid, or our team books for a customer: one email to each learner on it, for each course they have a place on.',
     status: 'live',
     placeholders: ['firstName', 'course', 'provider', 'reference', 'sessions'],
     footer: 'You are receiving this because you have a place on a course booked on ReadTraining.',
@@ -488,15 +489,16 @@ export const TEMPLATES: Record<string, Template> = {
     required: ['bookings'], // the boxes made in code (BLOCKS): the receipt and details can't be deleted (QA review)
     name: 'New booking (provider)',
     audience: 'Provider',
-    trigger: 'When a booking of the provider’s courses is paid (one email per booking, to its order notice address).',
+    trigger: 'When a booking of the provider’s courses is paid, or our team books one (one email per booking, to its order notice address).',
     status: 'live',
-    placeholders: ['firstName', 'provider', 'buyer', 'course', 'reference', 'bookings'],
+    // `joining`: what the learners have been sent (a date our team hasn't set yet: theirs go when it is set)
+    placeholders: ['firstName', 'provider', 'buyer', 'course', 'reference', 'bookings', 'joining'],
     link: (s) => `${s}/provider`,
     footer: 'You are receiving this because this address gets {provider}’s booking notices on ReadTraining.',
     words: {
       subject: 'New booking: {course}',
       heading: 'You have a new booking',
-      body: 'Hi {firstName},\n\n{buyer} has booked with {provider} through ReadTraining, and the booking is paid. Booking reference: {reference}.\n\n{bookings}\n\nWe have emailed each learner their joining instructions: the days and times, and the venue or the date’s joining link.',
+      body: 'Hi {firstName},\n\n{buyer} has booked with {provider} through ReadTraining. Booking reference: {reference}.\n\n{bookings}\n\n{joining}',
       button: 'Open your workspace',
     },
     sample: {
@@ -505,6 +507,7 @@ export const TEMPLATES: Record<string, Template> = {
       buyer: 'Jordan Lee (Harbour Facilities Ltd)',
       course: 'Emergency First Aid at Work',
       reference: 'BK-2026-074306',
+      joining: 'We have emailed each learner their joining instructions: the days and times, and the venue or the date’s joining link.',
       bookings: 'Emergency First Aid at Work (Course + first aid)\nMon 9 Nov 2026, 09:30 to 16:30\nManchester Training Centre, Manchester\n2 places: Sam Taylor, Alex Morgan\nPrice: £367.80 for 2 places\nOrder RT-2026-000123',
     },
   },
