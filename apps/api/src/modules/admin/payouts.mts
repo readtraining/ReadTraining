@@ -111,18 +111,21 @@ const refuseOpenCase = async (db: typeof Db | Tx, payoutId: string) => {
  * it lets go of its lines and pays the rest: lowered by them (back to waiting for approval if it was approved, as its amount
  * changed), or held with the reason when nothing would be left. The booking goes into a later payout once its case is decided.
  * Called inside the transaction that opens the case (QA AR-6: a drafted or approved payout was still sent after a case opened). */
-export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string }, actor: { userId: string; ip: string | null }, what: 'refund' | 'dispute') {
+// `actor.userId` null: Stripe told us (a dispute from Stripe's webhook), logged as the system
+export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string }, actor: { userId: string | null; ip: string | null }, what: 'refund' | 'dispute' | 'cancel') {
   const ids = await tx.execute<{ id: string }>(sql`
     select distinct i.payout_id id from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join ${payouts} w on w.id = i.payout_id
-    where l.order_id = ${order.id}::uuid and w.status <> 'sent' order by 1`)
+    where l.order_id = ${order.id}::uuid and w.status <> 'sent' and w.sending_at is null order by 1`)
   for (const { id } of ids) {
     const w = await lockPayout(tx, id)
-    if (w.status === 'sent') continue
+    // sent, or being sent with Stripe (architecture review M1): its money may already be on its way, so it is left as it is; what is
+    // given back comes off the next payout, as for one already sent
+    if (w.status === 'sent' || w.sending_at) continue
     const [{ out }] = await tx.execute<{ out: number }>(sql`
       select coalesce(sum(i.provider_pence), 0)::int out from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id
       where i.payout_id = ${w.id}::uuid and l.order_id = ${order.id}::uuid`)
     const left = w.amount_pence - out
-    const why = what === 'refund' ? `A refund was started on ${order.ref}` : `A dispute was opened on ${order.ref}`
+    const why = what === 'refund' ? `A refund was started on ${order.ref}` : what === 'dispute' ? `A dispute was opened on ${order.ref}` : `${order.ref} was cancelled`
     if (left > 0) {
       // its amount changed, so any approval goes, a held one's too (released, it waits for a Full admin again)
       const wasApproved = Boolean(w.approved_by)
@@ -130,19 +133,19 @@ export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string 
       await tx.execute(sql`update ${payouts} set amount_pence = ${left}, held_back_pence = held_back_pence + ${Math.max(out, 0)},
         status = (case when status = 'approved' then 'draft' else status end), approved_by = null, approved_at = null
         where id = ${w.id}::uuid`)
-      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_reduced', targetType: 'payout', targetId: w.ref, metadata: { from: (w.amount_pence / 100).toFixed(2), to: (left / 100).toFixed(2), order: order.ref, reason: why, ...(wasApproved ? { approval: 'needed again' } : {}) }, ip: actor.ip })
+      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_reduced', targetType: 'payout', targetId: w.ref, metadata: { from: (w.amount_pence / 100).toFixed(2), to: (left / 100).toFixed(2), order: order.ref, reason: why, ...(wasApproved ? { approval: 'needed again' } : {}) }, ip: actor.ip })
     } else if (w.status !== 'held') {
-      const reason = `${why}: decide it, then release this payout.`
+      const reason = what === 'cancel' ? `${why}: check this payout, then release it.` : `${why}: decide it, then release this payout.`
       await tx.execute(sql`update ${payouts} set status = 'held', hold_reason = ${reason} where id = ${w.id}::uuid`)
-      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason }, ip: actor.ip })
+      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason }, ip: actor.ip })
     }
   }
 }
 
 const STATUS = ['draft', 'approved', 'held', 'sent'] as const
-type PayoutRow = { id: string; ref: string; provider_id: string; status: string; created_by: string | null; approved_by: string | null; amount_pence: number; kind: Kind }
+type PayoutRow = { id: string; ref: string; provider_id: string; status: string; created_by: string | null; approved_by: string | null; amount_pence: number; kind: Kind; sending_at: string | null }
 const lockPayout = async (tx: Tx, id: string) => {
-  const [row] = await tx.execute<PayoutRow>(sql`select id, ref, provider_id, status, created_by, approved_by, amount_pence, kind from ${payouts} where id = ${id}::uuid for update`)
+  const [row] = await tx.execute<PayoutRow>(sql`select id, ref, provider_id, status, created_by, approved_by, amount_pence, kind, sending_at from ${payouts} where id = ${id}::uuid for update`)
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That payout no longer exists.' })
   return row
 }
@@ -279,6 +282,7 @@ export const payoutsRouter = createTRPCRouter({
       return ctx.db.transaction(async (tx) => {
         const w = await lockPayout(tx, input.id)
         if (w.status === 'sent' || w.status === 'held') throw new TRPCError({ code: 'BAD_REQUEST', message: w.status === 'sent' ? 'This payout has been sent.' : 'This payout is already held.' })
+        if (w.sending_at) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This payout is being sent with Stripe, so it can’t be held. Open it again in a moment.' })
         await tx.execute(sql`update ${payouts} set status = 'held', hold_reason = ${input.reason} where id = ${w.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason: input.reason }, ip: ctx.ip })
         return { ok: true }
@@ -342,6 +346,19 @@ export const payoutsRouter = createTRPCRouter({
       if (account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status !== 'active') {
         throw new TRPCError({ code: 'BAD_REQUEST', message: account ? 'Stripe can’t send transfers to this provider yet: they need to finish setting up payouts.' : 'We couldn’t reach Stripe. Try again in a moment.' })
       }
+      // claimed before Stripe is asked (architecture review M1): under the payout's lock it is still approved for the same amount, then
+      // marked as being sent, so a refund or dispute opened during Stripe's call leaves it as it is (takeOutOfPayouts) and it can't be
+      // held; a send that lost Stripe's answer keeps the claim and is sent again with the same key
+      const claim = await ctx.db.transaction(async (tx) => {
+        const now = await lockPayout(tx, w.id)
+        if (now.status === 'sent') return 'sent' as const
+        if (now.status !== 'approved') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an approved payout can be sent.' })
+        if (now.amount_pence !== w.amount_pence) throw new TRPCError({ code: 'CONFLICT', message: 'This payout changed while you were sending it. Open it again to see it as it is now.' })
+        await refuseOpenCase(tx, w.id)
+        await tx.execute(sql`update ${payouts} set sending_at = coalesce(sending_at, now()) where id = ${w.id}::uuid`)
+        return 'claimed' as const
+      })
+      if (claim === 'sent') return { ok: true, already: true }
       let transfer: Stripe.Transfer
       const [made] = (await s.transfers.list({ transfer_group: w.ref, limit: 10 }).catch(() => ({ data: [] as Stripe.Transfer[] }))).data.filter((t) => t.metadata?.payout_id === w.id && !t.reversed)
       if (made) transfer = made
@@ -356,6 +373,8 @@ export const payoutsRouter = createTRPCRouter({
           const err = e as Stripe.errors.StripeError
           // Stripe answered with a refusal: the next send is a new attempt (a new key). No answer at all: the same key, kept.
           if (err?.type !== 'StripeConnectionError') {
+            // refused by Stripe: no money moved, so the payout is no longer being sent (a refund or dispute may take it apart again)
+            await ctx.db.execute(sql`update ${payouts} set sending_at = null where id = ${w.id}::uuid and status <> 'sent'`)
             await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_send_failed', targetType: 'payout', targetId: w.ref, metadata: { reason: (err?.message ?? 'refused').slice(0, 200), attempt: f.n + 1 }, ip: ctx.ip })
           }
           throw new TRPCError({ code: 'BAD_REQUEST', message: err?.type === 'StripeConnectionError' ? 'We couldn’t reach Stripe. Try again in a moment: it will be sent once.' : `Stripe didn’t send it: ${err?.message ?? 'refused'}. Fix that, then send it again.` })
@@ -365,7 +384,7 @@ export const payoutsRouter = createTRPCRouter({
         const now = await lockPayout(tx, w.id)
         // sent already (another admin, or a second press, got here first with the same transfer)
         if (now.status === 'sent') return { ok: true, already: true }
-        await tx.execute(sql`update ${payouts} set status = 'sent', stripe_transfer_id = ${transfer.id}, hold_reason = null, sent_by = ${ctx.user.id}::uuid, sent_at = now() where id = ${w.id}::uuid`)
+        await tx.execute(sql`update ${payouts} set status = 'sent', sending_at = null, stripe_transfer_id = ${transfer.id}, hold_reason = null, sent_by = ${ctx.user.id}::uuid, sent_at = now() where id = ${w.id}::uuid`)
         await tx.insert(ledgerEntries).values({ type: 'payout', providerId: w.provider_id, payoutId: w.id, providerPence: -w.amount_pence, note: `Payout ${w.ref} (Stripe ${transfer.id})`, createdBy: ctx.user.id })
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_sent', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2), transfer: transfer.id, ...(now.status !== 'approved' ? { was: now.status } : {}) }, ip: ctx.ip })
         return { ok: true, transfer: transfer.id }

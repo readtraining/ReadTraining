@@ -8,6 +8,7 @@ import { clientIp } from '../../lib/clientIp.mjs'
 import { db } from '../../lib/db.mjs'
 import { stripe, stripeMode } from '../../lib/stripe.mjs'
 import { afterPayment } from '../checkout/after.mjs'
+import { stripeDisputeClosed, stripeDisputeOpened, type StripeDispute } from '../admin/money.mjs'
 import { paymentCanceled, paymentFailed, paymentSucceeded } from '../checkout/paid.mjs'
 
 // Stripe's webhook (POST /api/stripe/webhook, mounted in index.mts outside tRPC): Stripe tells us what happened to a payment,
@@ -38,6 +39,10 @@ const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {
   'payment_intent.payment_failed': paymentFailed,
   // a booking's Stripe payment cancelled (in Stripe, or by the daily tidy-up): the booking ends, its wallet credit back (M4-31)
   'payment_intent.canceled': paymentCanceled,
+  // a payment disputed with the buyer's bank (a chargeback): recorded on each of its orders and kept out of payouts; closed won or lost
+  // (architecture review M3, admin/money.mts). Stripe's own refunds aren't matched yet (Milestone 5's automatic refunds, decided 15 Dec)
+  'charge.dispute.created': (tx, event) => stripeDisputeOpened(tx, event.data.object as unknown as StripeDispute),
+  'charge.dispute.closed': (tx, event) => stripeDisputeClosed(tx, event.data.object as unknown as StripeDispute),
 }
 
 const refuse = (res: Response, status: number, why: string) => {

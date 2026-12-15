@@ -22,7 +22,7 @@ import { includedCourses, includedIds, siaCourse, type IncludedCourse, type Tier
 import { extrasOf } from '../../lib/extras.mjs'
 import { afterStaffBooking } from '../checkout/after.mjs'
 import { sendStaffJoining } from '../checkout/emails.mjs'
-import { FIRST_AID_NAME, PACKAGE_WORDS, priceOf, type QuoteLine } from '../checkout/quote.mjs'
+import { FIRST_AID_NAME, PACKAGE_WORDS, priceOf, shareOut, type QuoteLine } from '../checkout/quote.mjs'
 import { defaultCommission } from './commission.mjs'
 import { takeOutOfPayouts } from './payouts.mjs'
 import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
@@ -128,7 +128,7 @@ export async function howBack(db: Writer, orderId: string, amount: number): Prom
 // refund or cancellation of an order paid from the wallet puts the wallet's share back in it (M4-44, lib/wallet.mts); a lost dispute
 // is the card's money only.
 // `extra`: a refund of one extra on its own (a learner's first aid): its price from the full-price split, no discount part (QA FA14-2)
-async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'dispute', amount: number, link: { refundId?: string; disputeId?: string }, note: string | null, by: string, extra = false) {
+async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'dispute', amount: number, link: { refundId?: string; disputeId?: string }, note: string | null, by: string | null, extra = false) {
   const m = await moneyOf(tx, o)
   const r = extra ? extraReversalOf(m.purchase, amount, m.back) : reversalOf(m.purchase, amount, m.back)
   await tx.insert(ledgerEntries).values({ type, providerId: o.provider_id, orderId: o.id, ...link, ...r, note, createdBy: by })
@@ -582,6 +582,8 @@ export const ordersRouter = createTRPCRouter({
         if (!can(ctx.actor, 'admin.refunds.decide', { amountPence: amount })) await refuse(ctx, 'admin.refunds.decide', o.provider_id, path)
         // how the money reaches the buyer, read before it is given back (the admin pays the part outside: howBack)
         const back = await howBack(tx, o.id, amount)
+        // the booking is over: out of any payout not sent yet, as a refund request and a dispute take it (architecture review M2)
+        await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'cancel')
         if (m.purchase.grossPence + m.back.grossPence > 0) await giveBack(tx, o, 'cancel', amount, {}, input.reason, ctx.user.id)
         else await tx.execute(sql`update ${orders} set status = 'cancelled', updated_at = now() where id = ${o.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.order_cancelled', targetType: 'order', targetId: o.ref, metadata: { pounds: (amount / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
@@ -589,6 +591,55 @@ export const ordersRouter = createTRPCRouter({
       })
     }),
 })
+
+// ---- disputes Stripe tells us of (architecture review M3, decided 15 Dec 2026) ------------------------------------------------------
+// A card or Klarna payment disputed with the buyer's bank: Stripe has already taken the money, so the bookings must not be paid out
+// to their providers meanwhile. One Stripe dispute covers a whole payment (BK-…), which can hold several courses: each paid order of it
+// gets a dispute record with Stripe's id, Stripe's amount shared by what the card paid for each (never more than is left on it), and
+// comes out of any payout not sent yet, as a dispute our team opens does. Closed by Stripe: won (or an inquiry closed) changes nothing,
+// lost gives the amount back in the ledger, as our team's Lost does. Each once: a second delivery finds the records already there.
+// Called by the webhook inside its transaction (stripe/webhook.mts), logged as the system (Important).
+export type StripeDispute = { id: string; amount: number; reason: string; status: string; payment_intent: string | { id: string } | null; created: number; evidence_details?: { due_by: number | null } | null }
+const londonDay = (seconds: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(seconds * 1000))
+
+export async function stripeDisputeOpened(tx: Tx, d: StripeDispute): Promise<void> {
+  const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
+  if (had) return
+  const intent = typeof d.payment_intent === 'string' ? d.payment_intent : d.payment_intent?.id ?? null
+  const [p] = intent ? await tx.execute<{ id: string; ref: string }>(sql`select id, ref from public.payments where stripe_payment_intent_id = ${intent}`) : []
+  if (!p) {
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'stripe.dispute_unmatched', targetType: 'payment', targetId: d.id, metadata: { pounds: (d.amount / 100).toFixed(2), reason: d.reason }, ip: null })
+    return
+  }
+  const ids = await tx.execute<{ id: string; card: number }>(sql`
+    select id, (gross_pence - discount_pence - wallet_pence)::int card from ${orders}
+    where payment_id = ${p.id}::uuid and status in ('paid', 'part_refunded') order by created_at, id`)
+  const shares = shareOut(d.amount, ids.map((o) => Math.max(o.card, 0)))
+  const due = londonDay(d.evidence_details?.due_by ?? d.created + 7 * 86_400)
+  for (const [n, { id }] of ids.entries()) {
+    const o = await lockOrder(tx, id)
+    const amount = Math.min(shares[n], (await moneyOf(tx, o)).left)
+    if (amount <= 0) continue
+    await tx.insert(disputes).values({ orderId: o.id, amountPence: amount, reason: `Disputed with the card issuer (Stripe: ${d.reason.replace(/_/g, ' ')})`, evidenceDue: due, stripeDisputeId: d.id })
+    await takeOutOfPayouts(tx, o, { userId: null, ip: null }, 'dispute')
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: (amount / 100).toFixed(2), reason: d.reason, payment: p.ref }, ip: null })
+  }
+}
+
+export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<void> {
+  // a closed dispute whose opening never reached us: recorded first, then closed
+  const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
+  if (!had) await stripeDisputeOpened(tx, d)
+  const lost = d.status === 'lost'
+  const rows = await tx.execute<{ id: string; order_id: string; amount_pence: number }>(sql`
+    select id, order_id, amount_pence from ${disputes} where stripe_dispute_id = ${d.id} and status = 'open' order by created_at, id for update`)
+  for (const r of rows) {
+    const o = await lockOrder(tx, r.order_id)
+    await tx.execute(sql`update ${disputes} set status = ${lost ? 'lost' : 'won'}, closed_at = now() where id = ${r.id}::uuid`)
+    if (lost) await giveBack(tx, o, 'dispute', r.amount_pence, { disputeId: r.id }, 'Dispute lost (Stripe)', null)
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: lost ? 'stripe.dispute_lost' : 'stripe.dispute_won', targetType: 'order', targetId: o.ref, metadata: { pounds: (r.amount_pence / 100).toFixed(2), stripe: d.status }, ip: null })
+  }
+}
 
 // A plan's packages as Book for a customer offers them, each worked out by the checkout's own rule (quote.mts priceOf): its price,
 // what it includes and whether that includes first aid; one that can't be booked (an SIA course's first aid not in a classroom) is

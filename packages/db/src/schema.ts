@@ -1103,6 +1103,9 @@ export const disputes = pgTable(
     openedBy: uuid('opened_by').references(() => authUsers.id, { onDelete: 'set null' }),
     closedBy: uuid('closed_by').references(() => authUsers.id, { onDelete: 'set null' }),
     closedAt: timestamp('closed_at', { withTimezone: true }),
+    // Stripe's dispute (dp_…) when Stripe told us of it (architecture review M3, 15 Dec 2026): one Stripe dispute covers a whole
+    // payment, so each of its orders gets a record with the same id; null for one our team recorded by hand
+    stripeDisputeId: text('stripe_dispute_id'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1110,6 +1113,7 @@ export const disputes = pgTable(
     index('disputes_status_idx').on(t.status, t.evidenceDue),
     index('disputes_opened_by_idx').on(t.openedBy),
     index('disputes_closed_by_idx').on(t.closedBy),
+    index('disputes_stripe_idx').on(t.stripeDisputeId),
     check('disputes_amount_positive', sql`${t.amountPence} > 0`),
     apiOnly('disputes'),
   ],
@@ -1133,6 +1137,9 @@ export const payouts = pgTable(
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     sentBy: uuid('sent_by').references(() => authUsers.id, { onDelete: 'set null' }),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    // when Send with Stripe claimed it (architecture review M1, 15 Dec 2026): from then until it is sent, or Stripe refuses it, a refund
+    // or dispute leaves it as it is (its money may already be on its way) and it can't be held; null otherwise
+    sendingAt: timestamp('sending_at', { withTimezone: true }),
     // M4-47: how it is paid. transfer: a Stripe transfer to the provider's payout account (its online bookings' share); recorded:
     // paid another way and recorded here (staff bookings, and every payout made before Stripe)
     kind: text('kind').notNull().default('recorded'),
