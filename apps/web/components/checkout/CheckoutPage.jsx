@@ -8,7 +8,7 @@ import { basket as basketCopy } from "@/data/basket";
 import { checkout as copy } from "@/data/checkout";
 import { basketIssues, bookingSteps, firstAidAnswers, isSelected, lineKey, lineParts, modeLabel } from "@/lib/basket";
 import { MAX_DECLINES, STRIPE_MINIMUM_PENCE, confirmationHref, validPostcode } from "@/lib/checkout";
-import { attemptFor, countDecline, forgetAttempt, forgetDetails, keepDetails, readDetails, useOwnAttempt } from "@/lib/checkoutAttempt";
+import { attemptFor, countDecline, forgetAttempt, forgetDetails, keepDetails, openAttempt, readDetails, useOwnAttempt } from "@/lib/checkoutAttempt";
 import { includesNote } from "@/lib/packages";
 import CardPayment, { WalletButtons, cardPaymentReady } from "./CardPayment";
 import TermsSentence from "./TermsSentence";
@@ -275,8 +275,9 @@ function CheckoutForm() {
       payingRef.current = false;
     }
   };
-  // `via`: a wallet's own submit and confirm (WalletButtons), otherwise the card form's; resolves true once paid
-  const pay = async (via = null) => {
+  // `via`: a wallet's own submit and confirm (WalletButtons), otherwise the card form's; resolves true once paid. `after`: the key of
+  // an attempt that has just ended on the server, which this Pay replaces (below)
+  const pay = async (via = null, after = null) => {
     const form = via ?? cardRef.current;
     const way = via ? "card" : payWith;
     const found = validate(values, delegateList, delegates);
@@ -321,7 +322,9 @@ function CheckoutForm() {
     // everything the booking saves is part of the attempt: the way of paying (so the fee and Stripe's payment match it), and the
     // buyer, company, learners and who is signed in, so details corrected after a declined card start a fresh booking in place of
     // the old one instead of paying for the old details (code review, 8 Dec); Pay pressed again with nothing changed is the same one
-    const { key, replaces, view } = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith: way, walletPence, buyer, company, learners: learners.map(({ key: _k, ...l }) => l), who: signedInId }));
+    const attempt = await attemptFor(JSON.stringify({ booked, coupon, seenTotalPence, payWith: way, walletPence, buyer, company, learners: learners.map(({ key: _k, ...l }) => l), who: signedInId }));
+    const { key, view } = attempt;
+    const replaces = attempt.replaces ?? after;
     try {
       const started = await sendForm("checkout", { key, replaces, lines: booked, coupon, seenTotalPence, useWallet: walletPence > 0, seenWalletPence: walletPence, method: way, buyer, company, learners: learners.map(({ key: _k, ...l }) => l) });
       if (!started.paid && started.clientSecret) {
@@ -374,7 +377,15 @@ function CheckoutForm() {
       // the server's reason (a date now full, the price changed, too many tries…): shown as it says it. An attempt that has ended
       // starts afresh next time; a changed price is asked for again, so the page shows the new total
       const code = err?.data?.code;
-      if (code === "PRECONDITION_FAILED") forgetAttempt();
+      if (code === "PRECONDITION_FAILED") {
+        const ended = openAttempt()?.key ?? null;
+        forgetAttempt();
+        // an attempt that simply ran out (its 15 minutes, a bank's check that timed out), not one cancelled after too many declined
+        // cards: this Pay starts the new one at once, replacing the old (so the server checks its Stripe payment first), rather
+        // than asking for a second press (QA, 16 Dec 2026). Once only, and from the card form only: a wallet's sheet can't be
+        // confirmed twice, so Apple Pay or Google Pay is pressed again as before.
+        if (!via && !after && ended && err?.message !== copy.payment.tooManyDeclines) return pay(null, ended);
+      }
       // and the lines are asked about again, so one that can't be booked any more (its last place gone) says so with its fix (M4-32)
       priced.retry();
       if (signedInId) wallet.refetch();
