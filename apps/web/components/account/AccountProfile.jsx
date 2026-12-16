@@ -191,6 +191,7 @@ function PhotoRow({ me }) {
   const setPhoto = api.me.setPhoto.useMutation();
   const removePhoto = api.me.removePhoto.useMutation();
   const input = useRef(null);
+  // `busy`: what is happening now, "uploading" or "removing" (false when nothing), so the button says it (QA ACC-1)
   const [state, setState] = useState({ busy: false, error: "", saved: "" });
   const [asking, setAsking] = useState(false); // "Remove your photo?" is open
   const initials = `${me.profile.firstName[0] ?? ""}${me.profile.lastName[0] ?? ""}`.toUpperCase();
@@ -199,7 +200,7 @@ function PhotoRow({ me }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setState({ busy: true, error: "", saved: "" });
+    setState({ busy: "uploading", error: "", saved: "" });
     try {
       const blob = await squarePhoto(file);
       const { path, token } = await uploadUrl.mutateAsync({ contentType: blob.type });
@@ -213,7 +214,7 @@ function PhotoRow({ me }) {
     }
   };
   const remove = async () => {
-    setState({ busy: true, error: "", saved: "" });
+    setState({ busy: "removing", error: "", saved: "" });
     try {
       await removePhoto.mutateAsync();
       await utils.me.get.invalidate();
@@ -235,8 +236,8 @@ function PhotoRow({ me }) {
         <span className="rt-acc__note" id="rt-pf-photo-hint">{copy.photo.hint}</span>
         <div className="rt-acc__photoactions">
           <input ref={input} type="file" accept={PHOTO_ACCEPT} className="rt-sr" id="rt-pf-photo" onChange={choose} tabIndex={-1} aria-hidden="true" />
-          <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => input.current?.click()} disabled={state.busy} aria-busy={state.busy}>
-            {state.busy ? copy.saving : me.profile.photoUrl ? copy.photo.change : copy.photo.add}
+          <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => input.current?.click()} disabled={Boolean(state.busy)} aria-busy={Boolean(state.busy)}>
+            {state.busy ? copy.photo[state.busy] : me.profile.photoUrl ? copy.photo.change : copy.photo.add}
           </button>
           {/* a removal: red text, as the provider's Remove logo */}
           {me.profile.photoUrl && !state.busy && <button type="button" className="rt-pws-logo__remove" onClick={() => setAsking(true)} aria-haspopup="dialog">{copy.photo.remove}</button>}
