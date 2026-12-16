@@ -17,6 +17,9 @@ import FormGate from "@/components/forms/FormGate";
 import LearnersTable from "@/components/account/LearnersTable";
 
 const POLL_MS = 3000; // while Stripe's word is on its way
+// a booking still confirming over an hour after its hold (F5): the server settles it with Stripe once when the page opens it, then
+// once a minute while it still confirms (checkout.settle; never from the 3-second read)
+const SETTLE_MS = 60_000;
 const ACCOUNT_WAIT_MS = 30_000; // a guest's account, made just after the payment is recorded (M4-55)
 const SLOW_MS = 120_000; // after this the page says it is taking longer than usual (and checks less often)
 
@@ -64,6 +67,15 @@ function OrderConfirmation() {
   const data = booking.data;
   // Stripe sent the learner back after a bank's check that failed: the booking is still open for another try (M4-34)
   const state = data ? (data.state === "confirming" && params?.returnedFailed ? "not_completed" : data.state) : null;
+  const settle = api.checkout.settle.useMutation();
+  const lapsed = Boolean(data?.lapsed && state === "confirming" && view);
+  useEffect(() => {
+    if (!lapsed) return;
+    const ask = () => settle.mutate({ ref, view }, { onSettled: () => booking.refetch() });
+    ask();
+    const t = setInterval(ask, SETTLE_MS);
+    return () => clearInterval(t);
+  }, [lapsed, ref, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (state !== "confirming") return;
@@ -161,7 +173,7 @@ function OrderConfirmation() {
                 </span>
                 <h1 className="rt-bk__h1" tabIndex={-1} ref={headRef}>{words.title}</h1>
                 <p className="rt-ck__ref">{c.reference}: <strong>{data.ref}</strong></p>
-                <p className="rt-ck__lead rt-ck__failtext">{state === "not_completed" && data.unsure ? words.unsure : words.text}</p>
+                <p className="rt-ck__lead rt-ck__failtext">{state === "refunded" && data.refundReason ? `${data.refundReason} ${words.text}` : words.text}</p>
                 {actions(words.actions)}
               </div>
             </div>

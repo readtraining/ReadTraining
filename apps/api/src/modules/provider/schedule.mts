@@ -5,7 +5,7 @@ import { and, asc, cohorts, courses, eq, gte, inArray, isNull, lte, ne, organisa
 import { awaitingApproval, can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { hasOrders, placesBooked, placesBookedSql, unlinkDeadOrders } from '../../lib/bookings.mjs'
+import { hasOrders, placesBooked, placesBookedSql, sameSessions, unlinkDeadOrders } from '../../lib/bookings.mjs'
 import { formatPostcode, lookupDown, placeVenue, POSTCODE, townName } from '../../lib/postcode.mjs'
 import { createTRPCRouter, notBeforeApproval, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
@@ -412,8 +412,6 @@ async function refuseArchivedNow(tx: Tx, venueId: string) {
 }
 
 // the sessions as compared (a stored session's keys may come back in another order)
-const sameSessions = (a: Session[], b: Session[]) => a.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join() === b.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join()
-
 // A date on a price plan has the plan's cheapest package as its price: read again inside the transaction (shared, so a plan saved
 // at the same moment waits, or is waited for), so a date never keeps a price its plan no longer has, nor takes an archived plan
 async function planPriceNow(tx: Tx, planId: string, keepPlanId: string | null) {

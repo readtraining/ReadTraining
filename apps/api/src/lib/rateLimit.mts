@@ -31,6 +31,8 @@ export const LIMITS = {
   checkoutStart: { requests: 20, window: '10 m', message: 'Too many payment attempts from this connection. Please wait a few minutes and try again.' },
   // "Set your password" on a guest's booking page (M4-55): each sends an email, so a few an hour per connection
   bookingPassword: { requests: 3, window: '1 h', message: 'We’ve sent this email a few times already. Check your inbox (and spam), or try again in an hour.' },
+  // a lapsed booking's page asking for it to be settled (F5), per booking: Stripe is asked about it at most once a minute
+  bookingSettle: { requests: 1, window: '1 m', message: 'Still checking this booking. Try again in a minute.' },
 } as const satisfies Record<string, { requests: number; window: Window; message: string }>
 export type LimitName = keyof typeof LIMITS
 

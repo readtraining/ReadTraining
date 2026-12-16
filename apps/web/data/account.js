@@ -260,7 +260,8 @@ export const account = {
       way: { card: "card", bnpl: "Klarna account" },
     },
     lineRefunded: "{amount} of this course was refunded.",
-    lateRefunded: "Your payment reached us after the places on this booking had gone, so nothing was booked and we refunded it in full straight away.",
+    // after the server's reason (the same words as the refund email): the places gone, someone already on the date, the date changed…
+    lateRefunded: "Nothing was booked, and we refunded your payment in full straight away.",
     staffBooking: "Our team made this booking for you, so it has no online receipt. Contact us if you need its paperwork.",
     pay: { how: "How it was paid", subtotal: "Full price", saver: "Skill Saver", discount: "Discount", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", total: "Total paid" },
     help: { text: "Questions about this booking? Call us on", or: "or", message: "send us a message" },

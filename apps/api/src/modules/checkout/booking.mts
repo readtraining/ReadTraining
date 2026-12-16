@@ -4,8 +4,12 @@ import { z } from 'zod'
 import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
+import { allowed } from '../../lib/rateLimit.mjs'
 import { offersPassword } from './account.mjs'
+import { REFUND_WHY_SQL, refundWhy } from './after.mjs'
+import { FAILED_REASONS } from './emails.mjs'
 import { GRACE_MINUTES } from './holds.mjs'
+import { endLapsed, type Lapsed } from './tidy.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
 import type { FirstAidState } from '../me/bookings.mjs'
 
@@ -27,11 +31,12 @@ export const bookingInput = z.object({
 /** What the page shows: still confirming (paying, or Stripe's word not here yet), confirmed, not completed, or refunded (M15). */
 export type BookingState = 'confirming' | 'confirmed' | 'not_completed' | 'refunded'
 /**
- * The page's state from the payment's status. A booking still pending whose hold ended over GRACE_MINUTES ago (the daily tidy-up's
- * wait, tidy.mts) is not completed: nothing more is coming, though the job that ends it may not have run yet (QA 33-2).
+ * The page's state from the payment's status. Pending is always still confirming, even once its hold has ended: its payment can still
+ * go through until Stripe's payment is cancelled, so the page never says "not completed" while it could still be booked (F5, 16 Dec
+ * 2026). A booking pending over the grace hour after its hold is `lapsed`: the page asks for it to be settled (settleLapsed below).
  */
-export const stateOf = (status: string, lapsed = false): BookingState =>
-  status === 'paid' ? 'confirmed' : status === 'pending' ? (lapsed ? 'not_completed' : 'confirming') : status === 'refunded' ? 'refunded' : 'not_completed'
+export const stateOf = (status: string): BookingState =>
+  status === 'paid' ? 'confirmed' : status === 'pending' ? 'confirming' : status === 'refunded' ? 'refunded' : 'not_completed'
 
 export type BookingLine = {
   title: string
@@ -52,12 +57,27 @@ export type BookingLine = {
 }
 // `setPassword`: booked without signing in, paid, and its account (made for it, M4-55) has no password yet: the page offers to email
 // a link to set one
-// `unsure`: not completed because its hold ran out, not because a card was refused: in the rare case Stripe took the money and we
-// never heard (QA 31-1), the daily tidy-up still books or refunds it, so the page doesn't say nothing was charged
+// `lapsed`: still pending over the grace hour after its hold (its buyer walked away, or a payment is still clearing): the page asks
+// for it to be settled now (checkout.settle), rather than wait for the daily tidy-up
+// `refundReason`: why a refunded booking was refunded, in the words of its refund email
 // `klarna`: paid with Klarna (M4-52), so the page says so rather than "Paid by card"
-export type Booking = { ref: string; state: BookingState; unsure: boolean; yours: boolean; setPassword: boolean; klarna: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
+export type Booking = { ref: string; state: BookingState; lapsed: boolean; refundReason: string | null; yours: boolean; setPassword: boolean; klarna: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
 
 const NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: 'We can’t find this booking. Check the link in your email, or sign in to the account you booked with.' })
+
+/**
+ * A lapsed booking settled now (F5, 16 Dec 2026), so its page can say what really happened: its Stripe payment cancelled and the
+ * booking ended ("not completed", and nothing can be taken later), or, paid at Stripe, booked or refunded by the late-payment rule.
+ * It is the daily tidy-up's own step (tidy.mts endLapsed). The page asks once when it opens such a booking, then at most once a
+ * minute per booking while it still confirms (a payment still clearing), never from its 3-second read; anything else does nothing.
+ */
+export async function settleLapsed(db: typeof Db, paymentId: string): Promise<void> {
+  const [p] = await db.execute<Lapsed>(sql`
+    select id, ref, stripe_payment_intent_id intent from public.payments
+    where id = ${paymentId}::uuid and status = 'pending' and hold_expires_at < now() - make_interval(mins => ${GRACE_MINUTES})`)
+  if (!p || !(await allowed('bookingSettle', p.id))) return
+  await endLapsed(db, p)
+}
 
 /** The payment a caller may see (the signed-in buyer, or its view code), or NOT_FOUND: what the page and its actions check first. */
 export async function bookingFor(db: Writer, input: z.infer<typeof bookingInput>, userId: string | null): Promise<{ id: string; mine: boolean }> {
@@ -70,11 +90,12 @@ export async function bookingFor(db: Writer, input: z.infer<typeof bookingInput>
 }
 
 export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput>, userId: string | null): Promise<Booking> {
-  const [p] = await db.execute<{ id: string; ref: string; status: string; lapsed: boolean; amount_pence: number; wallet_pence: number; mine: boolean; viewable: boolean }>(sql`
-    select id, ref, status::text status, coalesce(hold_expires_at < now() - make_interval(mins => ${GRACE_MINUTES}), false) lapsed, amount_pence, wallet_pence,
+  const [p] = await db.execute<{ id: string; ref: string; status: string; lapsed: boolean; refund_why: string | null; amount_pence: number; wallet_pence: number; mine: boolean; viewable: boolean }>(sql`
+    select id, ref, status::text status, coalesce(hold_expires_at < now() - make_interval(mins => ${GRACE_MINUTES}), false) lapsed,
+           case when status = 'refunded' then ${REFUND_WHY_SQL} end refund_why, amount_pence, wallet_pence,
            (buyer_user_id is not null and buyer_user_id = ${userId}::uuid) mine,
            (idempotency_key is not null and encode(sha256(convert_to('view:' || idempotency_key, 'UTF8')), 'hex') = ${input.view ?? null}) viewable
-    from public.payments where ref = ${input.ref}`)
+    from public.payments p where ref = ${input.ref}`)
   if (!p || !(p.mine || p.viewable)) throw NOT_FOUND()
   const rows = await db.execute<{ id: string; title: string; provider: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; pay_method: string; method: string | null; starts_on: string | null; ends_on: string | null; place: string | null; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; learners: { name: string; firstAid: FirstAidState }[] | null }>(sql`
     select o.id, o.course_title title, o.seller_name provider, o.package_name, o.package_includes, o.method::text pay_method, case when o.cohort_id is null then 'self-paced' else k.method::text end method,
@@ -93,8 +114,9 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
   }))
   return {
     ref: p.ref,
-    state: stateOf(p.status, p.lapsed),
-    unsure: p.status === 'pending' && p.lapsed,
+    state: stateOf(p.status),
+    lapsed: p.status === 'pending' && p.lapsed,
+    refundReason: p.status === 'refunded' ? FAILED_REASONS[refundWhy(p.refund_why)] : null,
     yours: p.mine,
     klarna: rows.some((r) => r.pay_method === 'bnpl'),
     setPassword: !p.mine && p.status === 'paid' && (await offersPassword(db, p.id)),

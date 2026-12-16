@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { ledgerEntries, orderDelegates, orderExtras, orders, payments, sql, walletEntries } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { learnerOnDate } from '../../lib/bookings.mjs'
+import { learnerOnDate, type DateSeen } from '../../lib/bookings.mjs'
 import { termsVersion } from '../../lib/sellers.mjs'
 import { formatPostcode } from '../../lib/postcode.mjs'
 import type { db as Db } from '../../lib/db.mjs'
@@ -276,7 +276,10 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         : []
       const courseIds = [...new Set([...dated.map((d) => d.course_id), ...lines.flatMap((l) => (l.courseId ? [l.courseId] : []))])].sort((a, b) => a - b)
       if (courseIds.length) await tx.execute(sql`select 1 from public.courses where id in (${sql.join(courseIds.map((id) => sql`${id}`), sql`, `)}) order by id for share`)
-      if (cohortIds.length) await tx.execute(sql`select 1 from public.cohorts where id in (${sql.join(cohortIds.map((id) => sql`${id}::uuid`), sql`, `)}) order by id for update`)
+      // each date's days, times and venue as they are now, under its lock: kept on its order as what the buyer saw (F2)
+      const seen = new Map(cohortIds.length
+        ? (await tx.execute<{ id: string; sessions: DateSeen['sessions']; venue_id: string | null }>(sql`select id, sessions, venue_id from public.cohorts where id in (${sql.join(cohortIds.map((id) => sql`${id}::uuid`), sql`, `)}) order by id for update`)).map((d) => [d.id, { sessions: d.sessions, venueId: d.venue_id }])
+        : [])
       const [coupon] = code ? await tx.execute<{ id: string; code: string }>(sql`select id, code from public.coupons where code = ${code} for update`) : []
       if (who.userId) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`wallet:${who.userId}`}))`)
 
@@ -380,6 +383,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
             courseId: l.courseId!,
             courseTitle: l.title!,
             cohortId: l.cohortId,
+            dateSeen: l.cohortId ? seen.get(l.cohortId) ?? null : null,
             startsOn: l.startsOn,
             selfPaced: !l.cohortId, // a line is a date or the course's self-paced option (the quote's rule)
             quantity: l.quantity,

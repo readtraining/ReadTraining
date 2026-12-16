@@ -20,7 +20,7 @@ import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { includedCourses, includedIds, siaCourse, type IncludedCourse, type Tier } from '../provider/plans.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
-import { afterStaffBooking } from '../checkout/after.mjs'
+import { afterStaffBooking, REFUND_WHY_SQL, refundWhy } from '../checkout/after.mjs'
 import { sendStaffJoining } from '../checkout/emails.mjs'
 import { FIRST_AID_NAME, PACKAGE_WORDS, priceOf, shareOut, type QuoteLine } from '../checkout/quote.mjs'
 import { defaultCommission } from './commission.mjs'
@@ -225,9 +225,9 @@ export const ordersRouter = createTRPCRouter({
       const m = await moneyOf(ctx.db, o)
       // an online booking (M4-26): its payment (the whole basket), the other orders in it, and its learners
       const [pay] = o.payment_id
-        ? await ctx.db.execute<{ ref: string; status: string; amount_pence: number; wallet_pence: number; discount_pence: number; paid_at: string | null; hold_expires_at: string | null; stripe_payment_intent_id: string | null; stripe_charge_id: string | null; livemode: boolean | null; created_at: string }>(sql`
-            select ref, status::text status, amount_pence, wallet_pence, discount_pence, paid_at, hold_expires_at, stripe_payment_intent_id, stripe_charge_id, livemode, created_at
-            from public.payments where id = ${o.payment_id}::uuid`)
+        ? await ctx.db.execute<{ ref: string; status: string; refund_why: string | null; amount_pence: number; wallet_pence: number; discount_pence: number; paid_at: string | null; hold_expires_at: string | null; stripe_payment_intent_id: string | null; stripe_charge_id: string | null; livemode: boolean | null; created_at: string }>(sql`
+            select ref, status::text status, case when status = 'refunded' then ${REFUND_WHY_SQL} end refund_why, amount_pence, wallet_pence, discount_pence, paid_at, hold_expires_at, stripe_payment_intent_id, stripe_charge_id, livemode, created_at
+            from public.payments p where id = ${o.payment_id}::uuid`)
         : []
       const siblings = o.payment_id
         ? await ctx.db.execute<{ ref: string; course_title: string; provider: string; gross_pence: number; discount_pence: number; status: string }>(sql`
@@ -300,6 +300,8 @@ export const ordersRouter = createTRPCRouter({
         payment: pay
           ? {
               ref: pay.ref,
+              // a late payment refunded in full: why (the places gone, a learner already on the date, the date changed…), worded on the page
+              refundWhy: pay.status === 'refunded' ? refundWhy(pay.refund_why) : null,
               status: pay.status,
               at: new Date(pay.created_at).toISOString(),
               paidAt: pay.paid_at && new Date(pay.paid_at).toISOString(),

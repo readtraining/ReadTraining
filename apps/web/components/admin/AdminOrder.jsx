@@ -79,7 +79,7 @@ export default function AdminOrder({ reference }) {
         <section className="rt-acc__card" aria-labelledby="rt-ord-split-h">
           <h2 className="rt-acc__h2" id="rt-ord-split-h">{d.split}</h2>
           {o.unpaid ? (
-            <p className="rt-acc__notice" role="status">{o.payment?.status === "refunded" ? d.lateRefunded : d.unpaid}</p>
+            <p className="rt-acc__notice" role="status">{o.payment?.status === "refunded" ? d.lateRefunded.replace("{why}", d.lateWhy[o.payment.refundWhy] ?? d.lateWhy.places_gone) : d.unpaid}</p>
           ) : (
           <>
           <p className="rt-acc__note rt-adm-cardnote">{d.splitNote.replace("{fee}", o.rates.feePercent).replace("{commission}", o.rates.commissionPercent)}</p>

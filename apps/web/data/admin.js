@@ -498,7 +498,7 @@ export const admin = {
       "checkout.paid": "Booking paid",
       "checkout.coupon_over_limit": "A coupon was used past its limit (a late payment)",
       "checkout.paid_late": "Booking paid after its hold ended (places still free)",
-      "checkout.late_refunded": "Paid after its hold ended and refunded in full (places gone)",
+      "checkout.late_refunded": "Paid after its hold ended and refunded in full (it could no longer be booked as it was)",
       "checkout.payment_mismatch": "A payment didn't match its booking: refunded in full",
       "checkout.payment_failed": "A card was declined",
       "checkout.cancelled_after_declines": "Booking cancelled after too many declined cards",
@@ -833,7 +833,16 @@ export const admin = {
       noDates: "No date of this course has room for these places. The provider adds dates in their workspace.",
       dateSet: "Its date is set: {date}",
       // paid after its hold ended with its places gone: refunded in full at once (plan M15), so never booked
-      lateRefunded: "This booking was paid after its hold ended, when its places were no longer free, so the payment was refunded in full at once and nothing was booked. There is nothing to split, refund, dispute or cancel.",
+      lateRefunded: "This booking was paid after its hold ended and refunded in full at once, because {why}. Nothing was booked, so there is nothing to split, refund, dispute or cancel.",
+      // why a late payment was refunded (checkout/paid.mts refundBooking's reasons)
+      lateWhy: {
+        places_gone: "its places had gone, or the date or course was no longer available",
+        learner_booked: "a learner on it was already booked on the same date",
+        date_changed: "the date's days, times or venue had changed since the customer paid",
+        cancelled: "it had already been cancelled",
+        wallet_returned: "it had already ended and its wallet credit was given back",
+        wrong_amount: "the amount paid didn't match the booking",
+      },
       fee: "Payment fee",
       commission: "ReadTraining commission",
       provider: "Provider’s share",

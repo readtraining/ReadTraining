@@ -119,6 +119,15 @@ export async function unlinkCourseDeadOrders(db: Writer, courseId: number): Prom
     where o.cohort_id in (select k.id from public.cohorts k where k.course_id = ${courseId}) and ${deadOrder}`)
 }
 
+/** A date's sessions, in order: the same days and times as another list (the provider's edit, and a late payment, F2). */
+type SessionTimes = { date: string; end: string; from: string; to: string }
+export const sameSessions = (a: SessionTimes[], b: SessionTimes[]) => a.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join() === b.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join()
+/** A date's days, times and venue as a buyer saw them at Pay (orders.date_seen, F2). */
+export type DateSeen = { sessions: SessionTimes[]; venueId: string | null }
+/** Whether a date still has the days, times and venue a buyer saw at Pay (pure: bookings.test.mts). An order made before they were
+ *  kept (null) isn't checked. */
+export const dateUnchanged = (seen: DateSeen | null, now: DateSeen) => !seen || (sameSessions(seen.sessions, now.sessions) && (seen.venueId ?? null) === (now.venueId ?? null))
+
 /**
  * One person once per date (QA FT-2, plan H): the first of these learners already on their date, paid (online or by our team) or with
  * a place still being paid for, with that booking's reference and whose it is. Read under the dates' locks, so two bookings at the same

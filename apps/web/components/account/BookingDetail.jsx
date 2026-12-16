@@ -47,7 +47,7 @@ export default function BookingDetail({ reference, from }) {
           <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>
         </div>
         {!money && <p className="rt-acc__note">{copy.asLearner}</p>}
-        {money?.status === "late_refunded" && <p className="rt-acc__note">{copy.lateRefunded}</p>}
+        {money?.status === "late_refunded" && <p className="rt-acc__note">{money.refundReason ? `${money.refundReason} ${copy.lateRefunded}` : copy.lateRefunded}</p>}
         {money?.givenPence > 0 && <p className="rt-acc__banner -cancelled">{refundNote(money)}</p>}
       </section>
 

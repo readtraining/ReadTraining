@@ -18,7 +18,13 @@ import { sendBookingEmails, sendPaymentFailedEmail, sendStaffBookingEmails, type
 //     and never for a checkout simply left (no card refused): nothing failed there.
 // Each email goes once whatever calls this, and how often (emails.mts). Never throws.
 
-const REFUND_WHY: FailedWhy[] = ['places_gone', 'cancelled', 'wallet_returned', 'wrong_amount']
+const REFUND_WHY: FailedWhy[] = ['places_gone', 'cancelled', 'wallet_returned', 'wrong_amount', 'learner_booked', 'date_changed']
+/** Why a refunded booking was refunded, from its refund's log line's `why` (an unknown one reads as cancelled). */
+export const refundWhy = (logged: string | null): FailedWhy => ((REFUND_WHY as string[]).includes(logged ?? '') ? (logged as FailedWhy) : 'cancelled')
+/** That log line's `why`, as SQL, for the payment `p` (the emails here and the booking's page, booking.mts, read the same one). */
+export const REFUND_WHY_SQL = sql<string | null>`(select a.metadata->>'why' from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref
+  and a.action in ('checkout.late_refunded', 'checkout.payment_mismatch') and coalesce(a.metadata->>'why', '') <> 'other_payment'
+  order by a.id desc limit 1)`
 
 /** What the booking's state now calls for (pure: after.test.mts). */
 export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null }):
@@ -26,7 +32,7 @@ export function nextStep(b: { status: string; declines: number; cancelledAfterDe
   | { do: 'failed'; why: FailedWhy }
   | { do: 'nothing' } {
   if (b.status === 'paid') return { do: 'booked' }
-  if (b.status === 'refunded') return { do: 'failed', why: (REFUND_WHY as string[]).includes(b.refundWhy ?? '') ? (b.refundWhy as FailedWhy) : 'cancelled' }
+  if (b.status === 'refunded') return { do: 'failed', why: refundWhy(b.refundWhy) }
   if (b.status === 'cancelled' && b.cancelledAfterDeclines) return { do: 'failed', why: 'too_many_declines' }
   if (b.status === 'failed' && b.declines > 0) return { do: 'failed', why: 'declined' }
   return { do: 'nothing' }
@@ -39,9 +45,7 @@ export async function afterPayment(db: typeof Db, paymentId: string): Promise<vo
       select p.status::text status,
              (select count(*)::int from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.payment_failed') declines,
              exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.cancelled_after_declines') after_declines,
-             (select a.metadata->>'why' from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref
-                and a.action in ('checkout.late_refunded', 'checkout.payment_mismatch') and coalesce(a.metadata->>'why', '') <> 'other_payment'
-                order by a.id desc limit 1) refund_why
+             ${REFUND_WHY_SQL} refund_why
       from public.payments p where p.id = ${paymentId}::uuid`)
     if (!b) return
     const step = nextStep({ status: b.status, declines: b.declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why })

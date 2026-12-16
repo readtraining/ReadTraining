@@ -312,7 +312,7 @@ export function providerVars(b: PaidBooking, lines: Line[], provider: string): R
 // ---- M4-40's words ------------------------------------------------------------------------------------------------------------
 /** Why a booking wasn't completed: a card refused (nothing charged), or a payment refunded in full because the booking could no
  *  longer be made (paid.mts refundBooking's reasons). */
-export type FailedWhy = 'declined' | 'too_many_declines' | 'places_gone' | 'cancelled' | 'wallet_returned' | 'wrong_amount'
+export type FailedWhy = 'declined' | 'too_many_declines' | 'places_gone' | 'cancelled' | 'wallet_returned' | 'wrong_amount' | 'learner_booked' | 'date_changed'
 export const failedTemplate = (why: FailedWhy) => (why === 'declined' || why === 'too_many_declines' ? 'payment-failed' : 'payment-refunded')
 export const FAILED_REASONS: Record<FailedWhy, string> = {
   declined: 'The card was declined.',
@@ -321,6 +321,9 @@ export const FAILED_REASONS: Record<FailedWhy, string> = {
   cancelled: 'The booking had already been cancelled when your payment reached us.',
   wallet_returned: 'The booking had already ended when your payment reached us.',
   wrong_amount: 'The amount paid didn’t match the booking.',
+  // a late payment for someone already on the date (F3), or onto a date changed since Pay (F2); never naming the other booking or person
+  learner_booked: 'By the time your payment reached us, someone on this booking already had a place on the same date.',
+  date_changed: 'The days, times or venue of the date changed after you paid, so we didn’t book you onto details you hadn’t agreed to.',
 }
 /** What was given back: the card payment in full, and any wallet credit used, back in the wallet (holds.mts giveWalletBack). */
 export const refundSentence = (cardPence: number, walletPence: number) =>

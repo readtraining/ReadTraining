@@ -11,6 +11,9 @@ describe('nextStep: the emails a booking’s state calls for', () => {
   it('refunded in full after paying (its reason kept)', () => {
     assert.deepEqual(nextStep(b({ status: 'refunded', refundWhy: 'places_gone' })), { do: 'failed', why: 'places_gone' })
     assert.deepEqual(nextStep(b({ status: 'refunded', refundWhy: 'wrong_amount' })), { do: 'failed', why: 'wrong_amount' })
+    // a late payer already on the date (F3), or a date changed since Pay (F2)
+    assert.deepEqual(nextStep(b({ status: 'refunded', refundWhy: 'learner_booked' })), { do: 'failed', why: 'learner_booked' })
+    assert.deepEqual(nextStep(b({ status: 'refunded', refundWhy: 'date_changed' })), { do: 'failed', why: 'date_changed' })
   })
   it('cancelled after too many refused cards: not completed', () => assert.deepEqual(nextStep(b({ status: 'cancelled', cancelledAfterDeclines: true, declines: 5 })), { do: 'failed', why: 'too_many_declines' }))
   it('its hold ran out after a refused card: not completed', () => assert.deepEqual(nextStep(b({ status: 'failed', declines: 1 })), { do: 'failed', why: 'declined' }))

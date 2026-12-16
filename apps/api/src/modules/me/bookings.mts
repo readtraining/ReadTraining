@@ -8,6 +8,8 @@ import { vatIn } from '../../lib/money.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
 import { createTRPCRouter, protectedProcedure } from '../../trpc/trpc.mjs'
+import { REFUND_WHY_SQL, refundWhy } from '../checkout/after.mjs'
+import { FAILED_REASONS } from '../checkout/emails.mjs'
 
 // The learner's own bookings (M4-41 My Learning, M4-42 Purchase history and the receipt, plan A8 and R1). Read only: every figure
 // is what the checkout (M4-26) or a staff booking saved on the order, never worked out again.
@@ -179,6 +181,7 @@ type MoneyRow = PlaceRow & {
   payment_id: string | null
   paid_at: string | null
   payment_status: string | null
+  refund_why: string | null
   charged_pence: number | null
   payment_wallet_pence: number | null
   unit_pence: number
@@ -201,7 +204,8 @@ type MoneyRow = PlaceRow & {
   given_pence: number
 }
 const MONEY = sql`
-  ${PLACE}, o.payment_id, p.paid_at, p.status::text payment_status, p.amount_pence charged_pence, p.wallet_pence payment_wallet_pence,
+  ${PLACE}, o.payment_id, p.paid_at, p.status::text payment_status, case when p.status = 'refunded' then ${REFUND_WHY_SQL} end refund_why,
+  p.amount_pence charged_pence, p.wallet_pence payment_wallet_pence,
   o.unit_pence, o.gross_pence, o.discount_pence, o.saver_pence, o.wallet_pence, o.coupon_code, o.method::text order_method,
   o.seller_name, o.seller_vat_number, o.seller_city, o.provider_terms_id is not null terms_own,
   o.buyer_name, o.buyer_email, o.buyer_company, o.billing_line1, o.billing_city, o.billing_postcode,
@@ -313,6 +317,8 @@ export const bookingsRouter = createTRPCRouter({
         online,
         receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows), // a late refund: nothing was booked; a free place: nothing paid
         status: statusOf(rows),
+        // a late payment refunded in full: why, in the words of its refund email
+        refundReason: lateRefunded(rows) ? FAILED_REASONS[refundWhy(first.refund_why)] : null,
         paidAt: new Date(first.paid_at ?? first.created_at).toISOString(),
         method: methodOf(rows),
         buyer: {

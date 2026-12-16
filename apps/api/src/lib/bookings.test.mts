@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { dateProblem, type DateState } from './bookings.mjs'
+import { dateProblem, dateUnchanged, type DateState } from './bookings.mjs'
 
 const TODAY = '2099-01-10'
 // a two-day date after today, on a live course, taking bookings on an open learning option
@@ -57,4 +57,20 @@ describe('dateProblem: why a date can’t be sold', () => {
   it('places don’t count here (the caller checks them): a full date is still on sale', () => {
     assert.equal(dateProblem(date({ capacity: 0 }), TODAY), null)
   })
+})
+
+describe('dateUnchanged: a late payer is booked only onto the days, times and venue seen at Pay (F2)', () => {
+  const day = { date: '2099-02-01', end: '2099-02-01', from: '09:00', to: '17:00' }
+  const seen = { sessions: [day, { ...day, date: '2099-02-02', end: '2099-02-02' }], venueId: 'v1' }
+  it('the same: unchanged', () => assert.equal(dateUnchanged(seen, { sessions: seen.sessions.map((s) => ({ ...s })), venueId: 'v1' }), true))
+  it('a time moved: changed', () => assert.equal(dateUnchanged(seen, { sessions: [{ ...day, from: '06:00' }, seen.sessions[1]], venueId: 'v1' }), false))
+  it('a day added or taken away: changed', () => {
+    assert.equal(dateUnchanged(seen, { sessions: [day], venueId: 'v1' }), false)
+    assert.equal(dateUnchanged(seen, { sessions: [...seen.sessions, { ...day, date: '2099-02-03', end: '2099-02-03' }], venueId: 'v1' }), false)
+  })
+  it('another venue, or the venue taken off: changed', () => {
+    assert.equal(dateUnchanged(seen, { sessions: seen.sessions, venueId: 'v2' }), false)
+    assert.equal(dateUnchanged(seen, { sessions: seen.sessions, venueId: null }), false)
+  })
+  it('an order made before the details were kept: not checked', () => assert.equal(dateUnchanged(null, { sessions: [], venueId: null }), true))
 })

@@ -3,7 +3,7 @@ import type Stripe from 'stripe'
 import { sql } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { DATE_FROM, DATE_STATE, dateProblem, placesBookedOn, type DateState } from '../../lib/bookings.mjs'
+import { DATE_FROM, DATE_STATE, dateProblem, dateUnchanged, learnerOnDate, placesBookedOn, type DateSeen, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { requireStripe, stripeMode } from '../../lib/stripe.mjs'
 import { ukToday } from '../provider/courses.mjs'
@@ -134,6 +134,17 @@ export async function paymentSucceeded(tx: Tx, event: Stripe.Event): Promise<voi
       // a date under way still takes a payment made before it began; one finished, cancelled or no longer on sale doesn't
       if (!d || dateProblem(d, today, { startedOk: true }) || d.capacity - (taken.get(id) ?? 0) < wanted) return refundBooking(tx, p, intent, 'places_gone')
     }
+    // the days, times and venue the buyer saw at Pay (F2, 16 Dec 2026): once its hold ended the provider may change them, and a late
+    // payer is never booked onto ones they didn't agree to
+    const details = await tx.execute<{ seen: DateSeen | null; sessions: DateSeen['sessions']; venue_id: string | null }>(sql`
+      select o.date_seen seen, k.sessions, k.venue_id from public.orders o join public.cohorts k on k.id = o.cohort_id where o.payment_id = ${p.id}::uuid`)
+    if (details.some((d) => !dateUnchanged(d.seen, { sessions: d.sessions, venueId: d.venue_id }))) return refundBooking(tx, p, intent, 'date_changed')
+    // one person once per date, as Pay checks it (F3, 16 Dec 2026): a learner on it booked on the date meanwhile (by someone else, or
+    // by the buyer again after walking away, possibly on another device) is never booked twice; read under the dates' locks
+    const named = await tx.execute<{ cohort: string; email: string }>(sql`
+      select o.cohort_id cohort, d.email from public.order_delegates d join public.orders o on o.id = d.order_id
+      where o.payment_id = ${p.id}::uuid and o.cohort_id is not null`)
+    if (await learnerOnDate(tx, named)) return refundBooking(tx, p, intent, 'learner_booked')
   }
   // still room: booked as it was asked for (its hold given back for the moment markPaid needs, then paid)
   await tx.execute(sql`update public.payments set status = 'pending', hold_expires_at = coalesce(hold_expires_at, now()), updated_at = now() where id = ${p.id}::uuid`)
@@ -144,7 +155,7 @@ export async function paymentSucceeded(tx: Tx, event: Stripe.Event): Promise<voi
 
 // The booking's own payment, not bookable: given back in full (M15, or the wrong amount). Nothing was booked, so there is nothing in
 // the ledger to undo; Stripe keeps its fee, Read Training's cost. Its orders end failed, its wallet credit (if any) is given back.
-async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, why: 'wrong_amount' | 'cancelled' | 'wallet_returned' | 'places_gone') {
+async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, why: 'wrong_amount' | 'cancelled' | 'wallet_returned' | 'places_gone' | 'learner_booked' | 'date_changed') {
   const refund = await requireStripe().refunds.create(
     { payment_intent: intent.id, reason: 'requested_by_customer', metadata: { payment_id: p.id, ref: p.ref, why } },
     { idempotencyKey: `late-refund-${p.id}` },

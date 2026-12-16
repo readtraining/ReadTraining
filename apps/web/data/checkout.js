@@ -124,18 +124,17 @@ export const checkout = {
     failed: {
       title: "Payment not completed",
       text: "Your payment didn't go through. Nothing was booked and nothing has been charged. Your basket is saved, so you can try again.",
-      // the booking's time to pay ran out (not a refused card): in the rare case the money was taken anyway, it is booked or refunded
-      unsure: "Your payment wasn't completed in time, so nothing was booked. If your card was charged, we'll book your place or refund you in full within a day. Your basket is saved, so you can try again.",
       actions: [
         { label: "Try again", href: CHECKOUT_HREF, primary: true },
         { label: "Back to basket", href: BASKET_HREF },
         { label: "Contact us", href: "/contact-us" },
       ],
     },
-    // paid after the last place had gone (plan M15): refunded in full at once
+    // paid after the booking could no longer be made (plan M15): refunded in full at once; the server's reason comes first (the same
+    // words as its refund email: the places gone, someone already booked on the date, the date changed…)
     refunded: {
       title: "Payment refunded",
-      text: "The last place went before your payment came through, so nothing was booked and we refunded the full amount to your card. Refunds usually show within 5 to 10 working days.",
+      text: "Nothing was booked and we refunded the full amount to your card. Refunds usually show within 5 to 10 working days.",
       actions: [
         { label: "Choose another date", href: BASKET_HREF, primary: true },
         { label: "Contact us", href: "/contact-us" },

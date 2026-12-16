@@ -5,7 +5,7 @@ import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.
 import { checkoutProcedure, createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
 import { passwordLink } from './account.mjs'
-import { bookingFor, bookingInput, loadBooking } from './booking.mjs'
+import { bookingFor, bookingInput, loadBooking, settleLapsed } from './booking.mjs'
 import { startCheckout, startInput } from './start.mjs'
 
 // Checkout (Milestone 4). `quote`: what the basket's lines cost now, with the coupon code typed, worked out on the server
@@ -48,6 +48,14 @@ export const checkoutRouter = createTRPCRouter({
   booking: publicProcedure.input(bookingInput).query(async ({ ctx, input }) => {
     const buyer = ctx.user && (await ctx.loadIdentity()).live ? ctx.user.id : null
     return loadBooking(ctx.db, input, buyer)
+  }),
+
+  // A lapsed booking settled now, asked by its page (booking.mts settleLapsed, F5): only with its view code, and at most once a minute
+  // per booking whoever asks
+  settle: publicProcedure.input(bookingInput).mutation(async ({ ctx, input }) => {
+    const booking = await bookingFor(ctx.db, input, null)
+    await settleLapsed(ctx.db, booking.id)
+    return { ok: true }
   }),
 
   // "Set your password" on a booking made without signing in (M4-55, account.mts): a one-use sign-in link emailed to the booking's

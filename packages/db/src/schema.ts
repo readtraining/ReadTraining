@@ -946,6 +946,9 @@ export const orders = pgTable(
     // the other courses its package included, as they were that day (M4-51): [{ id, name, dated }]; a `dated` one is arranged with the
     // learner by the provider after booking (plan B11). Kept with the order, so a plan or course changed later never changes what was bought
     packageIncludes: jsonb('package_includes').$type<{ id: number; name: string; dated: boolean }[]>(),
+    // its date's days, times and venue as the buyer saw them at Pay (F2, 16 Dec 2026): a payment arriving after its hold is booked only
+    // onto the same ones (checkout/paid.mts); null for self-paced, a date to be arranged, a staff booking or an order made before it
+    dateSeen: jsonb('date_seen').$type<{ sessions: { date: string; end: string; from: string; to: string }[]; venueId: string | null }>(),
     buyerPhone: text('buyer_phone'),
     billingLine1: text('billing_line1'),
     billingCity: text('billing_city'),
