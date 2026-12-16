@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/states/States";
 import NavIcon from "./navIcons";
 import { admin as A } from "@/data/admin";
 import { useFromLink } from "@/lib/backLink";
+import { useFitBelow } from "@/lib/fitBelow";
 import { useAdminAccess } from "@/lib/adminContext";
 
 // a red * after a required field's label (read out as "required"); optional fields say nothing
@@ -288,6 +289,7 @@ export function RowMenu({ label, items, trigger = null, triggerClass = "", head 
     const over = b.top + h - (window.innerHeight - 12); // how far it would run past the bottom of the screen
     setPlace({ side: true, shift: over > 0 ? Math.max(0, Math.min(over, b.top - barBottom - 12)) : 0 });
   }, [open]);
+  useFitBelow(list, open, ".rt-adm__top"); // the avatar's menu in the top bar: on a short screen it stops at the screen's bottom and scrolls inside itself (lib/fitBelow.js)
   // the items on show (a `phone` item is hidden on wider screens)
   const shownItems = () => [...(wrap.current?.querySelectorAll('[role="menuitem"]') ?? [])].filter((el) => el.offsetParent !== null);
   React.useEffect(() => {

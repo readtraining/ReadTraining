@@ -5861,6 +5861,10 @@ html:has(.rt-adm--platform) { scrollbar-gutter: stable; }
 .rt-hauth__btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .rt-hauth__avatar { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--color-purple-3); font-size: 13px; font-weight: 700; color: var(--color-purple-1); }
 .rt-hauth__menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 100; width: 260px; padding: 8px; border: 1px solid var(--color-light-5); border-radius: 14px; background: #fff; box-shadow: 0 16px 40px rgba(20, 3, 66, 0.16); transform-origin: top right; animation: rt-hauth-in 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+/* the avatar menus (this one, and the admin's and provider workspace's in their top bar): kept to the screen's height by
+   lib/fitBelow.js, scrolling inside themselves when longer, with no scrollbar shown */
+:is(.rt-hauth__menu, .rt-adm__top .rt-rowmenu__list) { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+:is(.rt-hauth__menu, .rt-adm__top .rt-rowmenu__list)::-webkit-scrollbar { display: none; }
 @keyframes rt-hauth-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }
 .rt-hauth__who { padding: 10px 12px 12px; border-bottom: 1px solid var(--color-light-5); }
 /* one line each: a long name or email ends in "…" inside the box (the full email shows on hover) */

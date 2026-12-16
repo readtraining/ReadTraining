@@ -10,6 +10,7 @@ import { signOut, useAuthUser } from "@/lib/auth/authClient";
 import { useMe } from "@/lib/useMe";
 import { useSwitchAccount } from "@/lib/useSwitchAccount";
 import { useWorkspace } from "@/lib/workspaceContext";
+import { scrollMenuTo, useFitBelow } from "@/lib/fitBelow";
 import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
 
 // the pages a login can't come back to: the sign-in pages themselves and the email links' landing
@@ -36,6 +37,13 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
   const [switchOpen, setSwitchOpen] = useState(false); // Switch account opens like a dropdown inside the menu, closed each time
   const boxRef = useRef(null);
   const btnRef = useRef(null);
+  const menuRef = useRef(null);
+  const switchRef = useRef(null);
+  useFitBelow(menuRef, open); // on a short screen the menu stops at the screen's bottom and scrolls inside itself (lib/fitBelow.js)
+  // opening Switch account scrolls the menu down to the accounts and Sign out (when they are below the screen's edge)
+  useEffect(() => {
+    if (switchOpen) scrollMenuTo(menuRef.current, switchRef.current);
+  }, [switchOpen]);
   // the space this page belongs to: a business account's pages, or the student account everywhere else
   const path = usePathname() || "";
   const workspace = useWorkspace();
@@ -111,7 +119,7 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
         <span className="rt-hauth__avatar" aria-hidden="true">{initials(person)}</span>
       </button>
       {open && (
-        <div className="rt-hauth__menu" id="rt-hauth-menu">
+        <div className="rt-hauth__menu" id="rt-hauth-menu" ref={menuRef}>
           <div className="rt-hauth__who" title={person.email}>
             {(person.firstName || person.lastName) && <strong>{person.name}</strong>}
             <span>{person.email}</span>
@@ -127,7 +135,7 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
             ))}
           </ul>
           {switcher.ready && (
-            <div className="rt-hauth__switch">
+            <div className="rt-hauth__switch" ref={switchRef}>
               <button type="button" className="rt-hauth__switchBtn" aria-expanded={switchOpen} aria-controls="rt-hauth-switch" onClick={() => setSwitchOpen((v) => !v)}>
                 <i className="icon-friend text-14" aria-hidden="true"></i>
                 {switcher.title}
