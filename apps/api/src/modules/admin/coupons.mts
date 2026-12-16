@@ -6,6 +6,7 @@ import { categories, coupons, courses, sql } from '@readtraining/db'
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
+import { couponHoldsSql } from '../checkout/couponUses.mjs'
 
 // Coupons (Part B, B3): discount codes. Every admin can see them; creating, changing and turning one off or on needs the
 // "coupons" switch, and each is logged. Dates are UK days: a coupon starts at the start of its first day and ends at the end of
@@ -48,10 +49,10 @@ const textArray = (list: string[]) => (list.length ? sql`array[${sql.join(list.m
 const intArray = (list: number[]) => (list.length ? sql`array[${sql.join(list.map((x) => sql`${x}`), sql`, `)}]::integer[]` : sql`'{}'::integer[]`)
 const startOf = (d: string | null) => (d ? sql`(${d}::date)::timestamp at time zone 'Europe/London'` : sql`null`)
 const endOf = (d: string | null) => (d ? sql`(${d}::date + 1)::timestamp at time zone 'Europe/London'` : sql`null`)
-// a coupon's uses as the checkout counts them: paid ones, and payments still being paid within their hold (checkout/quote.mts), so a
-// coupon whose last use is held shows as used up here too, not "Live" for the hold's 15 minutes (QA review)
-const IN_USE = sql`(c.used + (select count(distinct p.id) from public.payments p join public.orders o on o.payment_id = p.id
-  where o.coupon_id = c.id and p.status = 'pending' and p.hold_expires_at > now()))`
+// a coupon's uses as the checkout counts them (checkout/couponUses.mts): paid ones, and bookings still being paid for (their hold or
+// the grace hour after it), so a coupon whose last use is reserved shows as used up here too, not "Live" (QA review). One reserved
+// only by a booking walked away from stays Live: the next Pay frees it.
+const IN_USE = sql`(c.used + ${couponHoldsSql(sql`c.id`, 'reserved')})`
 const STATUS = {
   live: sql`c.active and (c.starts_at is null or c.starts_at <= now()) and (c.ends_at is null or c.ends_at > now()) and (c.usage_limit is null or ${IN_USE} < c.usage_limit)`,
   scheduled: sql`c.active and c.starts_at > now()`,
@@ -85,7 +86,7 @@ const values = (d: Details) => ({
   courses: d.scope === 'courses' ? [...new Set(d.courses)] : [],
 })
 
-type Row = { id: string; code: string; kind: 'percent' | 'amount'; value: number; starts_on: string | null; ends_on: string | null; usage_limit: number | null; used: number; scope: 'all' | 'categories' | 'courses'; categories: string[]; courses: number[]; active: boolean; status: keyof typeof STATUS; created_at: string; created_by_name: string | null }
+type Row = { id: string; code: string; kind: 'percent' | 'amount'; value: number; starts_on: string | null; ends_on: string | null; usage_limit: number | null; used: number; reserved: number; scope: 'all' | 'categories' | 'courses'; categories: string[]; courses: number[]; active: boolean; status: keyof typeof STATUS; created_at: string; created_by_name: string | null }
 const shape = (r: Row) => ({
   id: r.id,
   code: r.code,
@@ -95,6 +96,8 @@ const shape = (r: Row) => ({
   endsOn: r.ends_on,
   usageLimit: r.usage_limit,
   used: r.used,
+  // bookings not settled yet holding a use (couponUses.mts 'all'): the page shows "1 reserved", and the coupon can't be deleted
+  reserved: r.reserved,
   scope: r.scope,
   categories: r.categories,
   courses: r.courses,
@@ -113,7 +116,7 @@ export const couponsRouter = createTRPCRouter({
       if (input.q) where.push(sql`c.code ilike ${`%${input.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`)
       if (input.status) where.push(input.status === 'live' ? STATUS.live : STATUS[input.status])
       const rows = await ctx.db.execute<Row>(sql`
-        select c.id, c.code, c.kind, c.value, c.usage_limit, c.used, c.scope, c.categories, c.courses, c.active, c.created_at,
+        select c.id, c.code, c.kind, c.value, c.usage_limit, c.used, ${couponHoldsSql(sql`c.id`, 'all')} reserved, c.scope, c.categories, c.courses, c.active, c.created_at,
                to_char(c.starts_at at time zone 'Europe/London', 'YYYY-MM-DD') starts_on,
                to_char((c.ends_at at time zone 'Europe/London') - interval '1 day', 'YYYY-MM-DD') ends_on,
                ${status} status, nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') created_by_name
@@ -176,9 +179,11 @@ export const couponsRouter = createTRPCRouter({
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) =>
       ctx.db.transaction(async (tx) => {
-        const [c] = await tx.execute<{ code: string; used: number }>(sql`select code, used from ${coupons} where id = ${input.id}::uuid for update`)
+        const [c] = await tx.execute<{ code: string; used: number; reserved: number }>(sql`select code, used, ${couponHoldsSql(sql`${coupons}.id`, 'all')} reserved from ${coupons} where id = ${input.id}::uuid for update`)
         if (!c) throw new TRPCError({ code: 'NOT_FOUND', message: 'That coupon no longer exists.' })
         if (c.used > 0) throw new TRPCError({ code: 'BAD_REQUEST', message: `${c.code} has been used ${c.used} ${c.used === 1 ? 'time' : 'times'}, so it is kept for the orders that used it. Turn it off instead.` })
+        // a booking not settled yet still has it on its order, and may yet be paid (F1b, 16 Dec 2026)
+        if (c.reserved > 0) throw new TRPCError({ code: 'BAD_REQUEST', message: `${c.code} is on ${c.reserved === 1 ? 'a booking' : `${c.reserved} bookings`} still being paid for, so it can’t be deleted yet. Turn it off instead, or try again later.` })
         await tx.execute(sql`delete from ${coupons} where id = ${input.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.coupon_deleted', targetType: 'coupon', targetId: input.id, metadata: { code: c.code }, ip: ctx.ip })
         return { ok: true }

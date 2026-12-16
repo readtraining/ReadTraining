@@ -4,8 +4,7 @@ import { sql } from '@readtraining/db'
 
 import { walletOf } from '../../lib/wallet.mjs'
 import { createTRPCRouter, protectedProcedure } from '../../trpc/trpc.mjs'
-import { endOwnLapsed } from '../checkout/holds.mjs'
-import { GRACE_MINUTES } from '../checkout/tidy.mjs'
+import { endOwnLapsed, GRACE_MINUTES } from '../checkout/holds.mjs'
 
 // The signed-in learner's wallet (M4-44; lib/wallet.mts): the balance and every movement (credit from our team, spent on a booking,
 // given back), for Account › Wallet and the checkout's "Use my wallet balance". Only their own.

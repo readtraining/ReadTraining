@@ -14,7 +14,7 @@ const date = (id: string, over: Partial<QuoteDate> = {}): QuoteDate => ({
 const data = (dates: QuoteDate[], coupon: QuoteCoupon | null = null, saver: QuoteData['saver'] = null): QuoteData => ({
   today: '2099-01-01', dates: new Map(dates.map((d) => [d.id, d])), selfPaced: new Map(), included: new Map(), coupon, saverOn: true, saverStart: 10, saver,
 })
-const tenOff: QuoteCoupon = { code: 'TEN', kind: 'percent', value: 10, scope: 'all', categories: [], courses: [], active: true, started: true, ended: false, usedUp: false }
+const tenOff: QuoteCoupon = { code: 'TEN', kind: 'percent', value: 10, scope: 'all', categories: [], courses: [], active: true, started: true, ended: false, id: 'c1', state: 'free' }
 
 describe('vatIn: the VAT inside a price that includes it (20%)', () => {
   it('is a sixth of the price', () => {
@@ -210,7 +210,15 @@ describe('checkout.quote: what kind of coupon answer it is (the basket refuses o
   })
   it('past its last day, or used up: expired', () => {
     assert.equal(kindOf({ ...tenOff, ended: true }, 'TEN'), 'expired')
-    assert.equal(kindOf({ ...tenOff, usedUp: true }, 'TEN'), 'expired')
+    assert.equal(kindOf({ ...tenOff, state: 'used_up' }, 'TEN'), 'expired')
+  })
+  it('its last use reserved by someone still paying: in_use, nothing off; one walked away from: applied (Pay frees it)', () => {
+    const inUse = priceQuote(one, data([date('a')], { ...tenOff, state: 'in_use' }), 'TEN').coupon
+    assert.equal(inUse?.kind, 'in_use')
+    assert.equal(inUse?.discountPence, 0)
+    const release = priceQuote(one, data([date('a')], { ...tenOff, state: 'release' }), 'TEN').coupon
+    assert.equal(release?.kind, null)
+    assert.ok((release?.discountPence ?? 0) > 0)
   })
   it('for other courses: elsewhere', () => {
     assert.equal(kindOf({ ...tenOff, scope: 'courses', courses: [9999] }, 'TEN'), 'elsewhere')

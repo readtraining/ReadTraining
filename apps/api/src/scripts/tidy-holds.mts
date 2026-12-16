@@ -6,7 +6,8 @@
 //   pnpm --filter @readtraining/api tidy:holds              list them (no change)
 //   pnpm --filter @readtraining/api tidy:holds --confirm    act on them (as many runs as it takes, TIDY_LIMIT at a time)
 import { db } from '../lib/db.mjs'
-import { GRACE_MINUTES, lapsedBookings, tidyHolds } from '../modules/checkout/tidy.mjs'
+import { GRACE_MINUTES } from '../modules/checkout/holds.mjs'
+import { lapsedBookings, tidyHolds } from '../modules/checkout/tidy.mjs'
 
 const lapsed = await lapsedBookings(db, 10_000)
 console.log(`${lapsed.length} pending booking${lapsed.length === 1 ? '' : 's'} whose hold ended over ${GRACE_MINUTES} minutes ago.`)

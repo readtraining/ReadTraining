@@ -21,9 +21,9 @@ export const SaverLine = ({ saver }) => (
 // says it is working the total out, never a figure worked out in the browser. A signed-in learner's Skill Saver discount is its
 // own line; a signed-out visitor with a Skill Saver course ticked is asked to log in for it, worded by what signing in gives.
 // The promo code (`promo`, as typed; `onPromo` applies or removes one) is checked by the server: one that can't be used at all
-// (not valid, expired, too many tries) is refused at the box with the server's words, the code left there to correct; a real one
+// (not valid, expired, too many tries, its last use held by someone still paying) is refused at the box with the server's words, the code left there to correct; a real one
 // that takes nothing off this basket (not for these courses, or Skill Saver saves more) stays applied with its reason.
-const REFUSED = ["invalid", "expired", "limit"];
+const REFUSED = ["invalid", "expired", "limit", "in_use"];
 const NONE = { delegates: 0, subtotal: 0, saved: 0, saver: null, coupon: null, total: 0, vatPaid: 0, signIn: null };
 export function BasketSummary({ sums, state, issues, promo, onPromo, onFinish, count }) {
   const s = sums ?? NONE;

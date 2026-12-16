@@ -9,6 +9,7 @@ import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { fees } from '../admin/money.mjs'
 import { includedCourses, includedIds, siaCourse, type IncludedCourse, type Tier } from '../provider/plans.mjs'
+import { couponHoldsSql, couponState, type CouponState } from './couponUses.mjs'
 import { payLaterOf, type PayLater } from './payLater.mjs'
 
 type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
@@ -82,7 +83,8 @@ export type QuoteCoupon = {
   active: boolean
   started: boolean // its first day has come (or it has none)
   ended: boolean // its last day has passed
-  usedUp: boolean // its usage limit is reached
+  id: string
+  state: CouponState // its uses against its limit (couponUses.mts): free, free once Pay ends a walked-away booking, in use, used up
 }
 export type QuoteData = {
   today: string
@@ -126,13 +128,10 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
     placesBookedOn(db, cohortIds),
     placesHeldOn(db, cohortIds, own),
     code && CODE_FORMAT.test(code)
-      ? db.execute<{ code: string; kind: 'percent' | 'amount'; value: number; scope: 'all' | 'categories' | 'courses'; categories: string[]; courses: number[]; active: boolean; started: boolean; ended: boolean; used_up: boolean }>(sql`
-          select code, kind, value, scope, categories, courses, active,
-                 (starts_at is null or starts_at <= now()) started, (ends_at is not null and ends_at <= now()) ended,
-                 (usage_limit is not null and used + (
-                   select count(distinct p.id) from public.payments p join public.orders o on o.payment_id = p.id
-                   where o.coupon_id = coupons.id and p.status = 'pending' and p.hold_expires_at > now()
-                     and encode(sha256(convert_to(p.idempotency_key, 'UTF8')), 'hex') is distinct from ${own}) >= usage_limit) used_up
+      ? db.execute<{ id: string; code: string; kind: 'percent' | 'amount'; value: number; scope: 'all' | 'categories' | 'courses'; categories: string[]; courses: number[]; active: boolean; started: boolean; ended: boolean; usage_limit: number | null; used: number; reserved: number; releasable: number }>(sql`
+          select id, code, kind, value, scope, categories, courses, active,
+                 (starts_at is null or starts_at <= now()) started, (ends_at is not null and ends_at <= now()) ended, usage_limit, used,
+                 ${couponHoldsSql(sql`coupons.id`, 'reserved', own)} reserved, ${couponHoldsSql(sql`coupons.id`, 'releasable', own)} releasable
           from public.coupons where code = ${code}`)
       : [],
   ])
@@ -155,7 +154,7 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
       courseRows.map((r) => [r.id, { ...course(r), id: r.id, open: r.open, offered: r.offered, closed: r.closed, methodName: r.method_name, pricePence: r.price_pence, tiers: r.tiers }]),
     ),
     included,
-    coupon: c ? { code: c.code, kind: c.kind, value: c.value, scope: c.scope, categories: c.categories, courses: c.courses.map(Number), active: c.active, started: c.started, ended: c.ended, usedUp: c.used_up } : null,
+    coupon: c ? { code: c.code, kind: c.kind, value: c.value, scope: c.scope, categories: c.categories, courses: c.courses.map(Number), active: c.active, started: c.started, ended: c.ended, id: c.id, state: couponState({ limit: c.usage_limit, used: c.used, reserved: c.reserved, releasable: c.releasable }) } : null,
   }
 }
 
@@ -197,11 +196,11 @@ export type QuoteLine = {
   problem: string | null // why it can't be bought, in the learner's words
 }
 // the coupon as the basket shows it: the code, what it takes off in all, or why it takes nothing off
-// `kind` says what the problem is, for the basket: a code that can't be used at all ('invalid', 'expired', or 'limit': too many tries)
-// is refused at the box; one that is real but takes nothing off this basket ('elsewhere': not for these courses; 'saver': Skill Saver
+// `kind` says what the problem is, for the basket: a code that can't be used at all ('invalid', 'expired', 'limit': too many tries, or
+// 'in_use': its last use is reserved by someone still paying) is refused at the box; one that is real but takes nothing off this basket ('elsewhere': not for these courses; 'saver': Skill Saver
 // saves more; 'unavailable': it covers only courses that can't be booked right now) stays applied with its reason, and starts taking
 // money off when the basket changes
-export type CouponProblem = 'invalid' | 'expired' | 'elsewhere' | 'saver' | 'unavailable' | 'limit'
+export type CouponProblem = 'invalid' | 'expired' | 'elsewhere' | 'saver' | 'unavailable' | 'limit' | 'in_use'
 export type QuoteCouponResult = { code: string; discountPence: number; problem: string | null; kind: CouponProblem | null }
 // the learner's Skill Saver discount as the basket shows it: their level, its percentage and what it takes off in all
 export type QuoteSaver = { level: number; percent: number; discountPence: number }
@@ -244,6 +243,8 @@ export const COUPON_WORDS = {
   elsewhere: 'This code doesn’t apply to the courses in this booking.',
   saverBetter: 'Your Skill Saver discount saves you more on these courses.',
   unavailable: 'This code applies only to courses that can’t be booked right now.',
+  // its last use is reserved by a booking still being paid for (its hold, or the hour after it); free again if that isn't finished
+  inUse: 'This code is being used in another booking that is still being paid for. Try again in about an hour.',
 }
 
 type Price = { unitPence: number; wasPence: number | null; packageName: string | null; includes: QuoteLine['includes']; firstAidIncluded: boolean } | { problem: string }
@@ -365,7 +366,8 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
   if (code) {
     const c = data.coupon
     const covered = c ? lines.flatMap((l, i) => (courses[i] && covers(c, courses[i]!) ? [l] : [])) : []
-    let kind: CouponProblem | null = !c || !c.active || !c.started ? 'invalid' : c.ended || c.usedUp ? 'expired' : !covered.length ? 'elsewhere' : null
+    // a use reserved by a booking walked away from ('release') counts as free: Pay ends that booking first (start.mts)
+    let kind: CouponProblem | null = !c || !c.active || !c.started ? 'invalid' : c.ended || c.state === 'used_up' ? 'expired' : c.state === 'in_use' ? 'in_use' : !covered.length ? 'elsewhere' : null
     if (c && !kind) {
       let taken = covered.filter(buyable)
       const offs = (on: QuoteLine[]) => (c.kind === 'percent' ? on.map((l) => Math.round((places(l) * c.value) / 100)) : shareOut(c.value, on.map(places)))
@@ -390,7 +392,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       }
       if (!taken.length) kind = covered.some((l) => buyable(l) && l.saverPence > 0) ? 'saver' : !covered.some(buyable) ? 'unavailable' : null
     }
-    const words = { invalid: COUPON_WORDS.invalid, expired: COUPON_WORDS.expired, elsewhere: COUPON_WORDS.elsewhere, saver: COUPON_WORDS.saverBetter, unavailable: COUPON_WORDS.unavailable }
+    const words = { invalid: COUPON_WORDS.invalid, expired: COUPON_WORDS.expired, elsewhere: COUPON_WORDS.elsewhere, saver: COUPON_WORDS.saverBetter, unavailable: COUPON_WORDS.unavailable, in_use: COUPON_WORDS.inUse }
     coupon = { code, discountPence: lines.reduce((sum, l) => sum + l.discountPence, 0), problem: kind ? words[kind] : null, kind }
   }
   const discountPence = coupon?.discountPence ?? 0

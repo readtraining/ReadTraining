@@ -496,6 +496,7 @@ export const admin = {
       "checkout.started": "Started a booking (places held while paying)",
       "checkout.replaced": "Replaced an unpaid booking with a new one",
       "checkout.paid": "Booking paid",
+      "checkout.coupon_over_limit": "A coupon was used past its limit (a late payment)",
       "checkout.paid_late": "Booking paid after its hold ended (places still free)",
       "checkout.late_refunded": "Paid after its hold ended and refunded in full (places gone)",
       "checkout.payment_mismatch": "A payment didn't match its booking: refunded in full",
@@ -1484,6 +1485,8 @@ export const admin = {
     between: "{from} to {to}",
     unlimited: "{used}",
     of: "{used} of {limit}",
+    // bookings not paid yet with the coupon on them (a use each until their payment is settled; F1, 16 Dec 2026)
+    reserved: "{n} reserved",
     empty: "No coupons yet",
     emptyText: "Create a code for a promotion, a partner or a returning customer.",
     none: "No coupons match",

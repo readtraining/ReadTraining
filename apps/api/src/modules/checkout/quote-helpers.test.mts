@@ -21,7 +21,7 @@ const selfPaced = (id: number, over: Partial<QuoteSelfPaced> = {}): QuoteSelfPac
 const data = (dates: QuoteDate[], coupon: QuoteCoupon | null = null, over: Partial<QuoteData> = {}): QuoteData => ({
   today: '2099-01-01', dates: new Map(dates.map((d) => [d.id, d])), selfPaced: new Map(), included: new Map(), coupon, saverOn: true, saverStart: 10, saver: null, ...over,
 })
-const tenOff: QuoteCoupon = { code: 'TEN', kind: 'percent', value: 10, scope: 'all', categories: [], courses: [], active: true, started: true, ended: false, usedUp: false }
+const tenOff: QuoteCoupon = { code: 'TEN', kind: 'percent', value: 10, scope: 'all', categories: [], courses: [], active: true, started: true, ended: false, id: 'c1', state: 'free' }
 
 describe('shareOut: a fixed amount shared across lines by their totals', () => {
   it('in proportion when it divides exactly', () => {

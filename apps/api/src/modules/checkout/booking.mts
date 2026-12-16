@@ -5,7 +5,7 @@ import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
 import { offersPassword } from './account.mjs'
-import { GRACE_MINUTES } from './tidy.mjs'
+import { GRACE_MINUTES } from './holds.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
 import type { FirstAidState } from '../me/bookings.mjs'
 

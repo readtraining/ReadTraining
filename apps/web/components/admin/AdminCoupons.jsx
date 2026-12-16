@@ -120,11 +120,11 @@ export default function AdminCoupons() {
                   <td data-label={c.discount} className="rt-adm-num-cell">{discountText(x)}</td>
                   <td data-label={c.applies}>{appliesText(x)}</td>
                   <td data-label={c.dates}>{datesText(x)}</td>
-                  <td data-label={c.used} className="rt-adm-num-cell">{x.usageLimit ? copy.of.replace("{used}", x.used).replace("{limit}", x.usageLimit) : copy.unlimited.replace("{used}", x.used)}</td>
+                  <td data-label={c.used} className="rt-adm-num-cell">{x.usageLimit ? copy.of.replace("{used}", x.used).replace("{limit}", x.usageLimit) : copy.unlimited.replace("{used}", x.used)}{x.reserved > 0 && <small className="rt-adm-dl__sub">{copy.reserved.replace("{n}", x.reserved)}</small>}</td>
                   <td data-label={c.status}><AdminStatus kind="coupon" status={x.status}>{copy.statuses[x.status]}</AdminStatus></td>
                   {canEdit && (
                     <td data-label="Actions">
-                      <RowMenu label={`Actions for ${x.code}`} items={[{ label: copy.edit, onClick: () => setSheet({ coupon: x }) }, { label: x.status === "off" ? copy.turnOn : copy.turnOff, onClick: () => (x.status === "off" ? toggle(x) : setTurningOff(x)), danger: x.status !== "off" }, ...(x.used === 0 ? [{ label: "Delete", onClick: () => setDeleting(x), danger: true }] : [])]} />
+                      <RowMenu label={`Actions for ${x.code}`} items={[{ label: copy.edit, onClick: () => setSheet({ coupon: x }) }, { label: x.status === "off" ? copy.turnOn : copy.turnOff, onClick: () => (x.status === "off" ? toggle(x) : setTurningOff(x)), danger: x.status !== "off" }, ...(x.used === 0 && !x.reserved ? [{ label: "Delete", onClick: () => setDeleting(x), danger: true }] : [])]} />
                     </td>
                   )}
                 </tr>

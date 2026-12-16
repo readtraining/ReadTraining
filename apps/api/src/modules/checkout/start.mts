@@ -16,9 +16,11 @@ import { defaultCommission } from '../admin/commission.mjs'
 import { feeFor, fees, newRef } from '../admin/money.mjs'
 import { existingAccount } from './account.mjs'
 import { afterPayment } from './after.mjs'
+import { couponHoldsSql, couponState, releasableHolders } from './couponUses.mjs'
 import { endOwnLapsed, giveWalletBack } from './holds.mjs'
 import { klarnaFits, payLaterOf } from './payLater.mjs'
-import { couponCode, FIRST_AID_NAME, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
+import { COUPON_WORDS, couponCode, FIRST_AID_NAME, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
+import { endLapsed } from './tidy.mjs'
 
 // Starting a payment (M4-26, the brief's steps 4–6): the learner pressed Pay. The browser sends what it is booking (each line's date
 // or self-paced course, package and places: never a price), the code applied, the billing details, the company, one learner per
@@ -114,7 +116,14 @@ export async function markPaid(tx: Tx, paymentId: string, stripePaid: { chargeId
   }
   // a coupon counts once per booking, and only where it took something off (an order keeps the coupon only then)
   const used = [...new Set(paid.flatMap((o) => (o.coupon_id ? [o.coupon_id] : [])))]
-  for (const id of used) await tx.execute(sql`update public.coupons set used = used + 1, updated_at = now() where id = ${id}::uuid`)
+  for (const id of used) {
+    const [c] = await tx.execute<{ code: string; used: number; usage_limit: number | null }>(sql`update public.coupons set used = used + 1, updated_at = now() where id = ${id}::uuid returning code, used, usage_limit`)
+    // past its limit (a use reserved by a payment that still went through after another took it): booked as paid for, and our team
+    // told (Important; F1, 16 Dec 2026)
+    if (c?.usage_limit !== null && c && c.used > c.usage_limit) {
+      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'checkout.coupon_over_limit', targetType: 'coupon', targetId: id, metadata: { code: c.code, used: c.used, limit: c.usage_limit, payment: p.ref }, ip: null })
+    }
+  }
   await leaveBasket(tx, paid)
   await logActivity(tx, { actorUserId: by, actorIdentity: by ? 'student' : 'system', action: 'checkout.paid', targetType: 'payment', targetId: p.ref, metadata: { pounds: (p.amount_pence / 100).toFixed(2), ...(p.wallet_pence > 0 ? { walletPounds: (p.wallet_pence / 100).toFixed(2) } : {}), orders: paid.length } })
   return true
@@ -193,6 +202,25 @@ const answer = (p: PaymentRow, clientSecret: string | null): StartResult => ({
   holdExpiresAt: p.hold_expires_at ? new Date(p.hold_expires_at).toISOString() : null,
 })
 
+// A limited coupon whose last use is held only by bookings walked away from (their hold over the tidy-up's grace hour; couponUses.mts
+// 'release'): as many of them as it takes are ended now, as the daily tidy-up ends them (tidy.mts endLapsed: Stripe's payment
+// cancelled first), so the coupon is free for this Pay without a faster tidy-up (F1, 16 Dec 2026). Before Pay's transaction, so no
+// lock is held while Stripe is asked. One paid or still being paid at Stripe keeps its use (Pay then refuses the code under its
+// locks); Stripe out of reach: try again.
+async function freeCoupon(db: typeof Db, code: string) {
+  const [c] = await db.execute<{ id: string; usage_limit: number | null; used: number; reserved: number; releasable: number }>(sql`
+    select id, usage_limit, used, ${couponHoldsSql(sql`coupons.id`, 'reserved')} reserved, ${couponHoldsSql(sql`coupons.id`, 'releasable')} releasable
+    from public.coupons where code = ${code} and active`)
+  if (!c || couponState({ limit: c.usage_limit, used: c.used, reserved: c.reserved, releasable: c.releasable }) !== 'release') return
+  let needed = c.used + c.reserved + c.releasable - c.usage_limit! + 1
+  for (const p of await releasableHolders(db, c.id)) {
+    if (needed <= 0) return
+    const done = await endLapsed(db, p)
+    if (done === 'skipped') throw new TRPCError({ code: 'CONFLICT', message: `We couldn’t check the code ${code} just now. Try again in a moment.` })
+    if (done === 'ended') needed--
+  }
+}
+
 // ---- checkout.start ------------------------------------------------------------------------------------------------------------
 export async function startCheckout(db: typeof Db, input: StartInput, who: { userId: string | null; email: string | null; ip: string | null }): Promise<StartResult> {
   // the same attempt again (Pay pressed twice, a retry after Stripe was out of reach): its payment as it is
@@ -224,6 +252,8 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
   // a signed-in learner's own bookings whose hold ended with wallet credit on them give it back first, so the balance spent below
   // is right (M4-31, W6; in their own small transactions, before this one takes its locks)
   if (who.userId) await endOwnLapsed(db, who.userId)
+  // the coupon's last use held only by bookings their buyers walked away from: freed first (F1)
+  if (code) await freeCoupon(db, code)
   // whose booking it is: the signed-in learner's, or, booked without signing in, the account the email already has, if any (M4-55,
   // plan B2: shown to its owner once signed in; a new email gets its account once the booking is paid, account.mts)
   const owner = who.userId ?? (await existingAccount(db, buyerEmail))
@@ -251,7 +281,13 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
       if (who.userId) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`wallet:${who.userId}`}))`)
 
       // 2. the quote again, under the locks (places are read after them, lib/bookings.mts placesBookedOn)
-      const q = priceQuote(lines, await loadQuote(tx, lines, code, who.userId), code)
+      const data = await loadQuote(tx, lines, code, who.userId)
+      const q = priceQuote(lines, data, code)
+      // the code changed since the basket applied it (the box refuses these, so only a change in between reaches Pay): its own reason,
+      // not "the price has changed" (F1): turned off or not started, used up (a walked-away holder's payment had gone through after
+      // all), its last use held by someone still paying, or held by a booking freeCoupon couldn't end (still being paid at Stripe)
+      const codeNow = q.coupon && (['invalid', 'expired', 'in_use'] as const).some((k) => k === q.coupon!.kind) ? q.coupon.problem : q.coupon?.kind === null && data.coupon?.state === 'release' ? COUPON_WORDS.inUse : null
+      if (codeNow) throw refused(`${code}: ${codeNow} Remove the code to pay without it.`)
       const stuck = q.lines.find((l) => l.problem)
       // the course first, then the server's reason as it stands (a sentence or two: QA 32-2)
       if (stuck) throw refused(`${stuck.title ?? 'A course in your basket'}: ${stuck.problem!.replace(/\.?$/, '.')} Go back to your basket to change it.`)

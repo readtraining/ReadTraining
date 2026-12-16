@@ -16,6 +16,10 @@ import type { db } from '../../lib/db.mjs'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
+/** How long after a hold ends before its booking counts as walked away from (a slow bank check still finishes inside it): the daily
+ * tidy-up acts on it then, the booking's page stops saying it is confirming, and Pay may end it for its coupon (tidy.mts). */
+export const GRACE_MINUTES = 60
+
 /** A booking's wallet credit, given back once (wallet_entries: one return per payment). */
 export async function giveWalletBack(tx: Tx, paymentId: string, note: string) {
   const [spent] = await tx.execute<{ user_id: string; amount: number }>(sql`select user_id, -amount_pence amount from public.wallet_entries where payment_id = ${paymentId}::uuid and kind = 'spend'`)

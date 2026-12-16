@@ -8,7 +8,7 @@ import { sql } from '@readtraining/db'
 import { db } from '../../lib/db.mjs'
 import { stripe } from '../../lib/stripe.mjs'
 import { afterPayment, catchUpAfterPayment } from './after.mjs'
-import { endBooking } from './holds.mjs'
+import { endBooking, GRACE_MINUTES } from './holds.mjs'
 import { paymentSucceeded } from './paid.mjs'
 
 // The daily tidy-up of bookings whose hold ran out (M4-31): Vercel Cron calls GET /api/cron/tidy-holds with the CRON_SECRET (vercel.json;
@@ -24,8 +24,6 @@ import { paymentSucceeded } from './paid.mjs'
 //   - still being paid (a payment clearing): left for the next run.
 // Stripe out of reach: skipped until the next run. At most TIDY_LIMIT a run, one at a time.
 
-/** How long after a hold ends before the daily job acts on its booking (a slow bank check still finishes inside it). */
-export const GRACE_MINUTES = 60
 /** At most this many bookings a run, one at a time (what is left is the next run's). */
 export const TIDY_LIMIT = 100
 
@@ -46,7 +44,7 @@ export function cronAllowed(header: string | undefined, secret: string): boolean
 
 // ---- the job ------------------------------------------------------------------------------------------------------------------
 export type Tidied = { ended: number; settled: number; left: number; skipped: number; more: boolean }
-type Lapsed = { id: string; ref: string; intent: string | null }
+export type Lapsed = { id: string; ref: string; intent: string | null }
 
 /** The bookings the job would act on now: pending, their hold over for GRACE_MINUTES, oldest first. */
 export const lapsedBookings = (conn: typeof db, limit = TIDY_LIMIT) => conn.execute<Lapsed>(sql`
@@ -59,49 +57,60 @@ const stripeOf = () => {
   return stripe
 }
 
+/**
+ * One booking whose hold ended over GRACE_MINUTES ago, settled now as Stripe has its payment (see above): ended (its Stripe payment
+ * cancelled first when it still waits for a card), settled by the late-payment rule (paid at Stripe though we never heard), left
+ * (still being paid), skipped (Stripe out of reach, or it couldn't be settled), or 'none' (no longer pending: something else ended or
+ * paid it). The daily job runs it for each such booking, and on demand: Pay, for a booking holding the last use of the coupon it
+ * needs, and the booking's own page before it says "not completed" (16 Dec 2026, F1 and F5), so none of them waits for the job.
+ * Outside any transaction: it asks Stripe, then takes its own.
+ */
+export type LapsedOutcome = 'ended' | 'settled' | 'left' | 'skipped' | 'none'
+export async function endLapsed(conn: typeof db, p: Lapsed): Promise<LapsedOutcome> {
+  let step: ReturnType<typeof afterHold>
+  let intent: Stripe.PaymentIntent | null = null
+  try {
+    intent = p.intent ? await stripeOf().paymentIntents.retrieve(p.intent) : null
+    step = afterHold(intent?.status ?? null)
+    if (step === 'cancel_then_end') await stripeOf().paymentIntents.cancel(p.intent!, { cancellation_reason: 'abandoned' }, { idempotencyKey: `hold-ended-${p.id}` })
+  } catch (e) {
+    // Stripe out of reach, or the payment changed under us (paid a moment ago): the next run, or the webhook, decides
+    console.warn(`tidy-holds: ${p.ref}: ${(e as Stripe.errors.StripeError)?.code ?? (e as Error)?.message ?? 'error'}`)
+    return 'skipped'
+  }
+  if (step === 'leave') return 'left'
+  if (step === 'settle') {
+    // the webhook's own step, as if Stripe's event had arrived now (its refund, when there is one, is made with Stripe's once-only key)
+    try {
+      const event = { id: `tidy_${p.id}`, object: 'event', type: 'payment_intent.succeeded', livemode: intent!.livemode, data: { object: intent! } } as unknown as Stripe.Event
+      await conn.transaction((tx) => paymentSucceeded(tx, event))
+      if (conn === db) await afterPayment(db, p.id) // booked or refunded: its account and emails (after.mts)
+      console.warn(`tidy-holds: ${p.ref} was paid at Stripe but never recorded: settled by the late-payment rule`)
+      return 'settled'
+    } catch (e) {
+      console.warn(`tidy-holds: ${p.ref}: could not settle: ${(e as Stripe.errors.StripeError)?.code ?? (e as Error)?.message ?? 'error'}`)
+      return 'skipped'
+    }
+  }
+  if (await conn.transaction((tx) => endBooking(tx, p.id, 'hold_ended'))) {
+    if (conn === db) await afterPayment(db, p.id) // a card was refused before it ended: "your booking wasn't completed"
+    return 'ended'
+  }
+  if (step === 'cancel_then_end') {
+    // Stripe's cancel event (sent by the cancel above) reached the webhook first and ended it there (QA M4-49 C3): still ended
+    const [now] = await conn.execute<{ status: string }>(sql`select status::text status from public.payments where id = ${p.id}::uuid`)
+    if (now && now.status !== 'pending') return 'ended'
+  }
+  return 'none'
+}
+
 /** Acts on every booking whose hold ended over GRACE_MINUTES ago, up to TIDY_LIMIT, one at a time (see above). */
 export async function tidyHolds(conn: typeof db = db): Promise<Tidied> {
   const lapsed = await lapsedBookings(conn, TIDY_LIMIT + 1)
   const out: Tidied = { ended: 0, settled: 0, left: 0, skipped: 0, more: lapsed.length > TIDY_LIMIT }
   for (const p of lapsed.slice(0, TIDY_LIMIT)) {
-    let step: ReturnType<typeof afterHold>
-    let intent: Stripe.PaymentIntent | null = null
-    try {
-      intent = p.intent ? await stripeOf().paymentIntents.retrieve(p.intent) : null
-      step = afterHold(intent?.status ?? null)
-      if (step === 'cancel_then_end') await stripeOf().paymentIntents.cancel(p.intent!, { cancellation_reason: 'abandoned' }, { idempotencyKey: `hold-ended-${p.id}` })
-    } catch (e) {
-      // Stripe out of reach, or the payment changed under us (paid a moment ago): the next run, or the webhook, decides
-      console.warn(`tidy-holds: ${p.ref}: ${(e as Stripe.errors.StripeError)?.code ?? (e as Error)?.message ?? 'error'}`)
-      out.skipped++
-      continue
-    }
-    if (step === 'leave') {
-      out.left++
-      continue
-    }
-    if (step === 'settle') {
-      // the webhook's own step, as if Stripe's event had arrived now (its refund, when there is one, is made with Stripe's once-only key)
-      try {
-        const event = { id: `tidy_${p.id}`, object: 'event', type: 'payment_intent.succeeded', livemode: intent!.livemode, data: { object: intent! } } as unknown as Stripe.Event
-        await conn.transaction((tx) => paymentSucceeded(tx, event))
-        if (conn === db) await afterPayment(db, p.id) // booked or refunded: its account and emails (after.mts)
-        console.warn(`tidy-holds: ${p.ref} was paid at Stripe but never recorded: settled by the late-payment rule`)
-        out.settled++
-      } catch (e) {
-        console.warn(`tidy-holds: ${p.ref}: could not settle: ${(e as Stripe.errors.StripeError)?.code ?? (e as Error)?.message ?? 'error'}`)
-        out.skipped++
-      }
-      continue
-    }
-    if (await conn.transaction((tx) => endBooking(tx, p.id, 'hold_ended'))) {
-      out.ended++
-      if (conn === db) await afterPayment(db, p.id) // a card was refused before it ended: "your booking wasn't completed"
-    } else if (step === 'cancel_then_end') {
-      // Stripe's cancel event (sent by the cancel above) reached the webhook first and ended it there (QA M4-49 C3): still one this run ended
-      const [now] = await conn.execute<{ status: string }>(sql`select status::text status from public.payments where id = ${p.id}::uuid`)
-      if (now && now.status !== 'pending') out.ended++
-    }
+    const done = await endLapsed(conn, p)
+    if (done !== 'none') out[done]++
   }
   return out
 }
