@@ -17,6 +17,14 @@ describe('afterHold: an ended booking’s Stripe payment', () => {
   it('still being paid: left for the next run', () => {
     for (const s of ['processing', 'requires_capture'] as const) assert.equal(afterHold(s), 'leave')
   })
+  it('asked straight after the hold (a learner’s own booking, F7): a bank’s check or Klarna under way is left; the rest as above', () => {
+    assert.equal(afterHold('requires_action', { soon: true }), 'leave')
+    assert.equal(afterHold('requires_payment_method', { soon: true }), 'cancel_then_end')
+    assert.equal(afterHold('requires_confirmation', { soon: true }), 'cancel_then_end')
+    assert.equal(afterHold('succeeded', { soon: true }), 'settle')
+    assert.equal(afterHold('processing', { soon: true }), 'leave')
+    assert.equal(afterHold(null, { soon: true }), 'end')
+  })
 })
 
 describe('cronAllowed: Vercel Cron’s secret', () => {

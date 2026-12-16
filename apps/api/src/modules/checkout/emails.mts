@@ -322,8 +322,8 @@ export const FAILED_REASONS: Record<FailedWhy, string> = {
   wallet_returned: 'The booking had already ended when your payment reached us.',
   wrong_amount: 'The amount paid didn’t match the booking.',
   // a late payment for someone already on the date (F3), or onto a date changed since Pay (F2); never naming the other booking or person
-  learner_booked: 'By the time your payment reached us, someone on this booking already had a place on the same date.',
-  date_changed: 'The days, times or venue of the date changed after you paid, so we didn’t book you onto details you hadn’t agreed to.',
+  learner_booked: 'By the time your payment was processed, one of the people on this booking already held a place on this course date, so we could not confirm the booking.',
+  date_changed: 'The training provider changed the dates, times or venue of this course while your payment was being processed. As these are not the details you booked, we have not confirmed your place.',
 }
 /** What was given back: the card payment in full, and any wallet credit used, back in the wallet (holds.mts giveWalletBack). */
 export const refundSentence = (cardPence: number, walletPence: number) =>

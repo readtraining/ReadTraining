@@ -9,8 +9,8 @@ import type { db } from '../../lib/db.mjs'
 // (routine: abandoned checkouts are everyday), and any wallet credit it took is given back (W6). Three ways in:
 //   1. the daily job (tidy.mts), which cancels the Stripe payment first, or settles one Stripe was paid for but we never heard of;
 //   2. Stripe's payment_intent.canceled (paid.mts paymentCanceled): a payment cancelled in Stripe ends its booking the same way;
-//   3. a signed-in learner starting a checkout (start.mts): their own ended bookings give their wallet credit back first, so the
-//      balance they spend is right.
+//   3. a signed-in learner starting a checkout or opening their wallet: their own ended bookings, through the daily job's own step
+//      (tidy.mts endOwnLapsed), so their wallet credit is theirs again at once.
 // A booking ended here and then paid anyway is handled by paid.mts: booked if its places are still free, refunded in full if not
 // or if its wallet credit was given back. No email: nobody paid.
 
@@ -45,13 +45,3 @@ export async function endBooking(tx: Tx, paymentId: string, how: 'hold_ended' | 
   return true
 }
 
-/** A signed-in learner's own bookings whose hold ended with wallet credit still on them: ended, so the credit is theirs again. */
-// `graceMinutes`: only holds that ended longer ago than this (the Wallet page waits the daily tidy-up's hour, so a slow bank check or
-// Klarna payment finishing after the 15 minutes still lands, QA; Pay itself frees them at once, as before)
-export async function endOwnLapsed(conn: typeof db, userId: string, graceMinutes = 0) {
-  const lapsed = await conn.execute<{ id: string }>(sql`
-    select p.id from public.payments p
-    where p.buyer_user_id = ${userId}::uuid and p.status = 'pending' and p.hold_expires_at <= now() - make_interval(mins => ${graceMinutes})
-      and exists (select 1 from public.wallet_entries w where w.payment_id = p.id and w.kind = 'spend')`)
-  for (const p of lapsed) await conn.transaction((tx) => endBooking(tx, p.id, 'hold_ended'))
-}

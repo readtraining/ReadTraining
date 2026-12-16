@@ -28,11 +28,14 @@ import { paymentSucceeded } from './paid.mjs'
 export const TIDY_LIMIT = 100
 
 // ---- the decisions (pure: tidy.test.mts) -----------------------------------------------------------------------------------------
-/** What an ended booking's Stripe payment, as Stripe has it now, means for it. */
-export function afterHold(intentStatus: Stripe.PaymentIntent.Status | null): 'end' | 'cancel_then_end' | 'settle' | 'leave' {
+/** What an ended booking's Stripe payment, as Stripe has it now, means for it. `soon`: asked straight after its hold ended, before the
+ *  grace hour (a learner's own booking, endOwnLapsed): one in the middle of a bank's check or Klarna (requires_action) is left
+ *  alone then, as the grace hour leaves it, rather than cancelled under someone completing it. */
+export function afterHold(intentStatus: Stripe.PaymentIntent.Status | null, { soon = false } = {}): 'end' | 'cancel_then_end' | 'settle' | 'leave' {
   if (!intentStatus || intentStatus === 'canceled') return 'end' // no Stripe payment was made, or it is already cancelled
   if (intentStatus === 'succeeded') return 'settle' // paid, and we never heard: the late-payment rule, now
   if (intentStatus === 'processing' || intentStatus === 'requires_capture') return 'leave' // still being paid
+  if (soon && intentStatus === 'requires_action') return 'leave' // a bank's check or Klarna maybe still being completed
   return 'cancel_then_end' // still waiting for a card: cancelled first, so nothing can be taken later
 }
 
@@ -66,12 +69,12 @@ const stripeOf = () => {
  * Outside any transaction: it asks Stripe, then takes its own.
  */
 export type LapsedOutcome = 'ended' | 'settled' | 'left' | 'skipped' | 'none'
-export async function endLapsed(conn: typeof db, p: Lapsed): Promise<LapsedOutcome> {
+export async function endLapsed(conn: typeof db, p: Lapsed, { soon = false } = {}): Promise<LapsedOutcome> {
   let step: ReturnType<typeof afterHold>
   let intent: Stripe.PaymentIntent | null = null
   try {
     intent = p.intent ? await stripeOf().paymentIntents.retrieve(p.intent) : null
-    step = afterHold(intent?.status ?? null)
+    step = afterHold(intent?.status ?? null, { soon })
     if (step === 'cancel_then_end') await stripeOf().paymentIntents.cancel(p.intent!, { cancellation_reason: 'abandoned' }, { idempotencyKey: `hold-ended-${p.id}` })
   } catch (e) {
     // Stripe out of reach, or the payment changed under us (paid a moment ago): the next run, or the webhook, decides
@@ -102,6 +105,21 @@ export async function endLapsed(conn: typeof db, p: Lapsed): Promise<LapsedOutco
     if (now && now.status !== 'pending') return 'ended'
   }
   return 'none'
+}
+
+/**
+ * A signed-in learner's own bookings whose hold has ended with wallet credit on them, settled now (F7, 16 Dec 2026): when they start a
+ * new checkout (start.mts, before its locks) or open their wallet (me/wallet.mts), so the credit is theirs again at once instead of
+ * after the grace hour. Each goes through endLapsed: its Stripe payment cancelled first, so the old money can't arrive and the credit
+ * be spent twice; paid at Stripe, settled by the late-payment rule; still being paid (or a bank's check under way), kept with its
+ * credit; Stripe out of reach, left as it is, never stopping the new checkout.
+ */
+export async function endOwnLapsed(conn: typeof db, userId: string) {
+  const lapsed = await conn.execute<Lapsed>(sql`
+    select p.id, p.ref, p.stripe_payment_intent_id intent from public.payments p
+    where p.buyer_user_id = ${userId}::uuid and p.status = 'pending' and p.hold_expires_at <= now()
+      and exists (select 1 from public.wallet_entries w where w.payment_id = p.id and w.kind = 'spend')`)
+  for (const p of lapsed) await endLapsed(conn, p, { soon: true })
 }
 
 /** Acts on every booking whose hold ended over GRACE_MINUTES ago, up to TIDY_LIMIT, one at a time (see above). */

@@ -17,10 +17,10 @@ import { feeFor, fees, newRef } from '../admin/money.mjs'
 import { existingAccount } from './account.mjs'
 import { afterPayment } from './after.mjs'
 import { couponHoldsSql, couponState, releasableHolders } from './couponUses.mjs'
-import { endOwnLapsed, giveWalletBack } from './holds.mjs'
+import { giveWalletBack } from './holds.mjs'
 import { klarnaFits, payLaterOf } from './payLater.mjs'
 import { COUPON_WORDS, couponCode, FIRST_AID_NAME, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
-import { endLapsed } from './tidy.mjs'
+import { endLapsed, endOwnLapsed } from './tidy.mjs'
 
 // Starting a payment (M4-26, the brief's steps 4–6): the learner pressed Pay. The browser sends what it is booking (each line's date
 // or self-paced course, package and places: never a price), the code applied, the billing details, the company, one learner per
