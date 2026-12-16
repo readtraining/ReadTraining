@@ -16,6 +16,10 @@ const local = (iso) => {
   return new Date(y, m - 1, d);
 };
 
+const Chevron = ({ d }) => (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+);
+
 // `startView` "decade" opens on the years around 30 years ago (a date of birth), when no date is chosen yet.
 export default function DateField({ id, value, onChange, min, max, invalid = false, describedBy, disabled = false, clearable = false, placeholder = "Choose a date", compact = false, startView, prefix }) {
   const [open, setOpen] = useState(false);
@@ -121,6 +125,8 @@ export default function DateField({ id, value, onChange, min, max, invalid = fal
             defaultActiveStartDate={!value && startView ? new Date(new Date().getFullYear() - 30, 0, 1) : undefined}
             next2Label={null}
             prev2Label={null}
+            prevLabel={<Chevron d="M15 6l-6 6 6 6" />}
+            nextLabel={<Chevron d="M9 6l6 6-6 6" />}
             prevAriaLabel="Previous"
             nextAriaLabel="Next"
             navigationAriaLabel="Change the month or year"
