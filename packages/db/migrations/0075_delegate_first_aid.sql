@@ -1,0 +1,2 @@
+ALTER TABLE "order_delegates" ADD COLUMN "first_aid" text;--> statement-breakpoint
+ALTER TABLE "order_delegates" ADD CONSTRAINT "order_delegates_first_aid" CHECK ("order_delegates"."first_aid" is null or "order_delegates"."first_aid" in ('have', 'need'));

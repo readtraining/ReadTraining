@@ -39,7 +39,7 @@ const COUPON_SORT = { code: (x) => x.code, discount: (x) => (x.kind === "percent
 
 // Coupons (Part B, B3): the real list (API admin.coupons), by status with counts, searchable by code. With the "coupons" switch an
 // admin creates one, edits it, turns it off and on again, or deletes one never used. The checkout's price quote applies them
-// (checkout.quote); "Used" goes up only when a payment succeeds, so it stays at 0 until card payments are live.
+// (checkout.quote); "Used" goes up when a booking using it is paid (one use per booking, whatever its courses).
 export default function AdminCoupons() {
   const me = useAdminAccess();
   const canEdit = me?.permissions?.includes("coupons");
@@ -120,11 +120,11 @@ export default function AdminCoupons() {
                   <td data-label={c.discount} className="rt-adm-num-cell">{discountText(x)}</td>
                   <td data-label={c.applies}>{appliesText(x)}</td>
                   <td data-label={c.dates}>{datesText(x)}</td>
-                  <td data-label={c.used} className="rt-adm-num-cell">{x.usageLimit ? copy.of.replace("{used}", x.used).replace("{limit}", x.usageLimit) : copy.unlimited.replace("{used}", x.used)}</td>
+                  <td data-label={c.used} className="rt-adm-num-cell">{x.usageLimit ? copy.of.replace("{used}", x.used).replace("{limit}", x.usageLimit) : copy.unlimited.replace("{used}", x.used)}{x.reserved > 0 && <small className="rt-adm-dl__sub">{copy.reserved.replace("{n}", x.reserved)}</small>}</td>
                   <td data-label={c.status}><AdminStatus kind="coupon" status={x.status}>{copy.statuses[x.status]}</AdminStatus></td>
                   {canEdit && (
                     <td data-label="Actions">
-                      <RowMenu label={`Actions for ${x.code}`} items={[{ label: copy.edit, onClick: () => setSheet({ coupon: x }) }, { label: x.status === "off" ? copy.turnOn : copy.turnOff, onClick: () => (x.status === "off" ? toggle(x) : setTurningOff(x)), danger: x.status !== "off" }, ...(x.used === 0 ? [{ label: "Delete", onClick: () => setDeleting(x), danger: true }] : [])]} />
+                      <RowMenu label={`Actions for ${x.code}`} items={[{ label: copy.edit, onClick: () => setSheet({ coupon: x }) }, { label: x.status === "off" ? copy.turnOn : copy.turnOff, onClick: () => (x.status === "off" ? toggle(x) : setTurningOff(x)), danger: x.status !== "off" }, ...(x.used === 0 && !x.reserved ? [{ label: "Delete", onClick: () => setDeleting(x), danger: true }] : [])]} />
                     </td>
                   )}
                 </tr>
@@ -137,7 +137,6 @@ export default function AdminCoupons() {
       ) : (
         <Empty title={copy.empty} text={copy.emptyText} action={canEdit ? { label: copy.add, onClick: () => setSheet({}) } : undefined} />
       )}
-      {rows.length > 0 && <p className="rt-acc__note">{copy.usedNote}</p>}
 
       <Sheet open={Boolean(sheet)} onClose={() => setSheet(null)} title={sheet?.coupon ? copy.sheet.edit : copy.sheet.add} closeLabel="Close" className="rt-adm-couponsheet">
         {sheet && <CouponForm coupon={sheet.coupon} onDone={(message) => { setSheet(null); setSaid(message); }} />}

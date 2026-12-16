@@ -45,5 +45,9 @@ export async function GET(request) {
     }
   }
   if (invitePage(next)) return NextResponse.redirect(new URL(`${invitePage(next)}?error=link`, url.origin));
-  return NextResponse.redirect(new URL("/login?error=link", url.origin));
+  // a booking's "Set your password" link (to Account settings) keeps where it was going, so the log-in page can say how to get a
+  // new one: a guest has no password to log in with (QA review)
+  // only that link (SET_PASSWORD_PATH in the API's checkout/account.mts), never an email-change link to the same page (QA A3)
+  const toSettings = next === "/account/settings#rt-pw-h";
+  return NextResponse.redirect(new URL(`/login?error=link${toSettings ? `&next=${encodeURIComponent(next)}` : ""}`, url.origin));
 }

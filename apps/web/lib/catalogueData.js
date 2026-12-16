@@ -33,6 +33,7 @@ export function toCatalogueCourse(l) {
     providers: l.providers,
     popularity: l.popularity,
     upcoming: l.upcoming,
+    full: Boolean(l.full), // every date full: the card says so instead of a price
     price: pounds(l.fromPence),
     wasPrice: pounds(l.wasPence),
     duration: l.duration,
@@ -115,7 +116,9 @@ function daysText(days) {
     })
     .join(", ");
 }
-function timetable(list = []) {
+// a date's times from its sessions, as the course page words them ("09:00 to 17:00", or "Times vary by day" with each day's): the
+// basket uses it too (lib/quoteLines.js serverDateOf), so a date reads the same everywhere
+export function timetable(list = []) {
   if (!list.length) return { time: "", schedule: "" };
   const sorted = [...list].sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
   const sameTimes = sorted.every((s) => s.from === sorted[0].from && s.to === sorted[0].to);
@@ -127,7 +130,35 @@ function timetable(list = []) {
   for (const s of sorted) for (let d = s.date; d <= (s.end || s.date); d = nextDay(d)) days.add(d);
   const all = [...days].sort();
   const inARow = all.every((d, i) => i === 0 || nextDay(all[i - 1]) === d);
-  return { time: `${sorted[0].from} to ${sorted[0].to}`, schedule: inARow ? "" : daysText(all) };
+  return { time: `${sorted[0].from} to ${sorted[0].to}`, schedule: inARow ? "" : daysText(all), pattern: inARow ? "" : dayPattern(all) };
+}
+
+// The days of a date that aren't one run in a row, in a few words after its count ("6 days, weekdays only"), so the card never repeats
+// its first and last day (decided 14 Dec 2026): weekdays only (with up to two other days off named), weekends only, every Saturday
+// (one weekday, a week apart), or up to two days off named; "" when there's no such pattern (the card then offers "See all dates").
+const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const named = (days) => {
+  const parts = days.map((d, i) => dayText(d, i === days.length - 1 || monthOf(d) !== monthOf(days[i + 1])));
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} or ${parts[parts.length - 1]}`;
+};
+export function dayPattern(days) {
+  if (days.length < 2) return "";
+  const has = new Set(days);
+  const span = [];
+  for (let d = days[0]; d <= days[days.length - 1]; d = nextDay(d)) span.push(d);
+  const weekend = (d) => [0, 6].includes(utcDay(d).getUTCDay());
+  const missing = span.filter((d) => !has.has(d));
+  // one weekday, every week
+  const wd = utcDay(days[0]).getUTCDay();
+  if (days.every((d, i) => utcDay(d).getUTCDay() === wd && (i === 0 || (utcDay(d) - utcDay(days[i - 1])) / 864e5 === 7))) return `every ${WEEKDAY[wd]}`;
+  if (days.every(weekend) && missing.every((d) => !weekend(d))) return "weekends only";
+  if (!days.some(weekend)) {
+    const off = missing.filter((d) => !weekend(d));
+    if (!off.length) return "weekdays only";
+    if (off.length <= 2) return `weekdays only, not ${named(off)}`;
+    return "";
+  }
+  return missing.length <= 2 ? `not ${named(missing)}` : "";
 }
 
 // A price plan's packages (API publicTiers) as the booking parts read them, in pounds; `key` is the package's name in lower case
@@ -180,7 +211,9 @@ export function toCourseDetail(page, related = []) {
         courseId: o.courseId,
         courseSlug: o.slug,
         days: d.days,
-        places: d.capacity || null, // the date's places (no booking takes any yet: payments come later)
+        // the date's places left (its places less those booked, API placesLeft); 0 is full: listed as "Full", never booked
+        places: d.placesLeft ?? d.capacity ?? null,
+        full: d.placesLeft === 0,
         details: d.details, // what the provider wrote for learners about this date (shown under it)
         price: pounds(d.pricePence),
         wasPrice: pounds(d.wasPricePence),
@@ -192,10 +225,13 @@ export function toCourseDetail(page, related = []) {
   const guide = guideOf(page);
   sessions.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.price - b.price));
 
+  // the dates that can still be booked: a full one (no places left) is listed as "Full" and sets no price; it is still an upcoming
+  // date, so the facts strip's "upcoming dates" counts it (the booking card counts the ones that can be booked)
+  const open = sessions.filter((s) => !s.full);
   const dated = sessions.filter((s) => s.mode !== "ondemand");
   const countBy = (m) => sessions.filter((s) => s.mode === m).length;
   const popularMode = ["classroom", "online", "ondemand"].sort((a, b) => countBy(b) - countBy(a))[0];
-  const cheapest = sessions.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
+  const cheapest = open.reduce((best, s) => (!best || s.price < best.price ? s : best), null);
   // every learning option offered (each course's primary first), and the primary way when the course's offerings share one
   const methods = [...new Set(page.offerings.flatMap((o) => o.methods ?? [o.method]).filter(Boolean))];
   const primaries = [...new Set(page.offerings.map((o) => o.method).filter(Boolean))];

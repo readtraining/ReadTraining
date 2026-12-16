@@ -13,13 +13,15 @@ import { isDatedMethod, waysLabel, waysOf } from "@/lib/courseModes";
 import { ErrorState } from "@/components/states/States";
 import { COURSE_TONE, DraftsPrivateNote, Empty, Loading, Pill, RowMenu, Tabs, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { ColWidths } from "@/components/admin/adminParts";
+import ProviderLearners from "./ProviderLearners";
+import ProviderOrders from "./ProviderOrders";
 import { CohortCell, CohortForm, CohortStatus, Seats, WHEN, askWhen, cohortState, dayRange, inWhen, todayIso, useCohortActions, useSchedule } from "./ProviderCohorts";
 
 // One course's overview (course Details): a head card with the cover picture, status, learning options and performance model,
 // the shared course page it is listed on, Edit course and Preview; then its tabs, in this order: Learners, Venues, Cohorts,
 // Packages and Orders, opening on Cohorts (the chosen tab is kept in ?tab=). Venues, cohorts and packages are real (API
-// provider.venues.forCourse, provider.cohorts.list with the course, provider.plans.forCourse). Booking arrives in a later
-// milestone, so Learners and Orders say there are none yet (never the workspace's demo records). Each tab shows only to a role that
+// provider.venues.forCourse, provider.cohorts.list with the course, provider.plans.forCourse), and so are Learners and Orders
+// (provider.learners.list / provider.orders.list for the course, M4-35; never the workspace's demo records). Each tab shows only to a role that
 // may see what is in it (the shared permission table); a tutor sees the cohorts they teach and their venues.
 
 const TABS = [
@@ -68,11 +70,11 @@ export default function ProviderCourseOverview({ courseId }) {
         <>
           <Tabs tabs={tabs} value={shown} onChange={pick} label="Show for this course" sections />
           <section aria-label={label}>
-            {shown === "learners" && <Empty title="No learners yet" text="Learners appear here once they book this course." />}
+            {shown === "learners" && <ProviderLearners courseId={course.id} />}
             {shown === "venues" && <VenuesTab course={course} />}
             {shown === "cohorts" && <CohortsTab course={course} />}
             {shown === "packages" && <PackagesTab course={course} />}
-            {shown === "orders" && <Empty title="No orders yet" text="Orders for this course appear here once learners book." />}
+            {shown === "orders" && <ProviderOrders courseId={course.id} />}
           </section>
         </>
       ) : (
@@ -205,7 +207,7 @@ function CohortsTab({ course }) {
                 <tr key={k.id}>
                   <td data-label="Cohort"><CohortCell k={k} forCourse /></td>
                   <td data-label="Tutor">{tutorName(k.tutorUserId, k) || <span className="rt-adm-muted">Not assigned</span>}</td>
-                  <td data-label="Places" className="rt-adm-num-cell"><Seats booked={0} max={k.capacity} /></td>
+                  <td data-label="Places" className="rt-adm-num-cell"><Seats booked={k.taken ?? 0} max={k.capacity} /></td>
                   <td data-label="Price" className="rt-adm-num-cell rt-pws-coh__price">{k.planId ? "From " : ""}{formatPrice(k.pricePence / 100)}{k.wasPricePence ? <small className="rt-adm-muted"> was {formatPrice(k.wasPricePence / 100)}</small> : null}</td>
                   <td data-label="Status">
                     <CohortStatus k={k} status={k.status} />

@@ -75,12 +75,13 @@ const toInput = (d) =>
     courses: t.courses,
     features: featuresOf(d.rows, i),
   }));
-// the packages as the course page's cards take them (the learner preview); `titles`: the provider's course names, by id
+// the packages as the course page's cards take them (the learner preview); `titles`: the provider's courses by id ({ title, dated }:
+// taught on dates, which the learner is told the provider arranges after booking, M4-51)
 const toCards = (d, titles = new Map()) =>
   d.tiers.map((t, i) => {
     const price = isMoney(t.price) ? Number(t.price) : 0;
     const save = isMoney(t.save) ? Number(t.save) : 0;
-    const includes = t.courses.map((id) => ({ id, name: titles.get(id) || "A course", course: null, firstAid: false, dated: true }));
+    const includes = t.courses.map((id) => ({ id, name: titles.get(id)?.title || "A course", course: null, firstAid: false, dated: titles.get(id)?.dated ?? true }));
     return { key: `p${i}`, name: t.name.trim() || `Package ${i + 1}`, price, wasPrice: save > 0 ? price + save : null, tagline: t.tagline.trim(), popular: t.popular, firstAid: t.firstAid, includes, features: featuresOf(d.rows.filter((r) => r.title.trim()), i) };
   });
 
@@ -208,8 +209,8 @@ export default function PackageEditor({ open, onClose, plan = null, onSaved }) {
   const fixed = !can("provider.pricing.edit");
   // the provider's courses, for each package's "Courses included"
   const courseList = api.provider.courses.list.useQuery({ organisationId }, { enabled: open && Boolean(organisationId) });
-  const courses = (courseList.data ?? []).map((c) => ({ id: c.id, title: c.title, status: c.status }));
-  const titles = new Map(courses.map((c) => [c.id, c.title]));
+  const courses = (courseList.data ?? []).map((c) => ({ id: c.id, title: c.title, status: c.status, dated: (c.methods ?? []).some((m) => m === "classroom" || m === "live-online") }));
+  const titles = new Map(courses.map((c) => [c.id, { title: c.title, dated: c.dated }]));
   const utils = api.useUtils();
   const save = api.provider.plans.save.useMutation();
   const [draft, setDraft] = useState(() => toDraft(null));

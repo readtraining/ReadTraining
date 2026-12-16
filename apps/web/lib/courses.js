@@ -17,6 +17,7 @@ export const toCourseCard = (c) => ({
   method: c.methods.map(methodName).join(" • "),
   price: c.price,
   wasPrice: c.wasPrice,
+  full: Boolean(c.full), // every date full: the card says so instead of a price
   badge: c.badge || "",
   skillSaver: Boolean(c.skillSaver),
 });

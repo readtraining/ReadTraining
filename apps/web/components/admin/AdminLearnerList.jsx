@@ -70,12 +70,12 @@ export default function AdminLearnerList() {
       { label: d.open, href: `/admin/learners/${st.id}` },
       ...(can("export") ? [{ label: d.exportData, onClick: () => download.run(st) }] : []),
       ...(can("suspend") && !mine && !st.admin ? [st.status === "blocked" ? { label: d.unblock, onClick: () => setBlocking({ learner: st, kind: "unblock" }) } : { label: d.block, danger: true, onClick: () => setBlocking({ learner: st, kind: "block" }) }] : []),
-      ...(can("suspend") && !mine && st.closureId ? [{ label: d.closeAccount, danger: true, onClick: () => setClosing({ id: st.closureId, name: st.name, email: st.email }) }] : []),
+      ...(can("suspend") && !mine && st.closureId ? [{ label: d.closeAccount, danger: true, onClick: () => setClosing({ id: st.closureId, userId: st.id, name: st.name, email: st.email }) }] : []),
     ];
   };
 
   return (
-    <>
+    <div className="rt-acc__stack">
       <Said text={said} />
       <div className="rt-adm-toolbar">
         <Tabs tabs={FILTERS.map((key) => ({ key, label: copy.filters[key] }))} value={filter} onChange={(k) => { setFilter(k); paging.restart(); }} label="Show learners" />
@@ -92,7 +92,7 @@ export default function AdminLearnerList() {
               <tbody>
                 {students.map((st) => (
                   <tr key={st.id}>
-                    <td data-label={c.name}><Link href={link(`/admin/learners/${st.id}`)} className="rt-adm-strong">{st.name}</Link><small>{st.email}</small></td>
+                    <td data-label={c.name} className="rt-adm-wrap"><Link href={link(`/admin/learners/${st.id}`)} className="rt-adm-strong"><span className="rt-adm-clamp">{st.name}</span></Link><small className="rt-adm-clip">{st.email}</small></td>
                     <td data-label={c.joined}>{formatWhen(Date.parse(st.joinedAt))}</td>
                     <td data-label={c.last}>{st.lastSignInAt ? formatWhen(Date.parse(st.lastSignInAt)) : <span className="rt-adm-muted">{copy.detail.notYet}</span>}</td>
                     <td data-label={c.accounts}>
@@ -117,6 +117,6 @@ export default function AdminLearnerList() {
       )}
       <BlockSheet learner={blocking?.learner ?? { id: "", name: "" }} kind={blocking?.kind ?? null} onClose={() => setBlocking(null)} onDone={changed} />
       <CloseAccountSheet request={closing} onClose={() => setClosing(null)} onDone={() => setSaid(A.closures.closed)} />
-    </>
+    </div>
   );
 }

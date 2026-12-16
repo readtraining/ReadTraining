@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
-import { accountClosureRequests, adminUsers, and, eq, inArray, isNull, organisations, profiles, sql } from '@readtraining/db'
+import { accountClosureRequests, adminUsers, and, eq, inArray, isNull, organisations, profiles, savedBaskets, sql } from '@readtraining/db'
 import { adminPermissions, identitiesOf } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
@@ -11,11 +11,17 @@ import { renderEmail, wordsFor } from '../../emails/templates.mjs'
 import { closureBlockers } from '../../lib/closureBlockers.mjs'
 import { inviteExpired } from '../../lib/adminInvite.mjs'
 import { checkCurrentPassword } from '../../lib/credentials.mjs'
+import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
+import { ukToday } from '../provider/courses.mjs'
 import { sendEmail } from '../../lib/email.mjs'
 import { notify, notifyAdmins, personOf } from '../../lib/notify.mjs'
 import { newPassword, personName } from '../../lib/rules.mjs'
 import { AVATARS, requestEmailChange, setFirstPasswordAsUser, signedPhotoUrl, siteUrl, supabase, updatePasswordAsUser } from '../../lib/supabase.mjs'
 import { createTRPCRouter, limit, protectedProcedure } from '../../trpc/trpc.mjs'
+import { bookingsRouter } from './bookings.mjs'
+import { cardsRouter } from './cards.mjs'
+import { notificationsRouter } from './notifications.mjs'
+import { walletRouter } from './wallet.mjs'
 
 // Account settings, in four parts: basic information, address, email (needs the current password) and password
 // (current, new, repeat). Every change is checked here, saved, and written to the activity log.
@@ -61,7 +67,47 @@ const passwordProblem = (result: 'wrong' | 'no_password' | 'locked') =>
       ? fieldError('currentPassword', 'Your account has no password yet. Use "Forgot password" on the log in page to set one.')
       : fieldError('currentPassword', 'Your current password is not right. Check it and try again.')
 
+// The basket kept for a signed-in learner (M4-20): the lines as the browser keeps them (lib/basket.js), at most 100, each at most
+// 16 KB (a line sold in packages carries their features) and 90 KB in all. They are the learner's own and only ever read back by them; the browser checks each line as it checks its
+// own copy, and every price is the server's anyway (checkout.quote). Not logged: saving a basket is everyday.
+const BASKET_LINES = 100
+const BASKET_LINE_BYTES = 16384
+const BASKET_BYTES = 90000 // under the API's 100 KB request limit
+const basketLine = z.record(z.string(), z.unknown()).refine((l) => JSON.stringify(l).length <= BASKET_LINE_BYTES, 'A basket line is too big.')
+const basketItems = z.array(basketLine).max(BASKET_LINES).refine((l) => JSON.stringify(l).length <= BASKET_BYTES, 'The basket is too big.')
+
 export const meRouter = createTRPCRouter({
+  // the learner's bookings: My Learning, Purchase history and one booking with its receipt (M4-41, M4-42)
+  bookings: bookingsRouter,
+  // the notifications bell: the learner's and the provider workspace's (M4-45)
+  notifications: notificationsRouter,
+  // the learner's saved cards, kept by Stripe (M4-43, cards.mts)
+  cards: cardsRouter,
+  // the learner's wallet credit (M4-44, wallet.mts)
+  wallet: walletRouter,
+  basket: createTRPCRouter({
+    // the account's basket ([] when none has been saved)
+    get: protectedProcedure.query(async ({ ctx }) => {
+      const [row] = await ctx.db.select({ items: savedBaskets.items }).from(savedBaskets).where(eq(savedBaskets.userId, ctx.user.id))
+      return { items: Array.isArray(row?.items) ? (row.items as Record<string, unknown>[]) : [] }
+    }),
+    // the whole basket as it is now, after every change (one row per account)
+    save: protectedProcedure.input(z.object({ items: basketItems })).mutation(async ({ ctx, input }) => {
+      await ctx.db
+        .insert(savedBaskets)
+        .values({ userId: ctx.user.id, items: input.items })
+        .onConflictDoUpdate({ target: savedBaskets.userId, set: { items: input.items, updatedAt: new Date() } })
+      return { saved: input.items.length }
+    }),
+  }),
+
+  // The signed-in learner's Skill Saver level, its discount and their progress to the next one, from their real completed
+  // courses (lib/skillSaver.mts); `on` false while an admin has the programme turned off.
+  skillSaver: protectedProcedure.query(async ({ ctx }) => {
+    const settings = await loadSkillSaver(ctx.db)
+    return { on: settings.on, status: await learnerSkillSaver(ctx.db, ctx.user.id, settings, ukToday()) }
+  }),
+
   // The signed-in person: profile, sign-in details, the identities they can switch between, and admin switches (if any).
   get: protectedProcedure.query(async ({ ctx }) => {
     const profile = await ctx.db.query.profiles.findFirst({ where: eq(profiles.id, ctx.user.id) })

@@ -1,25 +1,25 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
 import ProductFrame from "@/components/marketing/ProductFrame";
 import { Eyebrow, Ticks } from "@/components/marketing/parts";
 import SaverStatus from "./SaverStatus";
 import { useAuthUser } from "@/lib/auth/authClient";
-import { skillSaverStatus } from "@/lib/skillSaver";
-import { completedCourseDates } from "@/lib/useSkillSaver";
+import { displayStatus } from "@/lib/skillSaver";
+import { api } from "@/lib/trpc/react";
+import { useMe } from "@/lib/useMe";
 
-// "Your level" on the learner Skill Saver page: the rules beside the learner's own level. Signed in, the level is worked out
-// from the courses they completed (lib/account.js getLearning, demo bookings until bookings come from the database); signed
-// out, a prompt to log in or create an account. `initialPerson` is who the server saw, so the right state shows at once; the
-// live session takes over if it changes (logging out in another tab). Completed courses are read in the browser after load.
-export default function SaverProgress({ progress: p, initialPerson }) {
+// "Your level" on the learner Skill Saver page: the rules beside the learner's own level. Signed in, the level comes from the
+// API (me.skillSaver: worked out from the courses they really completed, kept for life); signed out, a prompt to log in or
+// create an account. `initialPerson` is who the server saw, so the right state shows at once; the live session takes over if it
+// changes (logging out in another tab). `levels`: the programme's levels (lib/skillSaver.js saverLevels).
+export default function SaverProgress({ progress: p, initialPerson, levels }) {
   const live = useAuthUser();
   const person = live === undefined ? initialPerson : live;
-  const [dates, setDates] = useState(null);
-  useEffect(() => {
-    setDates(completedCourseDates());
-  }, []);
-  const status = person && dates ? skillSaverStatus(dates, true) : null;
+  const mine = api.me.skillSaver.useQuery(undefined, { enabled: Boolean(person) });
+  // the first name the account saved (the header's own menu loads it), not the sign-in record's, which Google sign-ins overwrite
+  const firstName = useMe().data?.profile.firstName || person?.firstName;
+  const status = person && mine.data ? displayStatus(mine.data.status) : null;
 
   return (
     <section id="rt-sv-progress" className="fb-section -white" aria-labelledby="rt-sv-progress-h">
@@ -33,7 +33,7 @@ export default function SaverProgress({ progress: p, initialPerson }) {
           </div>
 
           <div aria-live="polite">
-            {person && !status && (
+            {person && !status && !mine.isError && (
               <ProductFrame title={p.frame} className="rt-sv__status">
                 <p className="rt-sv__checking" aria-busy="true">Checking your level…</p>
               </ProductFrame>
@@ -52,7 +52,7 @@ export default function SaverProgress({ progress: p, initialPerson }) {
               </ProductFrame>
             )}
             {person && status && (
-              <SaverStatus title={p.frame} greeting={person.firstName ? `Hi ${person.firstName}, here's your level` : "Here's your level"} status={status}>
+              <SaverStatus title={p.frame} greeting={firstName ? `Hi ${firstName}, here's your level` : "Here's your level"} status={status} levels={levels}>
                 <div className="rt-sv__actions">
                   <Link href={p.find.href} className="button -md -purple-1 text-white">{p.find.label}</Link>
                   <Link href={p.learning.href} className="button -md -outline-purple-1 text-purple-1">{p.learning.label}</Link>

@@ -659,7 +659,10 @@ function StepCard({ x, i, name, setStep, errors, clear, canRemove, onRemove }) {
 function useLivePrices(courseId) {
   const page = api.admin.courses.preview.useQuery({ courseId }, { enabled: Boolean(courseId), staleTime: 60_000, retry: false });
   const listings = api.catalogue.listings.useQuery(undefined, { staleTime: 60_000, retry: false });
-  const prices = page.data ? toCourseDetail(page.data).sessions.map((x) => x.price).filter((x) => x != null) : [];
+  // as the page works it out (CourseGuide.jsx LicenceSection): the dates with places left, or every date when all are full
+  const all = page.data ? toCourseDetail(page.data).sessions : [];
+  const open = all.filter((x) => !x.full);
+  const prices = (open.length ? open : all).map((x) => x.price).filter((x) => x != null);
   const aidPrices = listings.data ? pickCourses(listings.data.map(toCatalogueCourse), [TOPICS.efaw], Infinity).map((c) => c.price).filter((x) => x != null) : [];
   return {
     ready: !page.isLoading && !listings.isLoading,

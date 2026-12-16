@@ -6,6 +6,7 @@ import Sheet from "@/components/testPrep/runner/Sheet";
 import { ErrorState } from "@/components/states/States";
 import { admin as A } from "@/data/admin";
 import { api } from "@/lib/trpc/react";
+import { formatPrice } from "@/lib/format";
 import { errorText } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { Said, TableSkeleton, Tabs, Empty } from "./adminParts";
@@ -74,6 +75,9 @@ export function AdminClosures() {
 export function CloseAccountSheet({ request, onClose, onDone }) {
   const utils = api.useUtils();
   const close = api.admin.closures.close.useMutation();
+  // wallet credit they still have goes with the account (it can't be paid out, plan W4): said before closing
+  const wallet = api.admin.students.wallet.useQuery({ userId: request?.userId }, { enabled: Boolean(request?.userId) });
+  const credit = wallet.data?.balancePence ?? 0;
   const [error, setError] = useState("");
   const shut = () => {
     setError("");
@@ -95,9 +99,13 @@ export function CloseAccountSheet({ request, onClose, onDone }) {
       {request && (
         <div className="rt-q__form rt-biz__sheetform">
           {c.sheet.what.map((w) => <p key={w} className="rt-acc__note">{w}</p>)}
+          {credit > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.wallet.replace("{amount}", formatPrice(credit / 100))}</p>}
           {error && <p className="rt-q__err rt-acc__formerr" role="alert">{error}</p>}
-          <button type="button" className="button -md -purple-1 text-white rt-btn-block" onClick={confirm} disabled={close.isPending} aria-busy={close.isPending}>{close.isPending ? c.sheet.closing : c.sheet.confirm}</button>
-          <button type="button" className="button -md -outline-purple-1 text-purple-1 rt-btn-block" onClick={shut}>{c.sheet.cancel}</button>
+          {/* the site's pop-up button row: on the right, the main action last (first in the markup) */}
+          <div className="rt-pws-set__actions">
+            <button type="button" className="button -md -purple-1 text-white" onClick={confirm} disabled={close.isPending} aria-busy={close.isPending}>{close.isPending ? c.sheet.closing : c.sheet.confirm}</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={shut}>{c.sheet.cancel}</button>
+          </div>
         </div>
       )}
     </Sheet>

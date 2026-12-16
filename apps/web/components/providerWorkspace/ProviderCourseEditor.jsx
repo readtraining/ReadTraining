@@ -77,7 +77,7 @@ const MAX_PRICE = 100000; // pounds (the API's pricePence limit)
 const SECTION_OF = {
   model: "mode", title: "landing", summary: "landing", description: "landing", category: "landing", subcategory: "landing", topic: "landing", level: "landing", compliance: "landing", videoUrl: "landing",
   features: "info", outcomes: "info", audience: "info", entryRequirements: "info",
-  images: "landing", syllabusIntro: "syllabus", units: "syllabus", examsIntro: "syllabus", exams: "syllabus", faqs: "faqs", price: "pricing", planId: "pricing", skillSaver: "pricing", method: "mode", methods: "mode",
+  images: "landing", syllabusIntro: "syllabus", units: "syllabus", examsIntro: "syllabus", exams: "syllabus", faqs: "faqs", price: "pricing", planId: "pricing", skillSaver: "pricing", firstAid: "pricing", method: "mode", methods: "mode",
   dates: "pricing",
 };
 const sectionOf = (key) => SECTION_OF[key] || (/^(passMark|examUnit|examDuration|examAssessment)\d+$/.test(key) ? "syllabus" : null);
@@ -182,7 +182,7 @@ const SHARED_NOTES = {
 // fields only the page's wording (the "page" roles: course editor, marketing) may change; the rest need full course editing
 const NO_DATES_NOTE = "This course has no upcoming dates, so learners won't see a date until you add one.";
 const PAGE_FIELDS = ["title", "summary", "description", "audience", "entryRequirements", "outcomes", "features", "videoUrl"];
-const PRICE_FIELDS = ["price", "planId", "skillSaver"];
+const PRICE_FIELDS = ["price", "planId", "skillSaver", "firstAid"];
 
 // The draft the editor works on: the saved course, with any change still waiting for approval on top (so the provider keeps
 // editing their latest version).
@@ -191,7 +191,7 @@ const draftOf = (c) => {
   const pick = (k) => (p[k] !== undefined ? p[k] : c[k]);
   return {
     // the learning options in their usual order; a course with none yet opens on classroom
-    model: c.model, method: c.method || "classroom", methods: c.methods?.length ? LEARNING_OPTIONS.filter((m) => c.methods.includes(m)) : [c.method || "classroom"], skillSaver: c.skillSaver, planId: c.planId || "", price: c.pricePence == null || c.planId ? "" : (c.pricePence / 100).toFixed(2).replace(/\.00$/, ""),
+    model: c.model, method: c.method || "classroom", methods: c.methods?.length ? LEARNING_OPTIONS.filter((m) => c.methods.includes(m)) : [c.method || "classroom"], skillSaver: c.skillSaver, planId: c.planId || "", price: c.pricePence == null || c.planId ? "" : (c.pricePence / 100).toFixed(2).replace(/\.00$/, ""), firstAid: c.firstAidPence == null ? "" : (c.firstAidPence / 100).toFixed(2).replace(/\.00$/, ""),
     title: pick("title") || "", summary: pick("summary") || "", description: pick("description") || "", audience: pick("audience") || "", entryRequirements: pick("entryRequirements") || "",
     outcomes: pick("outcomes") || [], features: pick("features") || [], category: pick("category") || "", subcategory: pick("subcategory") || "", topic: pick("topic") || "", level: pick("level") || "",
     videoUrl: pick("videoUrl") || "",
@@ -312,6 +312,7 @@ function changes(draft, base, access) {
     else if (k === "price") {
       if (!draft.planId) out.pricePence = draft.price === "" ? null : Math.round(Number(draft.price) * 100);
     }
+    else if (k === "firstAid") out.firstAidPence = draft.firstAid === "" ? null : Math.round(Number(draft.firstAid) * 100);
     else if (k === "topic" && !access.topic) continue;
     else if (["category", "subcategory", "topic"].includes(k)) Object.assign(out, { category: draft.category, subcategory: draft.subcategory, ...(access.topic ? { topic: draft.topic || null } : {}) });
     // the learning options and the primary one go together (the primary is always one of them)
@@ -571,6 +572,9 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
     if (draft.price !== "" && !PRICE_RE.test(draft.price)) e.price = "Enter the price in pounds, like 95 or 95.50.";
     else if (draft.price !== "" && Number(draft.price) > MAX_PRICE) e.price = "Enter a price of £100,000 or less.";
     else if (draft.price !== "" && Number(draft.price) < 1) e.price = "Enter a price of at least £1.";
+    if (draft.firstAid !== "" && !PRICE_RE.test(draft.firstAid)) e.firstAid = "Enter the first aid price in pounds, like 70 or 69.50.";
+    else if (draft.firstAid !== "" && Number(draft.firstAid) > 1000) e.firstAid = "Enter a first aid price of £1,000 or less.";
+    else if (draft.firstAid !== "" && Number(draft.firstAid) < 1) e.firstAid = "Enter a first aid price of at least £1.";
     // a live course offering self-paced shows its price (the API refuses it without one)
     else if (isLive && draft.methods.includes("self-paced") && draft.price === "" && !draft.planId) {
       e.price = "Enter the self-paced price: a live course offering self-paced needs one.";
@@ -635,8 +639,8 @@ export default function ProviderCourseEditor({ courseId, scope = "provider" }) {
       }
       const { fields, general } = errorsFrom(error);
       // the API's price is in pence; the editor's field is the price
-      const { pricePence, ...rest } = fields;
-      showErrors(pricePence ? { ...rest, price: pricePence } : rest, general);
+      const { pricePence, firstAidPence, ...rest } = fields;
+      showErrors({ ...rest, ...(pricePence ? { price: pricePence } : {}), ...(firstAidPence ? { firstAid: firstAidPence } : {}) }, general);
       return false;
     }
   };
@@ -1774,6 +1778,20 @@ function PricingSection({ draft, setDraft, errors, access, course, onSaved, savi
             )}
           </div>
         );
+  // first aid (decided 14 Dec 2026): an SIA licence course taught in a classroom asks each learner whether they have a valid Emergency
+  // First Aid at Work certificate; the provider's price here is added for each who needs one (a package that includes first aid isn't
+  // charged again). Empty: not sold, and learners are told to get it before the course.
+  const firstAidPart = course.kind === "provider" && course.sia && draft.methods.includes("classroom") && (
+          <div className="rt-pws-ce__part">
+            <h3 className="rt-adm-h3">First aid</h3>
+            <div className="rt-field rt-pws-course-price">
+              <label htmlFor="rt-pws-ce-fa">First aid price per learner, including any VAT you charge (£)</label>
+              <p className="rt-field__hint" id="rt-pws-ce-fa-h">SIA learners need a valid Emergency First Aid at Work certificate. Each learner who doesn’t have one adds it at this price when they book, and you arrange its date with them. A package that includes first aid isn’t charged again. Leave it empty if you don’t sell first aid: learners are told to get it before the course.</p>
+              <FieldErr id="rt-pws-ce-fa" text={errors.firstAid} />
+              <input id="rt-pws-ce-fa" type="text" inputMode="decimal" value={draft.firstAid} disabled={locked} onChange={(e) => set("firstAid")(e.target.value.replace(/£|,/g, "").trim())} aria-invalid={errors.firstAid ? true : undefined} aria-describedby={`rt-pws-ce-fa-h${errors.firstAid ? " rt-pws-ce-fa-e" : ""}`} autoComplete="off" />
+            </div>
+          </div>
+        );
   return (
     <form className="rt-acc__stack" noValidate onSubmit={(e) => e.preventDefault()}>
       <section className="rt-acc__card rt-pws-course-form" aria-labelledby="rt-pws-ce-price-h">
@@ -1784,10 +1802,11 @@ function PricingSection({ draft, setDraft, errors, access, course, onSaved, savi
             <input name="skillSaver" type="checkbox" className="rt-fp__check" checked={draft.skillSaver} disabled={locked} onChange={(e) => set("skillSaver")(e.target.checked)} aria-describedby={errors.skillSaver ? "rt-pws-ce-saver-e" : undefined} />
             <span>Include this course in the Skill Saver loyalty programme</span>
           </label>
-          <Link href="/skill-saver" className="rt-cd__link" target="_blank" rel="noopener noreferrer">Learn more</Link>
+          <Link href="/provider-skill-saver" className="rt-cd__link" target="_blank" rel="noopener noreferrer">Learn more</Link>
         </div>
         {/* the main way's part first: Dates when the course is mainly taught on dates, else the self-paced price */}
         {isDatedMethod(draft.method) ? <>{datesPart}{selfPart}</> : <>{selfPart}{datesPart}</>}
+        {firstAidPart}
       </section>
       <CohortForm open={adding} onClose={() => { setAdding(false); ep.refresh(); }} fixedCourse={course} onAnother={(id, saved) => { counted(saved); ep.refresh(); }} onSaved={(id, saved) => {
         setAdding(false);

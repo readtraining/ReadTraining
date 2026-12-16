@@ -9,12 +9,14 @@ type Writer = typeof Db | Parameters<Parameters<typeof Db.transaction>[0]>[0]
 // places, and whether it can be deleted, moved or retimed, reads that link: never the course and start day, which two dates of a
 // course can share (two venues on one day) and which an edit can change.
 
-/** The order statuses that hold places: paid and part refunded (a refunded or cancelled order has given its places back). */
-const HOLDING = sql`('paid', 'part_refunded')`
+/** The orders that take a date's places: paid and part refunded (a refunded or cancelled order has given its places back), and a
+ *  checkout still being paid while its payment's 15-minute hold runs (plan B4–B5, the brief's rule 11: a held place counts as
+ *  taken, and an expired hold frees itself with no tidy-up needed). `o` is the orders alias. */
+const takesPlaces = sql`(o.status in ('paid', 'part_refunded') or (o.status = 'pending' and exists (select 1 from public.payments p where p.id = o.payment_id and p.hold_expires_at > now())))`
 
-/** Places booked on a date, as SQL: `cohortId` is a column (cohorts.id in a list) or a value. */
+/** Places booked on a date, as SQL (held places included): `cohortId` is a column (cohorts.id in a list) or a value. */
 export const placesBookedSql = (cohortId: SQL | string) =>
-  sql<number>`(select coalesce(sum(o.quantity), 0)::int from public.orders o where o.cohort_id = ${cohortId} and o.status in ${HOLDING})`
+  sql<number>`(select coalesce(sum(o.quantity), 0)::int from public.orders o where o.cohort_id = ${cohortId} and ${takesPlaces})`
 
 /** Places booked on a date: what its places can't go below, and what makes its days, times and venue fixed. */
 export async function placesBooked(db: Writer, cohortId: string): Promise<number> {
@@ -32,9 +34,24 @@ export async function placesBookedOn(db: Writer, cohortIds: string[]): Promise<M
   return new Map(rows.map((r) => [r.id, r.n]))
 }
 
+/** Places held on dates by checkouts still being paid (cohort id → { held, own }): `own` is what the asker's own attempt holds,
+ *  named by the SHA-256 of its key (`ownKeyHash`; the key itself never leaves the browser: it can resume or replace the attempt),
+ *  so a buyer whose card was just declined isn't shown their own hold as someone else's (M4-32). */
+export async function placesHeldOn(db: Writer, cohortIds: string[], ownKeyHash: string | null = null): Promise<Map<string, { held: number; own: number }>> {
+  const ids = [...new Set(cohortIds)]
+  if (!ids.length) return new Map()
+  const rows = await db.execute<{ id: string; held: number; own: number }>(sql`
+    select o.cohort_id id, sum(o.quantity)::int held,
+           coalesce(sum(o.quantity) filter (where encode(sha256(convert_to(p.idempotency_key, 'UTF8')), 'hex') = ${ownKeyHash}), 0)::int own
+    from public.orders o join public.payments p on p.id = o.payment_id
+    where o.cohort_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) and o.status = 'pending' and p.hold_expires_at > now()
+    group by o.cohort_id`)
+  return new Map(rows.map((r) => [r.id, { held: r.held, own: r.own }]))
+}
+
 // ---- whether a date can be sold: one set of rules for every way of booking -------------------------------------------------------
 // Staff bookings (admin.orders.bookingDates / book, modules/admin/money.mts) and learners' checkout (checkout.quote, and
-// checkout.start under the date's lock) read a date the same way and ask dateProblem; each words the answer for its reader.
+// the checkout under the date's lock, M4-26) read a date the same way and ask dateProblem; each words the answer for its reader.
 // Places are checked by the caller, against everything it books on the date at once.
 
 /** What dateProblem reads of a date. `k` is the cohorts alias, `c` its course, `o` the course's provider (joins: DATE_FROM). */
@@ -100,4 +117,29 @@ export async function unlinkDeadOrders(db: Writer, cohortId: string): Promise<vo
 export async function unlinkCourseDeadOrders(db: Writer, courseId: number): Promise<void> {
   await db.execute(sql`update public.orders o set cohort_id = null, updated_at = now()
     where o.cohort_id in (select k.id from public.cohorts k where k.course_id = ${courseId}) and ${deadOrder}`)
+}
+
+/** A date's sessions, in order: the same days and times as another list (the provider's edit, and a late payment, F2). */
+type SessionTimes = { date: string; end: string; from: string; to: string }
+export const sameSessions = (a: SessionTimes[], b: SessionTimes[]) => a.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join() === b.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join()
+/** A date's days, times and venue as a buyer saw them at Pay (orders.date_seen, F2). */
+export type DateSeen = { sessions: SessionTimes[]; venueId: string | null }
+/** Whether a date still has the days, times and venue a buyer saw at Pay (pure: bookings.test.mts). An order made before they were
+ *  kept (null) isn't checked. */
+export const dateUnchanged = (seen: DateSeen | null, now: DateSeen) => !seen || (sameSessions(seen.sessions, now.sessions) && (seen.venueId ?? null) === (now.venueId ?? null))
+
+/**
+ * One person once per date (QA FT-2, plan H): the first of these learners already on their date, paid (online or by our team) or with
+ * a place still being paid for, with that booking's reference and whose it is. Read under the dates' locks, so two bookings at the same
+ * moment can't both pass. Used by the checkout (start.mts) and our team's booking (admin/money.mts book).
+ */
+export async function learnerOnDate(db: Writer, pairs: { cohort: string; email: string }[]): Promise<{ email: string; ref: string; held: boolean; buyerEmail: string; buyerUserId: string | null } | null> {
+  if (!pairs.length) return null
+  const [taken] = await db.execute<{ email: string; ref: string; held: boolean; buyer_email: string; buyer_user_id: string | null }>(sql`
+    select d.email, coalesce(p.ref, o.ref) ref, (o.status = 'pending') held, lower(o.buyer_email) buyer_email, o.buyer_user_id
+    from public.order_delegates d join public.orders o on o.id = d.order_id left join public.payments p on p.id = o.payment_id
+    where (o.cohort_id, d.email) in (${sql.join(pairs.map((x) => sql`(${x.cohort}::uuid, ${x.email})`), sql`, `)})
+      and (o.status in ('paid', 'part_refunded') or (o.status = 'pending' and p.hold_expires_at > now()))
+    limit 1`)
+  return taken ? { email: taken.email, ref: taken.ref, held: taken.held, buyerEmail: taken.buyer_email, buyerUserId: taken.buyer_user_id } : null
 }

@@ -4,6 +4,7 @@ import express from 'express'
 
 import { clientIp } from './lib/clientIp.mjs'
 import { allowed, LIMITS } from './lib/rateLimit.mjs'
+import { tidyHoldsCron } from './modules/checkout/tidy.mjs'
 import { stripeWebhook } from './modules/stripe/webhook.mjs'
 import { createTRPCContext } from './trpc/context.mjs'
 import { appRouter } from './trpc/router.mjs'
@@ -25,12 +26,16 @@ app.use(cors({ origin: WEB_ORIGIN }))
 // The same security headers as the website's pages (apps/web/next.config.ts), for the API's answers: they are data, never a page,
 // so nothing may run or be framed from them. Express's own "X-Powered-By" is dropped (it only tells attackers what we run).
 app.disable('x-powered-by')
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
   res.setHeader('Strict-Transport-Security', 'max-age=31536000')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('X-Frame-Options', 'DENY')
+  // An answer to a signed-in request is that person's own (their Skill Saver price, their account), so it is never kept by a
+  // browser or anything in between. Signed-out answers (the public catalogue the website's server reads) are left as they are.
+  // A booking's confirmation (checkout.booking) is personal even signed out (read with its view code), so it is never kept either.
+  if (req.headers.authorization || req.path.includes('checkout.booking')) res.setHeader('Cache-Control', 'private, no-store')
   next()
 })
 
@@ -45,6 +50,10 @@ app.use('/api/stripe/webhook', (error: Error & { status?: number }, _req: expres
   console.warn(`Stripe webhook refused (${status}): ${error.message}`)
   res.status(status).json({ error: status === 413 ? 'This request is too large.' : 'Could not read the request.' })
 })
+
+// The daily tidy-up of bookings whose hold ran out unpaid (M4-31, modules/checkout/tidy.mts): Vercel Cron calls it once a day on
+// Production (vercel.json `crons`) with the CRON_SECRET; anything else is refused, and it is off when no secret is set.
+app.get('/api/cron/tidy-holds', tidyHoldsCron)
 
 // A request body over 100 KB is refused straight away (413), before anything else runs: no form or editor sends that much
 // (pictures go straight to storage). tRPC's own maxBodySize below catches a body that doesn't say its size up front.

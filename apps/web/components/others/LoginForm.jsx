@@ -58,7 +58,9 @@ export default function LoginForm() {
     if (n) setNext(safeNext(n, AUTH_ROUTES.afterLogin));
     if (q.get("error") === "link") {
       setLinkProblem(true);
-      setFormError("That link has expired or was already used. Log in, or ask for a new link.");
+      setFormError(n?.startsWith("/account/settings")
+        ? "That link has expired or was already used. To set your password, use Forgot password? below with the email you booked with, or press Set your password again on your booking's page."
+        : "That link has expired or was already used. Log in, or ask for a new link.");
     }
     if (q.get("ended") === "1") setInfo("You've been signed out. This happens if your password was changed, you signed out everywhere, or the account was closed. Log in again to carry on.");
   }, []);

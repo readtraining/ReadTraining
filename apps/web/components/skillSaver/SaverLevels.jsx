@@ -1,11 +1,11 @@
 import React from "react";
 import { CtaLink, Eyebrow } from "@/components/marketing/parts";
-import { SKILL_SAVER_LEVELS } from "@/lib/skillSaver";
 
 // "The levels" on the learner Skill Saver page: the three levels as cards (the discount, then how to reach it), the top level
-// marked, and a way into the catalogue. Numbers from lib/skillSaver.js.
-export default function SaverLevels({ levels: l }) {
-  const top = SKILL_SAVER_LEVELS.length;
+// marked, and a way into the catalogue. `items`: the admin's levels (lib/skillSaver.js saverLevels); a level at 0% says
+// "No discount", never "0% off".
+export default function SaverLevels({ levels: l, items }) {
+  const top = items.length;
   return (
     <section id="rt-sv-levels" className="fb-section -lavender" aria-labelledby="rt-sv-levels-h">
       <div className="container">
@@ -15,18 +15,24 @@ export default function SaverLevels({ levels: l }) {
           <p className="fb-lede">{l.text}</p>
         </div>
         <ol className="rt-sv__levels">
-          {SKILL_SAVER_LEVELS.map((x) => (
+          {items.map((x) => (
             <li key={x.level} className={`rt-sv__card${x.level === top ? " -top" : ""}`}>
               <div className="rt-sv__cardHead">
                 <span className="rt-ss__levelLabel">Level {x.level}</span>
                 {x.level === 1 && <span className="fb-chip -muted">Starting level</span>}
                 {x.level === top && <span className="fb-chip -info">Biggest saving</span>}
               </div>
-              <div className="rt-sv__cardOff">
-                <span className="rt-sv__cardUpTo">{x.upTo ? "Up to" : ""}</span>
-                <b>{x.discount}%</b>
-                <span>off Skill Saver courses</span>
-              </div>
+              {x.discount > 0 ? (
+                <div className="rt-sv__cardOff">
+                  <span className="rt-sv__cardUpTo">{x.upTo ? "Up to" : ""}</span>
+                  <b>{x.discount}%</b>
+                  <span>off Skill Saver courses</span>
+                </div>
+              ) : (
+                <div className="rt-sv__cardOff">
+                  <span>No discount at this level</span>
+                </div>
+              )}
               <div className="rt-sv__cardRule">
                 <span className="rt-sv__cardRuleLabel">How to reach it</span>
                 <span>{x.rule}</span>

@@ -20,6 +20,7 @@ import { disputesRouter, ordersRouter, refundsRouter } from './money.mjs'
 import { feesRouter, ledgerRouter, payoutsRouter } from './payouts.mjs'
 import { platformRouter } from './platform.mjs'
 import { providersRouter } from './providers.mjs'
+import { skillSaverAdminRouter } from './skillSaver.mjs'
 import { adminReviewsRouter } from './reviews.mjs'
 import { sweepIdleStaff } from '../../lib/staffAccess.mjs'
 import { staffRouter } from './staff.mjs'
@@ -51,6 +52,7 @@ export const adminRouter = createTRPCRouter({
   payouts: payoutsRouter,
   ledger: ledgerRouter,
   fees: feesRouter,
+  skillSaver: skillSaverAdminRouter,
 
   // The login page, after the password step (`attempt`) or when it opens with a session already there. Says what comes next:
   // set up an authenticator, enter its code, or open the panel. Not an admin is an expected answer here, not an error:

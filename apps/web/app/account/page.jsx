@@ -11,7 +11,6 @@ export const metadata = pageMetadata({ title: "My account | ReadTraining", descr
 export default function Page() {
   return (
     <AccountShell
-      demo
       current="dashboard"
       title={<Greeting />}
       lead={account.dashboard.lead}

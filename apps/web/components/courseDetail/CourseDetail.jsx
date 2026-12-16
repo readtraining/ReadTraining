@@ -25,6 +25,7 @@ import { AudienceSection, BusinessSection, CompareTable, GuideText, LicenceSecti
 import { getSubjectLabel } from "@/lib/courses";
 import { abs, jsonLd } from "@/lib/seo";
 import { CATALOGUE_HREF } from "@/lib/routes";
+import { isOpen } from "@/lib/courseModes";
 import FormattedText from "@/components/forms/FormattedText";
 
 // The sections, in this order, in our own design: features > learning options > overview > who it's for > comparison > mock test >
@@ -41,7 +42,9 @@ import FormattedText from "@/components/forms/FormattedText";
 // Read Training in general; CourseReviews asks for the other pages); null when there are none, and the section is left out.
 export default function CourseDetail({ course, query = {}, path, reviews = null }) {
   const subject = getSubjectLabel(course);
-  const prices = course.sessions.map((s) => s.price);
+  // for search engines: the lowest price that can be booked; with every date full, the lowest one marked sold out
+  const open = course.sessions.filter(isOpen);
+  const prices = (open.length ? open : course.sessions).map((s) => s.price);
   const guide = course.guide || null;
   // links in a course's own text only on ReadTraining's shared pages (staff write them); a provider's text never links anywhere
   const shared = course.kind === "shared";
@@ -69,7 +72,7 @@ export default function CourseDetail({ course, query = {}, path, reviews = null 
     description: course.summary,
     provider: { "@type": "Organization", name: "ReadTraining" },
     url: abs(path),
-    ...(prices.length ? { offers: { "@type": "Offer", priceCurrency: "GBP", price: Math.min(...prices).toFixed(2), availability: "https://schema.org/InStock", url: abs(path) } } : {}),
+    ...(prices.length ? { offers: { "@type": "Offer", priceCurrency: "GBP", price: Math.min(...prices).toFixed(2), availability: open.length ? "https://schema.org/InStock" : "https://schema.org/SoldOut", url: abs(path) } } : {}),
     hasCourseInstance: course.sessions.slice(0, 20).map((x) => ({
       "@type": "CourseInstance",
       courseMode: x.mode === "classroom" ? "Onsite" : "Online",

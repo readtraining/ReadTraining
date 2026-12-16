@@ -36,7 +36,7 @@ const UNIQUE: Record<string, { field: string | null; message: string }> = {
   payouts_ref_key: { field: null, message: 'That couldn’t be saved just now. Please try again.' },
 }
 
-const GENERAL = 'Something went wrong on our side. Please try again in a moment.'
+export const GENERAL = 'Something went wrong on our side. Please try again in a moment.'
 const fieldError = (code: 'BAD_REQUEST' | 'CONFLICT', message: string, field: string | null) =>
   new TRPCError({ code, message, cause: field ? Object.assign(new Error(message), { field }) : undefined })
 

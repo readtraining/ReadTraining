@@ -146,6 +146,15 @@ export default function AdminCoursePrices({ pricing }) {
 
       {dated.map((m) => <DatesTable key={m} method={m} dates={pricing.dates.filter((k) => k.method === m)} planOf={planOf} />)}
 
+      {pricing.firstAidPence != null && (
+        <div className="rt-adm-cp__way">
+          <h3 className="rt-acc__h3">First aid</h3>
+          <dl className="rt-adm-dl">
+            <div><dt>Price per learner</dt><dd>{money(pricing.firstAidPence)}<small className="rt-adm-dl__sub">Added for each learner who needs Emergency First Aid at Work, on a package that doesn&apos;t include it.</small></dd></div>
+          </dl>
+        </div>
+      )}
+
       {pricing.plans.map((p) => {
         const used = usedOn(p);
         return (

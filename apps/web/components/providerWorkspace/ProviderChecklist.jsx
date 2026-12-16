@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
+import { usePayoutState } from "./SettingsPayouts";
 import { api } from "@/lib/trpc/react";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -13,7 +14,7 @@ const copy = pw.checklist;
 const NEEDS = { approved: "provider.review.send", profile: "provider.profile.edit", policy: "provider.terms.edit", course: "provider.courses.edit", date: "provider.cohorts.edit", payouts: "provider.payoutAccount.manage" };
 
 // Getting set up to sell (provider checklist, in our design): approval, the public profile, the cancellation policy, a
-// first course, a first date and, last, payouts (not connected until Milestone 4, so the list stays until then), each worked out from the real records, with how many are done. Shown on the dashboard to the
+// first course, a first date and, last, payouts (a payout account Stripe says can be paid, M4-46), each worked out from the real records, with how many are done. Shown on the dashboard to the
 // people who set the account up (and on the Account review page while waiting), until every step is done. `heading` picks the
 // heading level for where it sits. `compact` (the dashboard): the progress and only the next step to do, with every step a click
 // away (Show all steps), so a new provider still sees the rest of the dashboard on the first screen.
@@ -26,6 +27,7 @@ export default function ProviderChecklist({ heading = 2, compact = false }) {
   const on = { enabled: Boolean(organisationId) && shown };
   const profile = api.provider.profile.get.useQuery({ organisationId }, on);
   const courses = api.provider.courses.list.useQuery({ organisationId }, { enabled: on.enabled && can("provider.courses.view") });
+  const payoutState = usePayoutState();
   if (!shown) return null;
   if (!profile.data || courses.isLoading) {
     return profile.isError ? null : <span className="rt-pws-skel__block -check" aria-hidden="true"></span>;
@@ -42,7 +44,8 @@ export default function ProviderChecklist({ heading = 2, compact = false }) {
     // learners have been able to book a date: a course that has gone live with a date taking bookings (one that has run since
     // still counts) or a self-paced option (`onSale`, provider.courses.list). A draft's dates, or ones with bookings off, aren't yet.
     date: list.some((c) => c.onSale),
-    payouts: false, // no payout account can be connected before Milestone 4
+    // the payout account Stripe says can be paid (M4-46, Settings › Payouts)
+    payouts: payoutState === "enabled",
   };
   const keys = Object.keys(copy.steps);
   const count = keys.filter((k) => done[k]).length;

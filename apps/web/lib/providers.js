@@ -43,6 +43,7 @@ export function toProviderPage(r) {
     cities: c.cities,
     price: pounds(c.fromPence),
     wasPrice: pounds(c.wasPence),
+    full: Boolean(c.full), // every date full: the card says so instead of a price
   }));
   return {
     ...r,

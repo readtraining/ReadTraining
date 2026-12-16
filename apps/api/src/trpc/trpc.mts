@@ -6,7 +6,7 @@ import { awaitingApproval, can, waitsForApproval } from '@readtraining/permissio
 import type { Action, AdminAction, BusinessAction, ProviderAction } from '@readtraining/permissions'
 
 import { logDenied, staffScope } from '../lib/activity.mjs'
-import { friendlyError } from '../lib/dbErrors.mjs'
+import { GENERAL, friendlyError } from '../lib/dbErrors.mjs'
 import { isHuman } from '../lib/humanCheck.mjs'
 import { allowed, LIMITS, type LimitName } from '../lib/rateLimit.mjs'
 import type { TRPCContext } from './context.mjs'
@@ -16,8 +16,12 @@ const t = initTRPC.context<TRPCContext>().create({
   // error answers carry the code's stack (file paths) only on a developer's computer, never on Vercel (live or preview)
   isDev: process.env.NODE_ENV !== 'production' && !process.env.VERCEL,
   errorFormatter({ shape, error }) {
+    // the last line of defence: an unexpected error raised outside a procedure's own clean-up (base, below), such as while the
+    // request's context is made, never sends its own text: a failed query's carries the SQL and its values (QA)
+    const unexpected = error.code === 'INTERNAL_SERVER_ERROR' && error.cause instanceof Error && !(error.cause instanceof TRPCError) && error.message === error.cause.message
     return {
       ...shape,
+      ...(unexpected ? { message: GENERAL } : {}),
       data: {
         ...shape.data,
         zodError: error.cause instanceof ZodError ? error.cause.flatten() : null,
@@ -74,6 +78,16 @@ export const publicFormProcedure = base
   .input(z.object({ humanCheck: z.string().min(1).max(2048) }))
   .use(async ({ ctx, input, next }) => {
     await limit(ctx, 'publicForm', 'ip')
+    if (!(await isHuman(input.humanCheck, ctx.ip))) throw new TRPCError({ code: 'FORBIDDEN', message: 'We couldn’t confirm you are a person. Please try again.' })
+    return next()
+  })
+
+// The checkout's start (checkout.start, M4-26): a public form like the others (Turnstile's one-use token, lib/humanCheck.mts, so
+// it MUST stay on this check), counted against its own limit (checkoutStart) instead of the public forms' shared 5.
+export const checkoutProcedure = base
+  .input(z.object({ humanCheck: z.string().min(1).max(2048) }))
+  .use(async ({ ctx, input, next }) => {
+    await limit(ctx, 'checkoutStart', 'ip')
     if (!(await isHuman(input.humanCheck, ctx.ip))) throw new TRPCError({ code: 'FORBIDDEN', message: 'We couldn’t confirm you are a person. Please try again.' })
     return next()
   })

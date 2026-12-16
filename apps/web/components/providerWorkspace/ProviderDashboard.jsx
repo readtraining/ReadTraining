@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
+import { usePayoutState } from "./SettingsPayouts";
 import { awaitingApproval } from "@readtraining/permissions";
 import { useMe } from "@/lib/useMe";
 import { useProviderAccess } from "@/lib/providerAccess";
@@ -216,17 +217,17 @@ export default function ProviderDashboard() {
   );
 }
 
-// "Connect your payout account to get paid": to the person who connects it (the owner), on every visit until it is connected
-// (Milestone 4, Stripe). Until then there is nothing to connect, so its button says "Coming soon" (pw.payouts.connect is null).
+// "Connect your payout account to get paid": to the person who connects it (the owner), on every visit until Stripe says it can be
+// paid (M4-46, the Payouts tab's state); "Finish setting up payouts" once started. Not while the provider waits for approval.
 function PayoutBanner() {
   const c = pw.payouts;
+  const state = usePayoutState();
+  if (!state || state === "enabled") return null;
   return (
     <section className="rt-pws-status -payout" aria-labelledby="rt-pws-payout-h">
       <span className="rt-pws-status__icon"><NavIcon name="payouts" className="" /></span>
-      <div className="rt-pws-status__body"><h2 className="rt-pws-status__title" id="rt-pws-payout-h">{c.banner}</h2></div>
-      {c.connect
-        ? <Link href={c.connect} className="button -sm -purple-1 text-white">{c.label}</Link>
-        : <button type="button" className="button -sm -outline-purple-1 text-purple-1" disabled>{c.soon}<span className="rt-sr">: {c.label}</span></button>}
+      <div className="rt-pws-status__body"><h2 className="rt-pws-status__title" id="rt-pws-payout-h">{state === "none" ? c.banner : c.bannerUnfinished}</h2></div>
+      <Link href={c.connect} className="button -sm -purple-1 text-white">{state === "none" ? c.label : c.tab.states[state].action}</Link>
     </section>
   );
 }

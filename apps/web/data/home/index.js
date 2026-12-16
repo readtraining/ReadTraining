@@ -49,7 +49,7 @@ export const bookingOptions = {
   benefits: [
     { icon: "icon-search", title: "More choice in one place", text: "Explore suitable dates, locations and study methods without searching across multiple training websites." },
     // payment protection comes with online payment (Milestone 4): said as what will happen
-    { icon: "icon-badge", title: "Payment protection", text: "When online booking opens, we’ll hold your payment until the required result or certificate is supplied, and handle refunds if issues arise." },
+    { icon: "icon-badge", title: "Payment protection", text: "When online booking opens, the training provider is paid only after your course has run, and never while a refund request, complaint or dispute about it is open." },
     { icon: "icon-star", title: "Packages on selected courses", text: "Some courses come in packages, such as the course with the first aid it needs, for less than booking each one separately." },
     { icon: "icon-message", title: "Support throughout your booking", text: "Get help choosing, booking and managing your course from start to finish." },
   ],
@@ -242,7 +242,6 @@ export const footer = {
       title: "For providers",
       links: [
         { href: "/for-providers", label: "List Your Course" },
-        { href: "/skill-saver", label: "Skill Saver Programme" },
         { href: "/provider-skill-saver", label: "Provider Skill Saver" },
         { href: "/providers", label: "Listed Training Providers" },
         { href: "/security-jobs", label: "Security Jobs" },
@@ -254,6 +253,7 @@ export const footer = {
         { href: "/help-centre", label: "Help Centre" },
         { href: "/blog", label: "Blog" },
         { href: "/test-prep", label: "Test Prep" },
+        { href: "/skill-saver", label: "Skill Saver Programme" },
         { href: "/certificate-checker", label: "Verify Certificate" },
         { href: "/customer-reviews", label: "Customer reviews" },
         { href: "/about-us", label: "About ReadTraining" },

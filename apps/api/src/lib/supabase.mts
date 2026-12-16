@@ -15,7 +15,12 @@ export const supabase =
     : null
 
 // The website's address, for links in Supabase's emails (must be in the project's Redirect URLs).
-export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? process.env.WEB_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '')
+// The website's address, for links in emails and sign-in redirects. On a Vercel Preview it is the branch's own address (Vercel's
+// VERCEL_BRANCH_URL), so a booking made on a branch's Preview links back to that Preview, never another branch's (QA PV-1: the
+// Preview environment's NEXT_PUBLIC_SITE_URL named main's); Supabase's redirect list allows our team's Preview addresses
+// (supabase/README.md). Elsewhere the site's own address.
+const previewUrl = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : null
+export const siteUrl = (previewUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? process.env.WEB_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '')
 
 /**
  * Starts an email change as the signed-in person (their own token, not the service role), so Supabase applies its normal

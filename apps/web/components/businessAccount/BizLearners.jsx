@@ -1,5 +1,6 @@
 "use client";
 
+import Toast from "@/components/courses/Toast";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { businessAccount as biz } from "@/data/businessAccount";
@@ -98,7 +99,8 @@ export default function BizLearners() {
       </div>
       <p className="rt-sr" aria-live="polite">{announce || `${list.length} ${list.length === 1 ? "learner" : "learners"} shown`}</p>
       {/* shown here; read out once, by the live line above (a second live region read it twice) */}
-      {announce && <p className="rt-acc__banner -done rt-biz__added">{announce}</p>}
+      {/* a done action is said in the site's toast, gone after a few seconds (read out by the live line above, so quiet) */}
+      <Toast quiet toast={announce ? { message: announce } : null} onDone={() => setAnnounce("")} />
 
       <div className="rt-acc__card rt-biz__tablecard">
         {list.length ? (

@@ -32,6 +32,16 @@ export async function refreshCourses() {
   return { ok: true };
 }
 
+// The same for Skill Saver's settings (lib/skillSaverServer.js, tag "skill-saver") and the catalogue's badges (tag "courses"),
+// after an admin changes them in Financial settings.
+export async function refreshSkillSaver() {
+  const admin = await getAdminAccess();
+  if (!admin?.permissions?.includes("finance.settings")) return { ok: false };
+  updateTag("skill-saver");
+  updateTag("courses");
+  return { ok: true };
+}
+
 // The same for the customer reviews (lib/siteReviewsServer.js, tag "reviews"), after an admin adds, changes, publishes or
 // hides one.
 export async function refreshReviews() {

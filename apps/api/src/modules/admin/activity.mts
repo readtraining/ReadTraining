@@ -20,7 +20,7 @@ import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
 const ROUTINE = [
   // signing in and looking after one's own account (the Sign-ins and Accounts tabs)
   'auth.signup', 'auth.email_confirmed', 'auth.login', 'auth.logout', 'auth.two_step_verified', 'admin.login',
-  'auth.password_reset_requested', 'auth.password_changed', 'auth.email_change_requested', 'auth.email_changed', 'account.password_set',
+  'auth.password_reset_requested', 'auth.password_changed', 'auth.email_change_requested', 'auth.email_changed', 'account.password_set', 'skill_saver.level_reached',
   'profile.basic_updated', 'profile.address_updated', 'profile.photo_updated', 'profile.photo_removed',
   'consent.marketing_given', 'consent.marketing_withdrawn', 'identity.switched',
   // the auth trigger's copy of an admin's block, unblock or account closure (each logged as the admin's own action)
@@ -29,6 +29,15 @@ const ROUTINE = [
   'admin.staff_access_ended', 'admin.invite_resent', 'admin.email_test_sent',
   // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)
   'stripe.event_received',
+  // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking
+  // being paid, paid late or refunded late is what matters (checkout.paid, checkout.paid_late, checkout.late_refunded)
+  'checkout.started', 'checkout.replaced', 'checkout.payment_failed',
+  // a booking whose hold ran out unpaid, ended by the daily tidy-up (M4-31): an abandoned checkout, everyday
+  'checkout.hold_ended',
+  // booked without signing in (M4-55): the account made for the email once paid, or the booking put into the email's own account
+  'account.created_from_booking', 'checkout.booking_linked',
+  // a learner's own saved cards (M4-43): added, removed, made default
+  'account.card_added', 'account.card_removed', 'account.card_default',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [
@@ -76,13 +85,19 @@ const NOT_DRAFT_WORK = sql`not (l.target_type = 'course' and l.actor_identity = 
 // Whose entries an admin sees: everyone's with the admin team switch (Full admins); otherwise their own, and those of the areas
 // their switches work in (each area by its kinds of action), so the log never shows a part of the panel they can't open.
 const actions = (...patterns: string[]) => sql`(${sql.join(patterns.map((p) => sql`l.action like ${p}`), sql` or `)})`
+// a decision on one's own request, in the area it belongs to: a provider account or course for approvers, a refund or payout for
+// money (a refund's is logged on its order; QA B4-2: Finance didn't see the super admin's own payout approval)
+const ownDecided = (...targets: string[]) => sql`(l.action = 'admin.own_request_decided' and l.target_type in (${sql.join(targets.map((t) => sql`${t}`), sql`, `)}))`
 const AREAS: [AdminPermission[], SQL][] = [
-  [['approve'], actions('provider.%', 'course.%', 'cohort.%', 'venue.%', 'plan.%', 'admin.provider_%', 'admin.course_%', 'admin.staff_access_%', 'admin.own_request_decided', 'email.application_received_sent', 'email.course_%', 'email.provider_decision_sent', 'email.approvers_told', 'email.staff_changes_sent')],
+  [['approve'], sql`(${ownDecided('organisation', 'course')} or ${actions('provider.%', 'course.%', 'cohort.%', 'venue.%', 'plan.%', 'admin.provider_%', 'admin.course_%', 'admin.staff_access_%', 'email.application_received_sent', 'email.course_%', 'email.provider_decision_sent', 'email.approvers_told', 'email.staff_changes_sent')})`],
   [['suspend'], actions('account.%', 'admin.account_%', 'admin.provider_suspended', 'admin.provider_reinstated', 'email.closure_%')],
   [['catalogue'], actions('admin.catalogue_%', 'admin.shared_course_%', 'email.shared_page_paused_sent')],
   [['content', 'platform.settings'], actions('admin.content_%', 'admin.review_%', 'admin.email_test_sent')],
   [['coupons'], actions('admin.coupon_%')],
-  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'adjustments', 'finance.settings'], actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'stripe.%')],
+  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings'], sql`(${ownDecided('order', 'payout')} or ${actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
+    // the learners' checkout and its booking emails, for whoever works on orders and money (QA review: Finance and Support saw none)
+    'checkout.%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')})`],
+  [['wallet', 'orders.view', 'refunds'], actions('admin.wallet_%')],
   [['export'], actions('admin.data_exported')],
 ]
 function seenBy(userId: string, held: AdminPermission[]) {
@@ -97,7 +112,10 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 // trying the same thing), each within REPEAT_GAP of the one before, is one row with how many times and from when to when. The
 // log itself keeps every entry; only the list groups them, so pages and totals count the rows as they are shown.
 const REPEAT_GAP = sql`interval '10 minutes'`
-const SAME = sql`l.actor_user_id, l.actor_identity, l.action, l.target_type, l.target_id, l.organisation_id, l.metadata->>'attempted'`
+// An entry with an amount (wallet credit, a refund, a payout…) is never grouped: each sum of money is its own row, so two credits
+// to one learner minutes apart don't show as one with the last amount (QA L-6). Grouped by this key (its own id when it has an amount).
+const KEY = sql`coalesce(case when l.metadata ? 'pounds' then l.id::text end, l.metadata->>'attempted')`
+const SAME = sql`l.actor_user_id, l.actor_identity, l.action, l.target_type, l.target_id, l.organisation_id, ${KEY}`
 
 type Row = {
   total: number
@@ -176,7 +194,7 @@ export const activityRouter = createTRPCRouter({
       const rows = await ctx.db.execute<Row>(sql`
         with matched as (
           select l.id, l.at, l.actor_user_id, l.actor_identity, l.action, l.target_type, l.target_id, l.organisation_id, l.metadata,
-                 l.metadata->>'attempted' attempted,
+                 ${KEY} attempted,
                  case when l.at - lag(l.at) over (partition by ${SAME} order by l.at, l.id) <= ${REPEAT_GAP} then 0 else 1 end starts
           from public.activity_log l ${joins}
           where ${sql.join(where, sql` and `)}

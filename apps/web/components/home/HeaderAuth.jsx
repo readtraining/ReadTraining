@@ -7,9 +7,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { confirmLeave, leaveWithoutAsking } from "@/lib/unsavedChanges";
 import { account } from "@/data/account";
 import { signOut, useAuthUser } from "@/lib/auth/authClient";
+import { useMe } from "@/lib/useMe";
 import { useSwitchAccount } from "@/lib/useSwitchAccount";
 import { useWorkspace } from "@/lib/workspaceContext";
+import { scrollMenuTo, useFitBelow } from "@/lib/fitBelow";
 import SpaceStatus, { SpaceIcon } from "@/components/account/SpaceStatus";
+
+// the pages a login can't come back to: the sign-in pages themselves and the email links' landing
+const SIGN_IN_PAGES = [AUTH_ROUTES.login, AUTH_ROUTES.signUp, AUTH_ROUTES.forgotPassword, AUTH_ROUTES.resetPassword, "/auth"];
 
 const initials = (p) => (p.firstName ? `${p.firstName[0]}${p.lastName?.[0] || ""}` : p.email[0]).toUpperCase();
 
@@ -20,17 +25,37 @@ const initials = (p) => (p.firstName ? `${p.firstName[0]}${p.lastName?.[0] || ""
 // on a click outside, Escape, or choosing an item). `mobile`:
 // the mobile menu's row (plain links). While the session is being read nothing is shown, so the buttons never flash.
 export default function HeaderAuth({ mobile = false, pathname = "" }) {
-  const person = useAuthUser();
+  const signedIn = useAuthUser();
+  // the name as the account saved it (the profile, as the account's side menu, the provider workspace and the admin show it), once
+  // loaded (Switch account loads it anyway): the sign-in record's own name can differ, as Google puts the Google account's name
+  // there at every Google sign-in; until then the sign-in record's
+  const { data: me } = useMe();
+  const saved = me ? [me.profile.firstName, me.profile.lastName].filter(Boolean) : null;
+  const person = signedIn && saved ? { ...signedIn, firstName: saved[0] || "", lastName: saved[1] || "", name: saved.join(" ") || signedIn.email } : signedIn;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false); // Switch account opens like a dropdown inside the menu, closed each time
   const boxRef = useRef(null);
   const btnRef = useRef(null);
+  const menuRef = useRef(null);
+  const switchRef = useRef(null);
+  useFitBelow(menuRef, open); // on a short screen the menu stops at the screen's bottom and scrolls inside itself (lib/fitBelow.js)
+  // opening Switch account scrolls the menu down to the accounts and Sign out (when they are below the screen's edge)
+  useEffect(() => {
+    if (switchOpen) scrollMenuTo(menuRef.current, switchRef.current);
+  }, [switchOpen]);
   // the space this page belongs to: a business account's pages, or the student account everywhere else
   const path = usePathname() || "";
   const workspace = useWorkspace();
   const inBusiness = path.startsWith("/business") && Boolean(workspace?.id);
   const switcher = useSwitchAccount(inBusiness ? { kind: "business", organisationId: workspace.id } : { kind: "student" });
+  // Log in and Sign up bring the visitor back to the page they were on (a course they were about to book, say: decided 14 Dec
+  // 2026), through the login page's own ?next= (checked by lib/safeNext.js); from the home page and the sign-in pages themselves
+  // they go to the account as before. Read from the address once the page has changed, never during the server's render.
+  const [here, setHere] = useState("");
+  useEffect(() => setHere(window.location.pathname + window.location.search), [path]);
+  const backTo = here && here !== "/" && !SIGN_IN_PAGES.some((p) => here === p || here.startsWith(`${p}/`) || here.startsWith(`${p}?`)) ? here : "";
+  const withNext = (route) => (backTo ? `${route}?next=${encodeURIComponent(backTo)}` : route);
   const provider = switcher.entries.find((e) => e.kind === "provider");
 
   useEffect(() => {
@@ -71,8 +96,8 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
       </div>
     ) : (
       <div className="rt-hauth-mobile">
-        <Link href={AUTH_ROUTES.login} className="button -sm -outline-purple-1 text-purple-1" aria-current={pathname === "/login" ? "page" : undefined}>Log in</Link>
-        <Link href={AUTH_ROUTES.signUp} className="button -sm -purple-1 text-white" aria-current={pathname === "/signup" ? "page" : undefined}>Sign up</Link>
+        <Link href={withNext(AUTH_ROUTES.login)} className="button -sm -outline-purple-1 text-purple-1" aria-current={pathname === "/login" ? "page" : undefined}>Log in</Link>
+        <Link href={withNext(AUTH_ROUTES.signUp)} className="button -sm -purple-1 text-white" aria-current={pathname === "/signup" ? "page" : undefined}>Sign up</Link>
       </div>
     );
   }
@@ -80,8 +105,8 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
   if (!person) {
     return (
       <div className="rt-hauth">
-        <Link href={AUTH_ROUTES.login} className="button -sm -outline-white text-white">Log in</Link>
-        <Link href={AUTH_ROUTES.signUp} className="button -sm -purple-1 text-white ml-10">Sign up</Link>
+        <Link href={withNext(AUTH_ROUTES.login)} className="button -sm -outline-white text-white">Log in</Link>
+        <Link href={withNext(AUTH_ROUTES.signUp)} className="button -sm -purple-1 text-white ml-10">Sign up</Link>
       </div>
     );
   }
@@ -94,7 +119,7 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
         <span className="rt-hauth__avatar" aria-hidden="true">{initials(person)}</span>
       </button>
       {open && (
-        <div className="rt-hauth__menu" id="rt-hauth-menu">
+        <div className="rt-hauth__menu" id="rt-hauth-menu" ref={menuRef}>
           <div className="rt-hauth__who" title={person.email}>
             {(person.firstName || person.lastName) && <strong>{person.name}</strong>}
             <span>{person.email}</span>
@@ -110,7 +135,7 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
             ))}
           </ul>
           {switcher.ready && (
-            <div className="rt-hauth__switch">
+            <div className="rt-hauth__switch" ref={switchRef}>
               <button type="button" className="rt-hauth__switchBtn" aria-expanded={switchOpen} aria-controls="rt-hauth-switch" onClick={() => setSwitchOpen((v) => !v)}>
                 <i className="icon-friend text-14" aria-hidden="true"></i>
                 {switcher.title}
