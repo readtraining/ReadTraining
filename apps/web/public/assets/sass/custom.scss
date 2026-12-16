@@ -8874,9 +8874,11 @@ html { scrollbar-gutter: stable; }
 @media (prefers-reduced-motion: reduce) { .rt-adm--platform .rt-adm-cat__group summary::before { transition: none; } }
 /* forms: 20px between fields */
 .rt-adm--platform .rt-acc__form { gap: 20px; }
-/* long forms (Site content, Platform settings): the Save row stays in view at the bottom of the screen while the form is longer
-   than the window, then settles at the form's end */
+/* long forms (Site content): the Save row stays in view at the bottom of the screen while the form is longer than the window,
+   then settles at the form's end */
 .rt-adm--platform .rt-adm-content__save { position: sticky; bottom: 0; z-index: 3; padding: 12px 16px; border: 1px solid var(--rt-c-line); border-radius: 12px; background: var(--rt-c-surface); box-shadow: 0 -6px 16px rgba(20, 3, 66, 0.06); }
+/* Platform settings' Search engines form is short, with another card under it: its Save is a plain button under the fields */
+.rt-adm--platform .rt-adm-seo + .rt-adm-content__save { position: static; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 
 /* ===================================================================================================
    ADMIN RE-CHECK FIXES (platform admin only), from the audit's re-check of stages 1 to 3.
