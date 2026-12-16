@@ -99,7 +99,8 @@ export async function moneyOf(db: Writer, o: OrderRow) {
   const given = -(back.grossPence - back.discountPence)
   // what can still be asked for: what the buyer paid (the price less any discount), less what was given back and what is already
   // asked for or disputed; nothing for an order that took no money
-  const left = tookMoney(o) ? paidOf(o) - given - open.requested - open.disputed : 0
+  // never below £0: a Stripe chargeback is recorded in full even with a refund request open (STR-1), which is then to be declined
+  const left = tookMoney(o) ? Math.max(0, paidOf(o) - given - open.requested - open.disputed) : 0
   return { purchase, back, given, openRefunds: open.requested, openDisputes: open.disputed, paid: paidOf(o), left }
 }
 const lockOrder = async (tx: Tx, id: string) => {
@@ -177,10 +178,10 @@ export const ordersRouter = createTRPCRouter({
         select o.id, o.ref, ${total} total, o.buyer_name, o.buyer_email, o.buyer_company, o.course_title, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, o.quantity,
                o.gross_pence, o.gross_pence - o.discount_pence paid_pence, o.method, o.status, o.created_at, g.name provider, ${who('o.booked_by')} booked_by,
                (select pm.ref from public.payments pm where pm.id = o.payment_id) payment_ref,
-               (case when ${paidSql('o')} then o.gross_pence - o.discount_pence
+               (case when ${paidSql('o')} then greatest(0, o.gross_pence - o.discount_pence
                  + (select coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))
                  - (select coalesce(sum(r.amount_pence), 0) from ${refunds} r where r.order_id = o.id and r.status = 'requested')
-                 - (select coalesce(sum(d.amount_pence), 0) from ${disputes} d where d.order_id = o.id and d.status = 'open') else 0 end)::int left_pence,
+                 - (select coalesce(sum(d.amount_pence), 0) from ${disputes} d where d.order_id = o.id and d.status = 'open')) else 0 end)::int left_pence,
                (exists (select 1 from ${refunds} r where r.order_id = o.id and r.status = 'requested') or exists (select 1 from ${disputes} d where d.order_id = o.id and d.status = 'open')) open_case
         from ${orders} o join ${organisations} g on g.id = o.provider_id
         where ${sql.join(where, sql` and `)}
@@ -617,42 +618,97 @@ export const ordersRouter = createTRPCRouter({
 export type StripeDispute = { id: string; amount: number; reason: string; status: string; payment_intent: string | { id: string } | null; created: number; evidence_details?: { due_by: number | null } | null }
 const londonDay = (seconds: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(seconds * 1000))
 
-export async function stripeDisputeOpened(tx: Tx, d: StripeDispute): Promise<void> {
-  const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
-  if (had) return
-  const intent = typeof d.payment_intent === 'string' ? d.payment_intent : d.payment_intent?.id ?? null
-  const [p] = intent ? await tx.execute<{ id: string; ref: string }>(sql`select id, ref from public.payments where stripe_payment_intent_id = ${intent}`) : []
+// A dispute still waiting for its payment to be recorded this long after Stripe opened it is logged instead of retried (Stripe stops
+// trying after 3 days on the live site)
+const UNSETTLED_GIVE_UP_SECONDS = 2 * 86_400
+const pounds = (pence: number) => (pence / 100).toFixed(2)
+const intentOf = (d: StripeDispute) => (typeof d.payment_intent === 'string' ? d.payment_intent : d.payment_intent?.id ?? null)
+
+// What Stripe took that no order shows (STR-1, decided 15 Dec 2026): never dropped quietly, logged as Important with what to do
+const UNRECORDED_NOTE = {
+  not_paid: 'Its payment was never recorded as paid. Check the payment in Stripe and answer the dispute there.',
+  refunded: 'The booking was already refunded or cancelled. Answer the dispute in Stripe with the refund.',
+  more_than_left: 'More than our bookings show as left to give back (after refunds, a cancellation or a dispute our team opened). Check it in Stripe and answer the dispute there.',
+} as const
+const logUnrecorded = (tx: Tx, d: StripeDispute, payment: { ref: string } | null, pence: number, why: keyof typeof UNRECORDED_NOTE) =>
+  logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'stripe.dispute_unrecorded', targetType: 'payment', targetId: payment?.ref ?? d.id, metadata: { pounds: pounds(pence), stripe: d.id, why, note: UNRECORDED_NOTE[why] }, ip: null })
+
+// `quiet`: called by the close for an opening that never reached us; the close's own lines say what happened (QA 15 Dec: no "answer it
+// in Stripe" for a dispute already closed, and no second line for one opened then closed)
+export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = false } = {}): Promise<void> {
+  const intent = intentOf(d)
+  // the payment first, locked (STR-1): Stripe can send the dispute a moment after the payment, while payment_intent.succeeded is still
+  // marking it paid under this same lock (markPaid), so this waits for that to finish and then reads the orders as paid
+  const [p] = intent ? await tx.execute<{ id: string; ref: string; status: string }>(sql`select id, ref, status::text status from public.payments where stripe_payment_intent_id = ${intent} for update`) : []
   if (!p) {
-    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'stripe.dispute_unmatched', targetType: 'payment', targetId: d.id, metadata: { pounds: (d.amount / 100).toFixed(2), reason: d.reason }, ip: null })
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'stripe.dispute_unmatched', targetType: 'payment', targetId: d.id, metadata: { pounds: pounds(d.amount), reason: d.reason }, ip: null })
     return
   }
+  const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
+  if (had) return
+  // A dispute means Stripe charged the card, so this payment ends paid (or refunded) once its payment_intent.succeeded is handled. Until
+  // then it is refused: the webhook answers 500, keeps nothing, and Stripe sends it again. One still unsettled after two days is logged.
+  if (p.status !== 'paid' && p.status !== 'refunded') {
+    if (Date.now() / 1000 - d.created < UNSETTLED_GIVE_UP_SECONDS) throw new Error(`dispute ${d.id} on ${p.ref} came before its payment was recorded (${p.status}); Stripe sends it again`)
+    if (!quiet) await logUnrecorded(tx, d, p, d.amount, 'not_paid')
+    return
+  }
+  // every order the payment bought (a failed one bought nothing: a late payment refunded in full), Stripe's amount shared by what the card
+  // paid for each, so a course already refunded or cancelled keeps its share (logged below) rather than passing it to the others
   const ids = await tx.execute<{ id: string; card: number }>(sql`
     select id, (gross_pence - discount_pence - wallet_pence)::int card from ${orders}
-    where payment_id = ${p.id}::uuid and status in ('paid', 'part_refunded') order by created_at, id`)
+    where payment_id = ${p.id}::uuid and status not in ('pending', 'failed') order by created_at, id`)
   const shares = shareOut(d.amount, ids.map((o) => Math.max(o.card, 0)))
   const due = londonDay(d.evidence_details?.due_by ?? d.created + 7 * 86_400)
+  // what no order shows, by why: a booking refunded or cancelled (or the whole payment refunded), or more than is left on one
+  let recorded = 0
+  let refunded = p.status === 'refunded' ? d.amount : 0
   for (const [n, { id }] of ids.entries()) {
     const o = await lockOrder(tx, id)
-    const amount = Math.min(shares[n], (await moneyOf(tx, o)).left)
+    const m = await moneyOf(tx, o)
+    if (!tookMoney(o)) refunded += shares[n]
+    // what the buyer paid and hasn't had back, less a dispute already open on it. An open refund request doesn't lower it: Stripe has
+    // taken the money and won't refund a disputed payment, so that request is to be declined (decided 15 Dec 2026)
+    const amount = tookMoney(o) ? Math.max(0, Math.min(shares[n], m.paid - m.given - m.openDisputes)) : 0
     if (amount <= 0) continue
     await tx.insert(disputes).values({ orderId: o.id, amountPence: amount, reason: `Disputed with the card issuer (Stripe: ${d.reason.replace(/_/g, ' ')})`, evidenceDue: due, stripeDisputeId: d.id })
     await takeOutOfPayouts(tx, o, { userId: null, ip: null }, 'dispute')
-    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: (amount / 100).toFixed(2), reason: d.reason, payment: p.ref }, ip: null })
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(amount), reason: d.reason, payment: p.ref }, ip: null })
+    recorded += amount
+    if (m.openRefunds && !quiet) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_refund_open', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(m.openRefunds), note: 'Decline the open refund request: Stripe has taken the money for the dispute.' }, ip: null })
   }
+  const unrecorded = { refunded, more_than_left: d.amount - recorded - refunded }
+  if (!quiet) for (const why of ['refunded', 'more_than_left'] as const) if (unrecorded[why] > 0) await logUnrecorded(tx, d, p, unrecorded[why], why)
 }
 
 export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<void> {
   // a closed dispute whose opening never reached us: recorded first, then closed
   const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
-  if (!had) await stripeDisputeOpened(tx, d)
+  if (!had) await stripeDisputeOpened(tx, d, { quiet: true })
   const lost = d.status === 'lost'
+  // in the orders' own order, as the opening locks them (two disputes on one payment at once can't lock them crosswise)
   const rows = await tx.execute<{ id: string; order_id: string; amount_pence: number }>(sql`
-    select id, order_id, amount_pence from ${disputes} where stripe_dispute_id = ${d.id} and status = 'open' order by created_at, id for update`)
-  for (const r of rows) {
+    select d.id, d.order_id, d.amount_pence from ${disputes} d join ${orders} o on o.id = d.order_id
+    where d.stripe_dispute_id = ${d.id} and d.status = 'open' order by o.created_at, o.id, d.id for update of d`)
+  // lost: what Stripe finally kept, never more than we recorded (a dispute lost for less gives back less: decided 16 Dec 2026), shared by
+  // what each order recorded
+  const kept = lost ? shareOut(Math.min(d.amount, rows.reduce((a, r) => a + r.amount_pence, 0)), rows.map((r) => r.amount_pence)) : []
+  let reversed = 0
+  for (const [n, r] of rows.entries()) {
     const o = await lockOrder(tx, r.order_id)
     await tx.execute(sql`update ${disputes} set status = ${lost ? 'lost' : 'won'}, closed_at = now() where id = ${r.id}::uuid`)
-    if (lost) await giveBack(tx, o, 'dispute', r.amount_pence, { disputeId: r.id }, 'Dispute lost (Stripe)', null)
-    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: lost ? 'stripe.dispute_lost' : 'stripe.dispute_won', targetType: 'order', targetId: o.ref, metadata: { pounds: (r.amount_pence / 100).toFixed(2), stripe: d.status }, ip: null })
+    // never more than is left on the order (a refund given since can't make it fail and Stripe retry for ever)
+    const m = lost ? await moneyOf(tx, o) : null
+    const amount = m ? Math.min(kept[n], Math.max(0, m.paid - m.given)) : 0
+    if (amount > 0) await giveBack(tx, o, 'dispute', amount, { disputeId: r.id }, 'Dispute lost (Stripe)', null)
+    reversed += amount
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: lost ? 'stripe.dispute_lost' : 'stripe.dispute_won', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(lost ? amount : r.amount_pence), stripe: d.status }, ip: null })
+  }
+  // lost for an amount our orders don't show (Stripe's changed, part of it was never on an order, or more was given back since): Read
+  // Training bears the difference, so our team sees it (decided 15 Dec 2026)
+  if (lost && reversed !== d.amount) {
+    const [p] = await tx.execute<{ ref: string }>(sql`select ref from public.payments where stripe_payment_intent_id = ${intentOf(d)}`)
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'stripe.dispute_amount_differs', targetType: 'payment', targetId: p?.ref ?? d.id, metadata: { pounds: pounds(d.amount), recorded: pounds(reversed), stripe: d.id, note: `Stripe kept £${pounds(d.amount)}; our bookings show £${pounds(reversed)} given back. Check it in Stripe.` }, ip: null })
   }
 }
 
@@ -740,7 +796,16 @@ export const refundsRouter = createTRPCRouter({
         }
         if (own && !ownReasonOk(input.ownReason)) throw fieldError('ownReason', OWN_REASON_ERROR)
         // a request made on an order that took no money (one asked for before this rule) can only be declined
-        if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was never paid, so it can’t be refunded. Decline the request.' })
+        // never paid, or already refunded, cancelled or lost to a dispute (STR-1: a request left over after a lost chargeback)
+        if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so it can’t be refunded. Decline the request.' : 'Nothing is left to refund on this order. Decline the request.' })
+        if (input.decision === 'approve') {
+          // a chargeback open at Stripe: Stripe has taken the money and won't refund a disputed payment (decided 15 Dec 2026)
+          const [charged] = await tx.execute(sql`select 1 from ${disputes} where order_id = ${o.id}::uuid and status = 'open' and stripe_dispute_id is not null limit 1`)
+          if (charged) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The card holder disputed this payment with their bank, and Stripe has taken the money. Decline the request: the dispute decides it.' })
+          // more than is left (a lost dispute or another refund gave it back since the request): a refusal in words, never a failed save
+          const m = await moneyOf(tx, o)
+          if (m.given + r.amount_pence > m.paid) throw new TRPCError({ code: 'BAD_REQUEST', message: `Only £${pounds(Math.max(0, m.paid - m.given))} is left on this order, so this refund can’t be approved. Decline the request.` })
+        }
         const back = input.decision === 'approve' ? await howBack(tx, o.id, r.amount_pence) : null
         if (input.decision === 'approve') await giveBack(tx, o, 'refund', r.amount_pence, { refundId: r.id }, input.note || null, ctx.user.id, Boolean(r.extra_id))
         // one learner's first aid refunded on its own: that extra shows refunded wherever the order is shown
@@ -758,14 +823,14 @@ export const disputesRouter = createTRPCRouter({
   list: adminProcedure('admin.orders.view')
     .input(z.object({ status: z.enum(DISPUTE_STATUS).optional() }))
     .query(async ({ ctx, input }) => {
-      const rows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; evidence_due: string; created_at: string; closed_at: string | null; ref: string; buyer_name: string; course_title: string; provider: string }>(sql`
-        select d.id, d.amount_pence, d.reason, d.status, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.created_at, d.closed_at, o.ref, o.buyer_name, o.course_title, g.name provider
+      const rows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; evidence_due: string; created_at: string; closed_at: string | null; ref: string; buyer_name: string; course_title: string; provider: string; stripe: boolean }>(sql`
+        select d.id, d.amount_pence, d.reason, d.status, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.created_at, d.closed_at, o.ref, o.buyer_name, o.course_title, g.name provider, d.stripe_dispute_id is not null stripe
         from ${disputes} d join ${orders} o on o.id = d.order_id join ${organisations} g on g.id = o.provider_id
         ${input.status ? sql`where d.status = ${input.status}` : sql``}
         order by (d.status = 'open') desc, d.evidence_due, d.created_at desc limit 300`)
       const [counts] = await ctx.db.execute<Record<(typeof DISPUTE_STATUS)[number], number>>(sql`
         select count(*) filter (where status = 'open')::int open, count(*) filter (where status = 'won')::int won, count(*) filter (where status = 'lost')::int lost from ${disputes}`)
-      return { counts, disputes: rows.map((d) => ({ id: d.id, amount: d.amount_pence / 100, reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString(), order: { ref: d.ref, buyer: d.buyer_name, course: d.course_title }, provider: d.provider })) }
+      return { counts, disputes: rows.map((d) => ({ id: d.id, amount: d.amount_pence / 100, reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString(), order: { ref: d.ref, buyer: d.buyer_name, course: d.course_title }, provider: d.provider, stripe: d.stripe })) }
     }),
 
   // A card dispute (chargeback) on an order: the amount is held back from the provider's payout until it is won or lost.
@@ -791,9 +856,12 @@ export const disputesRouter = createTRPCRouter({
     .input(z.object({ id: z.string().uuid(), outcome: z.enum(['won', 'lost']) }))
     .mutation(async ({ ctx, input }) => {
       return ctx.db.transaction(async (tx) => {
-        const [d] = await tx.execute<{ id: string; order_id: string; amount_pence: number; status: string }>(sql`select id, order_id, amount_pence, status from ${disputes} where id = ${input.id}::uuid for update`)
+        const [d] = await tx.execute<{ id: string; order_id: string; amount_pence: number; status: string; stripe: boolean }>(sql`select id, order_id, amount_pence, status, stripe_dispute_id is not null stripe from ${disputes} where id = ${input.id}::uuid for update`)
         if (!d) throw notFound('dispute')
         if (d.status !== 'open') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This dispute is already closed.' })
+        // one Stripe told us of is closed by Stripe's own decision only, so our records never say won while Stripe still holds the money
+        // (a refund then approved would pay the buyer twice) or lost when Stripe gave it back (QA 15 Dec, decided 16 Dec 2026)
+        if (d.stripe) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This dispute is with Stripe: it closes here by itself when Stripe decides it. Answer it in Stripe’s dashboard.' })
         const o = await lockOrder(tx, d.order_id)
         await tx.execute(sql`update ${disputes} set status = ${input.outcome}, closed_by = ${ctx.user.id}::uuid, closed_at = now() where id = ${d.id}::uuid`)
         if (input.outcome === 'lost') await giveBack(tx, o, 'dispute', d.amount_pence, { disputeId: d.id }, 'Dispute lost', ctx.user.id)

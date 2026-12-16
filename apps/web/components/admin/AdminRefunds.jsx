@@ -102,8 +102,9 @@ export function AdminDisputes() {
                 <p className="rt-acc__note"><PageLink href={`/admin/orders/${x.order.ref}`} className="rt-adm-strong">{x.order.ref}</PageLink> · {x.order.buyer} · {x.order.course} · {x.provider}</p>
                 <p className="rt-adm-item__reason">{x.reason}</p>
                 {x.status === "lost" && <p className="rt-acc__note">{c.lostNote}</p>}
+                {x.status === "open" && x.stripe && <p className="rt-acc__note">{c.stripeNote}</p>}
               </div>
-              {canManage && x.status === "open" && (
+              {canManage && x.status === "open" && !x.stripe && (
                 <div className="rt-adm-item__actions">
                   <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setLosing(x)} aria-haspopup="dialog" disabled={close.isPending}>{c.lost}</button>
                   <button type="button" className="button -sm -purple-1 text-white" onClick={() => decide(x, "won")} disabled={close.isPending}>{c.won}</button>

@@ -490,6 +490,9 @@ export const admin = {
       "stripe.dispute_won": "Stripe: a dispute was closed in our favour",
       "stripe.dispute_lost": "Stripe: a dispute was lost, the money given back",
       "stripe.dispute_unmatched": "Stripe: a dispute for a payment we can’t find",
+      "stripe.dispute_unrecorded": "Stripe: a dispute took money no booking shows",
+      "stripe.dispute_refund_open": "Stripe: a disputed booking has a refund request waiting",
+      "stripe.dispute_amount_differs": "Stripe: a lost dispute's amount differs from our records",
       "checkout.started": "Started a booking (places held while paying)",
       "checkout.replaced": "Replaced an unpaid booking with a new one",
       "checkout.paid": "Booking paid",
@@ -918,6 +921,8 @@ export const admin = {
       lost: ["No disputes lost", "Lost disputes show here; their amount comes off the provider's balance."],
     },
     lostNote: "Lost: the amount comes off the provider’s balance.",
+    // a chargeback Stripe told us of: Stripe's decision closes it (QA 15 Dec, decided 16 Dec 2026)
+    stripeNote: "From Stripe: answer it in Stripe’s dashboard. It closes here by itself when Stripe decides it.",
   },
 
   payouts: {
