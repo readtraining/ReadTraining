@@ -169,7 +169,9 @@ function Wallets({ onCheck, onPay, onShown }) {
         paymentMethods: { applePay: "auto", googlePay: "auto", link: "never", paypal: "never", amazonPay: "never", klarna: "never" },
         buttonType: { applePay: "buy", googlePay: "buy" },
         buttonHeight: 48,
-        layout: { maxColumns: 2, maxRows: 1, overflow: "never" },
+        // one row of at most two (Apple Pay and Google Pay, the only ones on); no `overflow: "never"`, which Stripe refuses with a row
+        // limit (QA CHK-2): two buttons in two columns never need its "more" menu
+        layout: { maxColumns: 2, maxRows: 1 },
         // the checkout asks for the name, email and billing address itself, and passes them when paying
         emailRequired: false,
         phoneNumberRequired: false,
