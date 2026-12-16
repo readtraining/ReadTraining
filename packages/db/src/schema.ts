@@ -1268,7 +1268,6 @@ export const savedBaskets = pgTable(
   () => [apiOnly('saved_baskets')],
 ).enableRLS()
 
-// The account's notifications (the bell): booking confirmed, payment failed… Unread until opened.
 export const notifications = pgTable(
   'notifications',
   {
