@@ -135,7 +135,6 @@ export default function AdminOrder({ reference }) {
             {o.seller && (
               <>
                 <h3 className="rt-adm-h3 rt-adm-mt">{d.seller}</h3>
-                <p className="rt-acc__note">{d.sellerNote}</p>
                 <dl className="rt-adm-dl">
                   <div><dt>Name</dt><dd>{o.seller.name}{o.seller.city ? `, ${o.seller.city}` : ""}</dd></div>
                   {o.seller.vatNumber && <div><dt>VAT number</dt><dd>{o.seller.vatNumber}</dd></div>}

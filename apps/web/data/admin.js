@@ -817,7 +817,6 @@ export const admin = {
       noLearners: "No learner names were recorded for this booking.",
       contact: "Phone and billing address",
       seller: "Seller on the receipt",
-      sellerNote: "As saved when it was booked; the customer's receipt names it.",
       terms: { own: "The provider's own terms (as of {date})", ours: "ReadTraining's terms" },
       paid: "Customer paid",
       vat: "Includes VAT",
