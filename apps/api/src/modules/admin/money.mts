@@ -690,6 +690,13 @@ export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<voi
   const rows = await tx.execute<{ id: string; order_id: string; amount_pence: number }>(sql`
     select d.id, d.order_id, d.amount_pence from ${disputes} d join ${orders} o on o.id = d.order_id
     where d.stripe_dispute_id = ${d.id} and d.status = 'open' order by o.created_at, o.id, d.id for update of d`)
+  // already closed here (Stripe sent its close again, as another event): nothing to do and nothing to log (QA STR-1b, 16 Dec 2026). With
+  // no record at all (nothing was left to record), its difference line says the close was handled
+  if (!rows.length) {
+    if (had) return
+    const [logged] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.dispute_amount_differs' and metadata->>'stripe' = ${d.id} limit 1`)
+    if (logged) return
+  }
   // lost: what Stripe finally kept, never more than we recorded (a dispute lost for less gives back less: decided 16 Dec 2026), shared by
   // what each order recorded
   const kept = lost ? shareOut(Math.min(d.amount, rows.reduce((a, r) => a + r.amount_pence, 0)), rows.map((r) => r.amount_pence)) : []
