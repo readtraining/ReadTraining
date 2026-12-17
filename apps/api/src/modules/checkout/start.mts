@@ -368,6 +368,7 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
           .insert(orders)
           .values({
             ref: await newRef(tx, 'RT'),
+            channel: 'online',
             paymentId: payment.id,
             buyerUserId: owner,
             buyerName: `${input.buyer.firstName} ${input.buyer.lastName}`,

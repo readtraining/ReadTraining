@@ -47,6 +47,7 @@ const KINDS: Kind[] = ['transfer', 'recorded']
 const DUE = (periodEnd: string) => sql`
   select l.id, l.provider_id, l.provider_pence,
     (case when l.order_id is null then (case when exists (select 1 from public.stripe_accounts s where s.organisation_id = l.provider_id) then 'transfer' else 'recorded' end)
+          -- where the money is, not who booked it (M5-47, A4): Stripe holds a payment link's money too, so payment_id, never channel
           when o.payment_id is not null then 'transfer' else 'recorded' end) kind,
     (l.order_id is not null and (exists (select 1 from public.refunds r where r.order_id = l.order_id and r.status = 'requested')
                                  or exists (select 1 from public.disputes d where d.order_id = l.order_id and d.status = 'open'))) open_case,

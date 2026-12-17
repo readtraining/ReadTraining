@@ -70,9 +70,10 @@ export async function catchUpAfterPayment(db: typeof Db, days = 2, limit = 300):
     select id from public.payments where updated_at > now() - make_interval(days => ${days})
       and status::text in ('paid', 'refunded', 'failed', 'cancelled') order by updated_at limit ${limit}`)
   for (const r of rows) await afterPayment(db, r.id)
-  // bookings our team made in the same days (their emails, and the account for a new email, each once)
+  // bookings our team made in the same days (their emails, and the account for a new email, each once): our team's and paid outside
+  // Stripe (M5-47, architecture review C1). A staff payment link has a payment, so it goes through afterPayment above, never here too
   const staff = await db.execute<{ id: string }>(sql`
-    select o.id from public.orders o where o.payment_id is null and o.booked_by is not null and o.status = 'paid'
+    select o.id from public.orders o where o.channel = 'staff' and o.payment_id is null and o.status = 'paid'
       and o.created_at > now() - make_interval(days => ${days})
       -- only bookings made with their learners (architecture review G7): one booked before learners were asked is never emailed now
       and exists (select 1 from public.order_delegates d where d.order_id = o.id)

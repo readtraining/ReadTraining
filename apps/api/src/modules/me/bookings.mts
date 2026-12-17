@@ -179,6 +179,7 @@ function placeOf(r: PlaceRow, today: string, email: string | null) {
 // ---- the money of a booking, for Purchase history and the receipt (plan R1) ------------------------------------------------------
 type MoneyRow = PlaceRow & {
   payment_id: string | null
+  channel: string
   paid_at: string | null
   payment_status: string | null
   refund_why: string | null
@@ -204,7 +205,7 @@ type MoneyRow = PlaceRow & {
   given_pence: number
 }
 const MONEY = sql`
-  ${PLACE}, o.payment_id, p.paid_at, p.status::text payment_status, case when p.status = 'refunded' then ${REFUND_WHY_SQL} end refund_why,
+  ${PLACE}, o.payment_id, o.channel, p.paid_at, p.status::text payment_status, case when p.status = 'refunded' then ${REFUND_WHY_SQL} end refund_why,
   p.amount_pence charged_pence, p.wallet_pence payment_wallet_pence,
   o.unit_pence, o.gross_pence, o.discount_pence, o.saver_pence, o.wallet_pence, o.coupon_code, o.method::text order_method,
   o.seller_name, o.seller_vat_number, o.seller_city, o.provider_terms_id is not null terms_own,
@@ -237,6 +238,8 @@ function purchaseOf(rows: MoneyRow[]) {
   return {
     ref: online ? first.payment_ref! : first.ref,
     online,
+    // our team booked it (orders.channel, M5-47): the "Booked by our team" words; online above stays where the money is (a payment)
+    staff: first.channel === 'staff',
     at: new Date(first.paid_at ?? first.created_at).toISOString(),
     titles: rows.map((r) => r.course_title),
     paidPence: paid,
@@ -315,6 +318,7 @@ export const bookingsRouter = createTRPCRouter({
       places,
       money: {
         online,
+        staff: first.channel === 'staff',
         receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows), // a late refund: nothing was booked; a free place: nothing paid
         status: statusOf(rows),
         // a late payment refunded in full: why, in the words of its refund email

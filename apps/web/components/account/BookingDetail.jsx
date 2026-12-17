@@ -66,7 +66,7 @@ export default function BookingDetail({ reference, from }) {
           {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt${from ? `?from=${from}` : ""}`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
         </div>
         {/* our team's booking with no receipt (a free place; an invoice booking has one, QA STF-2) */}
-        {money && !money.online && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
+        {money && money.staff && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
         <p className="rt-acc__note">
           {copy.help.text} <a href={`tel:${tel}`}>{topBar.phone}</a> {copy.help.or} <Link href={change}>{copy.help.message}</Link>.
         </p>

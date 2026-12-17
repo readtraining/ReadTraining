@@ -404,11 +404,12 @@ async function loadBooking(db: Writer, paymentId: string, orderStatuses: string[
   }
 }
 
-/** A staff booking (no online payment) as a paid booking: its RT reference, the day it was booked, how it was paid; null unless paid. */
+/** A staff booking (our team's, paid outside Stripe: M5-47, C1) as a paid booking: its RT reference, the day it was booked, how it was
+ *  paid; null unless paid. */
 async function loadStaffBooking(db: Writer, orderId: string, statuses: string[] = ['paid']): Promise<PaidBooking | null> {
   const rows = await db.execute<OrderRow & { booked_on: string }>(sql`
     select ${ORDER_COLS}, to_char(o.created_at at time zone 'Europe/London', 'YYYY-MM-DD') booked_on from ${ORDER_FROM}
-    where o.id = ${orderId}::uuid and o.payment_id is null and o.booked_by is not null and o.status::text in (${sql.join(statuses.map((x) => sql`${x}`), sql`, `)})`)
+    where o.id = ${orderId}::uuid and o.channel = 'staff' and o.payment_id is null and o.status::text in (${sql.join(statuses.map((x) => sql`${x}`), sql`, `)})`)
   const o = rows[0]
   if (!o || (o.method !== 'invoice' && o.method !== 'free')) return null
   return {

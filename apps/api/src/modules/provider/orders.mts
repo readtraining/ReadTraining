@@ -65,7 +65,7 @@ type OrderRow = {
   ref: string
   at: string
   status: (typeof STATUS)[number]
-  online: boolean
+  channel: 'online' | 'staff' | 'provider'
   method: string
   buyer_name: string
   buyer_email: string
@@ -80,7 +80,7 @@ type OrderRow = {
   open_dispute: boolean
 }
 const ORDER = sql`
-  o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.payment_id is not null online, o.method::text method,
+  o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.channel, o.method::text method,
   o.buyer_name, o.buyer_email, o.buyer_company, o.course_id, o.course_title, o.cohort_id, coalesce(k.starts_on, o.starts_on)::text starts_on,
   o.quantity, o.gross_pence,
   exists (select 1 from public.refunds r where r.order_id = o.id and r.status = 'requested') open_refund,
@@ -90,8 +90,8 @@ const orderOf = (r: OrderRow) => ({
   ref: r.ref,
   at: new Date(r.at).toISOString(),
   status: r.status,
-  // online: booked and paid on the website; staff: booked for the customer by our team
-  channel: r.online ? ('online' as const) : ('staff' as const),
+  // who booked it (orders.channel, M5-47): online, on the website; staff, our team for the customer; provider, the provider's own
+  channel: r.channel,
   method: r.method,
   customer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company },
   course: { id: r.course_id, title: r.course_title },
@@ -117,7 +117,7 @@ export const providerOrdersRouter = createTRPCRouter({
         sql`o.status in ${SHOWN}`,
         ...words(input.q).map((w) => sql`(o.ref ilike ${like(w)} or o.buyer_name ilike ${like(w)} or o.buyer_email ilike ${like(w)} or exists (select 1 from public.payments bp where bp.id = o.payment_id and bp.ref ilike ${like(w)}))`),
         input.status ? sql`o.status = ${input.status}::order_status` : sql`true`,
-        input.channel ? (input.channel === 'online' ? sql`o.payment_id is not null` : sql`o.payment_id is null`) : sql`true`,
+        input.channel ? sql`o.channel = ${input.channel}` : sql`true`,
         input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`,
         input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`,
       ]
@@ -162,13 +162,12 @@ export const providerOrdersRouter = createTRPCRouter({
           venue_street: string | null
           venue_city: string | null
           venue_postcode: string | null
-          booked_by_us: boolean
         }
       >(sql`
         select ${ORDER}, o.buyer_phone, o.billing_line1, o.billing_city, o.billing_postcode, o.company_role, o.company_size, o.package_name, o.package_includes,
           o.unit_pence, o.discount_pence, o.fee_bps, o.commission_bps, k.method k_method, dm.name method_name, k.sessions,
           coalesce(k.ends_on, o.starts_on)::text ends_on, k.join_url, k.cancelled_at is not null date_cancelled,
-          v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode, o.booked_by is not null booked_by_us
+          v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode
         from ${ORDER_FROM}
         left join public.delivery_methods dm on dm.slug = k.method
         left join public.venues v on v.id = k.venue_id
@@ -187,7 +186,6 @@ export const providerOrdersRouter = createTRPCRouter({
       const extras = (await extrasOf(ctx.db, [o.id])).get(o.id) ?? []
       return {
         ...orderOf(o),
-        bookedByUs: !o.online,
         customer: { name: o.buyer_name, email: o.buyer_email, phone: o.buyer_phone, company: o.buyer_company, companyRole: o.company_role, companySize: o.company_size, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null },
         packageName: o.package_name,
         packageIncludes: o.package_includes ?? null,

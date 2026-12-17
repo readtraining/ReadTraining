@@ -53,7 +53,7 @@ export default function AdminOrder({ reference }) {
         <div>
           <div className="rt-adm-item__top">
             <AdminStatus kind="order" status={o.status}>{copy.statuses[o.status]}</AdminStatus>
-            <span className="rt-adm-item__when">Booked {formatWhen(Date.parse(o.at))}{o.bookedBy ? ` · ${copy.staff.replace("{name}", o.bookedBy)}` : ""}</span>
+            <span className="rt-adm-item__when">Booked {formatWhen(Date.parse(o.at))}{o.channel === "staff" && o.bookedBy ? ` · ${copy.staff.replace("{name}", o.bookedBy)}` : ""}</span>
           </div>
           <h1 className="rt-adm__h1 rt-adm-hero__name">{o.ref}</h1>
           <p className="rt-acc__note">{o.buyer.name} · {formatPrice(o.paid)} · {copy.methods[o.method]}</p>

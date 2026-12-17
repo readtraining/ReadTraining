@@ -938,6 +938,15 @@ export const orders = pgTable(
     feeBps: integer('fee_bps').notNull(),
     commissionBps: integer('commission_bps').notNull(),
     bookedBy: uuid('booked_by').references(() => authUsers.id, { onDelete: 'set null' }), // a staff booking: the admin
+    // Who booked it (M5-47, plan T1): online (the learner at the checkout), staff (our team) or provider (the provider's own phone
+    // booking). Never worked out from payment_id or booked_by: our team's and providers' payment links have a payment too. Where the
+    // money is (a Stripe payment or not) stays payment_id's question (howBack, the payout kind, the learner's receipt). No default,
+    // like status: every insert says which it is.
+    channel: text('channel').notNull(),
+    // the hand-entered order's choices (M5-40): send the buyer the confirmation and receipt, and the learners their joining
+    // instructions; true = as every booking does today
+    sendReceipt: boolean('send_receipt').notNull().default(true),
+    sendJoining: boolean('send_joining').notNull().default(true),
     note: text('note'),
     // online checkout (Milestone 4); a staff booking and the orders made before it have none of these (pence fields 0)
     paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'restrict' }),
@@ -999,6 +1008,8 @@ export const orders = pgTable(
     // it holds for every new or changed order, and leaves the test orders made before M4-26 as they were
     check('orders_pending_has_payment', sql`${t.status} not in ('pending', 'failed') or ${t.paymentId} is not null`),
     check('orders_saver_wallet', sql`${t.saverPence} between 0 and ${t.discountPence} and ${t.walletPence} between 0 and ${t.grossPence} - ${t.discountPence}`),
+    // an online order always has its payment; not the reverse (a staff or provider payment link has one too)
+    check('orders_channel', sql`${t.channel} in ('online', 'staff', 'provider') and (${t.channel} <> 'online' or ${t.paymentId} is not null)`),
     apiOnly('orders'),
   ],
 ).enableRLS()

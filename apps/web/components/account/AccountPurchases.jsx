@@ -35,7 +35,7 @@ export default function AccountPurchases() {
             const [tone, words] = PURCHASE_STATUS[o.status] || PURCHASE_STATUS.paid;
             return (
               <tr key={o.ref}>
-                <td data-label={copy.columns[0]}><Link href={`/account/bookings/${o.ref}`} className="rt-biz__name">{o.ref}</Link>{!o.online && <small>{copy.staff}</small>}</td>
+                <td data-label={copy.columns[0]}><Link href={`/account/bookings/${o.ref}`} className="rt-biz__name">{o.ref}</Link>{o.staff && <small>{copy.staff}</small>}</td>
                 <td data-label={copy.columns[1]}>{formatDay(ukDay(o.at))}</td>
                 <td data-label={copy.columns[2]}>{o.titles[0]}{o.titles.length > 1 && <small>+ {o.titles.length - 1} more</small>}</td>
                 <td data-label={copy.columns[3]}><b>{pounds(o.paidPence)}</b><small>{paidWith(o)}{o.givenPence > 0 ? ` · ${pounds(o.givenPence)} refunded` : ""}</small></td>
