@@ -22,7 +22,14 @@ const SHOWN = sql.raw(`('paid', 'part_refunded', 'refunded', 'cancelled')`)
 const STATUS = ['paid', 'part_refunded', 'refunded', 'cancelled'] as const
 const METHODS = ['card', 'bnpl', 'wallet', 'free', 'invoice', 'payment_link'] as const
 // a UK day (both ends of a range included, worked out in Europe/London, so right across the clock change: the activity log's rule)
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+// a day that exists (2026-02-30 or 2026-13-45 fit the pattern but are no day: they are ignored like any odd value, QA F-1)
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((v) => {
+    const t = Date.parse(`${v}T00:00:00Z`)
+    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v
+  })
 const PER_PAGE = 10
 // a team member as the provider's pages name them: their profile name, or their email when the profile has none (a member who joined
 // with an account that already had a password is never asked for one), as the Team page lists them. Null only when the login is gone.

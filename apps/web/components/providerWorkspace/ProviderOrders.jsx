@@ -19,6 +19,8 @@ const STATUSES = [{ value: "", label: "All statuses" }, ...Object.entries(copy.s
 // the filters (M5-08), each kept in the address under its name; booked: a channel or one of the provider's own members (their id)
 const NONE = { status: "", booked: "", method: "", min: "", max: "", from: "", to: "" };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// a day that exists: the pattern and the same day back from the calendar (2026-02-30 is no day, QA F-1)
+const realDay = (v) => DAY.test(v || "") && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 // a price typed in pounds ("£85", "85.50", "1,200") as pence; anything else is no price
@@ -33,8 +35,8 @@ const fromAddress = () => ({
   method: copy.methods[getQuery("method")] ? getQuery("method") : "",
   min: toPence(getQuery("min")) != null ? getQuery("min") : "",
   max: toPence(getQuery("max")) != null ? getQuery("max") : "",
-  from: DAY.test(getQuery("from") || "") ? getQuery("from") : "",
-  to: DAY.test(getQuery("to") || "") ? getQuery("to") : "",
+  from: realDay(getQuery("from")) ? getQuery("from") : "",
+  to: realDay(getQuery("to")) ? getQuery("to") : "",
 });
 // who booked an order, as the list and the order page say it
 export const bookedByOf = (o) => (o.channel === "provider" ? o.bookedByName || copy.bookedBy.former : copy.bookedBy[o.channel]);
@@ -74,10 +76,12 @@ export default function ProviderOrders({ courseId = null }) {
   const minPence = toPence(useSettled(f.min));
   const maxPence = toPence(useSettled(f.max));
   const priceWrong = minPence != null && maxPence != null && minPence > maxPence;
+  // a first day after the last (an edited address; the calendars themselves don't allow it): said under the bar, neither sent
+  const dayWrong = Boolean(f.from && f.to && f.from > f.to);
   const query = api.provider.orders.list.useQuery(
     {
       organisationId, q: term || undefined, status: f.status || undefined, bookedBy: f.booked || undefined, method: f.method || undefined,
-      minPence: priceWrong ? undefined : minPence, maxPence: priceWrong ? undefined : maxPence, from: f.from || undefined, to: f.to || undefined,
+      minPence: priceWrong ? undefined : minPence, maxPence: priceWrong ? undefined : maxPence, from: dayWrong ? undefined : f.from || undefined, to: dayWrong ? undefined : f.to || undefined,
       courseId: courseId || undefined, page,
     },
     { enabled: Boolean(organisationId), placeholderData: (prev) => prev },
@@ -140,6 +144,7 @@ export default function ProviderOrders({ courseId = null }) {
           {filtered && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
         </div>
         {priceWrong && <p className="rt-q__err rt-pws-ord__err" id={id("price-e")}>The lowest price can’t be more than the highest. Change one of them.</p>}
+        {dayWrong && <p className="rt-q__err rt-pws-ord__err">The first day can’t be after the last day. Change one of them.</p>}
       </div>
 
       <p className="rt-sr" aria-live="polite">{`${total} ${total === 1 ? "order" : "orders"}`}</p>
