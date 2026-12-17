@@ -561,6 +561,13 @@
       "when": 1797496398532,
       "tag": "0081_refund_statuses",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1797498743386,
+      "tag": "0082_refund_request_fields",
+      "breakpoints": true
     }
   ]
 }

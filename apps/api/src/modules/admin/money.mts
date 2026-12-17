@@ -775,7 +775,7 @@ export const refundsRouter = createTRPCRouter({
           if (input.amountPence !== x.price_pence) throw fieldError('amountPence', `A refund of this first aid is its price, £${(x.price_pence / 100).toFixed(2)}.`)
           extraId = x.id
         }
-        const [row] = await tx.insert(refunds).values({ orderId: o.id, amountPence: input.amountPence, reason: input.reason, requestedBy: ctx.user.id, extraId }).returning({ id: refunds.id })
+        const [row] = await tx.insert(refunds).values({ orderId: o.id, kind: 'refund', askedBy: 'staff', askedPence: input.amountPence, amountPence: input.amountPence, reason: input.reason, requestedBy: ctx.user.id, extraId }).returning({ id: refunds.id })
         // the booking waits for the decision: out of any payout not sent yet (plan M12, QA AR-6)
         await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'refund')
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.refund_requested', targetType: 'order', targetId: o.ref, metadata: { pounds: (input.amountPence / 100).toFixed(2), reason: input.reason, ...(input.extraRef ? { firstAid: input.extraRef } : {}) }, ip: ctx.ip })

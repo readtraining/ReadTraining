@@ -1084,15 +1084,53 @@ export const refunds = pgTable(
     decidedBy: uuid('decided_by').references(() => authUsers.id, { onDelete: 'set null' }),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decisionNote: text('decision_note'),
+    // Milestone 5 (0082). None of the three below has a default: every insert says what it is.
+    // kind: refund (asked for, then decided) or cancel (our team's cancellation of a booking, M5-15: always our team's, never one extra)
+    kind: text('kind').notNull(),
+    // who asked: learner (from their account, M5-11), staff (our team) or system (a refund our rules make, T7, M5-41)
+    askedBy: text('asked_by').notNull(),
+    // the amount first asked for; amount_pence is the one that counts everywhere (a provider's part accept lowers it, never raises it)
+    askedPence: integer('asked_pence').notNull(),
+    // the provider's decision on a learner's request (M5-13), kept apart from decided_by / decided_at, which are our team's
+    providerReply: text('provider_reply'),
+    providerDecidedBy: uuid('provider_decided_by').references(() => authUsers.id, { onDelete: 'set null' }),
+    providerDecidedAt: timestamp('provider_decided_at', { withTimezone: true }),
+    // How the money goes back, saved ONCE when the refund is approved (M5-15) and read by every retry, the webhook and the emails,
+    // never worked out again (what was already given back changes after approval). back_via: stripe (to the card), bank (a
+    // transfer our team makes) or none (all of it to the wallet, or nothing was charged); back_outside_pence: what goes back other
+    // than to the wallet (0 exactly when none). NULL on an approved refund = settled by hand before refunds were automatic (Milestone
+    // 4's rule M13): shown as refunded, and never picked by a retry, which takes only back_via 'stripe' with no stripe_refund_id.
+    backVia: text('back_via'),
+    backOutsidePence: integer('back_outside_pence'),
+    stripeRefundId: text('stripe_refund_id'),
+    // when the money was back, whichever the way: Stripe confirmed (M5-16), our team marked the bank transfer paid (the activity log
+    // says who), or at approval when nothing goes outside
+    refundedAt: timestamp('refunded_at', { withTimezone: true }),
+    // Stripe's reason when its refund failed or was cancelled (M5-16)
+    failureReason: text('failure_reason'),
     createdAt: createdAt(),
   },
+  // The checks name no refund status (the four added in 0081 can't be named in the same release); the rules tying a status to its
+  // columns are kept by the API, as is "one open request per order" (under the order's row lock).
   (t) => [
     index('refunds_order_idx').on(t.orderId),
     index('refunds_status_idx').on(t.status, t.createdAt.desc()),
     index('refunds_requested_by_idx').on(t.requestedBy),
     index('refunds_decided_by_idx').on(t.decidedBy),
+    index('refunds_provider_decided_by_idx').on(t.providerDecidedBy),
     index('refunds_extra_idx').on(t.extraId),
+    uniqueIndex('refunds_stripe_refund_key').on(t.stripeRefundId),
     check('refunds_amount_positive', sql`${t.amountPence} > 0`),
+    check('refunds_kind', sql`${t.kind} in ('refund', 'cancel')`),
+    check('refunds_asked_by', sql`${t.askedBy} in ('learner', 'staff', 'system')`),
+    check('refunds_asked', sql`${t.askedPence} > 0 and ${t.amountPence} <= ${t.askedPence}`),
+    check('refunds_cancel', sql`${t.kind} <> 'cancel' or (${t.extraId} is null and ${t.askedBy} = 'staff')`),
+    // only a learner's request goes to the provider; the reply and who decided only with when (who is set null when an account closes)
+    check('refunds_provider', sql`${t.providerDecidedAt} is null or ${t.askedBy} = 'learner'`),
+    check('refunds_provider_decision', sql`(${t.providerReply} is null and ${t.providerDecidedBy} is null) or ${t.providerDecidedAt} is not null`),
+    check('refunds_back', sql`(${t.backVia} is null) = (${t.backOutsidePence} is null) and (${t.backVia} is null or (${t.backVia} in ('stripe', 'bank', 'none') and ${t.backOutsidePence} between 0 and ${t.amountPence} and (${t.backVia} = 'none') = (${t.backOutsidePence} = 0)))`),
+    // coalesce: with back_via null, "= 'stripe'" is unknown, which a check lets through
+    check('refunds_stripe', sql`(${t.stripeRefundId} is null and ${t.failureReason} is null) or coalesce(${t.backVia} = 'stripe', false)`),
     apiOnly('refunds'),
   ],
 ).enableRLS()
