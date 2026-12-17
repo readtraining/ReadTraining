@@ -822,7 +822,12 @@ export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'ref
 // Added in a migration of their own (0063) and used by no migration in the same release: the migrations run in one transaction,
 // and Postgres can't use an enum value in the transaction that added it.
 export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'cancelled'])
-export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined'])
+// requested: asked for (by a learner or our team); approved / declined: our team's decision. Milestone 5's refund requests add:
+// accepted / rejected: the provider's decision on a learner's request (M5-13; accepted then waits for our team); refunded: the
+// money is back (Stripe confirmed, all of it to the wallet, or our team marked the bank transfer paid); failed: Stripe's refund
+// failed or was cancelled (M5-16). These four were added in a migration of their own (0081), and no migration in the same release
+// names them (the same reason as payment_status above). The rules tying each status to its columns are kept by the API.
+export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined', 'accepted', 'rejected', 'refunded', 'failed'])
 export const disputeStatus = pgEnum('dispute_status', ['open', 'won', 'lost'])
 export const payoutStatus = pgEnum('payout_status', ['draft', 'approved', 'held', 'sent'])
 // seven transaction types
