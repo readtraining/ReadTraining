@@ -807,6 +807,53 @@ export const reviews = pgTable(
   ],
 ).enableRLS()
 
+// ---- enquiries (Milestone 5, M5-06) ----------------------------------------------------------------------------------------
+// A request for team training, sent from a course page, the basket or the home page (M5-28 makes them). kind: group (a group on
+// the course's dates) or onsite (training at the workplace) (plan T5). status: new, contacted, won or lost. kind and status are text
+// with checks, so a later change needs no enum value. course_id: the course it came from, emptied if that course is deleted (the
+// home page's band sends a subject, not a course); about: the course title or subject as sent, so every enquiry says what it is
+// about. provider_id: who it went to, null = Read Training's (client question C3: a shared page's go to Read Training until
+// answered); deleted with its provider, never handed to Read Training (architecture review A8). The sender's IP and browser are not
+// kept. Who changed the status, passed it on or wrote the note is the activity log's, not columns. Read and written by the API only.
+export const enquiries = pgTable(
+  'enquiries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // the reference the sender is given (M5-28)
+    ref: text('ref').notNull(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('new'),
+    courseId: integer('course_id').references(() => courses.id, { onDelete: 'set null' }),
+    about: text('about').notNull(),
+    providerId: uuid('provider_id').references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    // kept in lower case, as learners' emails are
+    email: text('email').notNull(),
+    phone: text('phone'),
+    company: text('company'),
+    people: integer('people'),
+    location: text('location'),
+    preferredDates: text('preferred_dates'),
+    message: text('message'),
+    // our team's or the provider's private note
+    note: text('note'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('enquiries_ref_key').on(t.ref),
+    index('enquiries_provider_idx').on(t.providerId, t.createdAt.desc()),
+    index('enquiries_status_idx').on(t.status),
+    index('enquiries_course_idx').on(t.courseId),
+    check('enquiries_kind', sql`${t.kind} in ('group', 'onsite')`),
+    check('enquiries_status', sql`${t.status} in ('new', 'contacted', 'won', 'lost')`),
+    check('enquiries_people', sql`${t.people} is null or ${t.people} between 1 and 1000`),
+    check('enquiries_email_lower', sql`${t.email} = lower(${t.email})`),
+    check('enquiries_filled', sql`length(trim(${t.name})) > 0 and length(trim(${t.about})) > 0 and length(trim(${t.email})) > 0`),
+    apiOnly('enquiries'),
+  ],
+).enableRLS()
+
 // ---- money (Part B, B4) ---------------------------------------------------------------------------------------------------
 // Orders, refunds, disputes and payouts, and the ledger every money movement is written to. No payment provider is connected
 // yet: orders come from staff bookings (invoice, payment link or free) and test data, and refunds and payouts are RECORDED
