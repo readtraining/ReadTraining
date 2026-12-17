@@ -119,6 +119,55 @@ const orderOf = (r: OrderRow) => ({
 
 type Session = { date: string; end: string; from: string; to: string }
 
+// An order's refunds, cancellations and disputes for its provider (M5-09), each event once (architecture review H2): refund requests
+// from refunds (kind refund, a first aid refund with its reference), cancellations from the ledger's cancel lines (a cancel's refund
+// row, M5-15, only joined to it), disputes from disputes; never the ledger's refund or dispute lines as well.
+// What the provider may read (H1): the learner's own reason and the provider's own reply, Stripe's or a hand dispute's reason. Our
+// team's own text never leaves the server: the reason on a refund our team asked for, our decision notes, a cancellation's note. Our
+// team's refund shows only once it moved money ("ReadTraining refunded this booking"); one still waiting or declined is our own
+// process. Amounts only for the roles that view finance. A refund approved before Milestone 5 (back_via null, settled by hand: R1)
+// reads as recorded, never as being refunded.
+type HistoryEvent =
+  | { kind: 'refund'; at: string; by: 'learner' | 'staff' | 'system'; state: string; reason: string | null; providerReply: string | null; providerDecidedAt: string | null; decidedAt: string | null; refundedAt: string | null; firstAidRef: string | null; askedPence: number | null; amountPence: number | null }
+  | { kind: 'cancel'; at: string; amountPence: number | null }
+  | { kind: 'dispute'; at: string; state: string; stripeStatus: string | null; reason: string; evidenceDue: string | null; closedAt: string | null; amountPence: number | null }
+async function historyOf(db: Parameters<typeof extrasOf>[0], orderId: string, finance: boolean): Promise<HistoryEvent[]> {
+  const iso = (v: string | null) => (v ? new Date(v).toISOString() : null)
+  const money = (n: number) => (finance ? n : null)
+  const [refundRows, cancelRows, disputeRows] = await Promise.all([
+    db.execute<{ created_at: string; asked_by: 'learner' | 'staff' | 'system'; status: string; back_via: string | null; reason: string; provider_reply: string | null; provider_decided_at: string | null; decided_at: string | null; refunded_at: string | null; first_aid_ref: string | null; asked_pence: number; amount_pence: number }>(sql`
+      select r.created_at, r.asked_by, r.status::text status, r.back_via, r.reason, r.provider_reply, r.provider_decided_at, r.decided_at, r.refunded_at,
+        (select x.ref from public.order_extras x where x.id = r.extra_id) first_aid_ref, r.asked_pence, r.amount_pence
+      from public.refunds r where r.order_id = ${orderId}::uuid and r.kind = 'refund'
+        and (r.asked_by <> 'staff' or r.status::text in ('approved', 'refunded', 'failed'))`),
+    db.execute<{ at: string; given: number }>(sql`
+      select l.at, -(l.gross_pence - l.discount_pence)::int given from public.ledger_entries l where l.order_id = ${orderId}::uuid and l.type = 'cancel'`),
+    db.execute<{ created_at: string; status: string; stripe_status: string | null; reason: string; evidence_due: string | null; closed_at: string | null; amount_pence: number }>(sql`
+      select created_at, status::text status, stripe_status, reason, to_char(evidence_due, 'YYYY-MM-DD') evidence_due, closed_at, amount_pence
+      from public.disputes where order_id = ${orderId}::uuid`),
+  ])
+  const events: HistoryEvent[] = [
+    ...refundRows.map((r) => ({
+      kind: 'refund' as const,
+      at: iso(r.asked_by === 'staff' ? (r.decided_at ?? r.created_at) : r.created_at)!,
+      by: r.asked_by,
+      state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status,
+      // the learner's own words; never our team's
+      reason: r.asked_by === 'learner' ? r.reason : null,
+      providerReply: r.provider_reply,
+      providerDecidedAt: iso(r.provider_decided_at),
+      decidedAt: iso(r.decided_at),
+      refundedAt: iso(r.refunded_at),
+      firstAidRef: r.first_aid_ref,
+      askedPence: money(r.asked_pence),
+      amountPence: money(r.amount_pence),
+    })),
+    ...cancelRows.map((c) => ({ kind: 'cancel' as const, at: iso(c.at)!, amountPence: money(c.given) })),
+    ...disputeRows.map((d) => ({ kind: 'dispute' as const, at: iso(d.created_at)!, state: d.status, stripeStatus: d.stripe_status, reason: d.reason, evidenceDue: d.evidence_due, closedAt: iso(d.closed_at), amountPence: money(d.amount_pence) })),
+  ]
+  return events.sort((a, b) => b.at.localeCompare(a.at))
+}
+
 export const providerOrdersRouter = createTRPCRouter({
   // Orders: the provider's own, newest first, 10 a page; found by order number, the customer's booking reference (BK-…, the one
   // on their confirmation and in the provider's new-booking email: QA 35-1), customer name or email; by status and channel;
@@ -240,6 +289,7 @@ export const providerOrdersRouter = createTRPCRouter({
       const split = splitOf(o.gross_pence, o.fee_bps, o.commission_bps)
       // first aid bought for learners who needed it (decided 14 Dec 2026): the provider arranges each one's date
       const extras = (await extrasOf(ctx.db, [o.id])).get(o.id) ?? []
+      const history = await historyOf(ctx.db, o.id, finance)
       return {
         ...orderOf(o),
         customer: { name: o.buyer_name, email: o.buyer_email, phone: o.buyer_phone, company: o.buyer_company, companyRole: o.company_role, companySize: o.company_size, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null },
@@ -257,8 +307,11 @@ export const providerOrdersRouter = createTRPCRouter({
           : o.quantity === 1
             ? [{ key: o.id, name: o.buyer_name, email: o.buyer_email.toLowerCase(), phone: o.buyer_phone }]
             : [],
-        // given back to the buyer (what they paid less what they got back is theirs to see in their account, not here)
-        refundedPence: -(back.gross - back.discount),
+        // given back to the buyer: money, so for the roles that view finance only (M5-09); what they paid less what they got back is
+        // theirs to see in their account
+        refundedPence: finance ? -(back.gross - back.discount) : null,
+        // refunds, cancellations and disputes on it, newest first (M5-09)
+        history,
         money: finance
           ? {
               pricePence: split.grossPence,

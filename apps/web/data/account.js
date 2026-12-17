@@ -163,7 +163,11 @@ export const account = {
     // plan M9: Read Training is the booking agent and the provider the seller, so a business customer never takes this for a VAT
     // invoice (RCP-1, decided 10 Dec)
     notInvoice: "This is a payment receipt from ReadTraining as booking agent, not a VAT invoice. Each training provider is the seller of its courses: ask the provider if you need a VAT invoice.",
+    // a booking with no receipt (M5-09): our team made it (a free place), it was never made (paid late and refunded in full), or
+    // nothing was paid for it
     staff: { title: "No receipt for this booking", text: "Our team made this booking for you. Contact us if you need its paperwork." },
+    lateRefunded: { title: "No receipt for this booking", text: "This booking couldn’t be made, so your payment was refunded in full. There is nothing to give a receipt for." },
+    nothingPaid: { title: "No receipt for this booking", text: "Nothing was paid for this booking, so there is no receipt. Contact us if you need its paperwork." },
     notFound: { title: "We could not find that receipt", text: "Check the reference, or open the booking from your purchase history.", cta: "Go to purchase history" },
   },
 

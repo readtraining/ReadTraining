@@ -31,7 +31,9 @@ export default function BookingReceipt({ reference, from }) {
   const m = b.money;
   const back = <Link href={`/account/bookings/${b.ref}${from ? `?from=${from}` : ""}`} className="rt-pws__back rt-acc__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{copy.back}</Link>;
   if (!m.receipt) {
-    return <div className="rt-acc__stack">{back}<EmptyState large icon="icon-document" headingLevel={2} title={copy.staff.title} text={copy.staff.text} /></div>;
+    // why there is none: our team made it, it was paid late and refunded in full (its reason is given), or nothing was paid
+    const why = m.staff ? copy.staff : m.refundReason ? copy.lateRefunded : copy.nothingPaid;
+    return <div className="rt-acc__stack">{back}<EmptyState large icon="icon-document" headingLevel={2} title={why.title} text={why.text} /></div>;
   }
   const placeOf = new Map(b.places.map((p) => [p.ref, p]));
   // the lines by seller, in the booking's order

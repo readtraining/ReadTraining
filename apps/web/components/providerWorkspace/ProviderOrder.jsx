@@ -28,6 +28,57 @@ export const dateLine = (d) => {
 // with its date as it stands, venue or live online, package and places, its learners, and, for the roles that view finance, what
 // the provider earns: the full price less the card fee and commission, less what was given back. A discount Read Training gave
 // is its own (plan D4). Changes, moves and refunds go through our team (plan M13; learners' own requests are Milestone 5).
+// The order's refunds, cancellations and disputes, newest first (M5-09; API provider.orders.get `history`). Amounts arrive only for
+// the roles that view finance; our team's own refund or cancellation is one line with no reasons.
+const H = copy.history;
+const dayOf = (iso) => formatOrderDay(iso);
+function OrderHistory({ events }) {
+  return (
+    <section className="rt-acc__card" aria-labelledby="rt-pws-ord-hist">
+      <h2 className="rt-acc__h2" id="rt-pws-ord-hist">{H.title}</h2>
+      <ul className="rt-adm-list">
+        {events.map((e, i) => (
+          <li key={`${e.kind}-${e.at}-${i}`}>
+            <div>{e.kind === "refund" ? <RefundEvent e={e} /> : e.kind === "cancel" ? <CancelEvent e={e} /> : <DisputeEvent e={e} />}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+function RefundEvent({ e }) {
+  const title = e.by === "staff" ? (e.firstAidRef ? H.ourFirstAid.replace("{ref}", e.firstAidRef) : H.ourRefund)
+    : e.by === "system" ? H.systemRefund
+      : e.firstAidRef ? H.firstAidAsked.replace("{ref}", e.firstAidRef) : H.refundAsked;
+  return (
+    <>
+      <span className="rt-adm-strong">{title}</span> <Pill tone={H.tones[e.state]}>{H.states[e.state] || e.state}</Pill>
+      <small>{dayOf(e.at)}{e.amountPence != null ? ` · ${pence(e.amountPence)}` : ""}{e.by === "learner" && e.askedPence != null && e.amountPence !== e.askedPence ? ` · ${H.asked.replace("{amount}", pence(e.askedPence))}` : ""}</small>
+      {e.reason && <small>{H.reason.replace("{text}", e.reason)}</small>}
+      {e.providerReply && <small>{H.reply.replace("{text}", e.providerReply)}</small>}
+    </>
+  );
+}
+function CancelEvent({ e }) {
+  return (
+    <>
+      <span className="rt-adm-strong">{H.cancelled}</span>
+      <small>{dayOf(e.at)}{e.amountPence != null ? ` · ${pence(e.amountPence)}` : ""}</small>
+    </>
+  );
+}
+function DisputeEvent({ e }) {
+  return (
+    <>
+      <span className="rt-adm-strong">{H.disputed}</span> <Pill tone={H.disputeTones[e.state]}>{H.disputeStates[e.state] || e.state}</Pill>
+      <small>{dayOf(e.at)}{e.amountPence != null ? ` · ${pence(e.amountPence)}` : ""}</small>
+      <small>{e.reason}</small>
+      {e.state === "open" && e.evidenceDue && <small>{H.evidence.replace("{date}", formatOrderDay(`${e.evidenceDue}T12:00:00Z`))}</small>}
+      {e.closedAt && <small>{H.closed.replace("{date}", dayOf(e.closedAt))}</small>}
+    </>
+  );
+}
+
 export default function ProviderOrder({ reference }) {
   const { organisationId } = useProviderAccess();
   const link = useFromLink();
@@ -57,6 +108,8 @@ export default function ProviderOrder({ reference }) {
         {o.openRefund && <p className="rt-acc__notice -warn rt-adm-mt" role="status">The customer has asked for a refund. Our team will contact you about it.</p>}
         {o.openDispute && <p className="rt-acc__notice -warn rt-adm-mt" role="status">The customer has disputed this payment with their bank. Our team will contact you about it.</p>}
       </section>
+
+      {o.history?.length > 0 && <OrderHistory events={o.history} />}
 
       <section className="rt-acc__card" aria-labelledby="rt-pws-ord-course">
         <h2 className="rt-acc__h2" id="rt-pws-ord-course">Course</h2>
