@@ -42,7 +42,8 @@ export default function ProviderLearners({ courseId = null }) {
   useEffect(() => {
     if (!inPage) return;
     setQ(getQuery("q") || "");
-    if (/^[1-9]\d{0,9}$/.test(getQuery("course") || "")) setCourse(getQuery("course"));
+    // a course number the server can take (at most 2147483647); anything else is ignored (QA L-1)
+    if (/^[1-9]\d{0,9}$/.test(getQuery("course") || "") && Number(getQuery("course")) <= 2147483647) setCourse(getQuery("course"));
     const key = getQuery("sort");
     if (["name", "email", "bookings", "last"].includes(key)) setSort({ key, dir: getQuery("dir") === "desc" ? -1 : 1 });
     const n = Number(getQuery("page"));

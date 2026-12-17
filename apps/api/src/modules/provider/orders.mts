@@ -39,7 +39,8 @@ const memberName = (id: ReturnType<typeof sql.raw>) => sql`coalesce(
 
 const listInput = z.object({
   q: z.string().trim().max(80).optional(),
-  courseId: z.number().int().positive().optional(),
+  // a course number the database can hold (its integer); anything else means no course filter, never a failed list (QA L-1)
+  courseId: z.number().int().positive().max(2_147_483_647).optional().catch(undefined),
   cohortId: z.string().uuid().optional(),
   page: z.number().int().min(1).max(10000).default(1),
 })
