@@ -6376,16 +6376,36 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-cx > .rt-cx__bar:last-child { border-bottom: 0; }
 /* the search takes the room the filters leave (at least 200px); the row wraps to a second line where they don't fit */
 .rt-cx__bar .rt-adm-search { flex: 1 1 200px; }
-/* each filter as wide as its words (never cut short, at least 150px so choosing a short value hardly moves the row); on phones the
-   search is full width and the filters two to a row */
+/* each filter as wide as its words (never cut short, at least 150px so choosing a short value hardly moves the row); on phones they
+   fold behind Filters and open one to a line */
 .rt-cx__bar .rt-adm-select.-inline { width: auto; min-width: 150px; }
 /* a day filter in the bar looks like the dropdowns beside it (the same grey) */
 .rt-cx__bar .rt-datefield.-compact:not(.is-open) .rt-datefield__btn:not(:hover) { background: var(--color-light-4); }
-/* the Orders list's price from / to boxes (M5-08): narrow, the dropdowns' grey; on phones they fold and widen with the others */
-.rt-cx__bar .rt-pws-ord__price { width: 132px; min-width: 0; }
-.rt-cx__bar .rt-pws-ord__price input { background: var(--color-light-4); }
-.rt-cx__bar .rt-pws-ord__price input:focus { background: var(--rt-c-surface); }
+/* the Orders list's filter bar (M5-08): two rows, the search and the three choices, then the price and booking-day ranges, each
+   pair kept together; "Clear filters" ends the first row */
+.rt-pws-ord__bar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.rt-pws-ord__row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.rt-pws-ord__clear { flex: none; white-space: nowrap; }
+.rt-pws-ord__range { display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
+/* a price box: the day field's look (its name in bold inside the box, the bar's grey), the number typed after it */
+.rt-pws-ord__price { display: flex; align-items: center; gap: 4px; width: 168px; height: 44px; margin: 0; padding: 0 14px; border: 1px solid var(--color-light-5); border-radius: var(--rt-radius-control); background: var(--color-light-4); font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-text); cursor: text; }
+.rt-pws-ord__price:hover, .rt-pws-ord__price:focus-within { border-color: var(--color-dark-1); background: var(--rt-c-surface); }
+.rt-pws-ord__price.is-invalid { border-color: var(--rt-c-error); }
+.rt-pws-ord__pre { flex: none; font-weight: 600; }
+.rt-pws-ord__price input { flex: 1 1 auto; min-width: 0; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: none; font: inherit; color: inherit; }
+.rt-pws-ord__price input::placeholder { color: var(--color-light-1); opacity: 1; }
+/* a wrong range is said right under the boxes: no line between them */
+.rt-pws-ord__bar:has(+ .rt-pws-ord__err) { border-bottom: 0; }
 .rt-pws-ord__err { margin: 0; padding: 0 20px 14px; }
+.rt-pws-ord__err + .rt-pws-ord__err { margin-top: -8px; }
+/* the order page's refunds, cancellations and disputes: a row's state sits level with its title */
+.rt-pws-ord__hist li { align-items: flex-start; }
+@media (max-width: 575px) {
+  /* folded: only the search, Filters and Clear filters show; open: one choice a line, the two prices side by side */
+  .rt-cx__bar:not(.is-open) .rt-pws-ord__row.-ranges { display: none; }
+  .rt-pws-ord__range { flex: 1 1 100%; }
+  .rt-pws-ord__range.-price .rt-pws-ord__price { flex: 1 1 0; width: auto; }
+}
 .rt-cx-table { width: 100%; border-collapse: collapse; }
 .rt-cx-table th { padding: 10px 16px; border-bottom: 1px solid var(--rt-c-line); background: var(--rt-c-soft); font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: 0.04em; text-align: left; text-transform: uppercase; white-space: nowrap; color: var(--rt-c-muted); }
 .rt-cx-table td { padding: 12px 16px; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); vertical-align: middle; color: var(--rt-c-text); }

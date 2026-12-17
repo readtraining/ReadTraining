@@ -106,45 +106,63 @@ export default function ProviderOrders({ courseId = null }) {
   const filtered = Boolean(term || filterCount);
   // only what this provider's orders have (the API's `filters`), and whatever is chosen now
   const offer = query.data.filters;
+  // the provider's own members read as part of "Your team" ("Your team: Sam Lee"), so the list never mixes a group with people
   const bookedOptions = [
-    { value: "", label: "Anyone" },
-    ...["online", "staff", "provider"].filter((c) => offer.channels.includes(c) || f.booked === c).map((c) => ({ value: c, label: c === "provider" ? copy.bookedBy.team : copy.bookedBy[c] })),
-    ...offer.members.map((m) => ({ value: m.id, label: m.name })),
+    { value: "", label: copy.filters.bookedAny },
+    ...["online", "staff", "provider"].filter((c) => offer.channels.includes(c) || f.booked === c).map((c) => ({ value: c, label: c === "provider" ? copy.filters.teamAll : copy.bookedBy[c] })),
+    ...offer.members.map((m) => ({ value: m.id, label: copy.filters.teamMember.replace("{name}", m.name) })),
   ];
-  const methodOptions = [{ value: "", label: "Any payment" }, ...Object.keys(copy.methods).filter((m) => offer.methods.includes(m) || f.method === m).map((m) => ({ value: m, label: copy.methods[m] }))];
+  const methodOptions = [{ value: "", label: copy.filters.paymentAny }, ...Object.keys(copy.methods).filter((m) => offer.methods.includes(m) || f.method === m).map((m) => ({ value: m, label: copy.methods[m] }))];
   const id = (name) => `rt-ord-${name}${courseId ? "-c" : ""}`;
+  // phones: a wrong range keeps the folded filters open, and Filters then takes you to the box to change
+  const wrongAt = priceWrong ? id("min") : dayWrong ? id("from") : null;
+  const open = showFilters || Boolean(wrongAt);
+  const toggle = () => (wrongAt ? document.getElementById(wrongAt)?.focus() : setShowFilters((o) => !o));
+  const errIds = (on, e) => (on ? id(e) : undefined);
+  // a price box: its name stays in the box ("Price from: £85", "Price from: Any" when empty), as the day fields' does
+  const priceBox = (k, name) => (
+    <label className={`rt-pws-ord__price${priceWrong ? " is-invalid" : ""}`}>
+      <b className="rt-pws-ord__pre">{name}:</b>
+      {f[k] && <span aria-hidden="true">£</span>}
+      <span className="rt-sr"> in pounds</span>
+      <input id={id(k)} inputMode="decimal" autoComplete="off" placeholder={copy.filters.any} value={f[k]} onChange={(e) => pick(k, e.target.value.replace(/[£\s]/g, ""))} aria-invalid={priceWrong || undefined} aria-describedby={errIds(priceWrong, "price-e")} />
+    </label>
+  );
 
   return (
     <div className="rt-acc__stack">
       <div className="rt-cx" role="search" aria-label="Find orders">
-        <div className={`rt-cx__bar${showFilters ? " is-open" : ""}`}>
-          <Search value={q} onChange={search} label="Order number, name or email" />
-          <button type="button" className="rt-cx__filters" aria-expanded={showFilters} onClick={() => setShowFilters((o) => !o)}>
-            Filters{filterCount > 0 && <span className="rt-tr__filter-n">{filterCount}</span>}
-          </button>
-          <ToolSelect id={id("status")} label="Status" value={f.status} onChange={(v) => pick("status", v)} options={STATUSES} />
-          <ToolSelect id={id("booked")} label="Booked by" value={f.booked} onChange={(v) => pick("booked", v)} options={bookedOptions} />
-          <ToolSelect id={id("method")} label="Payment" value={f.method} onChange={(v) => pick("method", v)} options={methodOptions} />
-          <div className="rt-field rt-adm-select -inline rt-pws-ord__price">
-            <label htmlFor={id("min")} className="rt-sr">Price from (£)</label>
-            <input id={id("min")} inputMode="decimal" autoComplete="off" placeholder="Price from £" value={f.min} onChange={(e) => pick("min", e.target.value)} aria-invalid={priceWrong || undefined} aria-describedby={priceWrong ? id("price-e") : undefined} />
+        {/* two rows at every computer width: the search and the three choices, then the two ranges, each pair kept together */}
+        <div className={`rt-cx__bar rt-pws-ord__bar${open ? " is-open" : ""}`}>
+          <div className="rt-pws-ord__row">
+            <Search value={q} onChange={search} label="Order number, name or email" />
+            <button type="button" className="rt-cx__filters" aria-expanded={open} onClick={toggle}>
+              Filters{filterCount > 0 && <span className="rt-tr__filter-n">{filterCount}</span>}
+            </button>
+            <ToolSelect id={id("status")} label="Status" value={f.status} onChange={(v) => pick("status", v)} options={STATUSES} />
+            <ToolSelect id={id("booked")} label="Booked by" value={f.booked} onChange={(v) => pick("booked", v)} options={bookedOptions} />
+            <ToolSelect id={id("method")} label="Payment" value={f.method} onChange={(v) => pick("method", v)} options={methodOptions} />
+            {filtered && <button type="button" className="rt-cd__link rt-pws-ord__clear" onClick={clear}>Clear filters</button>}
           </div>
-          <div className="rt-field rt-adm-select -inline rt-pws-ord__price">
-            <label htmlFor={id("max")} className="rt-sr">Price to (£)</label>
-            <input id={id("max")} inputMode="decimal" autoComplete="off" placeholder="Price to £" value={f.max} onChange={(e) => pick("max", e.target.value)} aria-invalid={priceWrong || undefined} aria-describedby={priceWrong ? id("price-e") : undefined} />
+          <div className="rt-pws-ord__row -ranges">
+            <div className="rt-pws-ord__range -price" role="group" aria-label="Price">
+              {priceBox("min", copy.filters.priceFrom)}
+              {priceBox("max", copy.filters.priceTo)}
+            </div>
+            <div className="rt-pws-ord__range -days" role="group" aria-label="Booking day">
+              <div className="rt-field rt-adm-select -inline">
+                <label htmlFor={id("from")} className="rt-sr">{copy.filters.bookedFrom}</label>
+                <DateField id={id("from")} compact clearable prefix={copy.filters.bookedFrom} placeholder={copy.filters.anyDay} max={f.to || today()} value={f.from} onChange={(v) => pick("from", v || "")} invalid={dayWrong} describedBy={errIds(dayWrong, "day-e")} />
+              </div>
+              <div className="rt-field rt-adm-select -inline">
+                <label htmlFor={id("to")} className="rt-sr">{copy.filters.bookedTo}</label>
+                <DateField id={id("to")} compact clearable prefix={copy.filters.bookedTo} placeholder={copy.filters.anyDay} min={f.from || undefined} max={today()} value={f.to} onChange={(v) => pick("to", v || "")} invalid={dayWrong} describedBy={errIds(dayWrong, "day-e")} />
+              </div>
+            </div>
           </div>
-          <div className="rt-field rt-adm-select -inline">
-            <label htmlFor={id("from")} className="rt-sr">Booked from</label>
-            <DateField id={id("from")} compact clearable prefix="From" placeholder="Any day" max={f.to || today()} value={f.from} onChange={(v) => pick("from", v || "")} />
-          </div>
-          <div className="rt-field rt-adm-select -inline">
-            <label htmlFor={id("to")} className="rt-sr">Booked to</label>
-            <DateField id={id("to")} compact clearable prefix="To" placeholder="Any day" min={f.from || undefined} max={today()} value={f.to} onChange={(v) => pick("to", v || "")} />
-          </div>
-          {filtered && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
         </div>
-        {priceWrong && <p className="rt-q__err rt-pws-ord__err" id={id("price-e")}>The lowest price can’t be more than the highest. Change one of them.</p>}
-        {dayWrong && <p className="rt-q__err rt-pws-ord__err">The first day can’t be after the last day. Change one of them.</p>}
+        {priceWrong && <p className="rt-q__err rt-pws-ord__err" id={id("price-e")}>{copy.filters.priceWrong}</p>}
+        {dayWrong && <p className="rt-q__err rt-pws-ord__err" id={id("day-e")}>{copy.filters.dayWrong}</p>}
       </div>
 
       <p className="rt-sr" aria-live="polite">{`${total} ${total === 1 ? "order" : "orders"}`}</p>

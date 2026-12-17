@@ -273,7 +273,23 @@ export const pw = {
     tones: { paid: "ok", part_refunded: "warn", refunded: "muted", cancelled: "muted" },
     // who booked it (orders.channel): online, ReadTraining (our team; never our staff member's name, P2-Q1), or the provider's own
     // member by name, "A former team member" once their account is closed
-    bookedBy: { online: "Online", staff: "ReadTraining", team: "Your team", former: "A former team member" },
+    bookedBy: { online: "Online", staff: "ReadTraining", former: "A former team member" },
+    // the Orders list's filter bar (M5-08): each control says what it is when nothing is chosen, as "All statuses" does; the two
+    // ranges keep their name in the box, and an error uses the boxes' own words
+    filters: {
+      bookedAny: "Booked by anyone",
+      teamAll: "Anyone on your team",
+      teamMember: "Your team: {name}",
+      paymentAny: "Any payment",
+      priceFrom: "Price from",
+      priceTo: "Price to",
+      bookedFrom: "Booked from",
+      bookedTo: "Booked to",
+      any: "Any",
+      anyDay: "Any day",
+      priceWrong: "‘Price from’ can’t be more than ‘Price to’.",
+      dayWrong: "‘Booked from’ can’t be after ‘Booked to’.",
+    },
     methods: { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" },
     none: { title: "No orders yet", text: "Bookings learners make on ReadTraining, and the ones our team makes for you, appear here." },
     noLearners: { title: "No learners yet", text: "Once people book your courses, you can see them and their bookings here." },
@@ -282,7 +298,7 @@ export const pw = {
     // copy; "recorded": a refund approved before refunds were automatic (settled by hand). Our team's own refund or cancellation is one
     // line with no reasons (our notes are never shown to providers)
     history: {
-      title: "Refunds and disputes",
+      title: "Refunds, cancellations and disputes",
       refundAsked: "The customer asked for a refund",
       firstAidAsked: "The customer asked for a refund of first aid ({ref})",
       ourRefund: "ReadTraining refunded this booking",
@@ -300,15 +316,22 @@ export const pw = {
         failed: "Refund being sorted out by ReadTraining",
         recorded: "Refunded (recorded by ReadTraining)",
       },
-      tones: { requested: "warn", accepted: "info", rejected: "muted", approved: "info", declined: "muted", refunded: "ok", failed: "late", recorded: "ok" },
+      // "failed" needs nothing from the provider (our team is sorting it), so it is info, never the red "act now" tone
+      tones: { requested: "warn", accepted: "info", rejected: "muted", approved: "info", declined: "muted", refunded: "ok", failed: "info", recorded: "ok" },
       disputeStates: { open: "Open", won: "Won", lost: "Lost" },
       disputeTones: { open: "late", won: "ok", lost: "muted" },
       reason: "Their reason: “{text}”",
       reply: "Your reply: “{text}”",
+      disputeReason: "Reason: {text}",
       asked: "Asked for {amount}",
-      amount: "{amount}",
-      evidence: "Evidence due {date}",
-      closed: "Closed {date}",
+      askedOn: "Asked {date}",
+      answeredOn: "You answered {date}",
+      decidedOn: "Decided by ReadTraining {date}",
+      refundedOn: "Refunded {date}",
+      openedOn: "Opened {date}",
+      closedOn: "Closed {date}",
+      // our team answers the bank, not the provider (the notice above the card says we will contact them)
+      evidence: "The bank’s deadline for evidence: {date}",
     },
   },
   orderStatuses: { paid: "Paid", incomplete: "Incomplete", cancelled: "Cancelled", refunded: "Refunded", partial: "Partially refunded", dispute: "In dispute", lost: "Disputed" },

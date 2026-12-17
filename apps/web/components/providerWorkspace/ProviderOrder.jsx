@@ -29,17 +29,21 @@ export const dateLine = (d) => {
 // the provider earns: the full price less the card fee and commission, less what was given back. A discount Read Training gave
 // is its own (plan D4). Changes, moves and refunds go through our team (plan M13; learners' own requests are Milestone 5).
 // The order's refunds, cancellations and disputes, newest first (M5-09; API provider.orders.get `history`). Amounts arrive only for
-// the roles that view finance; our team's own refund or cancellation is one line with no reasons.
+// the roles that view finance; our team's own refund or cancellation is one line with no reasons. Each row: what happened and its
+// days (asked, then answered, decided or refunded), with its state on the right, lined up down the card.
 const H = copy.history;
 const dayOf = (iso) => formatOrderDay(iso);
+const on = (words, iso) => words.replace("{date}", dayOf(iso));
+const line = (...parts) => parts.filter(Boolean).join(" · ");
+const money = (e) => (e.amountPence != null ? pence(e.amountPence) : null);
 function OrderHistory({ events }) {
   return (
     <section className="rt-acc__card" aria-labelledby="rt-pws-ord-hist">
       <h2 className="rt-acc__h2" id="rt-pws-ord-hist">{H.title}</h2>
-      <ul className="rt-adm-list">
+      <ul className="rt-adm-list rt-pws-ord__hist">
         {events.map((e, i) => (
           <li key={`${e.kind}-${e.at}-${i}`}>
-            <div>{e.kind === "refund" ? <RefundEvent e={e} /> : e.kind === "cancel" ? <CancelEvent e={e} /> : <DisputeEvent e={e} />}</div>
+            {e.kind === "refund" ? <RefundEvent e={e} /> : e.kind === "cancel" ? <CancelEvent e={e} /> : <DisputeEvent e={e} />}
           </li>
         ))}
       </ul>
@@ -47,34 +51,46 @@ function OrderHistory({ events }) {
   );
 }
 function RefundEvent({ e }) {
+  const learner = e.by === "learner";
   const title = e.by === "staff" ? (e.firstAidRef ? H.ourFirstAid.replace("{ref}", e.firstAidRef) : H.ourRefund)
     : e.by === "system" ? H.systemRefund
       : e.firstAidRef ? H.firstAidAsked.replace("{ref}", e.firstAidRef) : H.refundAsked;
+  // the latest step it has reached: refunded; for a customer's request, ReadTraining's decision, then the provider's own answer
+  const settled = e.refundedAt ? on(H.refundedOn, e.refundedAt)
+    : !learner ? null
+      : e.decidedAt ? on(H.decidedOn, e.decidedAt)
+        : e.providerDecidedAt ? on(H.answeredOn, e.providerDecidedAt) : null;
+  const asked = learner && e.askedPence != null && e.amountPence != null && e.amountPence !== e.askedPence ? H.asked.replace("{amount}", pence(e.askedPence)) : null;
   return (
     <>
-      <span className="rt-adm-strong">{title}</span> <Pill tone={H.tones[e.state]}>{H.states[e.state] || e.state}</Pill>
-      <small>{dayOf(e.at)}{e.amountPence != null ? ` · ${pence(e.amountPence)}` : ""}{e.by === "learner" && e.askedPence != null && e.amountPence !== e.askedPence ? ` · ${H.asked.replace("{amount}", pence(e.askedPence))}` : ""}</small>
-      {e.reason && <small>{H.reason.replace("{text}", e.reason)}</small>}
-      {e.providerReply && <small>{H.reply.replace("{text}", e.providerReply)}</small>}
+      <div>
+        <span className="rt-adm-strong">{title}</span>
+        <small>{line(learner ? on(H.askedOn, e.at) : !e.refundedAt && dayOf(e.at), settled, money(e), asked)}</small>
+        {e.reason && <small>{H.reason.replace("{text}", e.reason)}</small>}
+        {e.providerReply && <small>{H.reply.replace("{text}", e.providerReply)}</small>}
+      </div>
+      <div className="rt-adm-list__side"><Pill tone={H.tones[e.state]}>{H.states[e.state] || e.state}</Pill></div>
     </>
   );
 }
 function CancelEvent({ e }) {
   return (
-    <>
+    <div>
       <span className="rt-adm-strong">{H.cancelled}</span>
-      <small>{dayOf(e.at)}{e.amountPence != null ? ` · ${pence(e.amountPence)}` : ""}</small>
-    </>
+      <small>{line(dayOf(e.at), money(e))}</small>
+    </div>
   );
 }
 function DisputeEvent({ e }) {
   return (
     <>
-      <span className="rt-adm-strong">{H.disputed}</span> <Pill tone={H.disputeTones[e.state]}>{H.disputeStates[e.state] || e.state}</Pill>
-      <small>{dayOf(e.at)}{e.amountPence != null ? ` · ${pence(e.amountPence)}` : ""}</small>
-      <small>{e.reason}</small>
-      {e.state === "open" && e.evidenceDue && <small>{H.evidence.replace("{date}", formatOrderDay(`${e.evidenceDue}T12:00:00Z`))}</small>}
-      {e.closedAt && <small>{H.closed.replace("{date}", dayOf(e.closedAt))}</small>}
+      <div>
+        <span className="rt-adm-strong">{H.disputed}</span>
+        <small>{line(on(H.openedOn, e.at), e.closedAt && on(H.closedOn, e.closedAt), money(e))}</small>
+        {e.reason && <small>{H.disputeReason.replace("{text}", e.reason)}</small>}
+        {e.state === "open" && e.evidenceDue && <small>{H.evidence.replace("{date}", formatOrderDay(`${e.evidenceDue}T12:00:00Z`))}</small>}
+      </div>
+      <div className="rt-adm-list__side"><Pill tone={H.disputeTones[e.state]}>{H.disputeStates[e.state] || e.state}</Pill></div>
     </>
   );
 }

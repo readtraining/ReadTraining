@@ -166,8 +166,9 @@ export const account = {
     // a booking with no receipt (M5-09): our team made it (a free place), it was never made (paid late and refunded in full), or
     // nothing was paid for it
     staff: { title: "No receipt for this booking", text: "Our team made this booking for you. Contact us if you need its paperwork." },
-    lateRefunded: { title: "No receipt for this booking", text: "This booking couldn’t be made, so your payment was refunded in full. There is nothing to give a receipt for." },
-    nothingPaid: { title: "No receipt for this booking", text: "Nothing was paid for this booking, so there is no receipt. Contact us if you need its paperwork." },
+    lateRefunded: { title: "No receipt for this booking", text: "This booking couldn’t be made, so we refunded your payment in full. As nothing was charged in the end, there’s no receipt." },
+    // true however the provider was paid (nothing, or paid to them directly): ReadTraining took no payment, so has no receipt to give
+    nothingPaid: { title: "No receipt for this booking", text: "No payment was made through ReadTraining for this booking, so we have no receipt to give. Ask the training provider if you need its paperwork." },
     notFound: { title: "We could not find that receipt", text: "Check the reference, or open the booking from your purchase history.", cta: "Go to purchase history" },
   },
 

@@ -924,6 +924,8 @@ export const admin = {
     openTitle: "Record a dispute",
     amount: "Amount disputed (£)",
     reason: "What the card holder says",
+    // the provider sees it on their order page (M5-09), so it is the card holder's words, never our own notes
+    reasonHint: "The provider sees this on their order page.",
     due: "Evidence due by",
     dueHint: "The card network’s deadline for the provider’s evidence.",
     opened: "Dispute recorded",
