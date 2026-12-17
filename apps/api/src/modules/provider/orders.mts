@@ -78,13 +78,17 @@ type OrderRow = {
   gross_pence: number
   open_refund: boolean
   open_dispute: boolean
+  booked_by_name: string | null
 }
 const ORDER = sql`
   o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.channel, o.method::text method,
   o.buyer_name, o.buyer_email, o.buyer_company, o.course_id, o.course_title, o.cohort_id, coalesce(k.starts_on, o.starts_on)::text starts_on,
   o.quantity, o.gross_pence,
   exists (select 1 from public.refunds r where r.order_id = o.id and r.status = 'requested') open_refund,
-  exists (select 1 from public.disputes x where x.order_id = o.id and x.status = 'open') open_dispute`
+  exists (select 1 from public.disputes x where x.order_id = o.id and x.status = 'open') open_dispute,
+  -- who booked it, only for the provider's own bookings (M5-47 channel 'provider'): its member's name. Never our staff's name or id on
+  -- our team's bookings: the provider sees "Read Training" (the user, P2-Q1)
+  case when o.channel = 'provider' then (select nullif(trim(concat_ws(' ', bp.first_name, bp.last_name)), '') from public.profiles bp where bp.id = o.booked_by) end booked_by_name`
 const ORDER_FROM = sql`public.orders o left join public.payments p on p.id = o.payment_id left join public.cohorts k on k.id = o.cohort_id`
 const orderOf = (r: OrderRow) => ({
   ref: r.ref,
@@ -92,6 +96,8 @@ const orderOf = (r: OrderRow) => ({
   status: r.status,
   // who booked it (orders.channel, M5-47): online, on the website; staff, our team for the customer; provider, the provider's own
   channel: r.channel,
+  // the provider's own booking: the member who booked it (null: their account was closed, "A former team member"); null otherwise
+  bookedByName: r.channel === 'provider' ? r.booked_by_name : null,
   method: r.method,
   customer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company },
   course: { id: r.course_id, title: r.course_title },

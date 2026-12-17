@@ -15,7 +15,9 @@ import { useFromLink } from "@/lib/backLink";
 
 const copy = pw.orders;
 const STATUSES = [{ value: "", label: "All statuses" }, ...Object.entries(copy.statuses).map(([value, label]) => ({ value, label }))];
-const CHANNELS = [{ value: "", label: "All channels" }, ...Object.entries(copy.channels).map(([value, label]) => ({ value, label }))];
+const CHANNELS = [{ value: "", label: "Anyone" }, { value: "online", label: copy.bookedBy.online }, { value: "staff", label: copy.bookedBy.staff }];
+// who booked an order, as the list and the order page say it
+export const bookedByOf = (o) => (o.channel === "provider" ? o.bookedByName || copy.bookedBy.former : copy.bookedBy[o.channel]);
 export const pence = (n) => formatPrice((Number(n) || 0) / 100);
 
 // what was typed, once the typing has paused (each search is a request)
@@ -29,8 +31,8 @@ export function useSettled(value, ms = 300) {
 }
 
 // Orders (M4-35; API provider.orders.list): the provider's real orders, newest first, 10 a page. One search box (order number,
-// customer name or email) and filters by status and channel, kept in the address. Columns: order and date, customer, course and
-// its first day, channel, the price, status (and a refund asked for or a dispute open). Pending and failed checkouts are never
+// customer name or email) and filters by status and who booked it, kept in the address. Columns: order and date, customer, course
+// and its first day, who booked it (M5-07) with how it was paid, the price, status (and a refund asked for or a dispute open). Pending and failed checkouts are never
 // listed. `courseId` (the course overview's Orders tab): that course's orders, with the filters kept on the page only.
 export default function ProviderOrders({ courseId = null }) {
   const { organisationId } = useProviderAccess();
@@ -45,7 +47,7 @@ export default function ProviderOrders({ courseId = null }) {
     if (!inPage) return;
     setQ(getQuery("q") || "");
     if (copy.statuses[getQuery("status")]) setStatus(getQuery("status"));
-    if (copy.channels[getQuery("channel")]) setChannel(getQuery("channel"));
+    if (CHANNELS.some((c) => c.value && c.value === getQuery("channel"))) setChannel(getQuery("channel"));
     const n = Number(getQuery("page"));
     if (n > 1) setPage(Math.floor(n));
   }, [inPage]);
@@ -82,7 +84,7 @@ export default function ProviderOrders({ courseId = null }) {
             Filters{filterCount > 0 && <span className="rt-tr__filter-n">{filterCount}</span>}
           </button>
           <ToolSelect id={`rt-ord-status${courseId ? "-c" : ""}`} label="Status" value={status} onChange={(v) => { setStatus(v); keep("status", v); goTo(1); }} options={STATUSES} />
-          <ToolSelect id={`rt-ord-channel${courseId ? "-c" : ""}`} label="Channel" value={channel} onChange={(v) => { setChannel(v); keep("channel", v); goTo(1); }} options={CHANNELS} />
+          <ToolSelect id={`rt-ord-channel${courseId ? "-c" : ""}`} label="Booked by" value={channel} onChange={(v) => { setChannel(v); keep("channel", v); goTo(1); }} options={CHANNELS} />
           {filtered && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
         </div>
       </div>
@@ -97,7 +99,7 @@ export default function ProviderOrders({ courseId = null }) {
                 <th scope="col">Order</th>
                 <th scope="col">Customer</th>
                 <th scope="col">Course</th>
-                <th scope="col">Channel</th>
+                <th scope="col">Booked by</th>
                 <th scope="col" className="rt-adm-num">Price</th>
                 <th scope="col">Status</th>
                 <th scope="col"><span className="rt-sr">Actions</span></th>
@@ -109,7 +111,7 @@ export default function ProviderOrders({ courseId = null }) {
                   <td data-label="Order"><Link href={link(`/provider/orders/${o.ref}`)} className="rt-adm-strong">{o.ref}</Link><small>{formatOrderDay(o.at)}</small></td>
                   <td data-label="Customer">{o.customer.name}<small>{o.customer.company || o.customer.email}</small></td>
                   <td data-label="Course">{o.course.title}<small>{o.startsOn ? `Starts ${formatOrderDay(`${o.startsOn}T12:00:00Z`)}` : "No date"} · {o.quantity} {o.quantity === 1 ? "place" : "places"}</small></td>
-                  <td data-label="Channel">{copy.channels[o.channel]}<small>{copy.methods[o.method] || ""}</small></td>
+                  <td data-label="Booked by">{bookedByOf(o)}<small>{copy.methods[o.method] || ""}</small></td>
                   <td data-label="Price" className="rt-adm-num-cell"><span className="rt-pws-money__num">{pence(o.pricePence)}</span></td>
                   <td data-label="Status">
                     <Pill tone={copy.tones[o.status]}>{copy.statuses[o.status]}</Pill>

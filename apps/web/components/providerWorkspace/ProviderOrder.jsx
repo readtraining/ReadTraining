@@ -9,7 +9,7 @@ import { Empty, Loading, Pill } from "./providerParts";
 import { ErrorState } from "@/components/states/States";
 import { formatOrderDay } from "./moneyParts";
 import { dayRange, timeRange } from "./ProviderCohorts";
-import { pence } from "./ProviderOrders";
+import { bookedByOf, pence } from "./ProviderOrders";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { useFromLink } from "@/lib/backLink";
 import { includedList } from "@/lib/packages";
@@ -50,7 +50,7 @@ export default function ProviderOrder({ reference }) {
         </div>
         <dl className="rt-adm-dl">
           <div><dt>Booked</dt><dd>{formatOrderDay(o.at)}</dd></div>
-          <div><dt>Channel</dt><dd>{copy.channels[o.channel]}</dd></div>
+          <div><dt>Booked by</dt><dd>{bookedByOf(o)}</dd></div>
           <div><dt>Paid by</dt><dd>{copy.methods[o.method] || o.method}</dd></div>
           {o.refundedPence > 0 && <div><dt>Refunded to the customer</dt><dd>{pence(o.refundedPence)}</dd></div>}
         </dl>

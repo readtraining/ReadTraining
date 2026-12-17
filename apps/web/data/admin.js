@@ -714,6 +714,9 @@ export const admin = {
     none: "No orders match",
     clear: "Clear search",
     staff: "Booked by {name}",
+    // the provider's own booking (M5-07): its member, or a closed account's words
+    providerBooked: "Booked by the provider: {name}",
+    providerFormer: "Booked by the provider: a former team member",
     // how an order came in (M4-36): booked and paid online at the checkout (one payment, BK-…, for the whole basket), or by our team
     online: "Online · {ref}",
     channel: { label: "Channel", all: "All channels", online: "Booked online", staff: "Booked by our team" },
