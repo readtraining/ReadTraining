@@ -345,36 +345,69 @@ export const providerLearnersRouter = createTRPCRouter({
     .input(listInput.extend({ sort: z.enum(['name', 'email', 'bookings', 'last']).default('name'), dir: z.enum(['asc', 'desc']).default('asc') }))
     .query(async ({ ctx, input, path }) => {
       const scope = await learnerScope(ctx, input.organisationId, path)
-      const where = [
-        scope,
-        input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`,
-        input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`,
+      // the course (the Learners page's filter, or the course overview's tab) and the date, applied to `seen` below
+      const filter = [
+        input.courseId ? sql`course_id = ${input.courseId}` : sql`true`,
+        input.cohortId ? sql`cohort_id = ${input.cohortId}::uuid` : sql`true`,
       ]
       const found = words(input.q).map((w) => sql`(g.name ilike ${like(w)} or g.email ilike ${like(w)} or coalesce(g.phone, '') ilike ${like(w)} or regexp_replace(coalesce(g.phone, ''), '[[:space:]]', '', 'g') ilike ${like(w)})`)
       const dir = sql.raw(input.dir === 'desc' ? 'desc' : 'asc')
       const order = { name: sql`lower(g.name) ${dir}, g.email`, email: sql`g.email ${dir}`, bookings: sql`g.bookings ${dir}, lower(g.name)`, last: sql`g.last_at ${dir}, lower(g.name)` }[input.sort]
-      const rows = await ctx.db.execute<{ key: string; name: string; email: string; phone: string | null; bookings: number; last_at: string; total: number }>(sql`
+      // `seen`: every place this person may see (a tutor: the dates they teach, learnerScope); `mine`: those the course or date filter
+      // keeps. A learner's courses come from `seen`, so the column shows all of theirs even while the list is filtered to one course
+      // (M5-10), and the filter's courses are the ones in `seen`
+      const seenCte = sql`
         with ${places(input.organisationId)},
-        mine as (
-          select pl.*, o.created_at at from places pl join public.orders o on o.id = pl.order_id left join public.cohorts k on k.id = o.cohort_id
-          where ${sql.join(where, sql` and `)}
-        ),
-        g as (
-          select email,
-            (array_agg(key order by at desc, key))[1] key,
-            (array_agg(btrim(first_name || ' ' || coalesce(last_name, '')) order by at desc, key))[1] name,
-            (array_agg(phone order by at desc, key) filter (where phone is not null))[1] phone,
-            count(*)::int bookings, max(at) last_at
-          from mine group by email
-        )
-        select g.*, count(*) over ()::int total from g
-        where ${found.length ? sql.join(found, sql` and `) : sql`true`}
-        order by ${order}
-        limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`)
+        seen as (
+          select pl.*, o.created_at at, o.course_id, o.course_title, o.status::text order_status, o.cohort_id
+          from places pl join public.orders o on o.id = pl.order_id left join public.cohorts k on k.id = o.cohort_id
+          where ${scope}
+        )`
+      const [rows, courseOptions] = await Promise.all([
+        ctx.db.execute<{ key: string; name: string; email: string; phone: string | null; bookings: number; last_at: string; total: number; courses: { id: number; title: string; live: boolean; cancelled: boolean }[] | null }>(sql`
+          ${seenCte},
+          mine as (select * from seen where ${sql.join(filter, sql` and `)}),
+          g as (
+            select email,
+              (array_agg(key order by at desc, key))[1] key,
+              (array_agg(btrim(first_name || ' ' || coalesce(last_name, '')) order by at desc, key))[1] name,
+              (array_agg(phone order by at desc, key) filter (where phone is not null))[1] phone,
+              count(*)::int bookings, max(at) last_at
+            from mine group by email
+          ),
+          -- each learner's courses (one per course: the latest title as booked; live: still booked on it; otherwise refunded or
+          -- cancelled), live first, then the latest booked
+          cs as (
+            select email, course_id, (array_agg(course_title order by at desc))[1] title,
+              bool_or(order_status in ('paid', 'part_refunded')) live, bool_or(order_status = 'cancelled') cancelled, max(at) last
+            from seen group by email, course_id
+          )
+          select g.*, count(*) over ()::int total,
+            (select json_agg(json_build_object('id', cs.course_id, 'title', cs.title, 'live', cs.live, 'cancelled', cs.cancelled) order by cs.live desc, cs.last desc)
+             from cs where cs.email = g.email) courses
+          from g
+          where ${found.length ? sql.join(found, sql` and `) : sql`true`}
+          order by ${order}
+          limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
+        // the courses the filter offers: the ones these learners booked (a tutor: on their own dates), A to Z by their latest title
+        ctx.db.execute<{ id: number; title: string }>(sql`
+          ${seenCte}
+          select course_id id, (array_agg(course_title order by at desc))[1] title from seen group by course_id order by lower((array_agg(course_title order by at desc))[1])`),
+      ])
       return {
-        learners: rows.map((r) => ({ key: r.key, name: r.name, email: r.email, phone: r.phone, bookings: r.bookings, lastAt: new Date(r.last_at).toISOString() })),
+        learners: rows.map((r) => ({
+          key: r.key,
+          name: r.name,
+          email: r.email,
+          phone: r.phone,
+          bookings: r.bookings,
+          lastAt: new Date(r.last_at).toISOString(),
+          // refunded or cancelled ones say so (H3), after the ones they are still booked on
+          courses: (r.courses ?? []).map((c) => ({ id: c.id, title: c.title, state: c.live ? null : c.cancelled ? ('cancelled' as const) : ('refunded' as const) })),
+        })),
         total: rows[0]?.total ?? 0,
         perPage: PER_PAGE,
+        filters: { courses: courseOptions.map((c) => ({ id: c.id, title: c.title })) },
       }
     }),
 

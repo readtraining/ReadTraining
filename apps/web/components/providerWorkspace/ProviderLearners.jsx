@@ -5,7 +5,7 @@ import Link from "next/link";
 import CataloguePagination from "@/components/courses/CataloguePagination";
 import { pw } from "@/data/providerWorkspace";
 import { api } from "@/lib/trpc/react";
-import { Empty, Loading, Search, getQuery, setQuery } from "./providerParts";
+import { Empty, Loading, Search, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { formatOrderDay } from "./moneyParts";
 import { useSettled } from "./ProviderOrders";
 import { useProviderAccess } from "@/lib/providerAccess";
@@ -20,16 +20,29 @@ export const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).
 // Learners (M4-35; API provider.learners.list): the people booked on the provider's courses, one per email (a tutor: those on the
 // dates they teach), 10 a page, A to Z by default; one search box (name, email or phone) and the sort kept in the address.
 // Columns: name, email, contact number, bookings and the last one. `courseId` (the course overview's Learners tab): that course's.
+// a learner's courses (M5-10): the first two, then "+N more"; one they are no longer booked on says refunded or cancelled (H3), and
+// comes after the others (the API's order), so nobody expects them on the day
+function CourseList({ courses = [] }) {
+  if (!courses.length) return "—";
+  const name = (c) => (c.state ? `${c.title} ${copy.learners[c.state]}` : c.title);
+  const shown = courses.slice(0, 2);
+  const more = courses.length - shown.length;
+  return <>{shown.map(name).join(", ")}{more > 0 && <small>{copy.learners.more.replace("{n}", more)}</small>}</>;
+}
+
 export default function ProviderLearners({ courseId = null }) {
   const { organisationId } = useProviderAccess();
   const link = useFromLink();
   const inPage = !courseId;
   const [q, setQ] = useState("");
+  // the Learners page's course filter (M5-10), kept in the address; the course overview's tab already fixes its course
+  const [course, setCourse] = useState("");
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState(FIRST);
   useEffect(() => {
     if (!inPage) return;
     setQ(getQuery("q") || "");
+    if (/^[1-9]\d{0,9}$/.test(getQuery("course") || "")) setCourse(getQuery("course"));
     const key = getQuery("sort");
     if (["name", "email", "bookings", "last"].includes(key)) setSort({ key, dir: getQuery("dir") === "desc" ? -1 : 1 });
     const n = Number(getQuery("page"));
@@ -37,12 +50,14 @@ export default function ProviderLearners({ courseId = null }) {
   }, [inPage]);
   const term = useSettled(q.trim());
   const query = api.provider.learners.list.useQuery(
-    { organisationId, q: term || undefined, courseId: courseId || undefined, page, sort: sort.key, dir: sort.dir === 1 ? "asc" : "desc" },
+    { organisationId, q: term || undefined, courseId: courseId || (course ? Number(course) : undefined), page, sort: sort.key, dir: sort.dir === 1 ? "asc" : "desc" },
     { enabled: Boolean(organisationId), placeholderData: (prev) => prev },
   );
   const keep = (k, v) => inPage && setQuery(k, v);
   const goTo = (n) => { setPage(n); keep("page", n > 1 ? String(n) : ""); };
   const search = (v) => { setQ(v); keep("q", v.trim()); goTo(1); };
+  const pickCourse = (v) => { setCourse(v); keep("course", v); goTo(1); };
+  const clear = () => { setQ(""); keep("q", ""); pickCourse(""); };
   // a number or date column starts biggest first, a text column A to Z
   const sorter = {
     sort,
@@ -58,8 +73,10 @@ export default function ProviderLearners({ courseId = null }) {
 
   if (query.isLoading) return <Loading rows={2} />;
   if (query.error) return <ErrorState onRetry={() => query.refetch()} />;
-  const { learners, total, perPage } = query.data;
-  if (!total && !term) return <Empty title={copy.noLearners.title} text={courseId ? "Learners appear here once they book this course." : copy.noLearners.text} />;
+  const { learners, total, perPage, filters } = query.data;
+  // no learner at all (the filter's courses come from every learner this person may see), not just none matching; a course's own tab
+  // keeps its rule (none for this course)
+  if (courseId ? !total && !term : !filters.courses.length) return <Empty title={copy.noLearners.title} text={courseId ? "Learners appear here once they book this course." : copy.noLearners.text} />;
   const pages = Math.max(1, Math.ceil(total / perPage));
 
   return (
@@ -67,21 +84,26 @@ export default function ProviderLearners({ courseId = null }) {
       <div className="rt-cx" role="search" aria-label="Find learners">
         <div className="rt-cx__bar">
           <Search value={q} onChange={search} label="Name, email or phone" />
+          {inPage && filters.courses.length > 1 && (
+            <ToolSelect id="rt-lr-course" label="Course" value={course} onChange={pickCourse}
+              options={[{ value: "", label: copy.learners.allCourses }, ...filters.courses.map((c) => ({ value: String(c.id), label: c.title })), ...(course && !filters.courses.some((c) => String(c.id) === course) ? [{ value: course, label: copy.learners.otherCourse }] : [])]} />
+          )}
           <div className="rt-lr-count">
-            <p aria-live="polite"><b>{total}</b> {total === 1 ? "learner" : "learners"}{term ? " match" : ""}</p>
-            {term && <button type="button" className="rt-cd__link" onClick={() => search("")}>Clear filters</button>}
+            <p aria-live="polite"><b>{total}</b> {total === 1 ? "learner" : "learners"}{term || course ? " match" : ""}</p>
+            {(term || course) && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
           </div>
         </div>
       </div>
       {learners.length ? (
         <div className="rt-acc__card rt-biz__tablecard rt-lr-table">
           <table className="rt-biz__table rt-adm-table">
-            <ColWidths widths={["25%", "29%", "17%", "10%", null]} />
+            <ColWidths widths={["22%", "24%", "14%", "20%", "8%", null]} />
             <thead>
               <tr>
                 <SortTh label="Name" col="name" sorter={sorter} />
                 <SortTh label="Email address" col="email" sorter={sorter} />
                 <th scope="col">Contact number</th>
+                <th scope="col">{copy.learners.courses}</th>
                 <SortTh label="Bookings" col="bookings" sorter={sorter} numeric right />
                 <SortTh label="Last booking" col="last" sorter={sorter} numeric />
               </tr>
@@ -97,6 +119,7 @@ export default function ProviderLearners({ courseId = null }) {
                   </td>
                   <td data-label="Email address">{l.email}</td>
                   <td data-label="Contact number">{l.phone || "—"}</td>
+                  <td data-label={copy.learners.courses}><CourseList courses={l.courses} /></td>
                   <td data-label="Bookings" className="rt-adm-num-cell rt-pws-money__num">{l.bookings}</td>
                   <td data-label="Last booking">{formatOrderDay(l.lastAt)}</td>
                 </tr>
@@ -106,7 +129,7 @@ export default function ProviderLearners({ courseId = null }) {
           {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={Math.min(page, pages)} totalPages={pages} hrefFor={(p) => `?page=${p}`} onNavigate={goTo} /></div>}
         </div>
       ) : (
-        <Empty icon="search" title="No learners match these details" action={{ label: "Clear filters", onClick: () => search("") }} />
+        <Empty icon="search" title="No learners match these details" action={{ label: "Clear filters", onClick: clear }} />
       )}
     </div>
   );

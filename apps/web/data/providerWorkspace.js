@@ -293,6 +293,8 @@ export const pw = {
     methods: { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" },
     none: { title: "No orders yet", text: "Bookings learners make on ReadTraining, and the ones our team makes for you, appear here." },
     noLearners: { title: "No learners yet", text: "Once people book your courses, you can see them and their bookings here." },
+    // the Learners page's courses column and course filter (M5-10)
+    learners: { courses: "Courses", allCourses: "All courses", otherCourse: "Another course", more: "+{n} more", refunded: "(refunded)", cancelled: "(cancelled)" },
     help: "To change, move or refund a booking, contact us: we look after payments and refunds for bookings made on ReadTraining.",
     // the order page's refunds, cancellations and disputes (M5-09). Every refund state once, Phase 3's too, so no page keeps its own
     // copy; "recorded": a refund approved before refunds were automatic (settled by hand). Our team's own refund or cancellation is one
