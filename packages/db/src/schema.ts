@@ -1163,6 +1163,15 @@ export const disputes = pgTable(
     // Stripe's dispute (dp_…) when Stripe told us of it (architecture review M3, 15 Dec 2026): one Stripe dispute covers a whole
     // payment, so each of its orders gets a record with the same id; null for one our team recorded by hand
     stripeDisputeId: text('stripe_dispute_id'),
+    // Stripe's side of it (M5-05), only on a record with Stripe's id. stripe_status: Stripe's own status (needs_response, under_review,
+    // won, lost, warning_closed…: text, as Stripe can add more); our status above is the one our rules read. stripe_reason: Stripe's
+    // reason code (fraudulent, product_not_received…); reason above stays the readable sentence. stripe_fee_pence: Stripe's dispute fee,
+    // SHARED across the dispute's records like the amount (one Stripe dispute covers a whole payment, one record per order), so they add
+    // up to exactly Stripe's fee and each provider is charged only its share; filled when Stripe sends it (M5-19). Null on records made
+    // before these columns.
+    stripeStatus: text('stripe_status'),
+    stripeReason: text('stripe_reason'),
+    stripeFeePence: integer('stripe_fee_pence'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1170,8 +1179,12 @@ export const disputes = pgTable(
     index('disputes_status_idx').on(t.status, t.evidenceDue),
     index('disputes_opened_by_idx').on(t.openedBy),
     index('disputes_closed_by_idx').on(t.closedBy),
-    index('disputes_stripe_idx').on(t.stripeDisputeId),
+    // one record per order of a Stripe dispute; any number by hand (no Stripe id: nulls don't clash). Starts with the Stripe id, so a
+    // dispute is still found by it quickly. M5-19 attaches Stripe's id to an open hand record instead of making a second one
+    uniqueIndex('disputes_stripe_order_key').on(t.stripeDisputeId, t.orderId),
     check('disputes_amount_positive', sql`${t.amountPence} > 0`),
+    check('disputes_stripe_fields', sql`${t.stripeDisputeId} is not null or (${t.stripeStatus} is null and ${t.stripeReason} is null and ${t.stripeFeePence} is null)`),
+    check('disputes_stripe_fee', sql`${t.stripeFeePence} is null or ${t.stripeFeePence} >= 0`),
     apiOnly('disputes'),
   ],
 ).enableRLS()

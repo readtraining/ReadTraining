@@ -677,7 +677,7 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
     // taken the money and won't refund a disputed payment, so that request is to be declined (decided 15 Dec 2026)
     const amount = tookMoney(o) ? Math.max(0, Math.min(shares[n], m.paid - m.given - m.openDisputes)) : 0
     if (amount <= 0) continue
-    await tx.insert(disputes).values({ orderId: o.id, amountPence: amount, reason: `Disputed with the card issuer (Stripe: ${d.reason.replace(/_/g, ' ')})`, evidenceDue: due, stripeDisputeId: d.id })
+    await tx.insert(disputes).values({ orderId: o.id, amountPence: amount, reason: `Disputed with the card issuer (Stripe: ${d.reason.replace(/_/g, ' ')})`, evidenceDue: due, stripeDisputeId: d.id, stripeStatus: d.status, stripeReason: d.reason })
     await takeOutOfPayouts(tx, o, { userId: null, ip: null }, 'dispute')
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(amount), reason: d.reason, payment: p.ref }, ip: null })
     recorded += amount
@@ -709,7 +709,7 @@ export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<voi
   let reversed = 0
   for (const [n, r] of rows.entries()) {
     const o = await lockOrder(tx, r.order_id)
-    await tx.execute(sql`update ${disputes} set status = ${lost ? 'lost' : 'won'}, closed_at = now() where id = ${r.id}::uuid`)
+    await tx.execute(sql`update ${disputes} set status = ${lost ? 'lost' : 'won'}, stripe_status = ${d.status}, closed_at = now() where id = ${r.id}::uuid`)
     // never more than is left on the order (a refund given since can't make it fail and Stripe retry for ever)
     const m = lost ? await moneyOf(tx, o) : null
     const amount = m ? Math.min(kept[n], Math.max(0, m.paid - m.given)) : 0
