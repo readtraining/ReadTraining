@@ -6394,6 +6394,8 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-pws-ord__pre { flex: none; font-weight: 600; }
 .rt-pws-ord__price input { flex: 1 1 auto; min-width: 0; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: none; font: inherit; color: inherit; }
 .rt-pws-ord__price input::placeholder { color: var(--color-light-1); opacity: 1; }
+/* one focus look: the box's dark border (above), never the admin-wide ring (.rt-adm :focus-visible) on the input inside it (QA UI-1) */
+.rt-pws-ord__price input:focus-visible { outline: none; }
 /* a wrong range is said right under the boxes: no line between them */
 .rt-pws-ord__bar:has(+ .rt-pws-ord__err) { border-bottom: 0; }
 .rt-pws-ord__err { margin: 0; padding: 0 20px 14px; }
