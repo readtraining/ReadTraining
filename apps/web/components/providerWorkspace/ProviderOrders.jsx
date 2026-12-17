@@ -8,6 +8,7 @@ import { formatPrice } from "@/lib/format";
 import CataloguePagination from "@/components/courses/CataloguePagination";
 import { Empty, Loading, Pill, RowMenu, Search, ToolSelect, getQuery, setQuery } from "./providerParts";
 import { ColWidths } from "@/components/admin/adminParts";
+import DateField from "@/components/admin/DateField";
 import { ErrorState } from "@/components/states/States";
 import { formatOrderDay } from "./moneyParts";
 import { useProviderAccess } from "@/lib/providerAccess";
@@ -15,7 +16,26 @@ import { useFromLink } from "@/lib/backLink";
 
 const copy = pw.orders;
 const STATUSES = [{ value: "", label: "All statuses" }, ...Object.entries(copy.statuses).map(([value, label]) => ({ value, label }))];
-const CHANNELS = [{ value: "", label: "Anyone" }, { value: "online", label: copy.bookedBy.online }, { value: "staff", label: copy.bookedBy.staff }];
+// the filters (M5-08), each kept in the address under its name; booked: a channel or one of the provider's own members (their id)
+const NONE = { status: "", booked: "", method: "", min: "", max: "", from: "", to: "" };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+// a price typed in pounds ("£85", "85.50", "1,200") as pence; anything else is no price
+const toPence = (v) => {
+  const t = String(v ?? "").replace(/[£,\s]/g, "");
+  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : undefined;
+};
+// what an address may hold for each filter (anything else is ignored)
+const fromAddress = () => ({
+  status: copy.statuses[getQuery("status")] ? getQuery("status") : "",
+  booked: ["online", "staff", "provider"].includes(getQuery("booked")) || ID.test(getQuery("booked") || "") ? getQuery("booked") : "",
+  method: copy.methods[getQuery("method")] ? getQuery("method") : "",
+  min: toPence(getQuery("min")) != null ? getQuery("min") : "",
+  max: toPence(getQuery("max")) != null ? getQuery("max") : "",
+  from: DAY.test(getQuery("from") || "") ? getQuery("from") : "",
+  to: DAY.test(getQuery("to") || "") ? getQuery("to") : "",
+});
 // who booked an order, as the list and the order page say it
 export const bookedByOf = (o) => (o.channel === "provider" ? o.bookedByName || copy.bookedBy.former : copy.bookedBy[o.channel]);
 export const pence = (n) => formatPrice((Number(n) || 0) / 100);
@@ -31,7 +51,7 @@ export function useSettled(value, ms = 300) {
 }
 
 // Orders (M4-35; API provider.orders.list): the provider's real orders, newest first, 10 a page. One search box (order number,
-// customer name or email) and filters by status and who booked it, kept in the address. Columns: order and date, customer, course
+// customer name or email) and filters by status, who booked it, payment, price and booking day (M5-08), kept in the address. Columns: order and date, customer, course
 // and its first day, who booked it (M5-07) with how it was paid, the price, status (and a refund asked for or a dispute open). Pending and failed checkouts are never
 // listed. `courseId` (the course overview's Orders tab): that course's orders, with the filters kept on the page only.
 export default function ProviderOrders({ courseId = null }) {
@@ -39,31 +59,37 @@ export default function ProviderOrders({ courseId = null }) {
   const link = useFromLink();
   const inPage = !courseId;
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [channel, setChannel] = useState("");
+  const [f, setF] = useState(NONE);
   const [page, setPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false); // phones: the filters fold behind one button, as on Cohorts
   useEffect(() => {
     if (!inPage) return;
     setQ(getQuery("q") || "");
-    if (copy.statuses[getQuery("status")]) setStatus(getQuery("status"));
-    if (CHANNELS.some((c) => c.value && c.value === getQuery("channel"))) setChannel(getQuery("channel"));
+    setF(fromAddress());
     const n = Number(getQuery("page"));
     if (n > 1) setPage(Math.floor(n));
   }, [inPage]);
   const term = useSettled(q.trim());
+  // prices once typing pauses; "from" more than "to" is said under the bar and sends neither
+  const minPence = toPence(useSettled(f.min));
+  const maxPence = toPence(useSettled(f.max));
+  const priceWrong = minPence != null && maxPence != null && minPence > maxPence;
   const query = api.provider.orders.list.useQuery(
-    { organisationId, q: term || undefined, status: status || undefined, channel: channel || undefined, courseId: courseId || undefined, page },
+    {
+      organisationId, q: term || undefined, status: f.status || undefined, bookedBy: f.booked || undefined, method: f.method || undefined,
+      minPence: priceWrong ? undefined : minPence, maxPence: priceWrong ? undefined : maxPence, from: f.from || undefined, to: f.to || undefined,
+      courseId: courseId || undefined, page,
+    },
     { enabled: Boolean(organisationId), placeholderData: (prev) => prev },
   );
   const keep = (k, v) => inPage && setQuery(k, v);
   const goTo = (n) => { setPage(n); keep("page", n > 1 ? String(n) : ""); };
   const search = (v) => { setQ(v); keep("q", v.trim()); goTo(1); };
+  const pick = (k, v) => { setF((x) => ({ ...x, [k]: v })); keep(k, v); goTo(1); };
   const clear = () => {
     setQ("");
-    setStatus("");
-    setChannel("");
-    ["q", "status", "channel"].forEach((k) => keep(k, ""));
+    setF(NONE);
+    ["q", ...Object.keys(NONE)].forEach((k) => keep(k, ""));
     goTo(1);
   };
 
@@ -72,8 +98,17 @@ export default function ProviderOrders({ courseId = null }) {
   const { orders, total, perPage, any } = query.data;
   if (!any) return <Empty title={copy.none.title} text={courseId ? "Orders for this course appear here once learners book." : copy.none.text} />;
   const pages = Math.max(1, Math.ceil(total / perPage));
-  const filtered = Boolean(term || status || channel);
-  const filterCount = (status ? 1 : 0) + (channel ? 1 : 0);
+  const filterCount = Object.values(f).filter(Boolean).length;
+  const filtered = Boolean(term || filterCount);
+  // only what this provider's orders have (the API's `filters`), and whatever is chosen now
+  const offer = query.data.filters;
+  const bookedOptions = [
+    { value: "", label: "Anyone" },
+    ...["online", "staff", "provider"].filter((c) => offer.channels.includes(c) || f.booked === c).map((c) => ({ value: c, label: c === "provider" ? copy.bookedBy.team : copy.bookedBy[c] })),
+    ...offer.members.map((m) => ({ value: m.id, label: m.name })),
+  ];
+  const methodOptions = [{ value: "", label: "Any payment" }, ...Object.keys(copy.methods).filter((m) => offer.methods.includes(m) || f.method === m).map((m) => ({ value: m, label: copy.methods[m] }))];
+  const id = (name) => `rt-ord-${name}${courseId ? "-c" : ""}`;
 
   return (
     <div className="rt-acc__stack">
@@ -83,10 +118,28 @@ export default function ProviderOrders({ courseId = null }) {
           <button type="button" className="rt-cx__filters" aria-expanded={showFilters} onClick={() => setShowFilters((o) => !o)}>
             Filters{filterCount > 0 && <span className="rt-tr__filter-n">{filterCount}</span>}
           </button>
-          <ToolSelect id={`rt-ord-status${courseId ? "-c" : ""}`} label="Status" value={status} onChange={(v) => { setStatus(v); keep("status", v); goTo(1); }} options={STATUSES} />
-          <ToolSelect id={`rt-ord-channel${courseId ? "-c" : ""}`} label="Booked by" value={channel} onChange={(v) => { setChannel(v); keep("channel", v); goTo(1); }} options={CHANNELS} />
+          <ToolSelect id={id("status")} label="Status" value={f.status} onChange={(v) => pick("status", v)} options={STATUSES} />
+          <ToolSelect id={id("booked")} label="Booked by" value={f.booked} onChange={(v) => pick("booked", v)} options={bookedOptions} />
+          <ToolSelect id={id("method")} label="Payment" value={f.method} onChange={(v) => pick("method", v)} options={methodOptions} />
+          <div className="rt-field rt-adm-select -inline rt-pws-ord__price">
+            <label htmlFor={id("min")} className="rt-sr">Price from (£)</label>
+            <input id={id("min")} inputMode="decimal" autoComplete="off" placeholder="Price from £" value={f.min} onChange={(e) => pick("min", e.target.value)} aria-invalid={priceWrong || undefined} aria-describedby={priceWrong ? id("price-e") : undefined} />
+          </div>
+          <div className="rt-field rt-adm-select -inline rt-pws-ord__price">
+            <label htmlFor={id("max")} className="rt-sr">Price to (£)</label>
+            <input id={id("max")} inputMode="decimal" autoComplete="off" placeholder="Price to £" value={f.max} onChange={(e) => pick("max", e.target.value)} aria-invalid={priceWrong || undefined} aria-describedby={priceWrong ? id("price-e") : undefined} />
+          </div>
+          <div className="rt-field rt-adm-select -inline">
+            <label htmlFor={id("from")} className="rt-sr">Booked from</label>
+            <DateField id={id("from")} compact clearable prefix="From" placeholder="Any day" max={f.to || today()} value={f.from} onChange={(v) => pick("from", v || "")} />
+          </div>
+          <div className="rt-field rt-adm-select -inline">
+            <label htmlFor={id("to")} className="rt-sr">Booked to</label>
+            <DateField id={id("to")} compact clearable prefix="To" placeholder="Any day" min={f.from || undefined} max={today()} value={f.to} onChange={(v) => pick("to", v || "")} />
+          </div>
           {filtered && <button type="button" className="rt-cd__link" onClick={clear}>Clear filters</button>}
         </div>
+        {priceWrong && <p className="rt-q__err rt-pws-ord__err" id={id("price-e")}>The lowest price can’t be more than the highest. Change one of them.</p>}
       </div>
 
       <p className="rt-sr" aria-live="polite">{`${total} ${total === 1 ? "order" : "orders"}`}</p>

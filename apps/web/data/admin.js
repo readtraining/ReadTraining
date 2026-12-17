@@ -719,7 +719,7 @@ export const admin = {
     providerFormer: "Booked by the provider: a former team member",
     // how an order came in (M4-36): booked and paid online at the checkout (one payment, BK-…, for the whole basket), or by our team
     online: "Online · {ref}",
-    channel: { label: "Channel", all: "All channels", online: "Booked online", staff: "Booked by our team" },
+    channel: { label: "Channel", all: "All channels", online: "Booked online", staff: "Booked by our team", provider: "Booked by the provider" },
     bookSheet: {
       title: "Book for a customer",
       intro: "For phone and email sales the customer has already paid for. The order uses today’s payment fee and the provider’s commission rate.",

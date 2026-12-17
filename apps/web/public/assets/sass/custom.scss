@@ -6381,6 +6381,11 @@ a.rt-sv-badge:focus-visible { outline: 3px solid var(--color-purple-1); outline-
 .rt-cx__bar .rt-adm-select.-inline { width: auto; min-width: 150px; }
 /* a day filter in the bar looks like the dropdowns beside it (the same grey) */
 .rt-cx__bar .rt-datefield.-compact:not(.is-open) .rt-datefield__btn:not(:hover) { background: var(--color-light-4); }
+/* the Orders list's price from / to boxes (M5-08): narrow, the dropdowns' grey; on phones they fold and widen with the others */
+.rt-cx__bar .rt-pws-ord__price { width: 132px; min-width: 0; }
+.rt-cx__bar .rt-pws-ord__price input { background: var(--color-light-4); }
+.rt-cx__bar .rt-pws-ord__price input:focus { background: var(--rt-c-surface); }
+.rt-pws-ord__err { margin: 0; padding: 0 20px 14px; }
 .rt-cx-table { width: 100%; border-collapse: collapse; }
 .rt-cx-table th { padding: 10px 16px; border-bottom: 1px solid var(--rt-c-line); background: var(--rt-c-soft); font-size: var(--rt-text-xs); font-weight: 600; letter-spacing: 0.04em; text-align: left; text-transform: uppercase; white-space: nowrap; color: var(--rt-c-muted); }
 .rt-cx-table td { padding: 12px 16px; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); vertical-align: middle; color: var(--rt-c-text); }

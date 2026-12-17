@@ -47,7 +47,7 @@ export default function AdminOrders() {
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
-  const [channel, setChannel] = useState(""); // "", online or staff
+  const [channel, setChannel] = useState(""); // "", online, staff or provider (only those with orders are offered)
   const [booking, setBooking] = useState(false);
   const paging = usePaging({ key: "booked", dir: -1 });
   // opened from the admin search's "See all", already searching for its words
@@ -92,7 +92,7 @@ export default function AdminOrders() {
         <Tabs tabs={TABS.map((key) => ({ key, label: copy.tabs[key], count: counts?.[key] }))} value={tab} onChange={pick} label="Show orders" />
         <div className="rt-adm-toolbar__end">
           <Search value={q} onChange={(v) => { setQ(v); paging.restart(); }} label={copy.search} />
-          <FieldSelect id="rt-adm-ord-channel" label={copy.channel.label} value={channel} onChange={(v) => { setChannel(v); paging.restart(); }} options={[{ value: "", label: copy.channel.all }, { value: "online", label: copy.channel.online }, { value: "staff", label: copy.channel.staff }]} compact />
+          <FieldSelect id="rt-adm-ord-channel" label={copy.channel.label} value={channel} onChange={(v) => { setChannel(v); paging.restart(); }} options={[{ value: "", label: copy.channel.all }, ...["online", "staff", "provider"].filter((c) => c === channel || list.data?.channels?.includes(c)).map((c) => ({ value: c, label: copy.channel[c] }))]} compact />
           {canBook && !blank && <HeaderAction><button type="button" className="button -md -purple-1 text-white" onClick={() => setBooking(true)}>{copy.book}</button></HeaderAction>}
         </div>
       </div>

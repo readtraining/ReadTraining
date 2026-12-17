@@ -273,7 +273,7 @@ export const pw = {
     tones: { paid: "ok", part_refunded: "warn", refunded: "muted", cancelled: "muted" },
     // who booked it (orders.channel): online, ReadTraining (our team; never our staff member's name, P2-Q1), or the provider's own
     // member by name, "A former team member" once their account is closed
-    bookedBy: { online: "Online", staff: "ReadTraining", former: "A former team member" },
+    bookedBy: { online: "Online", staff: "ReadTraining", team: "Your team", former: "A former team member" },
     methods: { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" },
     none: { title: "No orders yet", text: "Bookings learners make on ReadTraining, and the ones our team makes for you, appear here." },
     noLearners: { title: "No learners yet", text: "Once people book your courses, you can see them and their bookings here." },

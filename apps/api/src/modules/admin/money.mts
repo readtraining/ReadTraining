@@ -147,6 +147,10 @@ async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'disput
 const ORDER_STATUS = ['paid', 'part_refunded', 'refunded', 'cancelled', 'pending', 'failed'] as const
 const ORDER_SORT = { booked: sql`o.created_at`, ref: sql`o.ref`, buyer: sql`lower(o.buyer_name)`, total: sql`(o.gross_pence - o.discount_pence)`, status: sql`o.status::text` }
 const who = (alias: string) => sql.raw(`(select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = ${alias})`)
+// who booked an order: our staff member's name; a provider's own booking: its member's name, or their email when the profile has none
+// (as the provider's Team page lists them), so a member still on the team never reads as a former one
+const bookerName = `(select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = o.booked_by)`
+const bookerOf = sql.raw(`(case when o.channel = 'provider' then coalesce(${bookerName}, (select u.email from auth.users u where u.id = o.booked_by)) else ${bookerName} end)`)
 
 export const ordersRouter = createTRPCRouter({
   // Newest first, a page at a time; search by reference, buyer or course; filter by status or provider.
@@ -155,9 +159,9 @@ export const ordersRouter = createTRPCRouter({
       z.object({
         q: z.string().trim().max(120).optional(),
         status: z.enum(ORDER_STATUS).optional(),
-        // who booked it (orders.channel, M5-47): online, at the checkout (M4-26); staff, our team. The provider's own (M5-37) is
-        // offered with M5-07
-        channel: z.enum(['online', 'staff']).optional(),
+        // who booked it (orders.channel, M5-47): online, at the checkout (M4-26); staff, our team; provider, the provider's own (M5-37).
+        // The page offers only the channels that have orders (`channels` below)
+        channel: z.enum(['online', 'staff', 'provider']).optional(),
         providerId: z.string().uuid().optional(),
         sort: z.enum(['booked', 'ref', 'buyer', 'total', 'status']).default('booked'),
         ...paging,
@@ -179,7 +183,7 @@ export const ordersRouter = createTRPCRouter({
       // left: what can still be asked for, as moneyOf works it out (for the row's ⋯ menu: refund and dispute)
       const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; left_pence: number; method: string; status: string; created_at: string; provider: string; channel: string; booked_by: string | null; payment_ref: string | null; open_case: boolean }>(sql`
         select o.id, o.ref, ${total} total, o.buyer_name, o.buyer_email, o.buyer_company, o.course_title, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, o.quantity,
-               o.gross_pence, o.gross_pence - o.discount_pence paid_pence, o.method, o.status, o.created_at, g.name provider, o.channel, ${who('o.booked_by')} booked_by,
+               o.gross_pence, o.gross_pence - o.discount_pence paid_pence, o.method, o.status, o.created_at, g.name provider, o.channel, ${bookerOf} booked_by,
                (select pm.ref from public.payments pm where pm.id = o.payment_id) payment_ref,
                (case when ${paidSql('o')} then greatest(0, o.gross_pence - o.discount_pence
                  + (select coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))
@@ -194,8 +198,15 @@ export const ordersRouter = createTRPCRouter({
                count(*) filter (where status = 'part_refunded')::int part_refunded, count(*) filter (where status = 'refunded')::int refunded,
                count(*) filter (where status = 'cancelled')::int cancelled, count(*) filter (where status = 'pending')::int pending,
                count(*) filter (where status = 'failed')::int failed from ${orders} o where ${byTab}`)
+      // the channels that have orders, so the Booked by filter offers no choice that can only show "No orders" (M5-08)
+      // (three "is there one" checks, which stay instant however many orders there are)
+      const [offer] = await ctx.db.execute<{ online: boolean; staff: boolean; provider: boolean }>(sql`
+        select exists (select 1 from ${orders} where channel = 'online' and status not in ('pending', 'failed')) online,
+               exists (select 1 from ${orders} where channel = 'staff' and status not in ('pending', 'failed')) staff,
+               exists (select 1 from ${orders} where channel = 'provider' and status not in ('pending', 'failed')) provider`)
       return {
         counts,
+        channels: (['online', 'staff', 'provider'] as const).filter((c) => offer?.[c]),
         total: rows[0]?.total ?? 0,
         orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, left: r.left_pence / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, channel: r.channel, bookedBy: r.booked_by, paymentRef: r.payment_ref, openCase: r.open_case })),
       }
@@ -221,7 +232,7 @@ export const ordersRouter = createTRPCRouter({
       const [o] = await ctx.db.execute<OrderRow & { channel: string; vat_pence: number; coupon_code: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; buyer_email: string; buyer_company: string | null; buyer_user_id: string | null; course_id: number; starts_on: string | null; quantity: number; unit_pence: number; note: string | null; created_at: string; provider: string; provider_slug: string; booked_by: string | null; course_found: boolean
         payment_id: string | null; saver_pence: number; wallet_pence: number; buyer_phone: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null; company_role: string | null; company_size: string | null
         seller_name: string | null; seller_vat_number: string | null; seller_city: string | null; provider_terms_id: string | null; cohort_id: string | null; self_paced: boolean }>(sql`
-        select o.*, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, g.name provider, g.slug provider_slug, ${who('o.booked_by')} booked_by,
+        select o.*, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, g.name provider, g.slug provider_slug, ${bookerOf} booked_by,
                exists (select 1 from public.courses c where c.id = o.course_id) course_found
         from ${orders} o join ${organisations} g on g.id = o.provider_id where o.ref = ${input.ref}`)
       if (!o) throw notFound('order')

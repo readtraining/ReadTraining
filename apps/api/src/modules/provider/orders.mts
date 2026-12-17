@@ -20,7 +20,15 @@ import { extrasOf } from '../../lib/extras.mjs'
 
 const SHOWN = sql.raw(`('paid', 'part_refunded', 'refunded', 'cancelled')`)
 const STATUS = ['paid', 'part_refunded', 'refunded', 'cancelled'] as const
+const METHODS = ['card', 'bnpl', 'wallet', 'free', 'invoice', 'payment_link'] as const
+// a UK day (both ends of a range included, worked out in Europe/London, so right across the clock change: the activity log's rule)
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const PER_PAGE = 10
+// a team member as the provider's pages name them: their profile name, or their email when the profile has none (a member who joined
+// with an account that already had a password is never asked for one), as the Team page lists them. Null only when the login is gone.
+const memberName = (id: ReturnType<typeof sql.raw>) => sql`coalesce(
+  (select nullif(trim(concat_ws(' ', bp.first_name, bp.last_name)), '') from public.profiles bp where bp.id = ${id}),
+  (select bu.email from auth.users bu where bu.id = ${id}))`
 
 const listInput = z.object({
   q: z.string().trim().max(80).optional(),
@@ -88,7 +96,7 @@ const ORDER = sql`
   exists (select 1 from public.disputes x where x.order_id = o.id and x.status = 'open') open_dispute,
   -- who booked it, only for the provider's own bookings (M5-47 channel 'provider'): its member's name. Never our staff's name or id on
   -- our team's bookings: the provider sees "Read Training" (the user, P2-Q1)
-  case when o.channel = 'provider' then (select nullif(trim(concat_ws(' ', bp.first_name, bp.last_name)), '') from public.profiles bp where bp.id = o.booked_by) end booked_by_name`
+  case when o.channel = 'provider' then ${memberName(sql.raw('o.booked_by'))} end booked_by_name`
 const ORDER_FROM = sql`public.orders o left join public.payments p on p.id = o.payment_id left join public.cohorts k on k.id = o.cohort_id`
 const orderOf = (r: OrderRow) => ({
   ref: r.ref,
@@ -96,7 +104,7 @@ const orderOf = (r: OrderRow) => ({
   status: r.status,
   // who booked it (orders.channel, M5-47): online, on the website; staff, our team for the customer; provider, the provider's own
   channel: r.channel,
-  // the provider's own booking: the member who booked it (null: their account was closed, "A former team member"); null otherwise
+  // the provider's own booking: the member who booked it, by name or email (null: their account was closed, "A former team member")
   bookedByName: r.channel === 'provider' ? r.booked_by_name : null,
   method: r.method,
   customer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company },
@@ -116,27 +124,69 @@ export const providerOrdersRouter = createTRPCRouter({
   // on their confirmation and in the provider's new-booking email: QA 35-1), customer name or email; by status and channel;
   // for one course (the course overview's Orders tab) or one date
   list: orgProcedure('provider.orders.view')
-    .input(listInput.extend({ status: z.enum(STATUS).optional(), channel: z.enum(['online', 'staff']).optional() }))
+    .input(
+      listInput.extend({
+        status: z.enum(STATUS).optional(),
+        // the filters (M5-08); a value the list doesn't know (an old or edited address) is ignored, never an error page
+        // who booked it: a channel, or one of the provider's own members (only its own bookings match)
+        bookedBy: z.union([z.enum(['online', 'staff', 'provider']), z.string().uuid()]).optional().catch(undefined),
+        method: z.enum(METHODS).optional().catch(undefined),
+        // on the price shown (gross_pence), in pence
+        minPence: z.number().int().min(0).max(100_000_000).optional().catch(undefined),
+        maxPence: z.number().int().min(0).max(100_000_000).optional().catch(undefined),
+        // on the day the list sorts by (paid, or made), as UK days
+        from: day.optional().catch(undefined),
+        to: day.optional().catch(undefined),
+      }),
+    )
     .query(async ({ ctx, input }) => {
+      if (input.minPence != null && input.maxPence != null && input.minPence > input.maxPence)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'The lowest price can’t be more than the highest. Change one of them.' })
+      if (input.from && input.to && input.from > input.to) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The first day can’t be after the last day. Change one of them.' })
+      const booked = !input.bookedBy ? sql`true` : ['online', 'staff', 'provider'].includes(input.bookedBy) ? sql`o.channel = ${input.bookedBy}` : sql`(o.channel = 'provider' and o.booked_by = ${input.bookedBy}::uuid)`
+      const when = sql`coalesce(p.paid_at, o.created_at)`
       const where = [
         sql`o.provider_id = ${input.organisationId}::uuid`,
         sql`o.status in ${SHOWN}`,
         ...words(input.q).map((w) => sql`(o.ref ilike ${like(w)} or o.buyer_name ilike ${like(w)} or o.buyer_email ilike ${like(w)} or exists (select 1 from public.payments bp where bp.id = o.payment_id and bp.ref ilike ${like(w)}))`),
         input.status ? sql`o.status = ${input.status}::order_status` : sql`true`,
-        input.channel ? sql`o.channel = ${input.channel}` : sql`true`,
+        booked,
+        input.method ? sql`o.method = ${input.method}::payment_method` : sql`true`,
+        input.minPence != null ? sql`o.gross_pence >= ${input.minPence}` : sql`true`,
+        input.maxPence != null ? sql`o.gross_pence <= ${input.maxPence}` : sql`true`,
+        input.from ? sql`${when} >= (${input.from}::date)::timestamp at time zone 'Europe/London'` : sql`true`,
+        input.to ? sql`${when} < (${input.to}::date + 1)::timestamp at time zone 'Europe/London'` : sql`true`,
         input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`,
         input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`,
       ]
       const cond = sql.join(where, sql` and `)
-      const [rows, [{ total, any }]] = await Promise.all([
+      // what the filters can offer: only what this provider's orders (for this course or date) have, so no choice can only ever show
+      // "No orders". Members: the provider's own bookings' members (from the orders, so one who has left is still there)
+      const scope = sql`o.provider_id = ${input.organisationId}::uuid and o.status in ${SHOWN} and ${input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`} and ${input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`}`
+      const [rows, [{ total, any }], [offer], members] = await Promise.all([
         ctx.db.execute<OrderRow>(sql`select ${ORDER} from ${ORDER_FROM} where ${cond} order by coalesce(p.paid_at, o.created_at) desc, o.ref limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
         ctx.db.execute<{ total: number; any: boolean }>(sql`
           select (select count(*) from ${ORDER_FROM} where ${cond})::int total,
                  exists (select 1 from public.orders o where o.provider_id = ${input.organisationId}::uuid and o.status in ${SHOWN}
                    and ${input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`} and ${input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`}) any`),
+        ctx.db.execute<{ channels: string[] | null; methods: string[] | null }>(sql`
+          select array_agg(distinct o.channel) channels, array_agg(distinct o.method::text) methods from public.orders o where ${scope}`),
+        ctx.db.execute<{ id: string; name: string | null }>(sql`
+          select distinct o.booked_by id, ${memberName(sql.raw('o.booked_by'))} name
+          from public.orders o where ${scope} and o.channel = 'provider' and o.booked_by is not null`),
       ])
       // `any`: whether there is any order at all (for this course or date), so an empty list says "no orders yet" or "none match"
-      return { orders: rows.map(orderOf), total, perPage: PER_PAGE, any }
+      return {
+        orders: rows.map(orderOf),
+        total,
+        perPage: PER_PAGE,
+        any,
+        filters: {
+          channels: offer?.channels ?? [],
+          methods: offer?.methods ?? [],
+          members: members.filter((m) => m.name).map((m) => ({ id: m.id, name: m.name! })).sort((a, b) => a.name.localeCompare(b.name)),
+        },
+      }
     }),
 
   // One order: what was booked (the course, the date as it stands, the package, its learners), who booked it, and, for the roles
