@@ -10,7 +10,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, learnerOnDate, placesBooked, placesBookedSql, type DateProblem, type DateState } from '../../lib/bookings.mjs'
 import { termsVersion } from '../../lib/sellers.mjs'
 import type { db as Db } from '../../lib/db.mjs'
-import { extraReversalOf, reversalOf, splitOf, vatIn, type Money } from '../../lib/money.mjs'
+import { extraReversalOf, reversalOf, splitOf, vatIn, type Money, PAID, leftOf } from '../../lib/money.mjs'
 import { howBackOf, returnWalletShare, type HowBack } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
@@ -77,9 +77,9 @@ export async function newRef(db: Writer, prefix: 'RT' | 'BK' | 'PO') {
 type OrderRow = { id: string; ref: string; provider_id: string; gross_pence: number; discount_pence: number; method: string; status: string; fee_bps: number; commission_bps: number; buyer_name: string; course_title: string }
 // An order took money only once it is paid (or part refunded since). A checkout still being paid (pending) or one that failed took
 // nothing: no refund, dispute, cancellation or split applies to it, and it is left out of every total (plan A10).
-export const PAID = ['paid', 'part_refunded'] as const
 export const tookMoney = (o: { status: string }) => (PAID as readonly string[]).includes(o.status)
-const paidSql = (a: string) => sql.raw(`${a}.status in ('paid', 'part_refunded')`)
+// an order that holds money, in SQL: the same list as lib/money.mts PAID
+const paidSql = (a: string) => sql.raw(`${a}.status in (${PAID.map((s) => `'${s}'`).join(', ')})`)
 // what the buyer paid for an order: its price less the discount Read Training paid for (a coupon; plan D4)
 const paidOf = (o: { gross_pence: number; discount_pence: number }) => o.gross_pence - o.discount_pence
 // cards, Klarna and payment links can be disputed (chargebacks); free, invoice and wallet orders can't
@@ -87,22 +87,32 @@ const DISPUTABLE = ['card', 'bnpl', 'payment_link']
 // The order's money: its purchase (the full-price split, and the discount Read Training paid), what has been given back (the ledger's
 // refunds, cancellation and lost disputes, `back`; `given` is the money the buyer got back: gross less the discount reversed),
 // and what can still be asked for.
+/**
+ * The four sums what is left is worked out from, as SQL columns for the order alias `o` (architecture review L2: the ONE copy, read by
+ * moneyOf for one order and by the learner's refundFacts for many): given (the money the buyer got back: the ledger's refunds,
+ * cancellation and lost disputes, gross less the discount reversed), open_refunds (asked for and still open, the shared rule) and
+ * open_disputes. With the order's paid, lib/money.mts leftOf works out what is left.
+ */
+export const moneySums = (o: string) => {
+  const id = sql.raw(`${o}.id`)
+  return sql`(select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from public.ledger_entries l where l.order_id = ${id} and l.type in ('refund', 'cancel', 'dispute'))::int given,
+    (select coalesce(sum(r.amount_pence), 0) from public.refunds r where r.order_id = ${id} and ${refundIsOpen('r')})::int open_refunds,
+    (select coalesce(sum(d.amount_pence), 0) from public.disputes d where d.order_id = ${id} and d.status = 'open')::int open_disputes`
+}
 export async function moneyOf(db: Writer, o: OrderRow) {
   const [r] = await db.execute<{ gross: number; discount: number; fee: number; commission: number; provider: number }>(sql`
     select coalesce(sum(gross_pence), 0)::int gross, coalesce(sum(discount_pence), 0)::int discount, coalesce(sum(fee_pence), 0)::int fee,
            coalesce(sum(commission_pence), 0)::int commission, coalesce(sum(provider_pence), 0)::int provider
     from ${ledgerEntries} where order_id = ${o.id}::uuid and type in ('refund', 'cancel', 'dispute')`)
-  const [open] = await db.execute<{ requested: number; disputed: number }>(sql`
-    select (select coalesce(sum(amount_pence), 0) from ${refunds} where order_id = ${o.id}::uuid and ${refundIsOpen()})::int requested,
-           (select coalesce(sum(amount_pence), 0) from ${disputes} where order_id = ${o.id}::uuid and status = 'open')::int disputed`)
+  const [sums] = await db.execute<{ given: number; open_refunds: number; open_disputes: number }>(sql`select ${moneySums('o')} from ${orders} o where o.id = ${o.id}::uuid`)
   const purchase: Money = { ...splitOf(o.gross_pence, o.fee_bps, o.commission_bps), discountPence: o.discount_pence }
   const back: Money = { grossPence: r.gross, discountPence: r.discount, feePence: r.fee, commissionPence: r.commission, providerPence: r.provider }
-  const given = -(back.grossPence - back.discountPence)
+  const given = sums.given
   // what can still be asked for: what the buyer paid (the price less any discount), less what was given back and what is already
   // asked for or disputed; nothing for an order that took no money
   // never below £0: a Stripe chargeback is recorded in full even with a refund request open (STR-1), which is then to be declined
-  const left = tookMoney(o) ? Math.max(0, paidOf(o) - given - open.requested - open.disputed) : 0
-  return { purchase, back, given, openRefunds: open.requested, openDisputes: open.disputed, paid: paidOf(o), left }
+  const left = leftOf({ status: o.status, paid: paidOf(o), given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes })
+  return { purchase, back, given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes, paid: paidOf(o), left }
 }
 export const lockOrder = async (tx: Tx, id: string) => {
   const [o] = await tx.execute<OrderRow>(sql`select id, ref, provider_id, gross_pence, discount_pence, method, status, fee_bps, commission_bps, buyer_name, course_title from ${orders} where id = ${id}::uuid for update`)
@@ -182,14 +192,12 @@ export const ordersRouter = createTRPCRouter({
       const byTab = sql.join(filters, sql` and `)
       const where = [...filters, input.status ? sql`o.status = ${input.status}` : sql`o.status not in ('pending', 'failed')`]
       // left: what can still be asked for, as moneyOf works it out (for the row's ⋯ menu: refund and dispute)
-      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; left_pence: number; method: string; status: string; created_at: string; provider: string; channel: string; booked_by: string | null; payment_ref: string | null; open_case: boolean }>(sql`
+      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; given: number; open_refunds: number; open_disputes: number; method: string; status: string; created_at: string; provider: string; channel: string; booked_by: string | null; payment_ref: string | null; open_case: boolean }>(sql`
         select o.id, o.ref, ${total} total, o.buyer_name, o.buyer_email, o.buyer_company, o.course_title, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, o.quantity,
                o.gross_pence, o.gross_pence - o.discount_pence paid_pence, o.method, o.status, o.created_at, g.name provider, o.channel, ${bookerOf} booked_by,
                (select pm.ref from public.payments pm where pm.id = o.payment_id) payment_ref,
-               (case when ${paidSql('o')} then greatest(0, o.gross_pence - o.discount_pence
-                 + (select coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))
-                 - (select coalesce(sum(r.amount_pence), 0) from ${refunds} r where r.order_id = o.id and ${refundIsOpen('r')})
-                 - (select coalesce(sum(d.amount_pence), 0) from ${disputes} d where d.order_id = o.id and d.status = 'open')) else 0 end)::int left_pence,
+               -- what is left (its Refund / Dispute in the row's menu): the shared sums here, worked out by leftOf below (L2)
+               ${moneySums('o')},
                (exists (select 1 from ${refunds} r where r.order_id = o.id and ${refundIsOpen('r')}) or exists (select 1 from ${disputes} d where d.order_id = o.id and d.status = 'open')) open_case
         from ${orders} o join ${organisations} g on g.id = o.provider_id
         where ${sql.join(where, sql` and `)}
@@ -209,7 +217,7 @@ export const ordersRouter = createTRPCRouter({
         counts,
         channels: (['online', 'staff', 'provider'] as const).filter((c) => offer?.[c]),
         total: rows[0]?.total ?? 0,
-        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, left: r.left_pence / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, channel: r.channel, bookedBy: r.booked_by, paymentRef: r.payment_ref, openCase: r.open_case })),
+        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, tookMoney: tookMoney(r), left: leftOf({ status: r.status, paid: r.paid_pence, given: r.given, openRefunds: r.open_refunds, openDisputes: r.open_disputes }) / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, channel: r.channel, bookedBy: r.booked_by, paymentRef: r.payment_ref, openCase: r.open_case })),
       }
     }),
 
@@ -396,7 +404,7 @@ export const ordersRouter = createTRPCRouter({
         const [k] = await tx.execute<DateState>(sql`select ${DATE_STATE} from ${DATE_FROM} where k.id = ${input.cohortId}::uuid for update of k`)
         const [now] = await tx.execute<{ status: string; cohort_id: string | null; starts_on: string | null; self_paced: boolean }>(sql`
           select status, cohort_id, starts_on, self_paced from ${orders} where id = ${o.id}::uuid for update`)
-        if (!['paid', 'part_refunded'].includes(now.status) || now.cohort_id || now.starts_on || now.self_paced) {
+        if (!tookMoney(now) || now.cohort_id || now.starts_on || now.self_paced) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking already has its date, or isn’t a booking with a date to be arranged.' })
         }
         if (!k || k.course_id !== o.course_id) throw fieldError('cohortId', 'Choose one of this course’s dates.')

@@ -11,7 +11,7 @@ import { createTRPCRouter, limit, protectedProcedure } from '../../trpc/trpc.mjs
 import { logActivity } from '../../lib/activity.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { refundIsOpen } from '../../lib/refundOpen.mjs'
-import { lockOrder } from '../admin/money.mjs'
+import { lockOrder, moneySums } from '../admin/money.mjs'
 import { REFUND_REFUSED, refundStanding, type RefundFacts } from './refundStanding.mjs'
 import { takeOutOfPayouts } from '../admin/payouts.mjs'
 import { REFUND_WHY_SQL, refundWhy } from '../checkout/after.mjs'
@@ -286,9 +286,7 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
   if (!orderIds.length) return []
   return db.execute<FactsRow>(sql`
     select o.id, o.ref, o.status::text status, (o.gross_pence - o.discount_pence)::int paid,
-      (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from public.ledger_entries l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))::int given,
-      (select coalesce(sum(r.amount_pence), 0) from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')})::int open_refunds,
-      (select coalesce(sum(d.amount_pence), 0) from public.disputes d where d.order_id = o.id and d.status = 'open')::int open_disputes,
+      ${moneySums('o')},
       exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) has_open_refund,
       exists (select 1 from public.disputes d where d.order_id = o.id and d.status = 'open') has_open_dispute,
       exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,

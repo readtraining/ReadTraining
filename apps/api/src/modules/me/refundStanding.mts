@@ -7,6 +7,8 @@
 // (S1, London days: a date's last day; self-paced, 14 days after buying; a date still to be arranged, any time).
 
 /** What one order's facts are, as `refundFacts` reads them. */
+import { leftOf, PAID } from '../../lib/money.mjs'
+
 export type RefundFacts = {
   status: string
   /** what the buyer paid: the full price less Read Training's discount (pence) */
@@ -49,11 +51,12 @@ export const REFUND_REFUSED: Record<RefundWhy, string> = {
   ended: 'This course has ended, so a refund can’t be asked for here. Contact us and we’ll help.',
 }
 
-const HOLDS_MONEY = new Set(['paid', 'part_refunded'])
+const HOLDS_MONEY = new Set<string>(PAID)
 const ACCEPTED_STATES = new Set(['accepted', 'approved', 'refunded', 'recorded', 'failed'])
 
 export function refundStanding(f: RefundFacts, today: string, userId: string | null): RefundStanding {
-  const left = HOLDS_MONEY.has(f.status) ? Math.max(0, f.paid - f.given - f.openRefunds - f.openDisputes) : 0
+  // what is left: the one rule our team's money uses too (lib/money.mts leftOf, architecture review L2)
+  const left = leftOf({ status: f.status, paid: f.paid, given: f.given, openRefunds: f.openRefunds, openDisputes: f.openDisputes })
   // in the same order requestRefund has always checked them, so its message is the same as before
   const why: RefundWhy | null = !HOLDS_MONEY.has(f.status)
     ? 'nothing_left'

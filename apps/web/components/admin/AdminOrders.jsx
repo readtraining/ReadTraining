@@ -72,7 +72,8 @@ export default function AdminOrders() {
   // the order page's buttons: only on an order that took money and is still open (paid or part refunded: never a pending or failed
   // checkout, QA AR-2), a refund or dispute only while money is left on it, a cancel only while no refund request or dispute is open
   const menu = (o) => {
-    const open = ["paid", "part_refunded"].includes(o.status);
+    // took money and is still open: the API's own rule (lib/money.mts PAID), never a copy here
+    const open = o.tookMoney;
     const act = (kind) => () => setActing({ order: o, kind });
     return [
       { label: d.open, href: `/admin/orders/${o.ref}` },
