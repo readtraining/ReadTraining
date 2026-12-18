@@ -114,6 +114,12 @@ export async function moneyOf(db: Writer, o: OrderRow) {
   const left = leftOf({ status: o.status, paid: paidOf(o), given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes })
   return { purchase, back, given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes, paid: paidOf(o), left }
 }
+/** A Stripe chargeback open on the order: Stripe has taken the money and won't refund a disputed payment (decided 15 Dec 2026), so no
+ *  refund can go ahead until the dispute is decided. ONE check: our team's approve, the provider's accept (M5-13) and Cancel (M5-15). */
+export async function chargebackOpen(db: Writer, orderId: string): Promise<boolean> {
+  const [hit] = await db.execute(sql`select 1 from ${disputes} where order_id = ${orderId}::uuid and status = 'open' and stripe_dispute_id is not null limit 1`)
+  return Boolean(hit)
+}
 export const lockOrder = async (tx: Tx, id: string) => {
   const [o] = await tx.execute<OrderRow>(sql`select id, ref, provider_id, gross_pence, discount_pence, method, status, fee_bps, commission_bps, buyer_name, course_title from ${orders} where id = ${id}::uuid for update`)
   if (!o) throw notFound('order')
@@ -833,8 +839,7 @@ export const refundsRouter = createTRPCRouter({
         if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so it can’t be refunded. Decline the request.' : 'Nothing is left to refund on this order. Decline the request.' })
         if (input.decision === 'approve') {
           // a chargeback open at Stripe: Stripe has taken the money and won't refund a disputed payment (decided 15 Dec 2026)
-          const [charged] = await tx.execute(sql`select 1 from ${disputes} where order_id = ${o.id}::uuid and status = 'open' and stripe_dispute_id is not null limit 1`)
-          if (charged) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The card holder disputed this payment with their bank, and Stripe has taken the money. Decline the request: the dispute decides it.' })
+          if (await chargebackOpen(tx, o.id)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The card holder disputed this payment with their bank, and Stripe has taken the money. Decline the request: the dispute decides it.' })
           // more than is left (a lost dispute or another refund gave it back since the request): a refusal in words, never a failed save
           const m = await moneyOf(tx, o)
           if (m.given + r.amount_pence > m.paid) throw new TRPCError({ code: 'BAD_REQUEST', message: `Only £${pounds(Math.max(0, m.paid - m.given))} is left on this order, so this refund can’t be approved. Decline the request.` })

@@ -487,6 +487,9 @@ export const admin = {
       // a learner's own refund request from their account (M5-11)
       "refund.requested": "Asked for a refund",
       "refund.withdrawn": "Withdrew a refund request",
+      // the provider's decision on a learner's refund request (M5-13)
+      "provider.refund_accepted": "Accepted a refund request",
+      "provider.refund_rejected": "Didn't accept a refund request",
       // the daily job (M5-48): one of its steps failed; the reason names the step and what went wrong
       "system.job_step_failed": "A step of the nightly job failed",
       "stripe.event_received": "Stripe event received",

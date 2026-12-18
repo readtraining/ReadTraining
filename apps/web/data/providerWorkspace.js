@@ -158,7 +158,7 @@ export const pw = {
   // identities on this login, added by ProviderShell from the API) and log out
   accountMenu: [
     { label: "Account settings", href: "/account/settings" },
-    { label: "Refund requests", href: "/provider/requests", need: "provider.refunds.decide" },
+    { label: "Refund requests", href: "/provider/requests", need: "provider.refunds.view" },
     { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
 

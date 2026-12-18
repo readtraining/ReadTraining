@@ -13,7 +13,8 @@ import { DEFAULT_FEES, FEES_KEY, fees, newRef } from './money.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
 import { refreshPayoutAccounts } from '../provider/payouts.mjs'
 import { ukToday } from '../provider/courses.mjs'
-import { bankHolidays, nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
+import { nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
+import { bankHolidays } from '../../lib/workingDays.mjs'
 import { refundIsOpen } from '../../lib/refundOpen.mjs'
 
 // Payouts, the ledger and the fee settings (Part B, B4; M4-47). A payout run pays each provider for what has been delivered: each

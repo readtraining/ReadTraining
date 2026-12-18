@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { lastMonthEnd, nextPayoutDay, payoutPeriodEnd, workingDay } from './payoutSchedule.mjs'
+import { lastMonthEnd, nextPayoutDay, payoutPeriodEnd } from './payoutSchedule.mjs'
+import { addWorkingDays, workingDay } from './workingDays.mjs'
 
 describe('payout schedule (plan M10: the 28th, for the month before)', () => {
   it('a run pays up to the last day of the month before', () => {
@@ -36,4 +37,13 @@ describe('payout schedule (plan M10: the 28th, for the month before)', () => {
     assert.equal(payoutPeriodEnd('2026-03-02', 28, new Set()), '2026-01-31')
     assert.equal(payoutPeriodEnd('2026-03-03', 28, new Set()), '2026-02-28')
   })
+})
+
+describe('addWorkingDays: the 3 working days a provider has to answer a refund request', () => {
+  it('a Monday plus 3: Thursday', () => assert.equal(addWorkingDays('2027-04-26', 3, new Set()), '2027-04-29'))
+  it('a Friday plus 3: the next Wednesday (the weekend skipped)', () => assert.equal(addWorkingDays('2027-04-30', 3, new Set()), '2027-05-05'))
+  it('a Saturday plus 3: the next Wednesday (the day itself never counts)', () => assert.equal(addWorkingDays('2027-05-01', 3, new Set()), '2027-05-05'))
+  it('over Christmas: 25, 26 and 28 December skipped as bank holidays', () =>
+    assert.equal(addWorkingDays('2026-12-24', 3, new Set(['2026-12-25', '2026-12-28'])), '2026-12-31'))
+  it('0 working days: the same day', () => assert.equal(addWorkingDays('2027-04-26', 0, new Set()), '2027-04-26'))
 })

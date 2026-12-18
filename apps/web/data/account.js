@@ -205,7 +205,8 @@ export const account = {
     open: "Refund requested for {n} {courses}",
     states: {
       requested: "Refund requested: waiting for {provider}",
-      accepted: "Accepted, being refunded ({amount})",
+      // the provider said yes; our team still approves it, and may decline (D2), so the money isn't promised yet
+      accepted: "Accepted by {provider} ({amount}): ReadTraining is now processing it",
       approved: "Accepted, being refunded ({amount})",
       refunded: "Refunded {amount}",
       recorded: "Refunded {amount}",
