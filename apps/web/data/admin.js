@@ -881,7 +881,9 @@ export const admin = {
     title: "Refunds",
     lead: "Every refund started, who started it and who approved or declined it. Nobody approves their own, unless they are the only admin who can (a Full admin, with a reason); above your limit, a Full admin approves.",
     tabs: { requested: "Awaiting approval", approved: "Approved", declined: "Declined" },
-    statuses: { requested: "Awaiting approval", approved: "Approved", declined: "Declined" },
+    // every refund status (QA W-1): a learner's request waits for its provider, then for us (accepted); refunded and failed are
+    // Stripe's answer (M5-15, M5-16)
+    statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider, awaiting approval", rejected: "Not accepted by the provider", approved: "Approved", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer" },
     columns: { order: "Order", amount: "Amount", reason: "Reason", asked: "Asked", status: "Status" },
     approve: "Approve refund",
     decline: "Decline refund",
