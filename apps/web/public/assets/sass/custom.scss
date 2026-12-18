@@ -4323,6 +4323,20 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
    never widens its column and pushes the others past the card (as the admin's tables, ADM-1) */
 .rt-acc__purch td, .rt-acc__wallet td { overflow-wrap: anywhere; }
 .rt-acc__attending { margin: 10px 0 0; font-size: 14px; color: var(--color-dark-1); }
+/* a learner's refund request on a course (M5-12, RefundRequest.jsx): its state lines, the Request a refund / Withdraw text buttons, the
+   pop-up's course choice (one row per course: its name and state, the pick on the right; stacked on phones) and the accepted terms */
+.rt-acc__refund { display: grid; gap: 4px; margin-top: 10px; }
+.rt-acc__refund .rt-acc__note { margin: 0; }
+.rt-acc__refundbtn { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.rt-acc__refundpick { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; }
+.rt-acc__refundpick li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rt-c-line); }
+.rt-acc__refundpick li:last-child { border-bottom: 1px solid var(--rt-c-line); }
+.rt-acc__refundpick li > div { display: grid; gap: 2px; min-width: 0; }
+.rt-acc__refundpick small { color: var(--rt-c-muted); }
+@media (max-width: 575px) { .rt-acc__refundpick li { flex-direction: column; align-items: stretch; } }
+.rt-acc__refundterms { margin: 8px 0 16px; }
+.rt-acc__refundterms summary { cursor: pointer; font-weight: 500; color: var(--rt-c-brand); }
+.rt-acc__refundterms .rt-acc__h3 { margin: 12px 0 4px; font-size: var(--rt-text-sm); }
 .rt-acc__lineactions { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; }
 .rt-acc__cancelbtn { margin-left: auto; }
 @media (max-width: 575px) { .rt-acc__cancelbtn { margin-left: 0; } .rt-acc__actions .button { flex: 1 1 100%; } }

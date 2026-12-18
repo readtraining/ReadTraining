@@ -27,7 +27,7 @@ export const dateLine = (d) => {
 // One real order (M4-35; API provider.orders.get): its status and channel, the customer (never anything of the card), the course
 // with its date as it stands, venue or live online, package and places, its learners, and, for the roles that view finance, what
 // the provider earns: the full price less the card fee and commission, less what was given back. A discount Read Training gave
-// is its own (plan D4). Changes, moves and refunds go through our team (plan M13; learners' own requests are Milestone 5).
+// is its own (plan D4). Changes and moves go through our team (plan M13); a learner asks for a refund from their account (M5-11, M5-12).
 // The order's refunds, cancellations and disputes, newest first (M5-09; API provider.orders.get `history`). Amounts arrive only for
 // the roles that view finance; our team's own refund or cancellation is one line with no reasons. Each row: what happened and its
 // days (asked, then answered, decided or refunded), with its state on the right, lined up down the card.

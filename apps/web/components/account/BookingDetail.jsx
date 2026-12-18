@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { account } from "@/data/account";
 import { topBar } from "@/data/home";
@@ -11,6 +11,7 @@ import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
 import { includedList } from "@/lib/packages";
 import LearnersTable from "./LearnersTable";
+import { RefundDialog, RefundState, WithdrawDialog } from "./RefundRequest";
 
 const copy = account.detail;
 const rcopy = account.receipt;
@@ -18,9 +19,19 @@ const rcopy = account.receipt;
 // One booking (/account/bookings/<reference>, M4-41/M4-42; API me.bookings.get). The buyer sees the whole booking: its status, each
 // course with when, where (directions), the provider, the package, who attends, the joining link and Add to calendar, what was paid
 // and how, and the receipt. A learner who didn't buy it sees only their own place on each course, never the price or the others.
-// Changing a date goes through us (the contact form with the reference filled in); asking for a refund online is Milestone 5.
-export default function BookingDetail({ reference, from }) {
+// Changing a date goes through us (the contact form with the reference filled in). The buyer asks for a refund on each course (M5-12:
+// RefundRequest.jsx; whether they can, and where a request stands, come from the server); `refund` (?refund=) opens it for one course.
+export default function BookingDetail({ reference, from, refund = null }) {
+  const [asking, setAsking] = useState(null); // the course reference the pop-up is for ("all": its course choice)
+  const [withdrawing, setWithdrawing] = useState(null);
+  const [said, setSaid] = useState("");
   const booking = api.me.bookings.get.useQuery({ ref: reference }, { retry: (n, e) => e?.data?.code !== "NOT_FOUND" && e?.data?.code !== "BAD_REQUEST" && n < 1 });
+  // ?refund= opens the pop-up once the booking has loaded, only for its buyer and one of its own courses ("all": the course choice);
+  // anyone else's or an unknown reference opens nothing
+  const ownRefunds = booking.data?.money?.refunds;
+  useEffect(() => {
+    if (refund && ownRefunds && (refund === "all" || ownRefunds.some((r) => r.ref === refund))) setAsking(refund);
+  }, [refund, ownRefunds]);
   if (booking.isLoading) return <p className="rt-acc__note" role="status">{copy.loading}</p>;
   const missing = booking.error && ["NOT_FOUND", "BAD_REQUEST"].includes(booking.error.data?.code);
   if (missing) return <EmptyState large icon="icon-calendar" headingLevel={2} title={copy.notFound.title} text={copy.notFound.text} action={{ href: copy.notFound.cta.href, label: copy.notFound.cta.label }} />;
@@ -28,6 +39,7 @@ export default function BookingDetail({ reference, from }) {
 
   const b = booking.data;
   const money = b.money;
+  const refundOf = new Map((money?.refunds || []).map((r) => [r.ref, r]));
   const lineOf = new Map((money?.lines || []).map((l) => [l.ref, l]));
   const toCome = b.places.some(goingAhead);
   // back where it was opened from: My learning or Notifications (?from=), a learner who didn't buy it My learning, otherwise
@@ -40,6 +52,10 @@ export default function BookingDetail({ reference, from }) {
   return (
     <div className="rt-acc__stack">
       <Link href={back[0]} className="rt-pws__back rt-acc__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{back[1]}</Link>
+
+      {said && <p className="rt-acc__notice -ok" role="status">{said}</p>}
+      {money && <RefundDialog open={Boolean(asking)} onClose={() => setAsking(null)} bookingRef={b.ref} courseRef={asking === "all" ? null : asking} onDone={setSaid} />}
+      <WithdrawDialog refund={withdrawing} onClose={() => setWithdrawing(null)} onDone={setSaid} />
 
       <section className="rt-acc__card rt-acc__summary" aria-label="Booking summary">
         <div className="rt-acc__sumtop">
@@ -54,7 +70,7 @@ export default function BookingDetail({ reference, from }) {
       <section className="rt-acc__card" aria-labelledby="rt-acc-courses-h">
         <h2 className="rt-acc__h2" id="rt-acc-courses-h">{b.places.length === 1 ? copy.course : copy.courses}</h2>
         <div className="rt-acc__lines">
-          {b.places.map((p) => <PlaceLine key={p.ref} place={p} line={lineOf.get(p.ref)} />)}
+          {b.places.map((p) => <PlaceLine key={p.ref} place={p} line={lineOf.get(p.ref)} refund={refundOf.get(p.ref)} onAsk={() => setAsking(p.ref)} onWithdraw={setWithdrawing} />)}
         </div>
         {money && <PaymentSummary money={money} />}
       </section>
@@ -76,7 +92,7 @@ export default function BookingDetail({ reference, from }) {
 }
 
 // one course of the booking: its date as it stands, where, who attends and, for the buyer, what was paid for it
-function PlaceLine({ place: p, line }) {
+function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
   const [tone, words] = statusOf(p);
   const time = timeText(p);
   const days = courseDays(p);
@@ -116,6 +132,9 @@ function PlaceLine({ place: p, line }) {
         </div>
       )}
       {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{copy.lineRefunded.replace("{amount}", pounds(line.givenPence))}</p>}
+      {/* the buyer's refund request for this course (M5-12): the button while the server says they can ask, and the request's state */}
+      {refund && <RefundState refund={refund} reference={p.ref} onWithdraw={onWithdraw} />}
+      {refund?.canAsk && <p className="rt-acc__note"><button type="button" className="fb-textlink rt-acc__refundbtn" onClick={onAsk}>{account.refund.button}<span className="rt-sr"> for {p.title}</span></button></p>}
       {p.dateCancelled && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
       {/* the terms this course was booked under: the provider's own (their profile's terms), or ours */}
       {line?.seller && (

@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 
-// Asking to cancel a booking online comes with refund requests (Milestone 5). Until then a booking's page says how to reach us,
-// so an old link to its cancellation page opens the booking.
+// The old "cancel this booking" link: a booking is cancelled by asking for a refund (M5-12), so it opens the booking with Request a
+// refund for that course. A course reference (RT-) is that course; a purchase's (BK-) opens its course choice.
 export default async function Page(props) {
   const { ref } = await props.params;
-  redirect(`/account/bookings/${encodeURIComponent(ref)}`);
+  const target = encodeURIComponent(ref);
+  redirect(/^RT-/i.test(ref) ? `/account/bookings/${target}?refund=${target}` : `/account/bookings/${target}?refund=all`);
 }

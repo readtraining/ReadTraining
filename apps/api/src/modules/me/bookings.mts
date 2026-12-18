@@ -11,7 +11,8 @@ import { createTRPCRouter, limit, protectedProcedure } from '../../trpc/trpc.mjs
 import { logActivity } from '../../lib/activity.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { refundIsOpen } from '../../lib/refundOpen.mjs'
-import { lockOrder, moneyOf } from '../admin/money.mjs'
+import { lockOrder } from '../admin/money.mjs'
+import { REFUND_REFUSED, refundStanding, type RefundFacts } from './refundStanding.mjs'
 import { takeOutOfPayouts } from '../admin/payouts.mjs'
 import { REFUND_WHY_SQL, refundWhy } from '../checkout/after.mjs'
 import { FAILED_REASONS } from '../checkout/emails.mjs'
@@ -272,6 +273,51 @@ const ref = z.string().trim().toUpperCase().regex(/^(BK|RT)-\d{4}-\d{4,6}$/)
 const REFUND_REASON = z.string().trim().min(10, 'Tell the provider why, in at least 10 characters.').max(1000, 'Keep it to 1,000 characters.')
 const refundRefused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
 
+/** Each order's facts for the refund rules (refundStanding.mts), read once: the same sums as the admin's moneyOf, the open request and
+ *  dispute (the shared open rule), a refused one, the course's last day, the buyer's latest request, and (`terms`) the provider's terms
+ *  as the buyer accepted them when booking (the order's saved version; null: ReadTraining's terms apply). */
+type FactsRow = {
+  id: string; ref: string; status: string; paid: number; given: number; open_refunds: number; open_disputes: number; has_open_refund: boolean; has_open_dispute: boolean
+  refused: boolean; last_day: string | null; provider: string; provider_id: string; course_title: string
+  r_status: string | null; r_back_via: string | null; r_asked: number | null; r_amount: number | null; r_reply: string | null; r_by: string | null
+  t_policy: string | null; t_terms: string | null
+}
+async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> {
+  if (!orderIds.length) return []
+  return db.execute<FactsRow>(sql`
+    select o.id, o.ref, o.status::text status, (o.gross_pence - o.discount_pence)::int paid,
+      (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from public.ledger_entries l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))::int given,
+      (select coalesce(sum(r.amount_pence), 0) from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')})::int open_refunds,
+      (select coalesce(sum(d.amount_pence), 0) from public.disputes d where d.order_id = o.id and d.status = 'open')::int open_disputes,
+      exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) has_open_refund,
+      exists (select 1 from public.disputes d where d.order_id = o.id and d.status = 'open') has_open_dispute,
+      exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,
+      (case when o.self_paced then ((o.created_at at time zone 'Europe/London')::date + 14) else coalesce(k.ends_on, o.starts_on) end)::text last_day,
+      g.name provider, g.id provider_id, o.course_title,
+      lr.status r_status, lr.back_via r_back_via, lr.asked_pence r_asked, lr.amount_pence r_amount, lr.provider_reply r_reply, lr.requested_by r_by,
+      t.cancellation_policy t_policy, t.booking_terms t_terms
+    from public.orders o join public.organisations g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id
+      left join lateral (select r.status::text status, r.back_via, r.asked_pence, r.amount_pence, r.provider_reply, r.requested_by from public.refunds r
+                         where r.order_id = o.id and r.asked_by = 'learner' order by r.created_at desc limit 1) lr on true
+      left join public.provider_terms t on t.id = o.provider_terms_id
+    where o.id in (${sql.join(orderIds.map((id) => sql`${id}::uuid`), sql`, `)})`)
+}
+const factsOf = (r: FactsRow): RefundFacts => ({
+  status: r.status, paid: r.paid, given: r.given, openRefunds: r.open_refunds, openDisputes: r.open_disputes, hasOpenRefund: r.has_open_refund,
+  hasOpenDispute: r.has_open_dispute, refusedBefore: r.refused, lastDay: r.last_day,
+  latest: r.r_status ? { status: r.r_status, backVia: r.r_back_via, askedPence: r.r_asked!, amountPence: r.r_amount!, providerReply: r.r_reply, requestedBy: r.r_by } : null,
+})
+/** One course's refund answer for its buyer's pages: the rules' answer, and with `terms` the terms they accepted (the pop-up's). */
+function refundOf(r: FactsRow, userId: string, { terms = false } = {}) {
+  return {
+    ref: r.ref,
+    title: r.course_title,
+    provider: r.provider,
+    ...refundStanding(factsOf(r), ukToday(), userId),
+    ...(terms ? { terms: r.t_policy || r.t_terms ? { cancellationPolicy: r.t_policy, bookingTerms: r.t_terms } : null } : {}),
+  }
+}
+
 /** The buyer's own order by its RT- reference, or not found (a learner who didn't buy it, or someone else's). */
 async function boughtOrder(db: Reader, userId: string, ref: string) {
   const email = await confirmedEmail(db, userId)
@@ -308,7 +354,9 @@ export const bookingsRouter = createTRPCRouter({
       const key = r.payment_id ?? r.id
       groups.set(key, [...(groups.get(key) ?? []), r])
     }
-    return { purchases: [...groups.values()].map(purchaseOf) }
+    // each course's refund answer (M5-12): the Request a refund button, or why not, and the request's state
+    const refunds = new Map((await refundFacts(ctx.db, rows.map((r) => r.id))).map((f) => [f.id, refundOf(f, ctx.user.id)]))
+    return { purchases: [...groups.values()].map((g) => ({ ...purchaseOf(g), refunds: g.map((r) => refunds.get(r.id)!).filter(Boolean) })) }
   }),
 
   // One booking, by its reference: an online booking (BK-…) or one course of it or a staff booking (RT-…). The buyer gets the whole
@@ -336,11 +384,14 @@ export const bookingsRouter = createTRPCRouter({
     const first = rows[0]
     const online = Boolean(first.payment_id)
     const extras = await extrasOf(ctx.db, rows.map((r) => r.id))
+    // each course's refund answer (M5-12), with the terms the buyer accepted when booking (the pop-up shows them)
+    const refunds = (await refundFacts(ctx.db, rows.map((r) => r.id))).map((f) => refundOf(f, ctx.user.id, { terms: true }))
     return {
       role: 'buyer' as const,
       ref: online ? first.payment_ref! : first.ref,
       places,
       money: {
+        refunds,
         online,
         staff: first.channel === 'staff',
         receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows), // a late refund: nothing was booked; a free place: nothing paid
@@ -396,22 +447,11 @@ export const bookingsRouter = createTRPCRouter({
     const orderId = await boughtOrder(ctx.db, ctx.user.id, input.ref)
     return ctx.db.transaction(async (tx) => {
       const o = await lockOrder(tx, orderId)
-      if (o.status !== 'paid' && o.status !== 'part_refunded') throw refundRefused('This booking has nothing left to refund.')
-      const [facts] = await tx.execute<{ open: boolean; disputed: boolean; refused: boolean; last_day: string | null; provider: string; provider_id: string }>(sql`
-        select exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) open,
-               exists (select 1 from public.disputes d where d.order_id = o.id and d.status = 'open') disputed,
-               exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,
-               (case when o.self_paced then ((o.created_at at time zone 'Europe/London')::date + 14)
-                     else coalesce(k.ends_on, o.starts_on) end)::text last_day,
-               g.name provider, g.id provider_id
-        from public.orders o left join public.cohorts k on k.id = o.cohort_id join public.organisations g on g.id = o.provider_id
-        where o.id = ${o.id}::uuid`)
-      if (facts.open) throw refundRefused('A refund request for this booking is already waiting for a decision.')
-      if (facts.disputed) throw refundRefused('This payment is disputed with your bank, so the dispute decides it. Contact us if you need help.')
-      if (facts.refused) throw refundRefused('A refund for this booking was already refused. Contact us if you disagree.')
-      if (facts.last_day && facts.last_day < ukToday()) throw refundRefused('This course has ended, so a refund can’t be asked for here. Contact us and we’ll help.')
-      const m = await moneyOf(tx, o)
-      if (m.left <= 0) throw refundRefused('This booking has nothing left to refund.')
+      // the same rules the learner's pages show (refundStanding.mts), read again under the lock
+      const [facts] = await refundFacts(tx, [o.id])
+      const standing = refundStanding(factsOf(facts), ukToday(), ctx.user.id)
+      if (!standing.canAsk) throw refundRefused(REFUND_REFUSED[standing.why!])
+      const m = { left: standing.leftPence }
       const [row] = await tx.execute<{ id: string }>(sql`
         insert into public.refunds (order_id, kind, asked_by, asked_pence, amount_pence, reason, requested_by)
         values (${o.id}::uuid, 'refund', 'learner', ${m.left}, ${m.left}, ${input.reason}, ${ctx.user.id}::uuid) returning id`)

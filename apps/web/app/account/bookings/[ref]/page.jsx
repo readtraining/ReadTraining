@@ -13,11 +13,14 @@ export default async function Page(props) {
   const { ref } = await props.params;
   // opened from My learning or Notifications (?from=learning / notifications): the menu and the back link say so; anything else
   // is Purchase history's
-  const asked = (await props.searchParams)?.from;
+  const params = await props.searchParams;
+  const asked = params?.from;
   const from = asked === "learning" || asked === "notifications" ? asked : null;
+  // ?refund=<course reference>: open Request a refund for that course (the old /cancel link sends it); anything else is ignored
+  const refund = params?.refund === "all" ? "all" : typeof params?.refund === "string" && /^RT-\d{4}-\d{4,6}$/i.test(params.refund) ? params.refund.toUpperCase() : null;
   return (
     <AccountShell current={from || "purchases"} title={`Booking ${ref}`}>
-      <BookingDetail reference={ref} from={from} />
+      <BookingDetail reference={ref} from={from} refund={refund} />
     </AccountShell>
   );
 }
