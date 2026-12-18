@@ -7,7 +7,12 @@ import type { db as Db } from '../../lib/db.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
-import { createTRPCRouter, protectedProcedure } from '../../trpc/trpc.mjs'
+import { createTRPCRouter, limit, protectedProcedure } from '../../trpc/trpc.mjs'
+import { logActivity } from '../../lib/activity.mjs'
+import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
+import { refundIsOpen } from '../../lib/refundOpen.mjs'
+import { lockOrder, moneyOf } from '../admin/money.mjs'
+import { takeOutOfPayouts } from '../admin/payouts.mjs'
 import { REFUND_WHY_SQL, refundWhy } from '../checkout/after.mjs'
 import { FAILED_REASONS } from '../checkout/emails.mjs'
 
@@ -258,6 +263,25 @@ const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'We could not
 // the reference of a booking (BK-2026-123456) or of one course in it (RT-2026-123456)
 const ref = z.string().trim().toUpperCase().regex(/^(BK|RT)-\d{4}-\d{4,6}$/)
 
+// ---- a learner's refund request (M5-11) -------------------------------------------------------------------------------------
+// The buyer asks for the whole booking with a reason (D3: the provider then accepts all or part, M5-13, and our team approves, M5-15).
+// Allowed while it holds money left to give back, nothing is open on it (a request, requested or accepted, or a dispute), no earlier
+// request from them on it was refused (the provider's "no" or our team's decline is final: RQ1, RQ2) and the course hasn't ended
+// (S1, London days): a date's last day; self-paced, 14 days after buying (the day payouts count it delivered; the user, 18 Dec); a
+// date still to be arranged, any time. After that, by contacting us. A guest buyer asks once signed in by the emailed link (S2).
+const REFUND_REASON = z.string().trim().min(10, 'Tell the provider why, in at least 10 characters.').max(1000, 'Keep it to 1,000 characters.')
+const refundRefused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
+
+/** The buyer's own order by its RT- reference, or not found (a learner who didn't buy it, or someone else's). */
+async function boughtOrder(db: Reader, userId: string, ref: string) {
+  const email = await confirmedEmail(db, userId)
+  const [o] = await db.execute<{ id: string }>(sql`
+    with ${whose(userId, email)}
+    select o.id from who join public.orders o on o.id = who.order_id where who.bought and o.ref = ${ref}`)
+  if (!o) throw notFound()
+  return o.id
+}
+
 export const bookingsRouter = createTRPCRouter({
   // My Learning: every course the person is booked on, as buyer or learner, paid or part refunded: soonest first
   learning: protectedProcedure.query(async ({ ctx }) => {
@@ -364,5 +388,67 @@ export const bookingsRouter = createTRPCRouter({
         givenPence: lateRefunded(rows) ? rows.reduce((n, r) => n + r.gross_pence - r.discount_pence, 0) : rows.reduce((n, r) => n + r.given_pence, 0),
       },
     }
+  }),
+
+  // The buyer asks for a refund of the whole booking (M5-11). Under the order's row lock, so two clicks or two tabs make one request.
+  requestRefund: protectedProcedure.input(z.object({ ref, reason: REFUND_REASON })).mutation(async ({ ctx, input }) => {
+    await limit(ctx, 'refundRequest')
+    const orderId = await boughtOrder(ctx.db, ctx.user.id, input.ref)
+    return ctx.db.transaction(async (tx) => {
+      const o = await lockOrder(tx, orderId)
+      if (o.status !== 'paid' && o.status !== 'part_refunded') throw refundRefused('This booking has nothing left to refund.')
+      const [facts] = await tx.execute<{ open: boolean; disputed: boolean; refused: boolean; last_day: string | null; provider: string; provider_id: string }>(sql`
+        select exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) open,
+               exists (select 1 from public.disputes d where d.order_id = o.id and d.status = 'open') disputed,
+               exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,
+               (case when o.self_paced then ((o.created_at at time zone 'Europe/London')::date + 14)
+                     else coalesce(k.ends_on, o.starts_on) end)::text last_day,
+               g.name provider, g.id provider_id
+        from public.orders o left join public.cohorts k on k.id = o.cohort_id join public.organisations g on g.id = o.provider_id
+        where o.id = ${o.id}::uuid`)
+      if (facts.open) throw refundRefused('A refund request for this booking is already waiting for a decision.')
+      if (facts.disputed) throw refundRefused('This payment is disputed with your bank, so the dispute decides it. Contact us if you need help.')
+      if (facts.refused) throw refundRefused('A refund for this booking was already refused. Contact us if you disagree.')
+      if (facts.last_day && facts.last_day < ukToday()) throw refundRefused('This course has ended, so a refund can’t be asked for here. Contact us and we’ll help.')
+      const m = await moneyOf(tx, o)
+      if (m.left <= 0) throw refundRefused('This booking has nothing left to refund.')
+      const [row] = await tx.execute<{ id: string }>(sql`
+        insert into public.refunds (order_id, kind, asked_by, asked_pence, amount_pence, reason, requested_by)
+        values (${o.id}::uuid, 'refund', 'learner', ${m.left}, ${m.left}, ${input.reason}, ${ctx.user.id}::uuid) returning id`)
+      // the booking waits for the decision: out of any payout not sent yet, logged as the system (the learner asked; architecture A10)
+      await takeOutOfPayouts(tx, o, { userId: null, ip: ctx.ip }, 'refund')
+      await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'student', organisationId: facts.provider_id, action: 'refund.requested', targetType: 'order', targetId: o.ref, metadata: { pounds: (m.left / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
+      await addNotice(tx, await providerRecipients(tx, facts.provider_id, 'provider.refunds.decide'), {
+        kind: 'provider.refund',
+        title: `${facts.provider}: refund requested on ${o.ref}, ${o.course_title}`,
+        link: `/provider/orders/${o.ref}`,
+      })
+      return { id: row.id, askedPence: m.left }
+    })
+  }),
+
+  // The learner takes back their own request while the provider hasn't answered (RQ3). The booking goes back into the next payout run.
+  withdrawRefund: protectedProcedure.input(z.object({ ref })).mutation(async ({ ctx, input }) => {
+    await limit(ctx, 'refundRequest')
+    const orderId = await boughtOrder(ctx.db, ctx.user.id, input.ref)
+    return ctx.db.transaction(async (tx) => {
+      // the request first, then the order: the same order every decision on it locks them in
+      const [r] = await tx.execute<{ id: string; status: string; requested_by: string | null; asked_by: string }>(sql`
+        select id, status::text status, requested_by, asked_by from public.refunds where order_id = ${orderId}::uuid and ${refundIsOpen()}
+        order by created_at desc limit 1 for update`)
+      if (!r || r.asked_by !== 'learner' || r.requested_by !== ctx.user.id) throw refundRefused('There is no refund request of yours waiting on this booking.')
+      if (r.status !== 'requested') throw refundRefused('The provider has already answered this request, so it can’t be withdrawn.')
+      const o = await lockOrder(tx, orderId)
+      await tx.execute(sql`update public.refunds set status = 'withdrawn' where id = ${r.id}::uuid`)
+      await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'student', organisationId: o.provider_id, action: 'refund.withdrawn', targetType: 'order', targetId: o.ref, metadata: {}, ip: ctx.ip })
+      // the provider's refund team is told it has nothing to decide any more (K2)
+      const [g] = await tx.execute<{ name: string }>(sql`select name from public.organisations where id = ${o.provider_id}::uuid`)
+      await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.refunds.decide'), {
+        kind: 'provider.refund',
+        title: `${g?.name ?? 'Your provider'}: refund request withdrawn on ${o.ref}`,
+        link: `/provider/orders/${o.ref}`,
+      })
+      return { ok: true }
+    })
   }),
 })

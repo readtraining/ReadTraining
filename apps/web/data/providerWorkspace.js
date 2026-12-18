@@ -317,9 +317,10 @@ export const pw = {
         refunded: "Refunded",
         failed: "Refund being sorted out by ReadTraining",
         recorded: "Refunded (recorded by ReadTraining)",
+        withdrawn: "Withdrawn by the customer",
       },
       // "failed" needs nothing from the provider (our team is sorting it), so it is info, never the red "act now" tone
-      tones: { requested: "warn", accepted: "info", rejected: "muted", approved: "info", declined: "muted", refunded: "ok", failed: "info", recorded: "ok" },
+      tones: { requested: "warn", accepted: "info", rejected: "muted", approved: "info", declined: "muted", refunded: "ok", failed: "info", recorded: "ok", withdrawn: "muted" },
       disputeStates: { open: "Open", won: "Won", lost: "Lost" },
       disputeTones: { open: "late", won: "ok", lost: "muted" },
       reason: "Their reason: “{text}”",

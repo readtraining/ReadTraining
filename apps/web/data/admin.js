@@ -484,6 +484,9 @@ export const admin = {
       "admin.skill_saver_changed": "Changed Skill Saver",
       "admin.email_test_sent": "Sent a test email",
       "system.test_content_removed": "Test providers and courses removed",
+      // a learner's own refund request from their account (M5-11)
+      "refund.requested": "Asked for a refund",
+      "refund.withdrawn": "Withdrew a refund request",
       // the daily job (M5-48): one of its steps failed; the reason names the step and what went wrong
       "system.job_step_failed": "A step of the nightly job failed",
       "stripe.event_received": "Stripe event received",

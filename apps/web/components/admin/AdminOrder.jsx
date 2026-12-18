@@ -18,6 +18,7 @@ import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { includedList } from "@/lib/packages";
+import { isOpenRefund } from "@/lib/refunds";
 
 const copy = A.orders;
 const d = copy.detail;
@@ -39,7 +40,7 @@ export default function AdminOrder({ reference }) {
   if (order.error) return <ErrorState onRetry={() => order.refetch()} />;
   const o = order.data;
   const open = !["cancelled", "refunded"].includes(o.status);
-  const openCase = o.refunds.some((r) => r.status === "requested") || o.disputes.some((x) => x.status === "open");
+  const openCase = o.refunds.some((r) => isOpenRefund(r.status)) || o.disputes.some((x) => x.status === "open");
   const done = (message) => {
     setSheet(null);
     setSaid(message);

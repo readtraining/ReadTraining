@@ -26,6 +26,7 @@ import { FIRST_AID_NAME, PACKAGE_WORDS, priceOf, shareOut, type QuoteLine } from
 import { defaultCommission } from './commission.mjs'
 import { takeOutOfPayouts } from './payouts.mjs'
 import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
+import { refundIsOpen } from '../../lib/refundOpen.mjs'
 
 // Orders, refunds and disputes (Part B, B4), real in the database, with no payment provider yet. Orders come from staff bookings
 // (invoice, payment link or free, as staff do) and test data; every money movement is a ledger entry (lib/money.mts does
@@ -92,7 +93,7 @@ export async function moneyOf(db: Writer, o: OrderRow) {
            coalesce(sum(commission_pence), 0)::int commission, coalesce(sum(provider_pence), 0)::int provider
     from ${ledgerEntries} where order_id = ${o.id}::uuid and type in ('refund', 'cancel', 'dispute')`)
   const [open] = await db.execute<{ requested: number; disputed: number }>(sql`
-    select (select coalesce(sum(amount_pence), 0) from ${refunds} where order_id = ${o.id}::uuid and status = 'requested')::int requested,
+    select (select coalesce(sum(amount_pence), 0) from ${refunds} where order_id = ${o.id}::uuid and ${refundIsOpen()})::int requested,
            (select coalesce(sum(amount_pence), 0) from ${disputes} where order_id = ${o.id}::uuid and status = 'open')::int disputed`)
   const purchase: Money = { ...splitOf(o.gross_pence, o.fee_bps, o.commission_bps), discountPence: o.discount_pence }
   const back: Money = { grossPence: r.gross, discountPence: r.discount, feePence: r.fee, commissionPence: r.commission, providerPence: r.provider }
@@ -103,7 +104,7 @@ export async function moneyOf(db: Writer, o: OrderRow) {
   const left = tookMoney(o) ? Math.max(0, paidOf(o) - given - open.requested - open.disputed) : 0
   return { purchase, back, given, openRefunds: open.requested, openDisputes: open.disputed, paid: paidOf(o), left }
 }
-const lockOrder = async (tx: Tx, id: string) => {
+export const lockOrder = async (tx: Tx, id: string) => {
   const [o] = await tx.execute<OrderRow>(sql`select id, ref, provider_id, gross_pence, discount_pence, method, status, fee_bps, commission_bps, buyer_name, course_title from ${orders} where id = ${id}::uuid for update`)
   if (!o) throw notFound('order')
   return o
@@ -187,9 +188,9 @@ export const ordersRouter = createTRPCRouter({
                (select pm.ref from public.payments pm where pm.id = o.payment_id) payment_ref,
                (case when ${paidSql('o')} then greatest(0, o.gross_pence - o.discount_pence
                  + (select coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))
-                 - (select coalesce(sum(r.amount_pence), 0) from ${refunds} r where r.order_id = o.id and r.status = 'requested')
+                 - (select coalesce(sum(r.amount_pence), 0) from ${refunds} r where r.order_id = o.id and ${refundIsOpen('r')})
                  - (select coalesce(sum(d.amount_pence), 0) from ${disputes} d where d.order_id = o.id and d.status = 'open')) else 0 end)::int left_pence,
-               (exists (select 1 from ${refunds} r where r.order_id = o.id and r.status = 'requested') or exists (select 1 from ${disputes} d where d.order_id = o.id and d.status = 'open')) open_case
+               (exists (select 1 from ${refunds} r where r.order_id = o.id and ${refundIsOpen('r')}) or exists (select 1 from ${disputes} d where d.order_id = o.id and d.status = 'open')) open_case
         from ${orders} o join ${organisations} g on g.id = o.provider_id
         where ${sql.join(where, sql` and `)}
         order by ${orderBy(ORDER_SORT[input.sort], input.dir, sql`o.id`)} ${window(input.page, input.limit)}`)
@@ -218,7 +219,7 @@ export const ordersRouter = createTRPCRouter({
     const [r] = await ctx.db.execute<{ orders: number; sales: number; refunds: number; disputes: number; overdue: number; payouts: number }>(sql`
       select (select count(*) from ${orders} o where o.created_at > now() - interval '7 days' and ${paidSql('o')})::int orders,
              (select coalesce(sum(o.gross_pence - o.discount_pence), 0) from ${orders} o where o.created_at > now() - interval '7 days' and ${paidSql('o')})::int sales,
-             (select count(*) from ${refunds} where status = 'requested')::int refunds,
+             (select count(*) from ${refunds} where ${refundIsOpen()})::int refunds,
              (select count(*) from ${disputes} where status = 'open')::int disputes,
              (select count(*) from ${disputes} where status = 'open' and evidence_due < (now() at time zone 'Europe/London')::date)::int overdue,
              (select count(*) from public.payouts where status = 'draft')::int payouts`)
@@ -782,7 +783,7 @@ export const refundsRouter = createTRPCRouter({
         if (input.extraRef) {
           const [x] = await tx.execute<{ id: string; price_pence: number; refunded: boolean; asked: boolean }>(sql`
             select x.id, x.price_pence, x.refunded_at is not null refunded,
-              exists (select 1 from ${refunds} r where r.extra_id = x.id and r.status = 'requested') asked
+              exists (select 1 from ${refunds} r where r.extra_id = x.id and ${refundIsOpen('r')}) asked
             from public.order_extras x where x.ref = ${input.extraRef} and x.order_id = ${o.id}::uuid`)
           if (!x) throw fieldError('extraRef', 'Choose first aid on this order.')
           if (x.refunded) throw fieldError('extraRef', 'This first aid has already been refunded.')

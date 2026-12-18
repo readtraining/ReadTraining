@@ -5,6 +5,7 @@ import { sql } from '@readtraining/db'
 import { can } from '@readtraining/permissions'
 
 import { splitOf } from '../../lib/money.mjs'
+import { refundIsOpen } from '../../lib/refundOpen.mjs'
 import { createTRPCRouter, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
 
@@ -100,7 +101,7 @@ const ORDER = sql`
   o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.channel, o.method::text method,
   o.buyer_name, o.buyer_email, o.buyer_company, o.course_id, o.course_title, o.cohort_id, coalesce(k.starts_on, o.starts_on)::text starts_on,
   o.quantity, o.gross_pence,
-  exists (select 1 from public.refunds r where r.order_id = o.id and r.status = 'requested') open_refund,
+  exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) open_refund,
   exists (select 1 from public.disputes x where x.order_id = o.id and x.status = 'open') open_dispute,
   -- who booked it, only for the provider's own bookings (M5-47 channel 'provider'): its member's name. Never our staff's name or id on
   -- our team's bookings: the provider sees "Read Training" (the user, P2-Q1)

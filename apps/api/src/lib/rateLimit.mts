@@ -10,6 +10,8 @@ import { Redis } from '@upstash/redis'
 // send emails, create records or hand out upload links.
 type Window = `${number} ${'s' | 'm' | 'h' | 'd'}`
 export const LIMITS = {
+  // a learner asking for or withdrawing a refund (M5-11): enough for real use, too few to flood a provider with bells
+  refundRequest: { requests: 10, window: '1 h', message: 'Too many refund requests in a short time. Please wait and try again later.' },
   api: { requests: 300, window: '1 m', message: 'Too many requests. Please wait a minute and try again.' },
   publicForm: { requests: 5, window: '10 m', message: 'Too many messages from this connection. Please wait a few minutes and try again.' },
   providerApply: { requests: 5, window: '1 h', message: 'Too many applications in a short time. Please wait and try again later.' },
