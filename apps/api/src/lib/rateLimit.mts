@@ -40,6 +40,10 @@ const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
 const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
 const redis = url && token ? new Redis({ url, token }) : null
 const deployment = process.env.VERCEL_ENV ?? (process.env.NODE_ENV === 'production' ? 'production' : 'development')
+/** The same Upstash store and per-deployment key prefix, for other short-lived shared state (the daily job's lease, M5-48). Null
+ *  when no store is set up (local, a test copy). */
+export const kv = redis
+export const kvPrefix = `rt:${deployment}`
 
 const MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }
 const windowMs = (w: Window) => {

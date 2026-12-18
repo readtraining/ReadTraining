@@ -63,7 +63,7 @@ export async function afterPayment(db: typeof Db, paymentId: string): Promise<vo
  * The daily job's catch-up (code review, 8 Dec): bookings that changed in the last `days` days (paid, refunded, or ended) go
  * through afterPayment again (and bookings our team made in those days through afterStaffBooking), so an email the email service refused at the time (or a step cut short) is sent now. Each email and
  * notice goes once (`once` in emails.mts, the notices' own check), so what was sent is never sent again. Called by the daily job on
- * the live site only (tidy.mts tidyHoldsCron), never by the dev command. Returns how many bookings were looked at.
+ * the live site only (the daily job's emails step, modules/jobs/daily.mts), never by the dev command. Returns how many bookings were looked at.
  */
 export async function catchUpAfterPayment(db: typeof Db, days = 2, limit = 300): Promise<number> {
   const rows = await db.execute<{ id: string }>(sql`

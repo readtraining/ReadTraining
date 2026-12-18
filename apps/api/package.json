@@ -23,6 +23,7 @@
     "cleanup:media": "tsx --env-file-if-exists=../../.env src/scripts/cleanup-media.mts",
     "tidy:towns": "tsx --env-file-if-exists=../../.env src/scripts/tidy-towns.mts",
     "tidy:holds": "tsx --env-file-if-exists=../../.env src/scripts/tidy-holds.mts",
+    "daily:job": "tsx --env-file-if-exists=../../.env src/scripts/daily-job.mts",
     "prelaunch:clean": "tsx --env-file-if-exists=../../.env src/scripts/prelaunch-clean.mts"
   },
   "dependencies": {

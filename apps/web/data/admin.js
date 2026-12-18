@@ -484,6 +484,8 @@ export const admin = {
       "admin.skill_saver_changed": "Changed Skill Saver",
       "admin.email_test_sent": "Sent a test email",
       "system.test_content_removed": "Test providers and courses removed",
+      // the daily job (M5-48): one of its steps failed; the reason names the step and what went wrong
+      "system.job_step_failed": "A step of the nightly job failed",
       "stripe.event_received": "Stripe event received",
       // a dispute Stripe told us of (architecture review M3, 15 Dec 2026)
       "stripe.dispute_opened": "Stripe: a payment was disputed with the card issuer",

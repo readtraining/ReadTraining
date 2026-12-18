@@ -4,7 +4,7 @@ import express from 'express'
 
 import { clientIp } from './lib/clientIp.mjs'
 import { allowed, LIMITS } from './lib/rateLimit.mjs'
-import { tidyHoldsCron } from './modules/checkout/tidy.mjs'
+import { dailyJobCron } from './modules/jobs/daily.mjs'
 import { stripeWebhook } from './modules/stripe/webhook.mjs'
 import { createTRPCContext } from './trpc/context.mjs'
 import { appRouter } from './trpc/router.mjs'
@@ -53,7 +53,7 @@ app.use('/api/stripe/webhook', (error: Error & { status?: number }, _req: expres
 
 // The daily tidy-up of bookings whose hold ran out unpaid (M4-31, modules/checkout/tidy.mts): Vercel Cron calls it once a day on
 // Production (vercel.json `crons`) with the CRON_SECRET; anything else is refused, and it is off when no secret is set.
-app.get('/api/cron/tidy-holds', tidyHoldsCron)
+app.get('/api/cron/tidy-holds', (req, res) => dailyJobCron(req, res))
 
 // A request body over 100 KB is refused straight away (413), before anything else runs: no form or editor sends that much
 // (pictures go straight to storage). tRPC's own maxBodySize below catches a body that doesn't say its size up front.
