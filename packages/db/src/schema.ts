@@ -874,7 +874,9 @@ export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'faile
 // money is back (Stripe confirmed, all of it to the wallet, or our team marked the bank transfer paid); failed: Stripe's refund
 // failed or was cancelled (M5-16). These four were added in a migration of their own (0081), and no migration in the same release
 // names them (the same reason as payment_status above). The rules tying each status to its columns are kept by the API.
-export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined', 'accepted', 'rejected', 'refunded', 'failed'])
+// withdrawn: the learner took back their own request while the provider hadn't answered (M5-11, the user's RQ3; 0086, on its own like
+// the four before it).
+export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined', 'accepted', 'rejected', 'refunded', 'failed', 'withdrawn'])
 export const disputeStatus = pgEnum('dispute_status', ['open', 'won', 'lost'])
 export const payoutStatus = pgEnum('payout_status', ['draft', 'approved', 'held', 'sent'])
 // seven transaction types
