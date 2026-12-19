@@ -480,6 +480,13 @@ export const admin = {
       "stripe.refund_unknown": "A Stripe refund names a record we don’t have",
       "admin.refund_recorded": "Recorded a refund made in Stripe",
       "email.admin_refund_failed_sent": "Told the refunds team a refund failed",
+      // the refund emails (M5-17)
+      "email.refund_request_received_sent": "Emailed a customer that their refund request was received",
+      "email.refund_requested_sent": "Emailed a provider a refund request",
+      "email.refund_decision_sent": "Emailed a customer a refund decision",
+      "email.refund_update_sent": "Emailed a provider a refund update",
+      "email.refund_done_sent": "Emailed a customer that their refund is on its way",
+      "email.admin_refund_accepted_sent": "Told the refunds team a provider accepted a refund",
       "admin.dispute_opened": "Opened a dispute",
       "admin.dispute_won": "Marked a dispute as won",
       "admin.dispute_lost": "Marked a dispute as lost",

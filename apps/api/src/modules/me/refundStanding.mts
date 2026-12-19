@@ -8,6 +8,7 @@
 
 /** What one order's facts are, as `refundFacts` reads them. */
 import { leftOf, PAID } from '../../lib/money.mjs'
+import { doneKeyOf, type DoneKey } from '../../lib/refundDone.mjs'
 
 export type RefundFacts = {
   status: string
@@ -24,7 +25,7 @@ export type RefundFacts = {
   /** the course's last day as a UK day (yyyy-mm-dd), or null when no date is set yet */
   lastDay: string | null
   /** the buyer's latest own request on it, or null */
-  latest: { status: string; backVia: string | null; askedPence: number; amountPence: number; providerReply: string | null; requestedBy: string | null; decisionNote?: string | null } | null
+  latest: { status: string; backVia: string | null; askedPence: number; amountPence: number; providerReply: string | null; requestedBy: string | null; decisionNote?: string | null; outsidePence?: number | null; failureReason?: string | null } | null
 }
 
 export type RefundWhy = 'nothing_left' | 'open' | 'disputed' | 'refused' | 'ended'
@@ -40,6 +41,8 @@ export type RefundStanding = {
   ourNote: string | null
   /** how an approved refund goes back (M5-15, Q4): stripe (their card or Klarna account), bank (a transfer), none (their wallet) */
   via: string | null
+  /** once refunded: where the money went, the same words as the refund-done email (lib/refundDone.mts) */
+  done: DoneKey | null
   askedPence: number | null
   amountPence: number | null
   /** what is left to ask for now */
@@ -87,6 +90,7 @@ export function refundStanding(f: RefundFacts, today: string, userId: string | n
     providerReply: r && (state === 'rejected' || (ACCEPTED_STATES.has(state) && partly)) ? r.providerReply : null,
     ourNote: r?.decisionNote ?? null,
     via: r?.backVia ?? null,
+    done: r && r.status === 'refunded' ? doneKeyOf({ backVia: r.backVia, outsidePence: r.outsidePence ?? null, amountPence: r.amountPence, failureReason: r.failureReason ?? null }) : null,
     askedPence: r?.askedPence ?? null,
     amountPence: r?.amountPence ?? null,
     leftPence: left,

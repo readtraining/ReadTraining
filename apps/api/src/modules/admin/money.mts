@@ -30,6 +30,7 @@ import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { RETRY_AFTER_MINUTES, sendRefund } from './refundSend.mjs'
+import { afterRefundChange } from './refundEmails.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
 import { outcomeOf } from '../../lib/stripeRefund.mjs'
 
@@ -666,6 +667,7 @@ export const ordersRouter = createTRPCRouter({
       })
       // the card's part to Stripe, after the commit
       const sent = out.refundId && out.back.via === 'stripe' && out.back.outsidePence > 0 ? await sendRefund(ctx.db, out.refundId) : null
+      if (out.refundId) await afterRefundChange(ctx.db, out.refundId)
       return { ok: true, back: out.back, sent }
     }),
 })
@@ -931,7 +933,7 @@ export const refundsRouter = createTRPCRouter({
       const out = outcomeOf(refund)
       if (out.status === 'failed') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Stripe says this refund failed or was cancelled, so no money moved: there is nothing to record.' })
       const intent = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id ?? null
-      return ctx.db.transaction(async (tx) => {
+      const saved = await ctx.db.transaction(async (tx) => {
         const o = await lockOrder(tx, input.orderId)
         const [p] = await tx.execute<{ intent: string | null }>(sql`select p.stripe_payment_intent_id intent from ${orders} o join public.payments p on p.id = o.payment_id where o.id = ${o.id}::uuid`)
         if (!p || !intent || p.intent !== intent) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This Stripe refund isn’t on this booking’s payment. Choose a booking of the payment it refunds.' })
@@ -954,8 +956,10 @@ export const refundsRouter = createTRPCRouter({
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.refund_recorded', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(amount), stripe: refund.id, stripeStatus: refund.status }, ip: ctx.ip })
         const [f] = await tx.execute<{ provider: string; buyer: string | null }>(sql`select g.name provider, o.buyer_user_id buyer from ${orders} o join ${organisations} g on g.id = o.provider_id where o.id = ${o.id}::uuid`)
         await refundBells(tx, { o, provider: f.provider, buyer: f.buyer, askedBy: 'staff', requestedBy: ctx.user.id, may: 'ours', approved: true, amount, back: { via: 'stripe', outside: amount / 100, wallet: 0, outsidePence: amount } })
-        return { ok: true, status: refunded ? 'refunded' : 'approved' }
+        return { ok: true, status: refunded ? 'refunded' : 'approved', refundId: row.id }
       })
+      await afterRefundChange(ctx.db, saved.refundId)
+      return { ok: true, status: saved.status }
     }),
 
   // Ask for a refund on an order (support can): up to what is left on it.
@@ -1074,6 +1078,8 @@ export const refundsRouter = createTRPCRouter({
       })
       // the card's part to Stripe, after the commit (never inside it); what Stripe says is saved on the refund and shown to the admin
       const sent = out.back?.via === 'stripe' && out.back.outsidePence > 0 ? await sendRefund(ctx.db, out.refundId) : null
+      // then the emails its state now calls for (M5-17)
+      await afterRefundChange(ctx.db, out.refundId)
       return { ok: true, back: out.back, sent }
     }),
 })

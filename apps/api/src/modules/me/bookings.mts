@@ -15,6 +15,7 @@ import { refundIsOpen } from '../../lib/refundOpen.mjs'
 import { lockOrder, moneySums } from '../admin/money.mjs'
 import { REFUND_REFUSED, refundStanding, type RefundFacts, type RefundWhy } from './refundStanding.mjs'
 import { takeOutOfPayouts } from '../admin/payouts.mjs'
+import { afterRefundChange } from '../admin/refundEmails.mjs'
 import { REFUND_WHY_SQL, refundWhy } from '../checkout/after.mjs'
 import { FAILED_REASONS } from '../checkout/emails.mjs'
 
@@ -280,7 +281,7 @@ const refundRefused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', 
 type FactsRow = {
   id: string; ref: string; status: string; paid: number; given: number; open_refunds: number; open_disputes: number; has_open_refund: boolean; has_open_dispute: boolean
   refused: boolean; last_day: string | null; provider: string; provider_id: string; course_title: string
-  r_status: string | null; r_back_via: string | null; r_asked: number | null; r_amount: number | null; r_reply: string | null; r_by: string | null; r_note: string | null
+  r_status: string | null; r_back_via: string | null; r_asked: number | null; r_amount: number | null; r_reply: string | null; r_by: string | null; r_note: string | null; r_outside: number | null; r_failure: string | null
   t_policy: string | null; t_terms: string | null
 }
 async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> {
@@ -293,10 +294,10 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
       exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,
       (case when o.self_paced then ((o.created_at at time zone 'Europe/London')::date + 14) else coalesce(k.ends_on, o.starts_on) end)::text last_day,
       g.name provider, g.id provider_id, o.course_title,
-      lr.status r_status, lr.back_via r_back_via, lr.asked_pence r_asked, lr.amount_pence r_amount, lr.provider_reply r_reply, lr.requested_by r_by, lr.decision_note r_note,
+      lr.status r_status, lr.back_via r_back_via, lr.asked_pence r_asked, lr.amount_pence r_amount, lr.provider_reply r_reply, lr.requested_by r_by, lr.decision_note r_note, lr.back_outside_pence r_outside, lr.failure_reason r_failure,
       t.cancellation_policy t_policy, t.booking_terms t_terms
     from public.orders o join public.organisations g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id
-      left join lateral (select r.status::text status, r.back_via, r.asked_pence, r.amount_pence, r.provider_reply, r.requested_by, r.decision_note from public.refunds r
+      left join lateral (select r.status::text status, r.back_via, r.asked_pence, r.amount_pence, r.provider_reply, r.requested_by, r.decision_note, r.back_outside_pence, r.failure_reason from public.refunds r
                          where r.order_id = o.id and r.asked_by = 'learner' order by r.created_at desc limit 1) lr on true
       left join public.provider_terms t on t.id = o.provider_terms_id
     where o.id in (${sql.join(orderIds.map((id) => sql`${id}::uuid`), sql`, `)})`)
@@ -304,7 +305,7 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
 const factsOf = (r: FactsRow): RefundFacts => ({
   status: r.status, paid: r.paid, given: r.given, openRefunds: r.open_refunds, openDisputes: r.open_disputes, hasOpenRefund: r.has_open_refund,
   hasOpenDispute: r.has_open_dispute, refusedBefore: r.refused, lastDay: r.last_day,
-  latest: r.r_status ? { status: r.r_status, backVia: r.r_back_via, askedPence: r.r_asked!, amountPence: r.r_amount!, providerReply: r.r_reply, requestedBy: r.r_by, decisionNote: r.r_note } : null,
+  latest: r.r_status ? { status: r.r_status, backVia: r.r_back_via, askedPence: r.r_asked!, amountPence: r.r_amount!, providerReply: r.r_reply, requestedBy: r.r_by, decisionNote: r.r_note, outsidePence: r.r_outside, failureReason: r.r_failure } : null,
 })
 /** One course's refund answer for its buyer's pages: the rules' answer, and with `terms` the terms they accepted (the pop-up's). */
 function refundOf(r: FactsRow, userId: string, { terms = false } = {}) {
@@ -469,18 +470,21 @@ export const bookingsRouter = createTRPCRouter({
   requestRefund: protectedProcedure.input(z.object({ ref, reason: REFUND_REASON })).mutation(async ({ ctx, input }) => {
     await limit(ctx, 'refundRequest')
     const orderId = await boughtOrder(ctx.db, ctx.user.id, input.ref)
-    return ctx.db.transaction(async (tx) => {
+    const out = await ctx.db.transaction(async (tx) => {
       const asked = await askRefund(tx, orderId, { requestedBy: ctx.user.id, reason: input.reason, ip: ctx.ip, refused: (why) => refundRefused(REFUND_REFUSED[why]) })
       await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'student', organisationId: asked.providerId, action: 'refund.requested', targetType: 'order', targetId: asked.ref, metadata: { pounds: (asked.askedPence / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
       return { id: asked.id, askedPence: asked.askedPence }
     })
+    // after the commit: the learner's and the provider's emails (M5-17)
+    await afterRefundChange(ctx.db, out.id)
+    return out
   }),
 
   // The learner takes back their own request while the provider hasn't answered (RQ3). The booking goes back into the next payout run.
   withdrawRefund: protectedProcedure.input(z.object({ ref })).mutation(async ({ ctx, input }) => {
     await limit(ctx, 'refundRequest')
     const orderId = await boughtOrder(ctx.db, ctx.user.id, input.ref)
-    return ctx.db.transaction(async (tx) => {
+    const withdrawn = await ctx.db.transaction(async (tx) => {
       // the request first, then the order: the same order every decision on it locks them in
       const [r] = await tx.execute<{ id: string; status: string; requested_by: string | null; asked_by: string }>(sql`
         select id, status::text status, requested_by, asked_by from public.refunds where order_id = ${orderId}::uuid and ${refundIsOpen()}
@@ -497,7 +501,10 @@ export const bookingsRouter = createTRPCRouter({
         title: `${g?.name ?? 'Your provider'}: refund request withdrawn on ${o.ref}`,
         link: `/provider/requests?ref=${encodeURIComponent(o.ref)}`,
       })
-      return { ok: true }
+      return r.id
     })
+    // after the commit (a withdrawn request sends no email, M5-17: called so every change goes the same way)
+    await afterRefundChange(ctx.db, withdrawn)
+    return { ok: true }
   }),
 })

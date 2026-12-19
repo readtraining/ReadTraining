@@ -434,22 +434,109 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { ...BOOKING, message: 'The training provider had to cancel this date because the trainer is unwell.' },
   },
+  // The refund emails (M5-17): each sent once, after the change that calls for it, by admin/refundEmails.mts afterRefundChange. An
+  // email shows only what its reader may read (H1): the learner's own reason, the provider's reply, our team's reason on a learner's
+  // request; never an amount to the provider. {decision}, {update} and {where} are worded in code by what happened (the same words as
+  // the learner's page for {where}); the words around them are editable here.
+  'refund-request-received': {
+    name: 'Refund request received',
+    audience: 'Learner',
+    trigger: 'When a learner asks for a refund from their account, or our team asks the provider for them. Sent once.',
+    status: 'live',
+    placeholders: ['firstName', 'course', 'reference', 'provider', 'reason', 'answerBy', 'intro'],
+    required: ['intro'],
+    link: (s, v) => `${s}/account/bookings/${v.reference ?? ''}`,
+    footer: 'You are receiving this because a refund was asked for on your ReadTraining booking.',
+    words: {
+      subject: 'Your refund request for {reference}',
+      heading: 'We have your refund request',
+      body: 'Hi {firstName},\n\n{intro}\n\n- Course: {course}\n- Booking: {reference}\n- Reason: {reason}\n\n{provider} will answer by {answerBy}. We will email you as soon as they do.',
+      button: 'View your booking',
+    },
+    sample: { ...BOOKING, reason: 'I can no longer attend because of a family emergency.', answerBy: 'Wed 23 Dec', intro: 'We have passed your refund request to Harbour Training Group.' },
+  },
+  'refund-requested': {
+    name: 'Refund requested (provider)',
+    audience: 'Provider',
+    trigger: 'When a learner asks for a refund, or our team asks for them. Sent once, to the provider’s refund address (or the owner’s).',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'reference', 'course', 'date', 'learner', 'reason', 'answerBy'],
+    link: (s, v) => `${s}/provider/requests?ref=${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because this is the refund address of your provider account on ReadTraining.',
+    words: {
+      subject: 'Refund requested on {reference}',
+      heading: 'A customer has asked for a refund',
+      body: 'Hi {firstName},\n\n{learner} has asked for a refund of their booking {reference}.\n\n- Course: {course}\n- Date: {date}\n- Their reason: {reason}\n\nPlease accept it (all or part) or reject it, with a reply, by {answerBy}. If it isn’t answered by then, ReadTraining decides it.',
+      button: 'Answer the request',
+    },
+    sample: { ...PROVIDER, reference: 'RT-2026-074306', course: 'Emergency First Aid at Work', date: 'Mon, 9 Nov 2026', learner: 'Alex Morgan', reason: 'I can no longer attend because of a family emergency.', answerBy: 'Wed 23 Dec' },
+  },
   'refund-decision': {
     name: 'Refund decision',
     audience: 'Learner',
-    trigger: 'When a refund request is accepted or declined.',
-    status: 'later',
-    placeholders: ['firstName', 'course', 'reference', 'total', 'message'],
-    required: ['message'],
-    link: (s) => `${s}/account/purchases`,
-    footer: 'You are receiving this because you asked for a refund on ReadTraining.',
+    trigger: 'When the provider accepts or rejects a refund request, or ReadTraining approves or declines one it decided. Sent once for each decision.',
+    status: 'live',
+    placeholders: ['firstName', 'course', 'reference', 'provider', 'decision', 'message'],
+    required: ['decision'],
+    link: (s, v) => `${s}/account/bookings/${v.reference ?? ''}`,
+    footer: 'You are receiving this because a refund was asked for on your ReadTraining booking.',
     words: {
-      subject: 'Your refund request for {reference}',
+      subject: 'An update on your refund request for {reference}',
       heading: 'An update on your refund request',
-      body: 'Hi {firstName},\n\nWe have looked at your refund request for {course} ({reference}).\n\n{message}\n\nAccepted refunds reach the card you paid with in 5 to 10 working days.',
+      body: 'Hi {firstName},\n\n{decision}\n\n{message}\n\n- Course: {course}\n- Booking: {reference}',
       button: 'View your booking',
     },
-    sample: { ...BOOKING, message: 'Your refund of £183.90 is accepted.' },
+    sample: { ...BOOKING, decision: 'Harbour Training Group accepted your refund request (£183.90). ReadTraining is now processing it, and we will email you once it is on its way back.', message: '' },
+  },
+  'refund-update': {
+    name: 'Refund update (provider)',
+    audience: 'Provider',
+    trigger: 'When ReadTraining decides a refund request instead of the provider, declines a refund the provider accepted, or refunds one of its bookings itself. Sent once, to the provider’s refund address (or the owner’s).',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'reference', 'course', 'update'],
+    required: ['update'],
+    link: (s, v) => `${s}/provider/orders/${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because this is the refund address of your provider account on ReadTraining.',
+    words: {
+      subject: 'Refund update on {reference}',
+      heading: 'A refund on one of your bookings',
+      body: 'Hi {firstName},\n\n{update}\n\n- Course: {course}\n- Booking: {reference}\n\nThe booking’s order page shows where it stands.',
+      button: 'Open the order',
+    },
+    sample: { ...PROVIDER, reference: 'RT-2026-074306', course: 'Emergency First Aid at Work', update: 'ReadTraining decided the refund request on RT-2026-074306 for you, as it wasn’t answered by Wed 23 Dec, and is refunding the customer.' },
+  },
+  'refund-done': {
+    name: 'Refund done',
+    audience: 'Learner',
+    trigger: 'When a refund has gone back to the customer: Stripe has refunded it, it went to their wallet, or our team sent it by bank transfer. Sent once.',
+    status: 'live',
+    placeholders: ['firstName', 'course', 'reference', 'amount', 'where'],
+    required: ['where'],
+    link: (s, v) => `${s}/account/bookings/${v.reference ?? ''}`,
+    footer: 'You are receiving this because you were refunded on a ReadTraining booking.',
+    words: {
+      subject: 'Your refund of {amount} for {reference}',
+      heading: 'Your refund is on its way',
+      body: 'Hi {firstName},\n\nYou have been refunded {amount} for {course} ({reference}).\n\n{where}',
+      button: 'View your booking',
+    },
+    sample: { ...BOOKING, amount: '£183.90', where: 'It goes back to the card or account you paid with, and can take 5 to 10 working days to show.' },
+  },
+  'admin-refund-accepted': {
+    name: 'Refund accepted by a provider',
+    audience: 'Admin',
+    trigger: 'When a provider accepts a learner’s refund request, so it waits for our team’s approval. Sent once, to every admin who can approve refunds.',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'reference', 'course'],
+    link: (s) => `${s}/admin/refunds`,
+    footer: 'You are receiving this because you can approve refunds on ReadTraining.',
+    words: {
+      subject: '{provider} accepted a refund on {reference}',
+      heading: 'A refund is waiting for approval',
+      body: 'Hi {firstName},\n\n{provider} has accepted a refund request on {reference} ({course}). It is waiting for our team’s approval under Refunds, To decide.',
+      button: 'Open refunds to decide',
+    },
+    sample: { firstName: 'Alex', provider: 'Harbour Training Group', reference: 'RT-2026-074306', course: 'Emergency First Aid at Work' },
   },
   'certificate-ready': {
     name: 'Certificate ready',
@@ -867,7 +954,7 @@ export function wordsSchema(key: string) {
     })
     .superRefine((w, ctx) => {
       for (const p of t.required ?? []) {
-        if (!w.body.includes(`{${p}}`)) ctx.addIssue({ code: 'custom', path: ['body'], message: p in BLOCKS ? `Keep {${p}} in the message: it is where the booking’s details go.` : `Keep {${p}} in the message: it is where the team’s note goes.` })
+        if (!w.body.includes(`{${p}}`)) ctx.addIssue({ code: 'custom', path: ['body'], message: p in BLOCKS ? `Keep {${p}} in the message: it is where the booking’s details go.` : p === 'message' ? `Keep {${p}} in the message: it is where the team’s note goes.` : `Keep {${p}} in the message: the email needs it.` })
       }
     })
 }

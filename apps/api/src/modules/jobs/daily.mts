@@ -8,6 +8,7 @@ import { kv, kvPrefix } from '../../lib/rateLimit.mjs'
 import { catchUpAfterPayment } from '../checkout/after.mjs'
 import { cronAllowed, lapsedBookings, tidyHolds } from '../checkout/tidy.mjs'
 import { refundsToRetry, retryRefunds } from '../admin/refundSend.mjs'
+import { catchUpRefundEmails } from '../admin/refundEmails.mjs'
 
 // The daily job (M5-48): Vercel Cron calls GET /api/cron/tidy-holds once a day at 03:00 UTC (vercel.json; Production only, with the
 // CRON_SECRET). It runs DAILY_STEPS in order, each on its own: one that fails never stops the others, and the whole run keeps inside
@@ -62,6 +63,13 @@ export const DAILY_STEPS: DailyStep[] = [
     label: 'Send booking emails that failed to send',
     run: async (conn) => ({ checked: await catchUpAfterPayment(conn) }),
     // it sends real emails (to whoever the bookings name): only the live cron runs it, as before M5-48
+    liveOnly: true,
+  },
+  {
+    // refund emails the email service refused at the time (M5-17): refunds changed in the last two days, each email still once
+    name: 'refund-emails',
+    label: 'Send refund emails that failed to send',
+    run: async (conn) => ({ checked: await catchUpRefundEmails(conn) }),
     liveOnly: true,
   },
 ]

@@ -31,6 +31,7 @@ export function RefundState({ refund: r, reference, onWithdraw }) {
   return (
     <div className="rt-acc__refund">
       {line && <p className="rt-acc__note"><b>{line}</b></p>}
+      {r.state === "refunded" && copy.doneBy[r.done] && <p className="rt-acc__note">{copy.doneBy[r.done]}</p>}
       {r.providerReply && <p className="rt-acc__note">{fill(copy.reply, { provider: r.provider, text: r.providerReply })}</p>}
       {r.ourNote && <p className="rt-acc__note">{fill(copy.ourNote, { text: r.ourNote })}</p>}
       {(r.state === "rejected" || r.state === "declined") && <p className="rt-acc__note"><Link href={contact} className="fb-textlink">{copy.disagree}</Link></p>}

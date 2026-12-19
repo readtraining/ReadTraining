@@ -12,6 +12,7 @@ import { bankHolidays } from '../../lib/workingDays.mjs'
 import { createTRPCRouter, orgProcedure } from '../../trpc/trpc.mjs'
 import { chargebackOpen, lockOrder, moneySums } from '../admin/money.mjs'
 import { answerByOf } from '../admin/refundDecision.mjs'
+import { afterRefundChange } from '../admin/refundEmails.mjs'
 
 // A learner's refund requests to the provider (M5-13; the page is M5-14). Only a learner's own request (asked_by learner) comes here:
 // our team's own refunds and the system's never do (D2). The provider accepts all or part, or rejects; our team then approves an
@@ -113,7 +114,7 @@ export const providerRefundsRouter = createTRPCRouter({
       const words = input.reply?.trim() ?? ''
       const refuse = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
       if (input.decision === 'reject' && words.length < 10) throw refuse('Tell the customer why, in at least 10 characters.')
-      return ctx.db.transaction(async (tx) => {
+      const out = await ctx.db.transaction(async (tx) => {
         // the request first, then the order: the same order withdraw and our team's decide lock them in. The order's OPEN learner
         // request (the shared open rule; one at a time), never just the latest: with none open, the latest one's state is said in words
         const mine = sql`o.ref = ${input.ref} and o.provider_id = ${input.organisationId}::uuid and r.asked_by = 'learner'`
@@ -164,7 +165,10 @@ export const providerRefundsRouter = createTRPCRouter({
             link: `/account/bookings/${o.ref}`,
           })
         }
-        return { ok: true, amountPence: amount }
+        return { ok: true, amountPence: amount, refundId: req.id }
       })
+      // after the commit: the learner's email, and our refund admins' when accepted (M5-17)
+      await afterRefundChange(ctx.db, out.refundId)
+      return { ok: true, amountPence: out.amountPence }
     }),
 })

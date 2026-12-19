@@ -219,6 +219,15 @@ export const account = {
     // our team's reason when we declined it, or decided it instead of the provider (H1: the customer reads it)
     ourNote: "ReadTraining’s reason: “{text}”",
     // approved, by how it goes back (M5-15, Q4); all to the wallet is refunded at once, so it reads "Refunded"
+    // once refunded, where the money went: the same words as the refund-done email (apps/api lib/refundDone.mts DONE_WORDS; the words
+    // test keeps them alike)
+    doneBy: {
+      stripe: "It goes back to the card or account you paid with, and can take 5 to 10 working days to show.",
+      mixed: "The share you paid with wallet credit is back in your ReadTraining wallet, and the rest goes back to the card or account you paid with, which can take 5 to 10 working days to show.",
+      none: "It is back in your ReadTraining wallet, ready to use on your next booking.",
+      bank: "We have sent it to you by bank transfer.",
+      another: "Our team has paid it back to you directly.",
+    },
     approvedBy: {
       stripe: "Approved: {amount} goes back to the card or account you paid with within 5 to 10 working days",
       bank: "Approved: we’ll send {amount} by bank transfer",

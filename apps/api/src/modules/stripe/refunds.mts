@@ -7,6 +7,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
 import { FAILURE_WORDS, outcomeOf, refundKey } from '../../lib/stripeRefund.mjs'
 import { SERVER_LOG, saveStripeOutcome } from '../admin/refundSend.mjs'
+import { afterRefundChange } from '../admin/refundEmails.mjs'
 
 // Stripe's refund messages (M5-16): refund.created, refund.updated and refund.failed, one handler. A refund we made carries our
 // refund's id (metadata.refund_id, lib/stripeRefund.mts); one our team recorded from Stripe's dashboard (admin.refunds.record) is
@@ -81,12 +82,14 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
   // while it moved money. One that fails or is cancelled moved none: if it was listed, it leaves Made in Stripe (and the Dashboard
   // count) with a cleared line (architecture review M16-2); otherwise it is never listed
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`stripe-refund:${refund.id}`}))`)
+  // the failure can come before the creation (Stripe keeps no order: M16-3), so it is cleared whether or not it was listed yet, and a
+  // refund already cleared is never listed afterwards
+  const [cleared] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.refund_unrecorded_cleared' and target_id = ${refund.id} limit 1`)
   if (refund.status === 'failed' || refund.status === 'canceled') {
-    const [listed] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.refund_unrecorded' and target_id = ${refund.id} limit 1`)
-    const [cleared] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.refund_unrecorded_cleared' and target_id = ${refund.id} limit 1`)
-    if (listed && !cleared) await log('stripe.refund_unrecorded_cleared', { payment: p.ref }, { type: 'stripe_refund', id: refund.id })
+    if (!cleared) await log('stripe.refund_unrecorded_cleared', { payment: p.ref }, { type: 'stripe_refund', id: refund.id })
     return
   }
+  if (cleared) return
   const [seen] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.refund_unrecorded' and target_id = ${refund.id} limit 1`)
   if (seen) return
   const [g] = await tx.execute<{ provider_id: string }>(sql`select provider_id from public.orders where payment_id = ${p.id}::uuid order by created_at limit 1`)
@@ -94,16 +97,19 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
 }
 
 /** After the commit (before the webhook answers; never throws): a refund that has just failed emails the admins who handle refunds,
- *  once per Stripe refund (admin-refund-failed), checked and sent under one lock so two messages at once send one email. M5-17 adds
- *  the customer's "refund done" email here. */
+ *  once per Stripe refund (admin-refund-failed), checked and sent under one lock so two messages at once send one email; and the
+ *  customer's emails its state calls for (M5-17 afterRefundChange: refund-done once refunded). */
 export async function afterRefund(conn: typeof Db, refund: Stripe.Refund): Promise<void> {
   try {
     const ours = refund.metadata?.refund_id && UUID.test(refund.metadata.refund_id) ? refund.metadata.refund_id : null
-    const [r] = await conn.execute<{ status: string; stripe_refund_id: string | null; failure_reason: string | null; ref: string; provider_id: string; amount: number; provider: string }>(sql`
-      select r.status::text status, r.stripe_refund_id, r.failure_reason, o.ref, o.provider_id, coalesce(r.back_outside_pence, r.amount_pence) amount, g.name provider
+    const [r] = await conn.execute<{ id: string; status: string; stripe_refund_id: string | null; failure_reason: string | null; ref: string; provider_id: string; amount: number; provider: string }>(sql`
+      select r.id, r.status::text status, r.stripe_refund_id, r.failure_reason, o.ref, o.provider_id, coalesce(r.back_outside_pence, r.amount_pence) amount, g.name provider
       from public.refunds r join public.orders o on o.id = r.order_id join public.organisations g on g.id = o.provider_id
       where ${ours ? sql`r.id = ${ours}::uuid` : sql`r.stripe_refund_id = ${refund.id}`}`)
-    if (!r || r.status !== 'failed' || r.stripe_refund_id !== refund.id) return
+    if (!r) return
+    // the emails the refund's state now calls for (M5-17: refunded, the learner's refund-done)
+    await afterRefundChange(conn, r.id)
+    if (r.status !== 'failed' || r.stripe_refund_id !== refund.id) return
     await conn.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`refund-failed-email:${refund.id}`}))`)
       const [sent] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_refund_failed_sent' and target_id = ${refund.id} limit 1`)

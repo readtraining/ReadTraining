@@ -7,6 +7,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { addNotice } from '../../lib/notifications.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
 import { askRefund } from '../me/bookings.mjs'
+import { afterRefundChange } from './refundEmails.mjs'
 import type { RefundWhy } from '../me/refundStanding.mjs'
 
 // "Ask on the customer's behalf" (M5-15, Q2, the user 19 Dec): a customer who phones or emails us for a refund gets a learner's
@@ -26,7 +27,7 @@ export const refundAskRouter = createTRPCRouter({
   askForCustomer: adminProcedure('admin.orders.view')
     .input(z.object({ orderId: z.string().uuid(), reason: z.string().trim().min(10, 'Enter the customer’s reason, in at least 10 characters.').max(1000, 'Keep it to 1,000 characters.') }))
     .mutation(async ({ ctx, input }) => {
-      return ctx.db.transaction(async (tx) => {
+      const out = await ctx.db.transaction(async (tx) => {
         const [o] = await tx.execute<{ buyer: string | null; method: string; paid: number }>(sql`select buyer_user_id buyer, method, (gross_pence - discount_pence)::int paid from public.orders where id = ${input.orderId}::uuid`)
         if (!o) throw new TRPCError({ code: 'NOT_FOUND', message: 'That order no longer exists.' })
         if (o.method === 'free' || o.paid <= 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking has nothing to refund.' })
@@ -35,5 +36,7 @@ export const refundAskRouter = createTRPCRouter({
         if (o.buyer) await addNotice(tx, o.buyer, { kind: 'learner.refund', title: `ReadTraining asked ${asked.provider} for a refund for you: ${asked.course}`, link: `/account/bookings/${asked.ref}` })
         return { id: asked.id, askedPence: asked.askedPence }
       })
+      await afterRefundChange(ctx.db, out.id)
+      return out
     }),
 })

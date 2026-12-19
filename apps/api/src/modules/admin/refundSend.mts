@@ -8,6 +8,7 @@ import type { db as Db } from '../../lib/db.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
 import { createStripeRefund, errorKind, findStripeRefund, outcomeOf, refundKey, type RefundApi } from '../../lib/stripeRefund.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
+import { afterRefundChange } from './refundEmails.mjs'
 
 // The money going back (M5-15b; plan D1, J1, R1, Q3). A refund our team approved saved how its money goes back, once (back_via,
 // back_outside_pence): `none` was refunded at approval; `bank` waits for our team to mark the transfer paid; `stripe` is sent here,
@@ -117,6 +118,7 @@ export async function retryRefunds(conn: typeof Db, until: Date, api?: RefundApi
     if (Date.now() >= until.getTime()) break
     counts.checked++
     const out = await sendRefund(conn, r.id, { api })
+    await afterRefundChange(conn, r.id)
     if (out.status === 'refunded') counts.refunded++
     else if (out.status === 'failed') counts.failed++
     else if (out.status === 'approved' && out.reason === null) counts.pending++
@@ -147,34 +149,40 @@ export const refundMoneyRouter = createTRPCRouter({
         if (r.back_via !== 'stripe' || !(r.status === 'failed' || r.stuck)) throw refuseWith(r.status === 'refunded' ? 'This refund has already gone back to the customer.' : 'This refund is already on its way through Stripe.')
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.provider_id, action: 'admin.refund_retried', targetType: 'order', targetId: r.ref, metadata: { refund: r.id, pounds: (r.amount / 100).toFixed(2) }, ip: ctx.ip })
       })
-      return sendRefund(ctx.db, input.id, { again: true, by: ctx.user.id })
+      const out = await sendRefund(ctx.db, input.id, { again: true, by: ctx.user.id })
+      await afterRefundChange(ctx.db, input.id)
+      return out
     }),
 
   // A refund to send by bank transfer (our team's invoice bookings): marked paid once our team has sent it
   paidByTransfer: adminProcedure('admin.refunds.decide')
     .input(z.object({ id: z.string().uuid() }))
-    .mutation(async ({ ctx, input }) =>
-      ctx.db.transaction(async (tx) => {
+    .mutation(async ({ ctx, input }) => {
+      const out = await ctx.db.transaction(async (tx) => {
         const r = await lockRefund(tx, input.id)
         if (r.status !== 'approved' || r.back_via !== 'bank') throw refuseWith(r.status === 'refunded' ? 'This refund is already marked as paid.' : 'This refund isn’t one to pay by bank transfer.')
         await tx.execute(sql`update public.refunds set status = 'refunded', refunded_at = now() where id = ${r.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.provider_id, action: 'admin.refund_paid_by_transfer', targetType: 'order', targetId: r.ref, metadata: { refund: r.id, pounds: (r.amount / 100).toFixed(2) }, ip: ctx.ip })
         return { ok: true }
-      }),
-    ),
+      })
+      await afterRefundChange(ctx.db, input.id)
+      return out
+    }),
 
   // Paid back another way (Q3, the user 19 Dec): a Stripe refund that failed, and failed again after Try again, paid to the customer
   // some other way (a bank transfer), with a note; logged. Its way back stays as saved, so its history still says Stripe failed.
   paidAnotherWay: adminProcedure('admin.refunds.decide')
     .input(z.object({ id: z.string().uuid(), note: z.string().trim().min(10, 'Say how it was paid back, in at least 10 characters.').max(500, 'Keep it to 500 characters.') }))
-    .mutation(async ({ ctx, input }) =>
-      ctx.db.transaction(async (tx) => {
+    .mutation(async ({ ctx, input }) => {
+      const out = await ctx.db.transaction(async (tx) => {
         const r = await lockRefund(tx, input.id)
         if (r.status !== 'failed') throw refuseWith(r.status === 'refunded' ? 'This refund has already gone back to the customer.' : 'Only a refund Stripe failed can be marked as paid back another way.')
         if (!r.retried) throw refuseWith('Try again first: Stripe may take it this time.')
         await tx.execute(sql`update public.refunds set status = 'refunded', refunded_at = now() where id = ${r.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.provider_id, action: 'admin.refund_paid_another_way', targetType: 'order', targetId: r.ref, metadata: { refund: r.id, pounds: (r.amount / 100).toFixed(2), reason: input.note }, ip: ctx.ip })
         return { ok: true }
-      }),
-    ),
+      })
+      await afterRefundChange(ctx.db, input.id)
+      return out
+    }),
 })
