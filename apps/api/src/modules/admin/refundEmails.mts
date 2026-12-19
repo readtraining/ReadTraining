@@ -35,6 +35,8 @@ type Fact = {
   failure_reason: string | null; asked_day: string; asked_for: boolean; ref: string; buyer_email: string | null; buyer_name: string; course: string; starts_on: string | null
   provider_id: string; provider: string; provider_suspended: boolean; date_cancelled: boolean; refund_email: string | null; owner_email: string | null; owner_first: string | null
 }
+// the start of a corrected refund-done, when an earlier one told the customer it went to their card (D1)
+const CARD_DIDNT_GO = 'Your refund to your card didn’t go through, so we have paid you back another way.'
 const pounds = (p: number) => `£${(p / 100).toFixed(2)}`
 const firstOf = (name: string) => name.trim().split(/\s+/)[0] ?? ''
 const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
@@ -78,7 +80,9 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
         (select p.first_name from public.organisation_members m join public.profiles p on p.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_first
       from public.refunds r join public.orders o on o.id = r.order_id join public.organisations g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id
       where r.id = ${refundId}::uuid`)
-    if (!f) return
+    // a refund approved before refunds were automatic (back_via null: R1) was settled by hand and is never acted on again, so it sends
+    // nothing, here or from the catch-up (architecture review R2: on release day its provider would otherwise hear of it days late)
+    if (!f || (f.status === 'approved' && !f.back_via)) return
     const learner = { firstName: firstOf(f.buyer_name), course: f.course, reference: f.ref, provider: f.provider }
     // the provider's refund address, else its owner's (then greeted by name)
     const providerTo = f.refund_email || f.owner_email
@@ -132,10 +136,15 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
       const update = f.kind === 'cancel' ? `ReadTraining cancelled booking ${f.ref} and is refunding the customer.` : `ReadTraining is refunding the customer for booking ${f.ref}.`
       await once(db, f, 'refund-update', 'ours', providerTo, mail(db, 'refund-update', { ...providerVars, update }, providerTo!))
     }
-    // the money is back: where it went, in the same words as the learner's page
+    // the money is back: where it went, in the same words as the learner's page. Once per WAY it went (architecture review D1): a card
+    // refund that succeeded, then failed, then was paid back another way, sends a second, corrected email; Try again succeeding after a
+    // failure is the card again, so no second card email
     if (f.status === 'refunded') {
-      const where = DONE_WORDS[doneKeyOf({ backVia: f.back_via, outsidePence: f.back_outside_pence, amountPence: f.amount_pence, failureReason: f.failure_reason })]
-      await once(db, f, 'refund-done', 'done', f.buyer_email, mail(db, 'refund-done', { firstName: learner.firstName, course: f.course, reference: f.ref, amount: pounds(f.amount_pence), where }, f.buyer_email!))
+      const key = doneKeyOf({ backVia: f.back_via, outsidePence: f.back_outside_pence, amountPence: f.amount_pence, failureReason: f.failure_reason })
+      const [toCard] = key === 'stripe' || key === 'mixed' ? [] : await db.execute(sql`select 1 from public.activity_log where action = 'email.refund_done_sent' and target_type = 'refund'
+        and target_id = ${f.id} and metadata->>'what' in ('done_stripe', 'done_mixed') limit 1`)
+      const where = `${toCard ? `${CARD_DIDNT_GO} ` : ''}${DONE_WORDS[key]}`
+      await once(db, f, 'refund-done', `done_${key}`, f.buyer_email, mail(db, 'refund-done', { firstName: learner.firstName, course: f.course, reference: f.ref, amount: pounds(f.amount_pence), where }, f.buyer_email!))
     }
   } catch (e) {
     console.error(`refund emails for ${refundId}: ${(e as Error)?.message ?? 'error'}`)
