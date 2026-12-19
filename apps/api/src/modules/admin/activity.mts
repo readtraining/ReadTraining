@@ -31,6 +31,8 @@ const ROUTINE = [
   'refund.sent',
   // a Stripe refund message that changed nothing (an older refund of the row, the checkout's own late-payment refund, not our payment)
   'refund.event_ignored',
+  // a refund made in Stripe's dashboard that then failed, so no longer one to record (M16-2)
+  'stripe.refund_unrecorded_cleared',
   // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)
   'stripe.event_received',
   // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking

@@ -30,7 +30,9 @@ export type RefundCall = { intentId: string; amountPence?: number; key: string; 
 /** One refund at Stripe, under our idempotency key: the same key within Stripe's 24 hours answers the same refund, never a second. */
 export function createStripeRefund(api: RefundApi, c: RefundCall): Promise<Stripe.Refund> {
   return api.refunds.create(
-    { payment_intent: c.intentId, ...(c.amountPence !== undefined ? { amount: c.amountPence } : {}), reason: 'requested_by_customer', metadata: c.metadata },
+    // `attempt`: the key itself, so a message about this refund says which attempt made it (stripe/refunds.mts adopts a refund only when
+    // it is the attempt its row is waiting for: architecture review M16-1)
+    { payment_intent: c.intentId, ...(c.amountPence !== undefined ? { amount: c.amountPence } : {}), reason: 'requested_by_customer', metadata: { ...c.metadata, attempt: c.key } },
     { idempotencyKey: c.key },
   )
 }
@@ -54,10 +56,14 @@ export function outcomeOf(r: Pick<Stripe.Refund, 'status' | 'failure_reason'>): 
 
 /** The idempotency key for a refund row's call, always the same for the same attempt, never from the clock: two presses of Try again
  *  at once (a double click, two admins) both pass the claim and both find nothing at Stripe, so only one key between them keeps it to
- *  one refund (architecture review Z1). `refund-<id>` the first time; after a refund Stripe failed, `refund-<id>-after-<that refund's
+ *  one refund (architecture review Z1). After a Stripe server error since the row last failed, `refund-<id>-again-<that error's log
+ *  line>`. Otherwise `refund-<id>` the first time; after a refund Stripe failed, `refund-<id>-after-<that refund's
  *  id>`; after a call Stripe refused before making any refund (no id), `refund-<id>-again-<the activity log line that recorded that
  *  refusal>`: new for each refusal, the same for every press on the same one. */
-export function refundKey(refundId: string, last: { stripeRefundId: string | null; failed: boolean; refusalLogId?: number | string | null }): string {
+export function refundKey(refundId: string, last: { stripeRefundId: string | null; failed: boolean; refusalLogId?: number | string | null; serverErrorLogId?: number | string | null }): string {
+  // after a Stripe server error (5xx), Stripe answers the same key with that saved error for about a day: the next attempt is a new key,
+  // named by that error's log line (the latest one since the row last failed), so two presses after one error still send one key
+  if (last.serverErrorLogId) return `refund-${refundId}-again-${last.serverErrorLogId}`
   if (!last.failed) return `refund-${refundId}`
   if (last.stripeRefundId) return `refund-${refundId}-after-${last.stripeRefundId}`
   return `refund-${refundId}-again-${last.refusalLogId ?? 'first'}`
@@ -66,11 +72,13 @@ export function refundKey(refundId: string, last: { stripeRefundId: string | nul
 /** A Stripe error, sorted: `later` (Stripe couldn't be reached, was busy, or our key can't refund yet: the row waits for a retry) or
  *  `refused` (Stripe answered no to this refund, or our key was reused with other details: trying again won't change it, so the row
  *  fails with Stripe's words for a person to look at). */
-export function errorKind(e: unknown): { kind: 'later' | 'refused'; reason: string } {
+export function errorKind(e: unknown): { kind: 'later' | 'refused'; reason: string; server: boolean } {
   const err = e as { type?: string; code?: string; message?: string; statusCode?: number }
   const reason = (err?.code || err?.message || 'unknown').slice(0, 300)
   // an idempotency error (our key reused with other details) never fixes itself, so it is refused for a person to look at, not retried
   // every night (architecture review Z2)
   const later = !err?.type || ['StripeConnectionError', 'StripeAPIError', 'StripeRateLimitError', 'StripeAuthenticationError', 'StripePermissionError'].includes(err.type) || (err.statusCode ?? 0) >= 500
-  return { kind: later ? 'later' : 'refused', reason }
+  // `server`: Stripe answered with its own error (5xx), which it keeps for this key; a connection error had no answer, so the key stays
+  const server = (err?.statusCode ?? 0) >= 500 || err?.type === 'StripeAPIError'
+  return { kind: later ? 'later' : 'refused', reason, server }
 }

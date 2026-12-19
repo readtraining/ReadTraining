@@ -98,7 +98,9 @@ export function RefundMoneyActions({ refund: r, onDone }) {
   const again = async () => {
     try {
       const out = await retry.mutateAsync({ id: r.id });
-      onDone(fill(c.retryDone[out.status] || c.retryDone.approved, { reason: reasonWords(out.reason) }));
+      // worded from the answer, as sentSaid is: "approved" with a reason means Stripe wasn't reached (or had its own error), not processing
+      const said = out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
+      onDone(fill(said, { reason: reasonWords(out.reason) }));
       refresh().catch(() => {});
     } catch (err) { fail(err); }
   };

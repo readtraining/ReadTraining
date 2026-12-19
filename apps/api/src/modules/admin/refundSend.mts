@@ -34,7 +34,12 @@ export async function saveStripeOutcome(conn: Conn, refundId: string, expected: 
   return Boolean(done)
 }
 
-type Claimed = { id: string; status: string; kind: string; amount: number; stripe_refund_id: string | null; ref: string; provider_id: string; intent: string | null; refusal_log: string | null }
+/** The latest Stripe server error (5xx) on a refund since it last failed: the next attempt's key is named by it (lib/stripeRefund.mts
+ *  refundKey). One SQL piece, read by the send and by the webhook (stripe/refunds.mts), so both work the key out the same way. */
+export const SERVER_LOG = sql.raw(`(select max(s.id)::text from public.activity_log s where s.action = 'refund.not_sent' and s.metadata->>'server' = 'true'
+  and s.metadata->>'refund' = r.id::text and s.id > coalesce((select max(f.id) from public.activity_log f where f.action = 'refund.failed' and f.metadata->>'refund' = r.id::text), 0))`)
+
+type Claimed = { id: string; status: string; kind: string; amount: number; stripe_refund_id: string | null; ref: string; provider_id: string; intent: string | null; refusal_log: string | null; server_log: string | null }
 export type SendResult = { status: 'refunded' | 'approved' | 'failed' | 'skipped'; reason: string | null }
 
 /** Sends one approved refund's card part to Stripe (`again`: our team's Try again, which may also take a failed row). */
@@ -43,7 +48,8 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
     const [r] = await tx.execute<Claimed & { back_via: string | null }>(sql`
       select r.id, r.status::text status, r.kind, r.back_via, r.back_outside_pence amount, r.stripe_refund_id, o.ref, o.provider_id, p.stripe_payment_intent_id intent,
         -- the log line of the latest refusal (refund.failed), which names a Try again's key after a refusal with no Stripe refund (Z1)
-        (select max(l.id)::text from public.activity_log l where l.action = 'refund.failed' and l.metadata->>'refund' = r.id::text) refusal_log
+        (select max(l.id)::text from public.activity_log l where l.action = 'refund.failed' and l.metadata->>'refund' = r.id::text) refusal_log,
+        ${SERVER_LOG} server_log
       from public.refunds r join public.orders o on o.id = r.order_id left join public.payments p on p.id = o.payment_id
       where r.id = ${refundId}::uuid for update of r skip locked`)
     if (!r || r.back_via !== 'stripe' || !(r.amount > 0)) return null
@@ -73,7 +79,7 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
     const refund = found ?? (await createStripeRefund(api, {
       intentId: row.intent,
       amountPence: row.amount,
-      key: refundKey(row.id, { stripeRefundId: row.stripe_refund_id, failed: row.status === 'failed', refusalLogId: row.refusal_log }),
+      key: refundKey(row.id, { stripeRefundId: row.stripe_refund_id, failed: row.status === 'failed', refusalLogId: row.refusal_log, serverErrorLogId: row.server_log }),
       metadata: { refund_id: row.id, order_ref: row.ref, kind: row.kind },
     }))
     const out = outcomeOf(refund)
@@ -83,7 +89,8 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
     const k = errorKind(e)
     // Stripe couldn't be reached, or our key can't refund yet: the row waits for the next try, and our team sees why in the log
     if (k.kind === 'later') {
-      await log('refund.not_sent', { reason: k.reason })
+      // a Stripe server error is its own line, which names the next attempt's key (Stripe keeps that error for this key for a day)
+      await log('refund.not_sent', { reason: k.reason, ...(k.server ? { server: true } : {}) })
       return { status: 'approved', reason: k.reason }
     }
     // Stripe refused this refund (already refunded, disputed…): trying again won't change it

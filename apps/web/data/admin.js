@@ -973,7 +973,8 @@ export const admin = {
     },
     // our team's buttons on the money (M5-15b)
     retry: "Try again",
-    retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe." },
+    // what Try again says, from Stripe's answer (QA M15B-1): `later` when Stripe couldn't be reached or had its own error
+    retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", later: "Stripe couldn’t be reached, so it will be sent again automatically.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe." },
     markPaid: "Mark paid by transfer",
     markPaidAsk: { title: "Mark this refund paid?", text: "Only once you have sent {amount} to {name} by bank transfer. The refund then shows as refunded to the customer and the provider." },
     markedPaid: "Refund marked paid by bank transfer",

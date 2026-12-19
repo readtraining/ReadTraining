@@ -5,8 +5,8 @@ import { sql } from '@readtraining/db'
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
-import { FAILURE_WORDS, outcomeOf } from '../../lib/stripeRefund.mjs'
-import { saveStripeOutcome } from '../admin/refundSend.mjs'
+import { FAILURE_WORDS, outcomeOf, refundKey } from '../../lib/stripeRefund.mjs'
+import { SERVER_LOG, saveStripeOutcome } from '../admin/refundSend.mjs'
 
 // Stripe's refund messages (M5-16): refund.created, refund.updated and refund.failed, one handler. A refund we made carries our
 // refund's id (metadata.refund_id, lib/stripeRefund.mts); one our team recorded from Stripe's dashboard (admin.refunds.record) is
@@ -25,19 +25,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** What a refund message does to its row:
  *  - missing: no such row (our metadata names a record we don't have);
  *  - settled: paid back another way after Stripe failed (refunded, still holding the failure): final, a late failure never undoes it;
- *  - adopt: the row hasn't saved this refund yet (approved and never saved, or failed and this is the Try again's new refund, the only
- *    new refund we ever make after a failure): take its id and its outcome;
+ *  - adopt: the row hasn't saved this refund yet: approved and never saved, or failed and this refund is the very attempt the row is
+ *    waiting for (its metadata `attempt` is the key the row's next send uses, refundKey: architecture review M16-1, so an older
+ *    attempt's late message can never mark the row refunded): take its id and its outcome;
  *  - other: a refund the row has moved past (an older one that failed before a Try again), or a row not sent through Stripe;
  *  - forward / same / behind: the row's own refund, its outcome ahead of, level with or behind the row (only forward changes it). */
 export type EventStep = 'missing' | 'settled' | 'adopt' | 'other' | 'forward' | 'same' | 'behind'
-export function eventStep(row: Row | null, refund: Pick<Stripe.Refund, 'id' | 'status' | 'failure_reason'>): EventStep {
+export function eventStep(row: Row | null, refund: Pick<Stripe.Refund, 'id' | 'status' | 'failure_reason' | 'metadata'>, expectedKey: string | null = null): EventStep {
   if (!row) return 'missing'
   if (row.back_via !== 'stripe' || !(row.status in RANK)) return 'other'
   if (row.status === 'refunded' && row.failure_reason) return 'settled'
   const out = outcomeOf(refund)
   if (row.stripe_refund_id !== refund.id) {
     if (!row.stripe_refund_id && row.status === 'approved') return 'adopt'
-    return row.status === 'failed' && out.status !== 'failed' ? 'adopt' : 'other'
+    return row.status === 'failed' && expectedKey !== null && refund.metadata?.attempt === expectedKey ? 'adopt' : 'other'
   }
   const ahead = RANK[out.status] - RANK[row.status]
   return ahead > 0 ? 'forward' : ahead === 0 ? 'same' : 'behind'
@@ -49,15 +50,18 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
   const intent = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id ?? null
   const ours = refund.metadata?.refund_id && UUID.test(refund.metadata.refund_id) ? refund.metadata.refund_id : null
   // ours by our metadata; else one our team recorded from the dashboard, by its Stripe id
-  const [row] = await tx.execute<Row & { id: string; ref: string; provider_id: string; amount: number }>(sql`
-    select r.id, r.status::text status, r.back_via, r.stripe_refund_id, r.failure_reason, o.ref, o.provider_id, coalesce(r.back_outside_pence, r.amount_pence) amount
+  const [row] = await tx.execute<Row & { id: string; ref: string; provider_id: string; amount: number; refusal_log: string | null; server_log: string | null }>(sql`
+    select r.id, r.status::text status, r.back_via, r.stripe_refund_id, r.failure_reason, o.ref, o.provider_id, coalesce(r.back_outside_pence, r.amount_pence) amount,
+      (select max(l.id)::text from public.activity_log l where l.action = 'refund.failed' and l.metadata->>'refund' = r.id::text) refusal_log, ${SERVER_LOG} server_log
     from public.refunds r join public.orders o on o.id = r.order_id
     where ${ours ? sql`r.id = ${ours}::uuid` : sql`r.stripe_refund_id = ${refund.id}`} for update of r`)
   const log = (action: string, metadata: Record<string, unknown>, target?: { type: string; id: string; org?: string | null }) =>
     logActivity(tx, { ...SYSTEM, organisationId: target?.org ?? row?.provider_id ?? null, action, targetType: target?.type ?? 'order', targetId: target?.id ?? row?.ref ?? refund.id, metadata: { stripe: refund.id, stripeStatus: refund.status, event: event.type, ...metadata } })
 
   if (ours || row) {
-    const step = eventStep(row ?? null, refund)
+    // the key the row's next send would use: a refund made with it is the attempt the row is waiting for
+    const expected = row ? refundKey(row.id, { stripeRefundId: row.stripe_refund_id, failed: row.status === 'failed', refusalLogId: row.refusal_log, serverErrorLogId: row.server_log }) : null
+    const step = eventStep(row ?? null, refund, expected)
     if (step === 'missing') return void (await log('stripe.refund_unknown', { refund: ours }, { type: 'stripe_refund', id: refund.id }))
     if (step === 'adopt' || step === 'forward') {
       const out = outcomeOf(refund)
@@ -74,9 +78,15 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
   const [p] = intent ? await tx.execute<{ id: string; ref: string }>(sql`select id, ref from public.payments where stripe_payment_intent_id = ${intent}`) : []
   if (!p) return void (await log('refund.event_ignored', { why: 'not_ours' }, { type: 'stripe_refund', id: refund.id }))
   // a refund made in Stripe's dashboard on one of our payments: our team records it on its booking (S3), once per Stripe refund,
-  // while it moved money (a failed or cancelled one never did)
-  if (refund.status === 'failed' || refund.status === 'canceled') return
+  // while it moved money. One that fails or is cancelled moved none: if it was listed, it leaves Made in Stripe (and the Dashboard
+  // count) with a cleared line (architecture review M16-2); otherwise it is never listed
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`stripe-refund:${refund.id}`}))`)
+  if (refund.status === 'failed' || refund.status === 'canceled') {
+    const [listed] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.refund_unrecorded' and target_id = ${refund.id} limit 1`)
+    const [cleared] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.refund_unrecorded_cleared' and target_id = ${refund.id} limit 1`)
+    if (listed && !cleared) await log('stripe.refund_unrecorded_cleared', { payment: p.ref }, { type: 'stripe_refund', id: refund.id })
+    return
+  }
   const [seen] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.refund_unrecorded' and target_id = ${refund.id} limit 1`)
   if (seen) return
   const [g] = await tx.execute<{ provider_id: string }>(sql`select provider_id from public.orders where payment_id = ${p.id}::uuid order by created_at limit 1`)

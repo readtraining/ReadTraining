@@ -828,8 +828,10 @@ const tabSql = (cut: string) => sql`(case
   else 'done' end)`
 const REFUND_TABS = ['decide', 'provider', 'refunding', 'failed', 'done'] as const satisfies readonly RefundTab[]
 // Made in Stripe (M5-16, S3): a refund someone made in Stripe's dashboard on one of our payments, logged once by the webhook
-// (stripe.refund_unrecorded) and listed until our team records it on its booking (a refunds row then holds its Stripe id)
-const UNRECORDED = sql`public.activity_log l where l.action = 'stripe.refund_unrecorded' and not exists (select 1 from public.refunds x where x.stripe_refund_id = l.target_id)`
+// (stripe.refund_unrecorded) and listed until our team records it on its booking (a refunds row then holds its Stripe id), or Stripe
+// says it failed (stripe.refund_unrecorded_cleared: no money moved)
+const UNRECORDED = sql`public.activity_log l where l.action = 'stripe.refund_unrecorded' and not exists (select 1 from public.refunds x where x.stripe_refund_id = l.target_id)
+  and not exists (select 1 from public.activity_log c where c.action = 'stripe.refund_unrecorded_cleared' and c.target_id = l.target_id)`
 const LIST_TABS = [...REFUND_TABS, 'stripe'] as const
 
 /** The pence a refund leaves on its order besides itself: what our team can approve at most, from the shared rule. */
