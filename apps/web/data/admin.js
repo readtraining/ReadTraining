@@ -487,6 +487,11 @@ export const admin = {
       "email.refund_update_sent": "Emailed a provider a refund update",
       "email.refund_done_sent": "Emailed a customer that their refund is on its way",
       "email.admin_refund_accepted_sent": "Told the refunds team a provider accepted a refund",
+      // overdue refund requests (M5-18)
+      "email.refund_due_soon_sent": "Reminded a provider to answer a refund request",
+      "email.refund_overdue_sent": "Told a provider a refund request is past its answer-by day",
+      "email.admin_refunds_overdue_sent": "Sent the refunds team the overdue summary",
+      "refund.overdue_skipped": "Skipped the overdue refunds check (no bank holiday list)",
       "admin.dispute_opened": "Opened a dispute",
       "admin.dispute_won": "Marked a dispute as won",
       "admin.dispute_lost": "Marked a dispute as lost",
@@ -908,6 +913,9 @@ export const admin = {
     lead: "Every refund, by where it stands. A customer's request goes to their provider first; our team then approves what the provider accepted, or decides it instead when the provider doesn't answer in time. Nobody approves their own.",
     // where each refund stands (M5-15, refundDecision.mts tabOf): to decide oldest first, the rest newest first
     tabs: { decide: "To decide", provider: "With the provider", refunding: "Being refunded", failed: "Failed", done: "Done", stripe: "Made in Stripe" },
+    // overdue (M5-18): a customer's request past its provider's answer-by day, or one the provider accepted not decided by us within 3 working days
+    tabOverdue: "{label} · {n} overdue",
+    overdue: { one: "Overdue · 1 working day", many: "Overdue · {n} working days" },
     // every refund status (QA W-1), "recorded": approved before refunds were automatic, settled by hand (R1), and "waiting": a
     // customer's request still within its provider's time to answer, which isn't waiting for us (refundPill)
     statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider", rejected: "Not accepted by the provider", approved: "Being refunded", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer", recorded: "Refunded (recorded by hand)", waiting: "With the provider" },

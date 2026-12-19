@@ -14,6 +14,7 @@ import DateField from "./DateField";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
+import { AdminStatus } from "./AdminStatus";
 
 // Shared parts of the money screens (Part B, B4): the status tones, the refund decision (with the limit and own-request rules
 // shown before anyone clicks), and the forms to ask for a refund and to record a dispute. All real (API admin.refunds /
@@ -145,6 +146,14 @@ export function RefundMoneyActions({ refund: r, onDone }) {
       </Sheet>
     </>
   );
+}
+
+/** An overdue refund's tag (M5-18): a customer's request past its provider's answer-by day, or one the provider accepted that our team
+ *  hasn't decided within 3 working days; "Overdue · N working days". From the server's answer (dueBy, overdue, daysOver). */
+export function OverdueTag({ refund: r }) {
+  if (!r.overdue) return null;
+  const c = A.refunds.overdue;
+  return <AdminStatus kind="due" status="late">{r.daysOver === 1 ? c.one : c.many.replace("{n}", r.daysOver)}</AdminStatus>;
 }
 
 /** The pill a refund shows: its state, except a customer's request still with its provider, which waits on them, not on us */

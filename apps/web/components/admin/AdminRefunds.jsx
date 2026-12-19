@@ -10,7 +10,7 @@ import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
 import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, Req, formatWhen, usePaging, getQuery, setQuery } from "./adminParts";
-import { HowBackNote, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
+import { HowBackNote, OverdueTag, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
 
@@ -35,7 +35,7 @@ export function AdminRefunds() {
     <div className="rt-acc__stack">
       <Said text={said} />
       <div className="rt-adm-toolbar">
-        <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
+        <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: key === "decide" && list.data?.counts?.overdue ? c.tabOverdue.replace("{label}", c.tabs.decide).replace("{n}", list.data.counts.overdue) : c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
       </div>
       {list.data && tab === "decide" && <p className="rt-acc__note">{limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}</p>}
       {list.error ? (
@@ -62,6 +62,7 @@ export function AdminRefunds() {
                 <div className="rt-adm-item__body">
                   <div className="rt-adm-item__top">
                     <AdminStatus kind="refund" status={refundPill(r)}>{c.statuses[refundPill(r)]}</AdminStatus>
+                    <OverdueTag refund={r} />
                   </div>
                   <p className="rt-adm-strong rt-adm-review__title">{formatPrice(r.amount)} <span className="rt-adm-muted">of {formatPrice(r.order.paid)}</span></p>
                   <p className="rt-acc__note"><PageLink href={`/admin/orders/${r.order.ref}`} className="rt-adm-strong">{r.order.ref}</PageLink> · {r.order.buyer} · {r.order.course} · {r.provider}</p>

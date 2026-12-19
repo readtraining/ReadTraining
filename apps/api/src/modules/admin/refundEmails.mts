@@ -39,8 +39,10 @@ const pounds = (p: number) => `£${(p / 100).toFixed(2)}`
 const firstOf = (name: string) => name.trim().split(/\s+/)[0] ?? ''
 const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
 
-/** One email of one refund, once: under a lock on the refund, the template and what it was for, skipped when already logged. */
-async function once(db: Conn, f: Fact, template: string, what: string, to: string | null, send: () => Promise<boolean>): Promise<boolean> {
+type Tx = Parameters<Parameters<Conn['transaction']>[0]>[0]
+/** One email of one refund, once: under a lock on the refund, the template and what it was for, skipped when already logged. `send`
+ *  gets the transaction, so a bell that goes with the email (refundOverdue.mts) is kept only with it. */
+export async function once(db: Conn, f: Pick<Fact, 'id' | 'ref' | 'provider_id'>, template: string, what: string, to: string | null, send: (tx: Tx) => Promise<boolean>): Promise<boolean> {
   if (!to) return false
   const action = `email.${template.replace(/-/g, '_')}_sent`
   try {
@@ -48,7 +50,7 @@ async function once(db: Conn, f: Fact, template: string, what: string, to: strin
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${f.id}:${what}`}))`)
       const [had] = await tx.execute(sql`select 1 from public.activity_log where target_type = 'refund' and target_id = ${f.id} and action = ${action} and metadata->>'what' = ${what} limit 1`)
       if (had) return false
-      if (!(await send())) {
+      if (!(await send(tx))) {
         console.error(`refund emails: ${template} (${what}) for ${f.ref} could not be sent`)
         return false
       }
@@ -60,7 +62,7 @@ async function once(db: Conn, f: Fact, template: string, what: string, to: strin
     return false
   }
 }
-const mail = (db: Conn, template: string, vars: Record<string, string>, to: string) => async () =>
+export const mail = (db: Conn, template: string, vars: Record<string, string>, to: string) => async () =>
   sendEmail(renderEmail(template, await wordsFor(db, template), vars, siteUrl, to))
 
 /** Sends what a refund's state calls for, each email once. Never throws. */

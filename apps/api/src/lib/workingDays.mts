@@ -46,3 +46,24 @@ export function addWorkingDays(day: string, n: number, holidays: Set<string>): s
   }
   return iso(d)
 }
+
+/** The working day before `day` (yyyy-mm-dd): a provider's reminder goes then (M5-18, Q1). The day before a Monday is the Friday. */
+export function previousWorkingDay(day: string, holidays: Set<string>): string {
+  let d = new Date(utc(day).getTime() - 86400000)
+  while (!isWorking(d, holidays)) d = new Date(d.getTime() - 86400000)
+  return iso(d)
+}
+
+/** How many working days `today` is past `due` (0 when not past; at least 1 once past, so a Friday deadline read that weekend is 1
+ *  over, never "0 working days"): due Wednesday is 1 over on Thursday, 2 on Friday and that weekend, 3 on Monday (M5-18). */
+export function workingDaysOver(due: string, today: string, holidays: Set<string>): number {
+  if (today <= due) return 0
+  let n = 0
+  let d = utc(due)
+  const end = utc(today)
+  while (d < end) {
+    d = new Date(d.getTime() + 86400000)
+    if (isWorking(d, holidays)) n++
+  }
+  return Math.max(1, n)
+}

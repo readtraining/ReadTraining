@@ -9,6 +9,7 @@ import { catchUpAfterPayment } from '../checkout/after.mjs'
 import { cronAllowed, lapsedBookings, tidyHolds } from '../checkout/tidy.mjs'
 import { refundsToRetry, retryRefunds } from '../admin/refundSend.mjs'
 import { catchUpRefundEmails } from '../admin/refundEmails.mjs'
+import { overdueToday, refundsOverdue } from '../admin/refundOverdue.mjs'
 
 // The daily job (M5-48): Vercel Cron calls GET /api/cron/tidy-holds once a day at 03:00 UTC (vercel.json; Production only, with the
 // CRON_SECRET). It runs DAILY_STEPS in order, each on its own: one that fails never stops the others, and the whole run keeps inside
@@ -57,6 +58,19 @@ export const DAILY_STEPS: DailyStep[] = [
     label: 'Send refunds Stripe didn’t take at the time',
     run: async (conn, until) => ({ ...(await retryRefunds(conn, until)) }),
     preview: async (conn) => (await refundsToRetry(conn, 10_000)).map((r) => `${r.ref}  £${r.pounds}`),
+  },
+  {
+    // overdue refund requests (M5-18): the provider's reminder and overdue notice, our team's daily summary, each once; nothing at all
+    // on a night with no bank holiday list. It sends real emails, so the live cron only (named with --only to run it by hand)
+    name: 'refundsOverdue',
+    label: 'Remind providers of refund requests and tell our team what is overdue',
+    run: async (conn) => ({ ...(await refundsOverdue(conn)) }),
+    preview: async (conn) => {
+      const t = await overdueToday(conn)
+      if (!t.known) return ['no bank holiday list: nothing would be sent tonight']
+      return [...t.remind.map((w) => `remind ${w.ref} (answer by ${w.answerBy})`), ...t.late.map((w) => `overdue ${w.ref} (was due ${w.answerBy})`), ...(t.overdue.length ? [`summary: ${t.overdue.length} overdue, the oldest ${t.overdue[0].ref}`] : [])]
+    },
+    liveOnly: true,
   },
   {
     name: 'emails',

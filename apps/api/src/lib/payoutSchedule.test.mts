@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { lastMonthEnd, nextPayoutDay, payoutPeriodEnd } from './payoutSchedule.mjs'
-import { addWorkingDays, workingDay } from './workingDays.mjs'
+import { addWorkingDays, previousWorkingDay, workingDay, workingDaysOver } from './workingDays.mjs'
 
 describe('payout schedule (plan M10: the 28th, for the month before)', () => {
   it('a run pays up to the last day of the month before', () => {
@@ -46,4 +46,21 @@ describe('addWorkingDays: the 3 working days a provider has to answer a refund r
   it('over Christmas: 25, 26 and 28 December skipped as bank holidays', () =>
     assert.equal(addWorkingDays('2026-12-24', 3, new Set(['2026-12-25', '2026-12-28'])), '2026-12-31'))
   it('0 working days: the same day', () => assert.equal(addWorkingDays('2027-04-26', 0, new Set()), '2027-04-26'))
+})
+
+describe('previousWorkingDay and workingDaysOver: the overdue refund requests (M5-18)', () => {
+  const XMAS = new Set(['2026-12-25', '2026-12-28', '2027-01-01'])
+  const EASTER = new Set(['2027-03-26', '2027-03-29'])
+  it('the working day before a Monday is the Friday', () => assert.equal(previousWorkingDay('2027-05-03', new Set()), '2027-04-30'))
+  it('before Tuesday 29 Dec 2026 (25 and 28 Dec bank holidays): Thursday 24 Dec', () => assert.equal(previousWorkingDay('2026-12-29', XMAS), '2026-12-24'))
+  it('before Tuesday 30 Mar 2027 (Good Friday and Easter Monday): Thursday 25 Mar', () => assert.equal(previousWorkingDay('2027-03-30', EASTER), '2027-03-25'))
+  it('not past due: 0', () => { assert.equal(workingDaysOver('2027-04-28', '2027-04-28', new Set()), 0); assert.equal(workingDaysOver('2027-04-28', '2027-04-20', new Set()), 0) })
+  it('due Wednesday: 1 over Thursday, 2 on Friday and still 2 that weekend, 3 on Monday', () => {
+    assert.equal(workingDaysOver('2027-04-28', '2027-04-29', new Set()), 1)
+    assert.equal(workingDaysOver('2027-04-28', '2027-04-30', new Set()), 2)
+    assert.equal(workingDaysOver('2027-04-28', '2027-05-01', new Set()), 2)
+    assert.equal(workingDaysOver('2027-04-28', '2027-05-03', new Set()), 3)
+  })
+  it('over Christmas: due 24 Dec, on 29 Dec only 1 working day over', () => assert.equal(workingDaysOver('2026-12-24', '2026-12-29', XMAS), 1))
+  it('due Friday, read that weekend: 1 over, never 0', () => { assert.equal(workingDaysOver('2026-12-18', '2026-12-19', new Set()), 1); assert.equal(workingDaysOver('2026-12-18', '2026-12-20', new Set()), 1) })
 })

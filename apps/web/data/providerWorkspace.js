@@ -378,6 +378,7 @@ export const pw = {
     askedOn: "Asked {date}",
     answerBy: "Answer by {date}",
     late: "Answer was due {date}",
+    lateNote: "Past the answer-by day: ReadTraining may now decide this request.",
     more: "More",
     less: "Less",
     noDate: "No date: self-paced, or to be arranged",

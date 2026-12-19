@@ -13,7 +13,7 @@ import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { DetailSkeleton, Said, SortTh, formatWhen, Empty, FirstAidMark, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, RefundLines, RefundMoneyActions, RefundRequestForm, refundPill, sentSaid, useMoneyRefresh } from "./moneyParts";
+import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, OverdueTag, RefundLines, RefundMoneyActions, RefundRequestForm, refundPill, sentSaid, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
@@ -157,7 +157,7 @@ export default function AdminOrder({ reference }) {
             {o.refunds.map((r) => (
               <li key={r.id}>
                 <div>
-                  <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={refundPill(r)}>{A.refunds.statuses[refundPill(r)]}</AdminStatus>
+                  <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={refundPill(r)}>{A.refunds.statuses[refundPill(r)]}</AdminStatus> <OverdueTag refund={r} />
                   <small>{r.reason}</small>
                   <RefundLines refund={r} />
                   <HowBackNote back={r.back} kind="approve" />

@@ -91,7 +91,7 @@ export default function AdminDashboard() {
     ...(may("payouts.approve") ? [{ icon: "icon-bar-chart-2", value: m ? String(m.payoutsToApprove) : "–", label: copy.stats.payouts }] : []),
   ];
   const queues = [
-    ...(m ? [{ key: "refunds", n: m.refunds, overdue: 0 }, { key: "disputes", n: m.disputes, overdue: m.disputesOverdue }, ...(may("payouts.approve") ? [{ key: "payouts", n: m.payoutsToApprove, overdue: 0 }] : [])] : []),
+    ...(m ? [{ key: "refunds", n: m.refunds, overdue: m.refundsOverdue ?? 0 }, { key: "disputes", n: m.disputes, overdue: m.disputesOverdue }, ...(may("payouts.approve") ? [{ key: "payouts", n: m.payoutsToApprove, overdue: 0 }] : [])] : []),
     { key: "applications", n: providers.data?.applications ?? 0, overdue: 0 },
     { key: "approvals", n: courses.data?.waiting ?? 0, overdue: courses.data?.overdue ?? 0 },
     // DEMO queues (lib/admin.js, lib/adminWork.js): development and the test copy only (lib/demo.js)

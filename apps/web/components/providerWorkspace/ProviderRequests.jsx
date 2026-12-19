@@ -40,7 +40,8 @@ const StatePill = ({ state }) => <Pill tone={H.tones[state]}>{H.states[state] ||
 /** The answer-by line: red once the day has passed */
 function AnswerBy({ request: r }) {
   if (!r.answerBy) return null;
-  return isLate(r) ? <b className="rt-rq-late">{fill(copy.late, { date: dueDay(r.answerBy) })}</b> : <span>{fill(copy.answerBy, { date: dueDay(r.answerBy) })}</span>;
+  // past it (M5-18): ReadTraining may now decide it instead (C1)
+  return isLate(r) ? <><b className="rt-rq-late">{fill(copy.late, { date: dueDay(r.answerBy) })}</b><small className="rt-rq-sub">{copy.lateNote}</small></> : <span>{fill(copy.answerBy, { date: dueDay(r.answerBy) })}</span>;
 }
 
 /** The customer's reason in two lines, with More / Less when it is longer */
