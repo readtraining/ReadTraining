@@ -8,6 +8,7 @@ import { clientIp } from '../../lib/clientIp.mjs'
 import { db } from '../../lib/db.mjs'
 import { stripe, stripeMode } from '../../lib/stripe.mjs'
 import { afterPayment } from '../checkout/after.mjs'
+import { afterRefund, refundEvent } from './refunds.mjs'
 import { stripeDisputeClosed, stripeDisputeOpened, type StripeDispute } from '../admin/money.mjs'
 import { paymentCanceled, paymentFailed, paymentSucceeded } from '../checkout/paid.mjs'
 
@@ -43,6 +44,12 @@ const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {
   // (architecture review M3, admin/money.mts). Stripe's own refunds aren't matched yet (Milestone 5's automatic refunds, decided 15 Dec)
   'charge.dispute.created': (tx, event) => stripeDisputeOpened(tx, event.data.object as unknown as StripeDispute),
   'charge.dispute.closed': (tx, event) => stripeDisputeClosed(tx, event.data.object as unknown as StripeDispute),
+  // a refund's progress at Stripe: ours moved forward only (refunded, or failed with Stripe's reason; the ledger never undone), the
+  // checkout's late-payment refunds left alone, one made in Stripe's dashboard logged for our team to record (M5-16, stripe/refunds.mts).
+  // Only the refund.* family: the older charge.refunded / charge.refund.updated say the same and stay switched off
+  'refund.created': refundEvent,
+  'refund.updated': refundEvent,
+  'refund.failed': refundEvent,
 }
 
 const refuse = (res: Response, status: number, why: string) => {
@@ -100,6 +107,8 @@ export async function stripeWebhook(req: Request, res: Response) {
       const paymentId = (event.data.object as Stripe.PaymentIntent).metadata?.payment_id
       if (paymentId && /^[0-9a-f-]{36}$/i.test(paymentId)) await afterPayment(db, paymentId)
     }
+    // a refund that has just failed: the admins who handle refunds are emailed, once (M5-17 adds the customer's emails here)
+    if (fresh && event.type.startsWith('refund.')) await afterRefund(db, event.data.object as Stripe.Refund)
     res.status(200).json({ received: true })
   } catch (error) {
     // 500: nothing was kept, so Stripe sends it again. The deepest cause (for a failed query: the database's own code and

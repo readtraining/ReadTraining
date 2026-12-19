@@ -6,6 +6,22 @@ import type Stripe from 'stripe'
 // row (M5-16 reads `refund_id` from Stripe's messages). Stripe's refund statuses (docs.stripe.com/api/refunds/object): pending,
 // requires_action, succeeded, failed, canceled; a succeeded one can still fail later (a closed card), which M5-16's message records.
 
+/** Stripe's refund failure reasons (docs.stripe.com/refunds#failed-refunds) and our own, in words: the admin email's. The admin pages
+ *  word the same codes (apps/web data/admin.js refunds.failureReasons); lib/refundWords.test.mjs keeps the two lists alike. */
+export const FAILURE_WORDS: Record<string, string> = {
+  lost_or_stolen_card: 'the card was reported lost or stolen',
+  expired_or_canceled_card: 'the card has expired or was cancelled',
+  charge_for_pending_refund_disputed: 'the customer disputed the payment while the refund was pending',
+  insufficient_funds: 'our Stripe balance was too low for 45 days',
+  declined: 'Stripe’s banking partner declined it',
+  merchant_request: 'it was cancelled at our request',
+  canceled: 'it was cancelled at Stripe',
+  no_stripe_payment: 'this booking has no Stripe payment to refund',
+  charge_already_refunded: 'the payment was already refunded at Stripe',
+  charge_disputed: 'the payment is disputed at Stripe',
+  unknown: 'Stripe gave no reason',
+}
+
 /** The few Stripe calls this needs, so tests can stand in for Stripe without a key. */
 export type RefundApi = Pick<Stripe, 'refunds'>
 

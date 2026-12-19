@@ -23,6 +23,17 @@ const SYSTEM = { actorUserId: null, actorIdentity: 'system' as const, ip: null }
 export const RETRY_AFTER_MINUTES = 10
 const RETRY_LIMIT = 25
 
+/** Stripe's answer on a refund row, saved only while the row is still as the caller found it (`expected`): a message from Stripe
+ *  (stripe/refunds.mts), our own send, or another run may have moved it meanwhile. The ONE save of a Stripe outcome, used by sendRefund
+ *  and the webhook. `at`: when it was refunded (the webhook's event time; our own send, now). True when it saved. */
+export async function saveStripeOutcome(conn: Conn, refundId: string, expected: { status: string; stripeRefundId: string | null }, out: { status: 'refunded' | 'approved' | 'failed'; stripeId: string | null; reason: string | null; at?: number | null }) {
+  const [done] = await conn.execute<{ id: string }>(sql`
+    update public.refunds set status = ${out.status}, stripe_refund_id = coalesce(${out.stripeId}, stripe_refund_id), failure_reason = ${out.reason},
+      refunded_at = ${out.status === 'refunded' ? (out.at ? sql`to_timestamp(${out.at})` : sql`now()`) : sql`refunded_at`}
+    where id = ${refundId}::uuid and status = ${expected.status} and stripe_refund_id is not distinct from ${expected.stripeRefundId} returning id`)
+  return Boolean(done)
+}
+
 type Claimed = { id: string; status: string; kind: string; amount: number; stripe_refund_id: string | null; ref: string; provider_id: string; intent: string | null; refusal_log: string | null }
 export type SendResult = { status: 'refunded' | 'approved' | 'failed' | 'skipped'; reason: string | null }
 
@@ -42,14 +53,9 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
   if (!row) return { status: 'skipped', reason: null }
   const log = (action: string, metadata: Record<string, unknown>) =>
     logActivity(conn, { ...SYSTEM, ...(o.by ? { actorUserId: o.by, actorIdentity: 'admin' as const } : {}), organisationId: row.provider_id, action, targetType: 'order', targetId: row.ref, metadata: { refund: row.id, pounds: (row.amount / 100).toFixed(2), ...metadata } })
-  // what Stripe said, saved only while the row is still as it was claimed (a message from Stripe, M5-16, or another run may have moved it)
-  const save = async (status: 'refunded' | 'approved' | 'failed', stripeId: string | null, reason: string | null) => {
-    const [done] = await conn.execute<{ id: string }>(sql`
-      update public.refunds set status = ${status}, stripe_refund_id = coalesce(${stripeId}, stripe_refund_id), failure_reason = ${reason},
-        refunded_at = ${status === 'refunded' ? sql`now()` : sql`refunded_at`}
-      where id = ${row.id}::uuid and status = ${row.status} and stripe_refund_id is not distinct from ${row.stripe_refund_id} returning id`)
-    return Boolean(done)
-  }
+  // what Stripe said, saved only while the row is still as it was claimed (a message from Stripe, or another run, may have moved it)
+  const save = (status: 'refunded' | 'approved' | 'failed', stripeId: string | null, reason: string | null) =>
+    saveStripeOutcome(conn, row.id, { status: row.status, stripeRefundId: row.stripe_refund_id }, { status, stripeId, reason })
   if (!row.intent) {
     await save('failed', null, 'no_stripe_payment')
     await log('refund.failed', { reason: 'no_stripe_payment' })

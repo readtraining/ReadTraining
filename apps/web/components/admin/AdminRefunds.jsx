@@ -2,12 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import { ErrorState } from "@/components/states/States";
+import Sheet from "@/components/testPrep/runner/Sheet";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { admin as A } from "@/data/admin";
 import { useAdminAccess } from "@/lib/adminContext";
 import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
-import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, usePaging, getQuery, setQuery } from "./adminParts";
+import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, Req, formatWhen, usePaging, getQuery, setQuery } from "./adminParts";
 import { HowBackNote, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
@@ -16,7 +18,7 @@ import { Confirm } from "@/components/providerWorkspace/settingsForm";
 // with the provider (a customer's request while its provider has time to answer), being refunded, failed, done. Each row says who
 // asked, where it stands with its provider, how its money goes back, and offers only what the server allows (`may`, the same rule
 // as its decide: refundDecision.mts).
-const REFUND_TABS = ["decide", "provider", "refunding", "failed", "done"];
+const REFUND_TABS = ["decide", "provider", "refunding", "failed", "done", "stripe"];
 export function AdminRefunds() {
   const [tab, setTab] = useState("decide");
   const [said, setSaid] = useState("");
@@ -40,6 +42,18 @@ export function AdminRefunds() {
         <ErrorState onRetry={() => list.refetch()} />
       ) : list.isLoading || !paging.ready ? (
         <TableSkeleton rows={4} />
+      ) : tab === "stripe" ? (
+        list.data.made.length ? (
+          <>
+            <p className="rt-acc__note">{c.made.lead}</p>
+            <ul className="rt-adm-items">
+              {list.data.made.map((m) => <MadeInStripe key={m.stripeId} made={m} onDone={setSaid} />)}
+            </ul>
+            <div className="rt-acc__card"><Pager paging={paging} total={list.data.total} label="refunds made in Stripe" /></div>
+          </>
+        ) : (
+          <Empty title={c.emptyTabs.stripe[0]} text={c.emptyTabs.stripe[1]} />
+        )
       ) : list.data.refunds.length ? (
         <>
           <ul className="rt-adm-items">
@@ -65,6 +79,60 @@ export function AdminRefunds() {
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}
     </div>
+  );
+}
+
+// A refund made in Stripe's dashboard, not in our books yet (M5-16, S3): our team records it on the booking it was for. The server asks
+// Stripe about it again and checks it fits the booking; nothing more is sent to Stripe.
+function MadeInStripe({ made: m, onDone }) {
+  const me = useAdminAccess();
+  const record = api.admin.refunds.record.useMutation();
+  const refresh = useMoneyRefresh();
+  const [open, setOpen] = useState(false);
+  const [orderId, setOrderId] = useState("");
+  const [error, setError] = useState("");
+  const c = A.refunds;
+  const fill = (s, v) => Object.entries(v).reduce((t, [k, x]) => t.replaceAll(`{${k}}`, x), s);
+  const go = async (e) => {
+    e.preventDefault();
+    if (!orderId) return setError(c.made.choose);
+    try {
+      await record.mutateAsync({ stripeRefundId: m.stripeId, orderId });
+      setOpen(false);
+      onDone(fill(c.made.done, { ref: m.bookings.find((b) => b.id === orderId)?.ref ?? "" }));
+      refresh().catch(() => {});
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+  return (
+    <li className="rt-acc__card rt-adm-item">
+      <div className="rt-adm-item__body">
+        <p className="rt-adm-strong rt-adm-review__title">{formatPrice(m.amount)}</p>
+        <p className="rt-acc__note">{fill(c.made.line, { amount: formatPrice(m.amount), payment: m.payment, when: formatWhen(Date.parse(m.at)) })}</p>
+        <small className="rt-adm-refund__line">{m.stripeId}{m.stripeStatus === "pending" ? ` · ${c.made.pending}` : ""}</small>
+      </div>
+      {me?.permissions?.includes("refunds") && (
+        <div className="rt-adm-item__actions">
+          <button type="button" className="button -sm -purple-1 text-white" onClick={() => { setError(""); setOrderId(m.bookings.length === 1 ? m.bookings[0].id : ""); setOpen(true); }}>{c.made.record}</button>
+        </div>
+      )}
+      <Sheet open={open} onClose={() => setOpen(false)} title={c.made.title} closeLabel="Close" busy={record.isPending}
+        description={fill(c.made.text, { amount: formatPrice(m.amount), payment: m.payment, id: m.stripeId })}>
+        <form className="rt-q__form rt-biz__sheetform" noValidate onSubmit={go}>
+          <div className="rt-field">
+            <label htmlFor={`rt-made-${m.stripeId}`}>{c.made.booking}<Req /></label>
+            <FieldSelect id={`rt-made-${m.stripeId}`} label={c.made.booking} value={orderId} onChange={(v) => { setOrderId(v); setError(""); }} placeholder={c.made.choose} invalid={Boolean(error)}
+              options={m.bookings.map((b) => ({ value: b.id, label: fill(c.made.bookingOption, { ref: b.ref, buyer: b.buyer, course: b.course, left: formatPrice(b.left) }) }))} />
+          </div>
+          {error && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
+          <div className="rt-pws-set__actions">
+            <button type="submit" className="button -md -purple-1 text-white" disabled={record.isPending}>{c.made.save}</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setOpen(false)} disabled={record.isPending}>Cancel</button>
+          </div>
+        </form>
+      </Sheet>
+    </li>
   );
 }
 

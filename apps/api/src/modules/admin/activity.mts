@@ -29,6 +29,8 @@ const ROUTINE = [
   'admin.staff_access_ended', 'admin.invite_resent', 'admin.email_test_sent',
   // a refund that went to Stripe as planned (M5-15): one that failed or couldn't be sent stays Important
   'refund.sent',
+  // a Stripe refund message that changed nothing (an older refund of the row, the checkout's own late-payment refund, not our payment)
+  'refund.event_ignored',
   // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)
   'stripe.event_received',
   // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking
@@ -98,7 +100,7 @@ const AREAS: [AdminPermission[], SQL][] = [
   [['coupons'], actions('admin.coupon_%')],
   [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings'], sql`(${ownDecided('order', 'payout')} or ${actions('admin.order_%', 'admin.refund_%', 'refund.%', 'provider.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
     // the learners' checkout and its booking emails, for whoever works on orders and money (QA review: Finance and Support saw none)
-    'checkout.%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')})`],
+    'checkout.%', 'email.admin_refund_failed_sent', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')})`],
   [['wallet', 'orders.view', 'refunds'], actions('admin.wallet_%')],
   [['export'], actions('admin.data_exported')],
 ]

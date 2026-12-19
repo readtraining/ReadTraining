@@ -474,6 +474,12 @@ export const admin = {
       "refund.sent": "Sent a refund to Stripe",
       "refund.failed": "A refund failed at Stripe",
       "refund.not_sent": "Couldn’t send a refund to Stripe yet",
+      // Stripe's refund messages (M5-16)
+      "refund.event_ignored": "A Stripe refund message needed nothing",
+      "stripe.refund_unrecorded": "A refund was made in Stripe’s dashboard",
+      "stripe.refund_unknown": "A Stripe refund names a record we don’t have",
+      "admin.refund_recorded": "Recorded a refund made in Stripe",
+      "email.admin_refund_failed_sent": "Told the refunds team a refund failed",
       "admin.dispute_opened": "Opened a dispute",
       "admin.dispute_won": "Marked a dispute as won",
       "admin.dispute_lost": "Marked a dispute as lost",
@@ -550,12 +556,12 @@ export const admin = {
   dashboard: {
     title: "Dashboard",
     lead: "What needs attention today across the marketplace.",
-    stats: { orders: "Orders in the last 7 days", revenue: "Sales in the last 7 days", refunds: "Refunds to act on", payouts: "Payouts to approve" },
+    stats: { orders: "Orders in the last 7 days", revenue: "Sales in the last 7 days", refunds: "Refunds needing attention", payouts: "Payouts to approve" },
     queues: "Queues",
     queuesNone: { title: "All clear", text: "Nothing is waiting. A queue shows here as soon as something needs you." },
     queueItems: {
-      // to decide, failed, and bank transfers to send (M5-15): never requests still with their provider
-      refunds: { label: "Refunds to act on", href: "/admin/refunds" },
+      // to decide, failed, bank transfers to send and refunds made in Stripe's dashboard (M5-15, M5-16 Q2): never requests still with their provider
+      refunds: { label: "Refunds needing attention", href: "/admin/refunds" },
       disputes: { label: "Open disputes", href: "/admin/disputes" },
       payouts: { label: "Payouts to approve", href: "/admin/payouts" },
       approvals: { label: "Approvals waiting", href: "/admin/approvals" },
@@ -894,7 +900,7 @@ export const admin = {
     title: "Refunds",
     lead: "Every refund, by where it stands. A customer's request goes to their provider first; our team then approves what the provider accepted, or decides it instead when the provider doesn't answer in time. Nobody approves their own.",
     // where each refund stands (M5-15, refundDecision.mts tabOf): to decide oldest first, the rest newest first
-    tabs: { decide: "To decide", provider: "With the provider", refunding: "Being refunded", failed: "Failed", done: "Done" },
+    tabs: { decide: "To decide", provider: "With the provider", refunding: "Being refunded", failed: "Failed", done: "Done", stripe: "Made in Stripe" },
     // every refund status (QA W-1), "recorded": approved before refunds were automatic, settled by hand (R1), and "waiting": a
     // customer's request still within its provider's time to answer, which isn't waiting for us (refundPill)
     statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider", rejected: "Not accepted by the provider", approved: "Being refunded", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer", recorded: "Refunded (recorded by hand)", waiting: "With the provider" },
@@ -977,6 +983,20 @@ export const admin = {
     anotherLabel: "How was it paid back?",
     anotherHint: "For example: by bank transfer on 21 Dec, reference RT-2026-123456.",
     anotherDone: "Refund marked paid back another way",
+    // Made in Stripe (M5-16, S3): a refund someone made in Stripe's dashboard, recorded on its booking by our team
+    made: {
+      lead: "These refunds were made in Stripe’s dashboard, so they aren’t in our books yet: the booking still counts as paid, and its provider could be paid for it. Record each on its booking.",
+      line: "{amount} refunded in Stripe on {payment} · {when}",
+      pending: "Stripe is still processing it.",
+      record: "Record on a booking",
+      title: "Record a refund made in Stripe",
+      text: "Stripe refunded {amount} on payment {payment} ({id}). Choose the booking it was for: it is recorded as our team’s refund of that booking, and the booking’s provider is told. Nothing more is sent to Stripe.",
+      booking: "Booking",
+      bookingOption: "{ref} · {buyer} · {course} ({left} left)",
+      choose: "Choose the booking it was for.",
+      save: "Record the refund",
+      done: "Refund recorded on {ref}",
+    },
     requestTitle: "Start a refund",
     requestLead: "A second admin approves it before anything is given back.",
     amount: "Amount (£)",
@@ -996,6 +1016,7 @@ export const admin = {
       refunding: ["Nothing being refunded", "Approved refunds show here until the money is back with the customer."],
       failed: ["No failed refunds", "A refund the customer's bank or card refused shows here, to try again."],
       done: ["Nothing done yet", "Refunded, declined and withdrawn refunds show here."],
+      stripe: ["Nothing made in Stripe", "A refund someone makes in Stripe’s dashboard shows here, to record on its booking."],
     },
     decidedBy: "{status} by {name}",
   },

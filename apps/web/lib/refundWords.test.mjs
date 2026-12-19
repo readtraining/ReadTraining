@@ -35,3 +35,14 @@ describe("refund status words", () => {
     for (const s of [...STATUSES, "recorded"]) assert.ok(worded(account.refund.states, s), `learner: no words for ${s}`);
   });
 });
+
+// Stripe's refund failure reasons in words: the admin email's (apps/api lib/stripeRefund.mts FAILURE_WORDS) and the admin pages' (M5-16)
+describe("refund failure words", () => {
+  it("the admin email and the admin pages word the same reasons, the same way", () => {
+    const api = readFileSync(new URL("../../api/src/lib/stripeRefund.mts", import.meta.url), "utf8");
+    const block = api.match(/export const FAILURE_WORDS: Record<string, string> = \{([^}]*)\}/)?.[1] ?? "";
+    const words = Object.fromEntries([...block.matchAll(/(\w+): '([^']*)'/g)].map((m) => [m[1], m[2]]));
+    assert.ok(Object.keys(words).length >= 10, "read the API's words");
+    assert.deepEqual(words, A.refunds.failureReasons);
+  });
+});

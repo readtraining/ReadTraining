@@ -784,6 +784,22 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { firstName: 'Alex', provider: 'Harbour Training Group', course: 'Emergency First Aid at Work', deletedBy: 'Sam Taylor (sam@harbourtraining.co.uk)', date: '16 November 2026 at 14:05', slug: 'harbour-training-group' },
   },
+  'admin-refund-failed': {
+    name: 'Refund failed at Stripe',
+    audience: 'Admin',
+    trigger: 'When Stripe says a refund we sent has failed (for example an expired card), so the customer hasn’t been paid back. Sent once, to every admin who can approve refunds.',
+    status: 'live',
+    placeholders: ['firstName', 'ref', 'provider', 'amount', 'reason'],
+    link: (s) => `${s}/admin/refunds?tab=failed`,
+    footer: 'You are receiving this because you can approve refunds on ReadTraining.',
+    words: {
+      subject: 'A refund of {amount} on {ref} failed',
+      heading: 'A refund failed at Stripe',
+      body: 'Hi {firstName},\n\nStripe couldn’t refund {amount} on booking {ref} ({provider}): {reason}.\n\nThe booking is already refunded in our books, so the customer is still owed the money. Open the refund to try again, or pay it back another way and record how.',
+      button: 'Open failed refunds',
+    },
+    sample: { firstName: 'Alex', ref: 'RT-2026-123456', provider: 'Harbour Training Group', amount: '£120.00', reason: 'the card has expired or was cancelled' },
+  },
   'auth-confirm': {
     name: 'Confirm your email',
     audience: 'Everyone',
