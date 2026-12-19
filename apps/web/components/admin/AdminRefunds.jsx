@@ -1,57 +1,66 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ErrorState } from "@/components/states/States";
 import { admin as A } from "@/data/admin";
 import { useAdminAccess } from "@/lib/adminContext";
 import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
-import { Said, TableSkeleton, Tabs, formatWhen, Empty, PageLink } from "./adminParts";
-import { HowBackNote, RefundDecision, useMoneyRefresh } from "./moneyParts";
+import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, usePaging, getQuery, setQuery } from "./adminParts";
+import { HowBackNote, RefundDecision, RefundLines, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
 
-// Refunds (Part B, B4; API admin.refunds): every refund asked for, the ones to decide first. Each shows the order, who asked and
-// why; Approve and Decline appear only where this admin may decide (not their own request, within their limit), and say why
-// not otherwise. Approving records the refund in the ledger and moves no money: each request still to decide says how our team pays
-// it back (HowBackNote).
+// Refunds (Part B, B4; M5-15; API admin.refunds): every refund by where it stands, in tabs with counts: to decide (oldest first),
+// with the provider (a customer's request while its provider has time to answer), being refunded, failed, done. Each row says who
+// asked, where it stands with its provider, how its money goes back, and offers only what the server allows (`may`, the same rule
+// as its decide: refundDecision.mts).
+const REFUND_TABS = ["decide", "provider", "refunding", "failed", "done"];
 export function AdminRefunds() {
-  const [tab, setTab] = useState("requested");
+  const [tab, setTab] = useState("decide");
   const [said, setSaid] = useState("");
-  const list = api.admin.refunds.list.useQuery({ status: tab });
+  const paging = usePaging({ key: "asked", dir: -1 });
+  useEffect(() => {
+    const t = getQuery("tab");
+    if (REFUND_TABS.includes(t)) setTab(t);
+  }, []);
+  const pick = (t) => { setTab(t); setQuery("tab", t === "decide" ? "" : t); paging.restart(); };
+  const list = api.admin.refunds.list.useQuery({ tab, page: paging.page, limit: paging.limit }, { enabled: paging.ready, placeholderData: (prev) => prev });
   const c = A.refunds;
   const limit = list.data?.limitPence;
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
       <div className="rt-adm-toolbar">
-        <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show refunds" />
+        <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
       </div>
-      <p className="rt-acc__notice" role="status">{A.recordOnly}{list.data && ` ${limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}`}</p>
+      {list.data && tab === "decide" && <p className="rt-acc__note">{limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}</p>}
       {list.error ? (
         <ErrorState onRetry={() => list.refetch()} />
-      ) : list.isLoading ? (
+      ) : list.isLoading || !paging.ready ? (
         <TableSkeleton rows={4} />
       ) : list.data.refunds.length ? (
-        <ul className="rt-adm-items">
-          {list.data.refunds.map((r) => (
-            <li key={r.id} className="rt-acc__card rt-adm-item">
-              <div className="rt-adm-item__body">
-                <div className="rt-adm-item__top">
-                  <AdminStatus kind="refund" status={r.status}>{c.statuses[r.status]}</AdminStatus>
-                  <span className="rt-adm-item__when">{c.by.replace("{name}", r.requestedBy || "an admin")} · {formatWhen(Date.parse(r.at))}</span>
+        <>
+          <ul className="rt-adm-items">
+            {list.data.refunds.map((r) => (
+              <li key={r.id} className="rt-acc__card rt-adm-item">
+                <div className="rt-adm-item__body">
+                  <div className="rt-adm-item__top">
+                    <AdminStatus kind="refund" status={refundPill(r)}>{c.statuses[refundPill(r)]}</AdminStatus>
+                  </div>
+                  <p className="rt-adm-strong rt-adm-review__title">{formatPrice(r.amount)} <span className="rt-adm-muted">of {formatPrice(r.order.paid)}</span></p>
+                  <p className="rt-acc__note"><PageLink href={`/admin/orders/${r.order.ref}`} className="rt-adm-strong">{r.order.ref}</PageLink> · {r.order.buyer} · {r.order.course} · {r.provider}</p>
+                  <p className="rt-adm-item__reason">{r.reason}</p>
+                  <RefundLines refund={r} />
+                  <HowBackNote back={r.back} kind="approve" />
                 </div>
-                <p className="rt-adm-strong rt-adm-review__title">{formatPrice(r.amount)} <span className="rt-adm-muted">of {formatPrice(r.order.paid)}</span></p>
-                <p className="rt-acc__note"><PageLink href={`/admin/orders/${r.order.ref}`} className="rt-adm-strong">{r.order.ref}</PageLink> · {r.order.buyer} · {r.order.course} · {r.provider}</p>
-                <p className="rt-adm-item__reason">{r.reason}</p>
-                <HowBackNote back={r.back} kind="approve" />
-                {r.decidedBy && <p className="rt-acc__note">{c.decidedBy.replace("{status}", c.statuses[r.status]).replace("{name}", r.decidedBy)}{r.decisionNote ? `: ${r.decisionNote}` : ""}</p>}
-              </div>
-              <div className="rt-adm-item__actions"><RefundDecision refund={r} limitPence={limit} onDone={setSaid} /></div>
-            </li>
-          ))}
-        </ul>
+                <div className="rt-adm-item__actions"><RefundDecision refund={r} limitPence={limit} onDone={setSaid} /></div>
+              </li>
+            ))}
+          </ul>
+          <div className="rt-acc__card"><Pager paging={paging} total={list.data.total} label="refunds" /></div>
+        </>
       ) : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}

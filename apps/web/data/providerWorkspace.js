@@ -324,6 +324,8 @@ export const pw = {
       disputeTones: { open: "late", won: "ok", lost: "muted" },
       reason: "Their reason: “{text}”",
       reply: "Your reply: “{text}”",
+      // our team's reason on a learner's request (H1): a decline, or a decision made instead of you
+      ourNote: "ReadTraining’s reason: “{text}”",
       disputeReason: "Reason: {text}",
       asked: "Asked for {amount}",
       askedOn: "Asked {date}",
@@ -387,6 +389,7 @@ export const pw = {
     readTitle: "Refund request {ref}",
     theirReason: "Their reason",
     yourReply: "Your reply",
+    ourNote: "ReadTraining’s reason",
     left: "Left to refund",
     leftNote: "What's left on the order after any earlier refund.",
     choose: "Your answer",

@@ -45,11 +45,14 @@ export function walletShareOf(walletPence: number, returnedPence: number, paidPe
  * goes back by itself; the rest our team pays: in Stripe when Stripe charged the online payment, by bank transfer for a staff
  * booking (not online), and nothing outside for an online booking Stripe charged nothing for. Amounts in pounds, for the screens.
  */
-export type HowBack = { via: 'stripe' | 'bank' | 'none'; outside: number; wallet: number }
+// outside and wallet in pounds (the pages' figures); outsidePence the same outside share in whole pence, which is what a refund saves
+// (back_outside_pence, M5-15) and sends to Stripe, never converted back from pounds
+export type HowBack = { via: 'stripe' | 'bank' | 'none'; outside: number; wallet: number; outsidePence: number }
 export function howBackOf(o: { online: boolean; charged: boolean; spent: boolean; walletPence: number; returnedPence: number; paidPence: number; givenPence: number }, amount: number): HowBack {
   const wallet = o.online && o.spent ? walletShareOf(o.walletPence, o.returnedPence, o.paidPence, o.givenPence, amount) : 0
   const via = !o.online ? 'bank' : o.charged ? 'stripe' : 'none'
-  return { via, outside: via === 'none' ? 0 : (amount - wallet) / 100, wallet: wallet / 100 }
+  const outsidePence = via === 'none' ? 0 : amount - wallet
+  return { via, outside: outsidePence / 100, wallet: wallet / 100, outsidePence }
 }
 
 /** Puts the wallet's share of a refund or cancellation of `amount` (pence) on order `orderId` back in the buyer's wallet. */

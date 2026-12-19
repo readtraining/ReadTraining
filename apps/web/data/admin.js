@@ -465,6 +465,8 @@ export const admin = {
       "admin.refund_approved": "Approved a refund",
       "admin.wallet_credited": "Added wallet credit",
       "admin.refund_declined": "Declined a refund",
+      // a customer phoned or emailed us, and we asked their provider for them (M5-15, Q2)
+      "admin.refund_asked_for_customer": "Asked for a refund for a customer",
       "admin.dispute_opened": "Opened a dispute",
       "admin.dispute_won": "Marked a dispute as won",
       "admin.dispute_lost": "Marked a dispute as lost",
@@ -541,11 +543,12 @@ export const admin = {
   dashboard: {
     title: "Dashboard",
     lead: "What needs attention today across the marketplace.",
-    stats: { orders: "Orders in the last 7 days", revenue: "Sales in the last 7 days", refunds: "Refunds awaiting approval", payouts: "Payouts to approve" },
+    stats: { orders: "Orders in the last 7 days", revenue: "Sales in the last 7 days", refunds: "Refunds to act on", payouts: "Payouts to approve" },
     queues: "Queues",
     queuesNone: { title: "All clear", text: "Nothing is waiting. A queue shows here as soon as something needs you." },
     queueItems: {
-      refunds: { label: "Refunds awaiting approval", href: "/admin/refunds" },
+      // to decide, failed, and bank transfers to send (M5-15): never requests still with their provider
+      refunds: { label: "Refunds to act on", href: "/admin/refunds" },
       disputes: { label: "Open disputes", href: "/admin/disputes" },
       payouts: { label: "Payouts to approve", href: "/admin/payouts" },
       approvals: { label: "Approvals waiting", href: "/admin/approvals" },
@@ -688,20 +691,20 @@ export const admin = {
     },
   },
 
-  // Money (Part B, B4): real (API admin.orders / refunds / disputes / payouts / ledger / fees). A refund or cancellation is
-  // recorded here and moves no money (plan M13): our team pays it back themselves, and each one says how (API howBack: in Stripe for
-  // a booking paid online, by bank transfer for a staff booking; a wallet part goes back by itself).
-  recordOnly: "Approving records a refund here; it moves no money. Refund a booking paid online in Stripe, and pay a staff booking back by bank transfer. Any part paid from the wallet goes back to the learner’s wallet by itself.",
+  // Money (Part B, B4): real (API admin.orders / refunds / disputes / payouts / ledger / fees). How the money given back reaches the
+  // buyer (API howBack, saved on the refund when it is approved, M5-15): the card's part back through Stripe by itself, a staff
+  // booking's by a bank transfer our team sends, the wallet's share back to the wallet at once.
   back: {
-    stripe: "refund {amount} in Stripe",
-    bank: "pay {amount} back by bank transfer",
-    wallet: "{amount} goes back to their wallet by itself",
-    walletDone: "{amount} went back to their wallet",
+    stripe: "{amount} goes back to their card through Stripe",
+    bank: "send {amount} by bank transfer",
+    wallet: "{amount} goes back to their wallet",
+    walletDone: "{amount} is back in their wallet",
+    none: "nothing to send: it was paid from their wallet",
     approve: "When you approve, {steps}.",
     cancel: "When you cancel, {steps}.",
-    approved: "Refund approved. Now {steps}.",
+    approved: "Refund approved: {steps}.",
     approvedWallet: "Refund approved: {wallet}.",
-    cancelled: "Booking cancelled. Now {steps}.",
+    cancelled: "Booking cancelled: {steps}.",
     cancelledWallet: "Booking cancelled: {wallet}.",
   },
   // the Payouts page (M4-47): online bookings' share goes by Stripe transfer, staff bookings' is paid outside and recorded
@@ -882,17 +885,18 @@ export const admin = {
 
   refunds: {
     title: "Refunds",
-    lead: "Every refund started, who started it and who approved or declined it. Nobody approves their own, unless they are the only admin who can (a Full admin, with a reason); above your limit, a Full admin approves.",
-    tabs: { requested: "Awaiting approval", approved: "Approved", declined: "Declined" },
-    // every refund status (QA W-1): a learner's request waits for its provider, then for us (accepted); refunded and failed are
-    // Stripe's answer (M5-15, M5-16)
-    statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider, awaiting approval", rejected: "Not accepted by the provider", approved: "Approved", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer" },
+    lead: "Every refund, by where it stands. A customer's request goes to their provider first; our team then approves what the provider accepted, or decides it instead when the provider doesn't answer in time. Nobody approves their own.",
+    // where each refund stands (M5-15, refundDecision.mts tabOf): to decide oldest first, the rest newest first
+    tabs: { decide: "To decide", provider: "With the provider", refunding: "Being refunded", failed: "Failed", done: "Done" },
+    // every refund status (QA W-1), "recorded": approved before refunds were automatic, settled by hand (R1), and "waiting": a
+    // customer's request still within its provider's time to answer, which isn't waiting for us (refundPill)
+    statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider", rejected: "Not accepted by the provider", approved: "Being refunded", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer", recorded: "Refunded (recorded by hand)", waiting: "With the provider" },
     columns: { order: "Order", amount: "Amount", reason: "Reason", asked: "Asked", status: "Status" },
     approve: "Approve refund",
     decline: "Decline refund",
     yourLimit: "You can approve refunds up to {limit}.",
     noLimit: "You can approve refunds of any amount.",
-    own: "You started this, so another admin approves it.",
+    own: "You asked for this, so another admin approves it.",
     overLimit: "Above your limit: a Full admin approves this.",
     // the sole approver's own refund (no other admin can approve it), as provider approvals: a reason first, kept in the log
     ownTitle: "Approve your own refund?",
@@ -904,19 +908,55 @@ export const admin = {
     declined: "Refund declined",
     declineTitle: "Decline this refund?",
     declineReason: "Why is it declined?",
-    declineHint: "The admin who started it will see this.",
+    // who reads our note (H1): the provider and the customer on a customer's request, only our team on our own refunds
+    noteSeenBy: { learner: "The provider and the customer see this.", ours: "Only our team sees this." },
+    // who asked
+    by: "Started by {name}",
+    byCustomer: "Asked by the customer",
+    byCustomerFor: "Asked by {name} for the customer",
+    // where a customer's request stands with its provider
+    providerAccepted: "{provider} accepted {amount} of {asked}",
+    providerReply: "{provider}’s reply: “{text}”",
+    waiting: "With {provider} until {date}. If they don’t answer by then, you can decide it.",
+    instead: {
+      overdue: "{provider} didn’t answer by {date}, so you can decide it instead.",
+      suspended: "{provider} is suspended, so you can decide it instead.",
+      cancelled: "The date was cancelled, so you can decide it instead.",
+    },
+    approveAccepted: "Approve {amount}",
+    // deciding instead of the provider (C1): all or part, with a reason both read
+    insteadTitle: "Decide instead of {provider}",
+    insteadLead: "{name} asked for {asked}. {left} is left on the order. Approve all or part, or decline.",
+    insteadAmount: "Amount to refund (£)",
+    insteadAmountHint: "Up to {most}.",
+    insteadReason: "Why",
+    insteadApprove: "Approve",
+    amountError: "Enter an amount in pounds, such as 25 or 25.50.",
+    amountTooMuch: "Enter {most} or less.",
+    reasonError: "Tell the customer and the provider why, in at least 10 characters.",
+    // how it goes back, once approved (one line a row; the bank transfer is marked paid from M5-15b)
+    savedWay: { stripe: "{amount} going back to their card through Stripe", bank: "{amount} to send by bank transfer", none: "Back in their wallet" },
+    failedWhy: "Stripe’s reason: {reason}",
     requestTitle: "Start a refund",
     requestLead: "A second admin approves it before anything is given back.",
     amount: "Amount (£)",
     amountHint: "Up to {left}: what is left on the order.",
     reason: "Reason",
     requested: "Refund started: a second admin needs to approve it",
+    // Ask on the customer's behalf (M5-15, Q2): a customer phoned or emailed us; their provider decides it, as one asked from the account
+    ask: "Ask on the customer’s behalf",
+    askTitle: "Ask {provider} for a refund",
+    askLead: "For a customer who contacted us. {provider} is asked for a refund of what is left ({left}), as if the customer asked from their account, and decides it under its terms within 3 working days. The customer can follow it on their booking page.",
+    askReason: "The customer’s reason",
+    askHint: "The provider reads this.",
+    asked: "Asked: {provider} has 3 working days to answer",
     emptyTabs: {
-      requested: ["No refunds awaiting approval", "A refund shows here when someone on our team starts one."],
-      approved: ["No approved refunds yet", "Approved refunds show here with who approved them."],
-      declined: ["No declined refunds", "Declined refunds show here with the reason given."],
+      decide: ["Nothing to decide", "Refunds our team starts, and customers' requests their provider accepted or didn't answer in time, show here."],
+      provider: ["Nothing with a provider", "A customer's request shows here while its provider has time to answer."],
+      refunding: ["Nothing being refunded", "Approved refunds show here until the money is back with the customer."],
+      failed: ["No failed refunds", "A refund the customer's bank or card refused shows here, to try again."],
+      done: ["Nothing done yet", "Refunded, declined and withdrawn refunds show here."],
     },
-    by: "Started by {name}",
     decidedBy: "{status} by {name}",
   },
 

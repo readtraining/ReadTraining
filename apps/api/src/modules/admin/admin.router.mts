@@ -8,7 +8,7 @@ import { logActivity, logDenied } from '../../lib/activity.mjs'
 import { inviteExpired, ROLE_LABEL } from '../../lib/adminInvite.mjs'
 import { newPassword, personName } from '../../lib/rules.mjs'
 import { supabase } from '../../lib/supabase.mjs'
-import { createTRPCRouter, protectedProcedure } from '../../trpc/trpc.mjs'
+import { createTRPCRouter, mergeRouters, protectedProcedure } from '../../trpc/trpc.mjs'
 import { activityRouter } from './activity.mjs'
 import { catalogueAdminRouter } from './catalogue.mjs'
 import { closuresRouter } from './closures.mjs'
@@ -17,6 +17,7 @@ import { couponsRouter } from './coupons.mjs'
 import { adminCoursesRouter } from './courses.mjs'
 import { emailsRouter } from './emails.mjs'
 import { disputesRouter, ordersRouter, refundsRouter } from './money.mjs'
+import { refundAskRouter } from './refundAsk.mjs'
 import { feesRouter, ledgerRouter, payoutsRouter } from './payouts.mjs'
 import { platformRouter } from './platform.mjs'
 import { providersRouter } from './providers.mjs'
@@ -47,7 +48,7 @@ export const adminRouter = createTRPCRouter({
   reviews: adminReviewsRouter,
   platform: platformRouter,
   orders: ordersRouter,
-  refunds: refundsRouter,
+  refunds: mergeRouters(refundsRouter, refundAskRouter),
   disputes: disputesRouter,
   payouts: payoutsRouter,
   ledger: ledgerRouter,

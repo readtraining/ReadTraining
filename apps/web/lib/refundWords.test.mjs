@@ -15,8 +15,15 @@ const worded = (map, key) => typeof map?.[key] === "string" && map[key].trim().l
 
 describe("refund status words", () => {
   it("reads the statuses from the schema", () => assert.ok(STATUSES.length >= 8 && STATUSES.includes("requested") && STATUSES.includes("withdrawn"), STATUSES.join(", ")));
-  it("the admin's order page and Admin › Refunds word every status", () => {
-    for (const s of STATUSES) assert.ok(worded(A.refunds.statuses, s), `admin: no words for ${s}`);
+  it("the admin's order page and Admin › Refunds word every status, and 'recorded'", () => {
+    for (const s of [...STATUSES, "recorded"]) assert.ok(worded(A.refunds.statuses, s), `admin: no words for ${s}`);
+  });
+  // the admin's colour for each (AdminStatus.jsx TONES.refund, read from the file: a status with no tone would show grey; QA L2 note)
+  it("the admin's status pill has a tone for every status, and 'recorded'", () => {
+    const file = readFileSync(new URL("../components/admin/AdminStatus.jsx", import.meta.url), "utf8");
+    const line = file.match(/^\s*refund: \{([^}]*)\}/m)?.[1] ?? "";
+    const tones = Object.fromEntries([...line.matchAll(/(\w+): "(\w+)"/g)].map((m) => [m[1], m[2]]));
+    for (const s of [...STATUSES, "recorded"]) assert.ok(["success", "info", "warning", "danger", "neutral"].includes(tones[s]), `admin: no tone for ${s}`);
   });
   it("the provider's order history words every status, and 'recorded', each with a tone", () => {
     for (const s of [...STATUSES, "recorded"]) {

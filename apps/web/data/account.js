@@ -216,6 +216,13 @@ export const account = {
       withdrawn: "Refund request withdrawn",
     },
     reply: "{provider}’s reply: “{text}”",
+    // our team's reason when we declined it, or decided it instead of the provider (H1: the customer reads it)
+    ourNote: "ReadTraining’s reason: “{text}”",
+    // approved, by how it goes back (M5-15, Q4); all to the wallet is refunded at once, so it reads "Refunded"
+    approvedBy: {
+      stripe: "Approved: {amount} goes back to the card or account you paid with within 5 to 10 working days",
+      bank: "Approved: we’ll send {amount} by bank transfer",
+    },
     disagree: "Contact us if you disagree",
     // why there's no button, where it helps to say (a request's own state says the rest; nothing left says nothing)
     why: { ended: "This course has ended. Contact us about a refund.", disputed: "This payment is disputed with your bank, so the dispute decides it." },

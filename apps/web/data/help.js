@@ -109,7 +109,7 @@ export const helpTopics = [
         summary: "Refunds follow the training provider's policy. Ask us before you book and we will tell you what it is.",
         blocks: [
           termsRefunds[0],
-          "To cancel, ask for a refund from your account: open [Purchase history](/account/purchases), or the booking's own page, and choose Request a refund. Tell the provider why; they decide under their policy, and you can follow your request there.",
+          "To cancel, ask for a refund from your account: open [Purchase history](/account/purchases), or the booking's own page, and choose Request a refund. Tell the provider why; they decide under their policy, and you can follow your request there. Once the provider accepts, ReadTraining approves it and the money goes back by itself: to the card or account you paid with within 5 to 10 working days, and any wallet credit you used straight back to your wallet.",
           `Once a course has ended, or if you booked without an account and can't sign in, [send us a message](${contactHref("booking")}) with your booking reference.`,
           "Read the full [refunds and cancellations terms](/terms-and-conditions#refunds-and-cancellations).",
         ],

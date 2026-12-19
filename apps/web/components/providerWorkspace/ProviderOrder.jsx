@@ -69,6 +69,7 @@ function RefundEvent({ e }) {
         <small>{line(learner ? on(H.askedOn, e.at) : !e.refundedAt && dayOf(e.at), settled, money(e), asked)}</small>
         {e.reason && <small>{H.reason.replace("{text}", e.reason)}</small>}
         {e.providerReply && <small>{H.reply.replace("{text}", e.providerReply)}</small>}
+        {e.ourNote && <small>{H.ourNote.replace("{text}", e.ourNote)}</small>}
       </div>
       <div className="rt-adm-list__side"><Pill tone={H.tones[e.state]}>{H.states[e.state] || e.state}</Pill></div>
     </>

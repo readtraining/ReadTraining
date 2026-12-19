@@ -26,7 +26,9 @@ import { FIRST_AID_NAME, PACKAGE_WORDS, priceOf, shareOut, type QuoteLine } from
 import { defaultCommission } from './commission.mjs'
 import { takeOutOfPayouts } from './payouts.mjs'
 import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
-import { refundIsOpen } from '../../lib/refundOpen.mjs'
+import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
+import { bankHolidays } from '../../lib/workingDays.mjs'
+import { ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 
 // Orders, refunds and disputes (Part B, B4), real in the database, with no payment provider yet. Orders come from staff bookings
 // (invoice, payment link or free, as staff do) and test data; every money movement is a ledger entry (lib/money.mts does
@@ -139,7 +141,7 @@ export async function howBack(db: Writer, orderId: string, amount: number): Prom
       (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.order_id = o.id and l.type in ('refund', 'cancel', 'dispute'))::int given,
       exists (select 1 from public.payments y where y.id = o.payment_id and y.stripe_payment_intent_id is not null and y.amount_pence > 0) charged
     from ${orders} o where o.id = ${orderId}::uuid`)
-  if (!r) return { via: 'bank', outside: amount / 100, wallet: 0 }
+  if (!r) return { via: 'bank', outside: amount / 100, wallet: 0, outsidePence: amount }
   return howBackOf({ online: r.online, charged: r.charged, spent: r.spent, walletPence: r.wallet_pence, returnedPence: r.returned, paidPence: r.paid, givenPence: r.given }, amount)
 }
 
@@ -230,10 +232,12 @@ export const ordersRouter = createTRPCRouter({
   // The dashboard's money numbers: orders and sales in the last 7 days (bookings that were paid and still stand, at what was paid),
   // and what waits for a decision.
   summary: adminProcedure('admin.orders.view').query(async ({ ctx }) => {
+    const cut = overdueAskedBy(ukToday(), (await bankHolidays()).days)
     const [r] = await ctx.db.execute<{ orders: number; sales: number; refunds: number; disputes: number; overdue: number; payouts: number }>(sql`
       select (select count(*) from ${orders} o where o.created_at > now() - interval '7 days' and ${paidSql('o')})::int orders,
              (select coalesce(sum(o.gross_pence - o.discount_pence), 0) from ${orders} o where o.created_at > now() - interval '7 days' and ${paidSql('o')})::int sales,
-             (select count(*) from ${refunds} where ${refundIsOpen()})::int refunds,
+             -- refunds our team can act on (M5-15): to decide, failed, and bank transfers to send; never those still with the provider
+             (select count(*) from ${REFUND_FROM} where ${tabSql(cut)} in ('decide', 'failed') or (${tabSql(cut)} = 'refunding' and r.back_via = 'bank'))::int refunds,
              (select count(*) from ${disputes} where status = 'open')::int disputes,
              (select count(*) from ${disputes} where status = 'open' and evidence_due < (now() at time zone 'Europe/London')::date)::int overdue,
              (select count(*) from public.payouts where status = 'draft')::int payouts`)
@@ -271,9 +275,8 @@ export const ordersRouter = createTRPCRouter({
       const ledger = await ctx.db.execute<{ id: number; at: string; type: string; gross_pence: number; discount_pence: number; fee_pence: number; commission_pence: number; provider_pence: number; note: string | null; by: string | null }>(sql`
         select l.id, l.at, l.type, l.gross_pence, l.discount_pence, l.fee_pence, l.commission_pence, l.provider_pence, l.note, ${who('l.created_by')} as "by"
         from ${ledgerEntries} l where l.order_id = ${o.id}::uuid order by l.at, l.id`)
-      const refundRows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; created_at: string; decided_at: string | null; decision_note: string | null; requested_by_id: string | null; requested_by: string | null; decided_by: string | null }>(sql`
-        select r.id, r.amount_pence, r.reason, r.status, r.created_at, r.decided_at, r.decision_note, r.requested_by requested_by_id, ${who('r.requested_by')} requested_by, ${who('r.decided_by')} decided_by
-        from ${refunds} r where r.order_id = ${o.id}::uuid order by r.created_at desc`)
+      const refundRows = await ctx.db.execute<RefundRow>(sql`select ${REFUND_FIELDS}, ${moneySums('o')} from ${REFUND_FROM} where r.order_id = ${o.id}::uuid order by r.created_at desc`)
+      const holidays = (await bankHolidays()).days
       const disputeRows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; evidence_due: string; created_at: string; closed_at: string | null }>(sql`
         select id, amount_pence, reason, status, to_char(evidence_due, 'YYYY-MM-DD') evidence_due, created_at, closed_at from ${disputes} where order_id = ${o.id}::uuid order by created_at desc`)
       const p = (n: number) => n / 100
@@ -348,7 +351,7 @@ export const ordersRouter = createTRPCRouter({
           : null,
         ledger: ledger.map((l) => ({ id: Number(l.id), at: new Date(l.at).toISOString(), type: l.type, gross: p(l.gross_pence), discount: p(l.discount_pence), fee: p(l.fee_pence), commission: p(l.commission_pence), provider: p(l.provider_pence), note: l.note, by: l.by })),
         // a refund still to decide says how its money would reach the buyer (howBack); so does cancelling what is left
-        refunds: await Promise.all(refundRows.map(async (r) => ({ id: r.id, amount: p(r.amount_pence), reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, sole: r.requested_by_id === ctx.user.id && r.status === 'requested' && (await soleRefundApprover(ctx.db, ctx.actor, ctx.user.id, r.amount_pence)), decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, o.id, r.amount_pence) : null }))),
+        refunds: await Promise.all(refundRows.map((r) => refundOut(ctx.db, ctx.actor, ctx.user.id, r, ukToday(), holidays))),
         cancelBack: tookMoney(o) && m.paid > m.given ? await howBack(ctx.db, o.id, m.paid - m.given) : null,
         disputes: disputeRows.map((d) => ({ id: d.id, amount: p(d.amount_pence), reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString() })),
       }
@@ -635,6 +638,13 @@ export const ordersRouter = createTRPCRouter({
         if (m.purchase.grossPence + m.back.grossPence > 0) await giveBack(tx, o, 'cancel', amount, {}, input.reason, ctx.user.id)
         else await tx.execute(sql`update ${orders} set status = 'cancelled', updated_at = now() where id = ${o.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.order_cancelled', targetType: 'order', targetId: o.ref, metadata: { pounds: (amount / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
+        // the provider's money roles are told, with no reason (Q1, the user 19 Dec; H1)
+        const [g] = await tx.execute<{ name: string }>(sql`select name from ${organisations} where id = ${o.provider_id}::uuid`)
+        await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.finance.view'), {
+          kind: 'provider.refund',
+          title: amount > 0 ? `${g.name}: ReadTraining cancelled ${o.ref} and is refunding £${pounds(amount)}` : `${g.name}: ReadTraining cancelled ${o.ref}`,
+          link: `/provider/orders/${encodeURIComponent(o.ref)}`,
+        })
         return { ok: true, back }
       })
     }),
@@ -763,23 +773,109 @@ function packagesOf(tiers: Tier[] | null, own: { pricePence: number | null; wasP
 }
 
 const REFUND_STATUS = ['requested', 'approved', 'declined'] as const
+// ---- a refund as our team's pages show it (M5-15): Admin › Refunds and the order page read the same row and the same rule ----------
+// The admin who asked for a refund on a customer's behalf (admin.refunds.askForCustomer): its requester is the customer (so they can
+// withdraw it and are told of each answer), and this admin, read from the log, counts as asking too, so they never approve it.
+const recorderOf = (alias: string) => `(select l.actor_user_id from public.activity_log l where l.action = 'admin.refund_asked_for_customer' and l.metadata->>'refund' = ${alias}.id::text order by l.at limit 1)`
+type RefundRow = {
+  id: string; order_id: string; ref: string; amount_pence: number; asked_pence: number; reason: string; status: string; kind: string; asked_by: string
+  created_at: string; asked_day: string; decided_at: string | null; decision_note: string | null; provider_reply: string | null; provider_decided_at: string | null
+  back_via: string | null; back_outside_pence: number | null; failure_reason: string | null; refunded_at: string | null
+  requested_by_id: string | null; requested_by: string | null; recorded_by_id: string | null; recorded_by: string | null; decided_by: string | null
+  provider_suspended: boolean; date_cancelled: boolean; buyer_name: string; course_title: string; provider: string; gross_pence: number; paid_pence: number
+  order_status: string; given: number; open_refunds: number; open_disputes: number; extra_ref: string | null
+}
+const REFUND_FROM = sql`${refunds} r join ${orders} o on o.id = r.order_id join ${organisations} g on g.id = o.provider_id
+  left join public.cohorts k on k.id = o.cohort_id left join public.order_extras x on x.id = r.extra_id`
+const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_pence, r.reason, r.status::text status, r.kind, r.asked_by, r.created_at,
+  (r.created_at at time zone 'Europe/London')::date::text asked_day, r.decided_at, r.decision_note, r.provider_reply, r.provider_decided_at,
+  r.back_via, r.back_outside_pence, r.failure_reason, r.refunded_at,
+  r.requested_by requested_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.requested_by) requested_by,
+  ${recorderOf('r')} recorded_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = ${recorderOf('r')}) recorded_by,
+  (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.decided_by) decided_by,
+  g.status = 'suspended' provider_suspended, k.cancelled_at is not null date_cancelled, o.buyer_name, o.course_title, g.name provider,
+  o.gross_pence, (o.gross_pence - o.discount_pence)::int paid_pence, o.status::text order_status, x.ref extra_ref`)
+// The tab each refund sits in, as SQL for the lists' filters and counts: the same answer as refundDecision.mts tabOf(ourDecision(…))
+// (the M5-15 checks compare the two for every row). `cut`: overdueAskedBy(today), the latest asked day already past its answer-by day.
+const tabSql = (cut: string) => sql`(case
+  when r.kind = 'refund' and r.status = 'requested' and r.asked_by <> 'learner' then 'decide'
+  when r.kind = 'refund' and r.asked_by = 'learner' and r.status = 'accepted' then 'decide'
+  when r.kind = 'refund' and r.asked_by = 'learner' and r.status = 'requested' then
+    (case when g.status = 'suspended' or k.cancelled_at is not null or (r.created_at at time zone 'Europe/London')::date <= ${cut}::date then 'decide' else 'provider' end)
+  when r.status = 'approved' and r.back_via is not null then 'refunding'
+  when r.status = 'failed' then 'failed'
+  else 'done' end)`
+const REFUND_TABS = ['decide', 'provider', 'refunding', 'failed', 'done'] as const satisfies readonly RefundTab[]
+
+/** The pence a refund leaves on its order besides itself: what our team can approve at most, from the shared rule. */
+const leftBesides = (r: Pick<RefundRow, 'order_status' | 'paid_pence' | 'given' | 'open_refunds' | 'open_disputes' | 'status' | 'amount_pence'>) =>
+  leftOf({ status: r.order_status, paid: r.paid_pence, given: r.given, openRefunds: r.open_refunds - (isOpenRefund(r.status) ? r.amount_pence : 0), openDisputes: r.open_disputes })
+
+async function refundOut(db: Writer, actor: Parameters<typeof soleRefundApprover>[1], me: string, r: RefundRow, today: string, holidays: Set<string>) {
+  const d = ourDecision({ status: r.status, askedBy: r.asked_by, kind: r.kind, askedDay: r.asked_day }, today, holidays, { providerSuspended: r.provider_suspended, dateCancelled: r.date_cancelled })
+  const decidable = d.may === 'ours' || d.may === 'accepted' || d.may === 'instead'
+  // deciding instead of the provider: all of what was asked, at most what is left; otherwise its own amount, never changed (RQ4)
+  const most = d.may === 'instead' ? Math.min(r.asked_pence, leftBesides(r)) : r.amount_pence
+  const mine = r.requested_by_id === me || r.recorded_by_id === me
+  return {
+    id: r.id,
+    amount: r.amount_pence / 100,
+    amountPence: r.amount_pence,
+    askedPence: r.asked_pence,
+    reason: r.reason,
+    status: r.status,
+    // approved before refunds were automatic: settled by hand (R1)
+    state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status,
+    kind: r.kind,
+    askedBy: r.asked_by,
+    at: new Date(r.created_at).toISOString(),
+    decidedAt: r.decided_at && new Date(r.decided_at).toISOString(),
+    decisionNote: r.decision_note,
+    providerReply: r.provider_reply,
+    providerDecidedAt: r.provider_decided_at && new Date(r.provider_decided_at).toISOString(),
+    refundedAt: r.refunded_at && new Date(r.refunded_at).toISOString(),
+    failureReason: r.failure_reason,
+    order: { ref: r.ref, buyer: r.buyer_name, course: r.course_title, gross: r.gross_pence / 100, paid: r.paid_pence / 100 },
+    provider: r.provider,
+    firstAidRef: r.extra_ref,
+    requestedBy: r.requested_by,
+    recordedBy: r.recorded_by,
+    mine,
+    sole: mine && decidable && (await soleRefundApprover(db, actor, me, most)),
+    decidedBy: r.decided_by,
+    may: d.may,
+    why: d.why,
+    answerBy: d.answerBy,
+    tab: tabOf({ status: r.status, backVia: r.back_via }, d),
+    mostPence: d.may === 'instead' ? most : null,
+    // still to decide: how its money would reach the buyer (howBack); decided: how it was saved at approval
+    back: decidable ? await howBack(db, r.order_id, Math.max(1, most)) : null,
+    saved: r.back_via ? { via: r.back_via, outsidePence: r.back_outside_pence ?? 0 } : null,
+  }
+}
+
 export const refundsRouter = createTRPCRouter({
+  // Admin › Refunds (M5-15): every refund by where it stands, by tab: to decide (oldest first), with the provider (its answer-by day),
+  // being refunded, failed and done (newest first), each tab's count, and pages. Each row carries the same answer ourDecision gives
+  // the decide below, so the page offers only what the server allows.
   list: adminProcedure('admin.orders.view')
-    .input(z.object({ status: z.enum(REFUND_STATUS).optional() }))
+    .input(z.object({ tab: z.enum(REFUND_TABS).default('decide'), page: paging.page, limit: paging.limit }))
     .query(async ({ ctx, input }) => {
-      const rows = await ctx.db.execute<{ id: string; order_id: string; amount_pence: number; reason: string; status: string; created_at: string; decided_at: string | null; decision_note: string | null; ref: string; buyer_name: string; course_title: string; gross_pence: number; paid_pence: number; provider: string; requested_by_id: string | null; requested_by: string | null; decided_by: string | null }>(sql`
-        select r.id, r.order_id, r.amount_pence, r.reason, r.status, r.created_at, r.decided_at, r.decision_note, o.ref, o.buyer_name, o.course_title, o.gross_pence, o.gross_pence - o.discount_pence paid_pence, g.name provider,
-               r.requested_by requested_by_id, ${who('r.requested_by')} requested_by, ${who('r.decided_by')} decided_by
-        from ${refunds} r join ${orders} o on o.id = r.order_id join ${organisations} g on g.id = o.provider_id
-        ${input.status ? sql`where r.status = ${input.status}` : sql``}
-        order by (r.status = 'requested') desc, r.created_at desc limit 300`)
-      const [counts] = await ctx.db.execute<Record<(typeof REFUND_STATUS)[number], number>>(sql`
-        select count(*) filter (where status = 'requested')::int requested, count(*) filter (where status = 'approved')::int approved, count(*) filter (where status = 'declined')::int declined from ${refunds}`)
+      const today = ukToday()
+      const holidays = (await bankHolidays()).days
+      const tab = tabSql(overdueAskedBy(today, holidays))
+      const [rows, [counts]] = await Promise.all([
+        ctx.db.execute<RefundRow & { total: number }>(sql`
+          select ${REFUND_FIELDS}, ${moneySums('o')}, ${total} total from ${REFUND_FROM} where ${tab} = ${input.tab}
+          order by ${input.tab === 'decide' ? sql`r.created_at asc, r.id` : sql`r.created_at desc, r.id`} ${window(input.page, input.limit)}`),
+        ctx.db.execute<Record<RefundTab, number>>(sql`
+          select ${sql.join(REFUND_TABS.map((t) => sql`count(*) filter (where ${tab} = ${t})::int ${sql.raw(`"${t}"`)}`), sql`, `)} from ${REFUND_FROM}`),
+      ])
       return {
         counts,
+        total: rows[0]?.total ?? 0,
         limitPence: ctx.actor.admin?.preset === 'full' ? null : ctx.actor.admin?.refundLimitPence ?? 0,
-        // one still to decide says how its money would reach the buyer (howBack)
-        refunds: await Promise.all(rows.map(async (r) => ({ id: r.id, amount: r.amount_pence / 100, reason: r.reason, status: r.status, at: new Date(r.created_at).toISOString(), decidedAt: r.decided_at && new Date(r.decided_at).toISOString(), decisionNote: r.decision_note, order: { ref: r.ref, buyer: r.buyer_name, course: r.course_title, gross: r.gross_pence / 100, paid: r.paid_pence / 100 }, provider: r.provider, requestedBy: r.requested_by, mine: r.requested_by_id === ctx.user.id, sole: r.requested_by_id === ctx.user.id && r.status === 'requested' && (await soleRefundApprover(ctx.db, ctx.actor, ctx.user.id, r.amount_pence)), decidedBy: r.decided_by, back: r.status === 'requested' ? await howBack(ctx.db, r.order_id, r.amount_pence) : null }))),
+        refunds: await Promise.all(rows.map((r) => refundOut(ctx.db, ctx.actor, ctx.user.id, r, today, holidays))),
       }
     }),
 
@@ -813,48 +909,128 @@ export const refundsRouter = createTRPCRouter({
       })
     }),
 
-  // Approve (the ledger records the refund; no money moves here: the answer says how the admin pays it, howBack) or decline (with
-  // a reason). Not your own request; above your limit only a Full admin.
+  // Approve or decline, by what ourDecision allows (refundDecision.mts, the same answer the pages show): our team's own refund at its
+  // amount; a learner's request the provider accepted, at the provider's amount, never changed (RQ4); a learner's request the
+  // provider hasn't answered in time, or whose provider is suspended or date cancelled (C1), instead of the provider: all or part
+  // (`amountPence`, at most what is left besides it) with a written reason. Not your own request (nor one you asked for on a customer's
+  // behalf); above your limit only a Full admin. Approving saves how the money goes back, once (back_via, back_outside_pence, from
+  // howBack): all to the wallet (or nothing charged) is refunded at once; the card's part goes to Stripe after the commit (M5-15b), a
+  // bank transfer waits for our team to mark it paid. The customer, and the provider where it is theirs to know, are told by bell.
   decide: adminProcedure('admin.refunds.decide')
-    .input(z.object({ id: z.string().uuid(), decision: z.enum(['approve', 'decline']), note: z.string().trim().max(500).optional(), ownReason: z.string().trim().max(500).optional() }))
+    .input(z.object({ id: z.string().uuid(), decision: z.enum(['approve', 'decline']), note: z.string().trim().max(1000).optional(), ownReason: z.string().trim().max(500).optional(), amountPence: pence.optional() }))
     .mutation(async ({ ctx, input, path }) => {
-      if (input.decision === 'decline' && !input.note) throw fieldError('note', 'Enter why the refund is declined. The admin who started it will see it.')
+      const holidays = (await bankHolidays()).days
+      const refuseWith = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
       return ctx.db.transaction(async (tx) => {
-        const [r] = await tx.execute<{ id: string; order_id: string; amount_pence: number; status: string; requested_by: string | null; extra_id: string | null }>(sql`select id, order_id, amount_pence, status, requested_by, extra_id from ${refunds} where id = ${input.id}::uuid for update`)
+        // the request first, then the order: the same order every decision on it locks them in
+        const [r] = await tx.execute<{ id: string; order_id: string; amount_pence: number; asked_pence: number; status: string; kind: string; asked_by: string; asked_day: string; requested_by: string | null; extra_id: string | null; recorded_by: string | null }>(sql`
+          select id, order_id, amount_pence, asked_pence, status::text status, kind, asked_by, (created_at at time zone 'Europe/London')::date::text asked_day, requested_by, extra_id,
+            ${sql.raw(recorderOf('r'))} recorded_by
+          from ${refunds} r where id = ${input.id}::uuid for update`)
         if (!r) throw notFound('refund request')
-        if (r.status !== 'requested') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This refund has already been approved or declined.' })
         const o = await lockOrder(tx, r.order_id)
-        // their own refund: only as the sole approver (no other admin can approve this amount), with a reason, as provider and course
-        // approvals (lib/soleApprover.mts; decided 10 Dec)
-        const own = r.requested_by === ctx.user.id
-        if (own ? !(await soleRefundApprover(tx, ctx.actor, ctx.user.id, r.amount_pence)) : !can(ctx.actor, 'admin.refunds.decide', { amountPence: r.amount_pence, createdBy: r.requested_by })) {
-          const why = own && can(ctx.actor, 'admin.refunds.decide', { amountPence: r.amount_pence }) ? new TRPCError({ code: 'FORBIDDEN', message: ownRefundRefused(ctx.actor) }) : null
+        const [f] = await tx.execute<{ provider: string; suspended: boolean; cancelled: boolean; buyer: string | null }>(sql`
+          select g.name provider, g.status = 'suspended' suspended, coalesce(k.cancelled_at is not null, false) cancelled, o.buyer_user_id buyer
+          from ${orders} o join ${organisations} g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id where o.id = ${o.id}::uuid`)
+        const d = ourDecision({ status: r.status, askedBy: r.asked_by, kind: r.kind, askedDay: r.asked_day }, ukToday(), holidays, { providerSuspended: f.suspended, dateCancelled: f.cancelled })
+        if (d.may === 'final') {
+          throw refuseWith(r.status === 'withdrawn' ? 'The customer withdrew this request, so there is nothing to decide.'
+            : r.status === 'rejected' ? `${f.provider} didn’t accept this request, and that answer is final.`
+            : 'This refund has already been approved or declined.')
+        }
+        if (d.may === 'wait') throw refuseWith(`This request is with ${f.provider} until ${dayWords(d.answerBy!)}. Our team can decide it after that, if they haven’t answered.`)
+        const learnerAsked = r.asked_by === 'learner'
+        const note = input.note?.trim() || ''
+        // a learner's request: the provider and the customer read our reason (H1), so it is a real sentence
+        if (input.decision === 'decline' && note.length < (learnerAsked ? 10 : 1)) throw fieldError('note', learnerAsked ? 'Tell the customer and the provider why, in at least 10 characters.' : 'Enter why the refund is declined. The admin who started it will see it.')
+        if (input.decision === 'approve' && d.may === 'instead' && note.length < 10) throw fieldError('note', 'Tell the customer and the provider why, in at least 10 characters: you are deciding instead of the provider.')
+        // what is left besides this request, from the shared rule
+        const [sums] = await tx.execute<{ given: number; open_refunds: number; open_disputes: number }>(sql`select ${moneySums('o')} from ${orders} o where o.id = ${o.id}::uuid`)
+        const left = leftOf({ status: o.status, paid: paidOf(o), given: sums.given, openRefunds: sums.open_refunds - (isOpenRefund(r.status) ? r.amount_pence : 0), openDisputes: sums.open_disputes })
+        // the amount: deciding instead of the provider, all (the most) or part; otherwise the request's own, never changed (RQ4)
+        let amount = r.amount_pence
+        if (d.may === 'instead' && input.decision === 'approve') {
+          const most = Math.min(r.asked_pence, left)
+          if (most <= 0) throw refuseWith('Nothing is left to refund on this order. Decline the request.')
+          amount = input.amountPence ?? most
+          if (amount > most) throw fieldError('amountPence', `Enter £${pounds(most)} or less: ${most < r.asked_pence ? 'that is what is left on this order' : 'that is what the customer asked for'}.`)
+        } else if (input.amountPence !== undefined && input.amountPence !== r.amount_pence) {
+          throw fieldError('amountPence', d.may === 'accepted' ? `Our team approves the amount ${f.provider} accepted, £${pounds(r.amount_pence)}, or declines it.` : `This refund is for £${pounds(r.amount_pence)}.`)
+        }
+        // their own refund, or one they asked for on a customer's behalf: only as the sole approver (no other admin can approve this
+        // amount), with a reason, as provider and course approvals (lib/soleApprover.mts; decided 10 Dec)
+        const own = r.requested_by === ctx.user.id || r.recorded_by === ctx.user.id
+        if (own ? !(await soleRefundApprover(tx, ctx.actor, ctx.user.id, amount)) : !can(ctx.actor, 'admin.refunds.decide', { amountPence: amount, createdBy: r.requested_by })) {
+          const why = own && can(ctx.actor, 'admin.refunds.decide', { amountPence: amount }) ? new TRPCError({ code: 'FORBIDDEN', message: ownRefundRefused(ctx.actor) }) : null
           await refuse(ctx, 'admin.refunds.decide', o.provider_id, path).catch((error) => {
             throw why ?? error
           })
         }
         if (own && !ownReasonOk(input.ownReason)) throw fieldError('ownReason', OWN_REASON_ERROR)
-        // a request made on an order that took no money (one asked for before this rule) can only be declined
-        // never paid, or already refunded, cancelled or lost to a dispute (STR-1: a request left over after a lost chargeback)
-        if (input.decision === 'approve' && !tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so it can’t be refunded. Decline the request.' : 'Nothing is left to refund on this order. Decline the request.' })
+        let back: HowBack | null = null
         if (input.decision === 'approve') {
+          // never paid, or already refunded, cancelled or lost to a dispute (STR-1: a request left over after a lost chargeback)
+          if (!tookMoney(o)) throw refuseWith(o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so it can’t be refunded. Decline the request.' : 'Nothing is left to refund on this order. Decline the request.')
           // a chargeback open at Stripe: Stripe has taken the money and won't refund a disputed payment (decided 15 Dec 2026)
-          if (await chargebackOpen(tx, o.id)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The card holder disputed this payment with their bank, and Stripe has taken the money. Decline the request: the dispute decides it.' })
-          // more than is left (a lost dispute or another refund gave it back since the request): a refusal in words, never a failed save
-          const m = await moneyOf(tx, o)
-          if (m.given + r.amount_pence > m.paid) throw new TRPCError({ code: 'BAD_REQUEST', message: `Only £${pounds(Math.max(0, m.paid - m.given))} is left on this order, so this refund can’t be approved. Decline the request.` })
+          if (await chargebackOpen(tx, o.id)) throw refuseWith('The card holder disputed this payment with their bank, and Stripe has taken the money. Decline the request: the dispute decides it.')
+          // more than is left (a lost dispute or another refund gave it back since): a refusal in words, never a failed save
+          if (amount > left) throw refuseWith(`Only £${pounds(Math.max(0, left))} is left on this order, so this refund can’t be approved. Decline the request.`)
+          // how the money reaches the buyer, read before it is given back, and saved once (M5-15): never worked out again
+          back = await howBack(tx, o.id, amount)
+          await giveBack(tx, o, 'refund', amount, { refundId: r.id }, note || null, ctx.user.id, Boolean(r.extra_id))
+          // one learner's first aid refunded on its own: that extra shows refunded wherever the order is shown
+          if (r.extra_id) await tx.execute(sql`update public.order_extras set refunded_at = now() where id = ${r.extra_id}::uuid`)
+          // all of it to the wallet, or nothing was charged: it is back already
+          const done = back.via === 'none'
+          await tx.execute(sql`update ${refunds} set status = ${done ? 'refunded' : 'approved'}, amount_pence = ${amount}, decided_by = ${ctx.user.id}::uuid, decided_at = now(),
+            decision_note = ${note || null}, back_via = ${back.via}, back_outside_pence = ${back.outsidePence}, refunded_at = ${done ? sql`now()` : sql`null`} where id = ${r.id}::uuid`)
+        } else {
+          await tx.execute(sql`update ${refunds} set status = 'declined', decided_by = ${ctx.user.id}::uuid, decided_at = now(), decision_note = ${note} where id = ${r.id}::uuid`)
         }
-        const back = input.decision === 'approve' ? await howBack(tx, o.id, r.amount_pence) : null
-        if (input.decision === 'approve') await giveBack(tx, o, 'refund', r.amount_pence, { refundId: r.id }, input.note || null, ctx.user.id, Boolean(r.extra_id))
-        // one learner's first aid refunded on its own: that extra shows refunded wherever the order is shown
-        if (input.decision === 'approve' && r.extra_id) await tx.execute(sql`update public.order_extras set refunded_at = now() where id = ${r.extra_id}::uuid`)
-        await tx.execute(sql`update ${refunds} set status = ${input.decision === 'approve' ? 'approved' : 'declined'}, decided_by = ${ctx.user.id}::uuid, decided_at = now(), decision_note = ${input.note ?? null} where id = ${r.id}::uuid`)
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: input.decision === 'approve' ? 'admin.refund_approved' : 'admin.refund_declined', targetType: 'order', targetId: o.ref, metadata: { pounds: (r.amount_pence / 100).toFixed(2), ...(input.note ? { reason: input.note } : {}) }, ip: ctx.ip })
-        if (own) await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.own_request_decided', targetType: 'order', targetId: o.ref, metadata: { decision: input.decision === 'approve' ? 'refund approved' : 'refund declined', pounds: (r.amount_pence / 100).toFixed(2), reason: input.ownReason!.trim() }, ip: ctx.ip })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: input.decision === 'approve' ? 'admin.refund_approved' : 'admin.refund_declined', targetType: 'order', targetId: o.ref,
+          metadata: { pounds: pounds(amount), ...(note ? { reason: note } : {}), ...(d.may === 'instead' ? { insteadOfProvider: d.why } : {}), ...(back ? { back: back.via } : {}) }, ip: ctx.ip })
+        if (own) await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.own_request_decided', targetType: 'order', targetId: o.ref, metadata: { decision: input.decision === 'approve' ? 'refund approved' : 'refund declined', pounds: pounds(amount), reason: input.ownReason!.trim() }, ip: ctx.ip })
+        await refundBells(tx, { o, provider: f.provider, buyer: f.buyer, askedBy: r.asked_by, requestedBy: r.requested_by, may: d.may, approved: input.decision === 'approve', amount, back })
         return { ok: true, back }
       })
     }),
 })
+
+const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
+
+/** What our team's decision tells the customer and the provider, by bell (M5-15; the emails are M5-17). The customer: a learner's
+ *  request either way, our own refund only once approved (a declined one was never theirs to know). The provider: a learner's request
+ *  decided instead of it, or one it accepted that we declined, to the roles that answer requests; our own refund approved (Q1, the user
+ *  19 Dec), to the roles that see money, with no reason (H1). Every provider notice names its provider. */
+async function refundBells(tx: Tx, x: { o: OrderRow; provider: string; buyer: string | null; askedBy: string; requestedBy: string | null; may: string; approved: boolean; amount: number; back: HowBack | null }) {
+  const amount = `£${pounds(x.amount)}`
+  const learner = x.askedBy === 'learner' ? x.requestedBy : x.approved ? x.buyer : null
+  if (learner) {
+    const way = x.o.method === 'bnpl' ? 'Klarna account' : 'card'
+    const b = x.back
+    const title = !x.approved
+      ? 'ReadTraining didn’t approve your refund request'
+      : b?.via === 'stripe' && b.wallet > 0
+        ? `ReadTraining approved your refund of ${amount}: £${pounds(Math.round(b.wallet * 100))} is in your wallet now, and £${pounds(b.outsidePence)} goes back to your ${way} within 5 to 10 working days`
+        : b?.via === 'stripe'
+          ? `ReadTraining approved your refund of ${amount}. It goes back to your ${way} within 5 to 10 working days`
+          : b?.via === 'bank'
+            ? `ReadTraining approved your refund of ${amount}. We’ll send it by bank transfer`
+            : b && b.wallet > 0
+              ? `ReadTraining approved your refund of ${amount}. It’s in your wallet now`
+              : `ReadTraining approved your refund of ${amount}`
+    await addNotice(tx, learner, { kind: 'learner.refund', title, link: `/account/bookings/${x.o.ref}` })
+  }
+  if (x.askedBy === 'learner' && (x.may === 'instead' || (x.may === 'accepted' && !x.approved))) {
+    const title = x.may === 'instead'
+      ? x.approved ? `${x.provider}: ReadTraining decided the refund request on ${x.o.ref} for you and is refunding ${amount}` : `${x.provider}: ReadTraining decided the refund request on ${x.o.ref} for you and declined it`
+      : `${x.provider}: ReadTraining didn’t approve the refund you accepted on ${x.o.ref}`
+    await addNotice(tx, await providerRecipients(tx, x.o.provider_id, 'provider.refunds.decide'), { kind: 'provider.refund', title, link: `/provider/requests?ref=${encodeURIComponent(x.o.ref)}` })
+  }
+  if (x.askedBy !== 'learner' && x.approved) {
+    await addNotice(tx, await providerRecipients(tx, x.o.provider_id, 'provider.finance.view'), { kind: 'provider.refund', title: `${x.provider}: ReadTraining is refunding ${x.o.ref} (${amount})`, link: `/provider/orders/${encodeURIComponent(x.o.ref)}` })
+  }
+}
 
 const DISPUTE_STATUS = ['open', 'won', 'lost'] as const
 export const disputesRouter = createTRPCRouter({

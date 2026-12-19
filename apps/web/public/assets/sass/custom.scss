@@ -5420,6 +5420,10 @@ a.rt-adm-strong:hover { color: var(--color-purple-1) !important; text-decoration
 .rt-adm-list li > :first-child, .rt-pws-course-list li > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .rt-adm-list li:first-child { border-top: 0; padding-top: 0; }
 .rt-adm-list small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--color-light-1); }
+/* a refund's lines (M5-15, RefundLines): the same under Admin › Refunds' cards and the order page's list; one our team may now decide
+   instead of its provider stands out in bold (the warning colour is too faint for small text) */
+.rt-adm-refund__line { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--color-light-1); }
+.rt-adm-refund__flag { color: var(--color-dark-1); font-weight: 600; }
 /* a row's button keeps its words on one line, as in the toolbars (the learner's Data and account rows) */
 .rt-adm-list li > .button { flex: none; white-space: nowrap; }
 .rt-adm-list__side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

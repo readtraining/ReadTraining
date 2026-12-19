@@ -222,6 +222,7 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
         </dl>
         <div className="rt-rq-quote"><h3 className="rt-rq-quote__h">{copy.theirReason}</h3><p>{r.reason}</p></div>
         {r.reply && <div className="rt-rq-quote"><h3 className="rt-rq-quote__h">{copy.yourReply}</h3><p>{r.reply}</p></div>}
+        {r.ourNote && <div className="rt-rq-quote"><h3 className="rt-rq-quote__h">{copy.ourNote}</h3><p>{r.ourNote}</p></div>}
         {answering ? (
           <form className="rt-q__form" onSubmit={send} noValidate ref={formRef}>
             <Choice name="rt-rq-choice" legend={<>{copy.choose}<Req /></>} value={choice} onChange={(v) => { setChoice(v); setErrors({}); }} error={errors.choice}

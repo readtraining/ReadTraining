@@ -137,15 +137,15 @@ type Session = { date: string; end: string; from: string; to: string }
 // process. Amounts only for the roles that view finance. A refund approved before Milestone 5 (back_via null, settled by hand: R1)
 // reads as recorded, never as being refunded.
 type HistoryEvent =
-  | { kind: 'refund'; at: string; by: 'learner' | 'staff' | 'system'; state: string; reason: string | null; providerReply: string | null; providerDecidedAt: string | null; decidedAt: string | null; refundedAt: string | null; firstAidRef: string | null; askedPence: number | null; amountPence: number | null }
+  | { kind: 'refund'; at: string; by: 'learner' | 'staff' | 'system'; state: string; reason: string | null; providerReply: string | null; ourNote: string | null; providerDecidedAt: string | null; decidedAt: string | null; refundedAt: string | null; firstAidRef: string | null; askedPence: number | null; amountPence: number | null }
   | { kind: 'cancel'; at: string; amountPence: number | null }
   | { kind: 'dispute'; at: string; state: string; stripeStatus: string | null; reason: string; evidenceDue: string | null; closedAt: string | null; amountPence: number | null }
 async function historyOf(db: Parameters<typeof extrasOf>[0], orderId: string, finance: boolean): Promise<HistoryEvent[]> {
   const iso = (v: string | null) => (v ? new Date(v).toISOString() : null)
   const money = (n: number) => (finance ? n : null)
   const [refundRows, cancelRows, disputeRows] = await Promise.all([
-    db.execute<{ created_at: string; asked_by: 'learner' | 'staff' | 'system'; status: string; back_via: string | null; reason: string; provider_reply: string | null; provider_decided_at: string | null; decided_at: string | null; refunded_at: string | null; first_aid_ref: string | null; asked_pence: number; amount_pence: number }>(sql`
-      select r.created_at, r.asked_by, r.status::text status, r.back_via, r.reason, r.provider_reply, r.provider_decided_at, r.decided_at, r.refunded_at,
+    db.execute<{ created_at: string; asked_by: 'learner' | 'staff' | 'system'; status: string; back_via: string | null; reason: string; provider_reply: string | null; decision_note: string | null; provider_decided_at: string | null; decided_at: string | null; refunded_at: string | null; first_aid_ref: string | null; asked_pence: number; amount_pence: number }>(sql`
+      select r.created_at, r.asked_by, r.status::text status, r.back_via, r.reason, r.provider_reply, r.decision_note, r.provider_decided_at, r.decided_at, r.refunded_at,
         (select x.ref from public.order_extras x where x.id = r.extra_id) first_aid_ref, r.asked_pence, r.amount_pence
       from public.refunds r where r.order_id = ${orderId}::uuid and r.kind = 'refund'
         and (r.asked_by <> 'staff' or r.status::text in ('approved', 'refunded', 'failed'))`),
@@ -164,6 +164,8 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], orderId: string, fi
       // the learner's own words; never our team's
       reason: r.asked_by === 'learner' ? r.reason : null,
       providerReply: r.provider_reply,
+      // our team's reason on a learner's request: the provider reads it (H1); on our own refunds it stays ours
+      ourNote: r.asked_by === 'learner' ? r.decision_note : null,
       providerDecidedAt: iso(r.provider_decided_at),
       decidedAt: iso(r.decided_at),
       refundedAt: iso(r.refunded_at),

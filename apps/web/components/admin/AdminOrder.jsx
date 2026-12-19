@@ -13,7 +13,7 @@ import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { DetailSkeleton, Said, SortTh, formatWhen, Empty, FirstAidMark, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { DisputeForm, HowBackNote, RefundDecision, RefundRequestForm, howBackSaid, useMoneyRefresh } from "./moneyParts";
+import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, RefundLines, RefundRequestForm, howBackSaid, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
@@ -32,7 +32,8 @@ export default function AdminOrder({ reference }) {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
   const order = api.admin.orders.get.useQuery({ ref: reference }, { retry: false });
-  const refunds = api.admin.refunds.list.useQuery({ status: "requested" });
+  // only for this admin's refund limit (the decision buttons say when a refund is above it)
+  const refunds = api.admin.refunds.list.useQuery({ tab: "decide", page: 1, limit: 1 });
   const [sheet, setSheet] = useState(null); // "refund" | "dispute" | "cancel" | "date"
   const [said, setSaid] = useState("");
   if (order.isLoading) return <DetailSkeleton />;
@@ -62,6 +63,8 @@ export default function AdminOrder({ reference }) {
         {open && o.tookMoney && (
           <div className="rt-adm-hero__actions">
             {o.left > 0 && o.method !== "free" && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
+            {/* a customer who contacted us: their provider decides it, as one asked from their account (M5-15, Q2) */}
+            {o.left > 0 && o.method !== "free" && !openCase && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("ask")}>{A.refunds.ask}</button>}
             {o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
             {/* cancelling waits while a refund request or dispute is open (the API refuses it: QA AR-2) */}
             {perms.includes("refunds") && !openCase && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
@@ -154,17 +157,16 @@ export default function AdminOrder({ reference }) {
             {o.refunds.map((r) => (
               <li key={r.id}>
                 <div>
-                  <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={r.status}>{A.refunds.statuses[r.status]}</AdminStatus>
-                  <small>{r.reason} · {A.refunds.by.replace("{name}", r.requestedBy || "an admin")}, {formatWhen(Date.parse(r.at))}</small>
+                  <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={refundPill(r)}>{A.refunds.statuses[refundPill(r)]}</AdminStatus>
+                  <small>{r.reason}</small>
+                  <RefundLines refund={r} />
                   <HowBackNote back={r.back} kind="approve" />
-                  {r.decidedBy && <small>{A.refunds.decidedBy.replace("{status}", A.refunds.statuses[r.status]).replace("{name}", r.decidedBy)}{r.decisionNote ? `: ${r.decisionNote}` : ""}</small>}
                 </div>
                 <div className="rt-adm-list__side"><RefundDecision refund={r} limitPence={refunds.data?.limitPence} onDone={setSaid} /></div>
               </li>
             ))}
           </ul>
         ) : <p className="rt-acc__note">{d.noRefunds}</p>}
-        {o.refunds.length > 0 && <p className="rt-acc__notice rt-adm-mt" role="status">{A.recordOnly}</p>}
       </section>
 
       {o.disputes.length > 0 && (
@@ -189,6 +191,9 @@ export default function AdminOrder({ reference }) {
 
       <Sheet open={sheet === "refund"} onClose={() => setSheet(null)} title={A.refunds.requestTitle} closeLabel="Close">
         {sheet === "refund" && <RefundRequestForm order={o} onDone={done} />}
+      </Sheet>
+      <Sheet open={sheet === "ask"} onClose={() => setSheet(null)} title={A.refunds.askTitle.replace("{provider}", o.provider.name)} closeLabel="Close">
+        {sheet === "ask" && <AskForCustomerForm order={o} onDone={done} />}
       </Sheet>
       <Sheet open={sheet === "dispute"} onClose={() => setSheet(null)} title={A.disputes.openTitle} closeLabel="Close">
         {sheet === "dispute" && <DisputeForm order={o} onDone={done} />}

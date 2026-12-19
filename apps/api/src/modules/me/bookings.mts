@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
+type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
 import { vatIn } from '../../lib/money.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
@@ -12,7 +13,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { refundIsOpen } from '../../lib/refundOpen.mjs'
 import { lockOrder, moneySums } from '../admin/money.mjs'
-import { REFUND_REFUSED, refundStanding, type RefundFacts } from './refundStanding.mjs'
+import { REFUND_REFUSED, refundStanding, type RefundFacts, type RefundWhy } from './refundStanding.mjs'
 import { takeOutOfPayouts } from '../admin/payouts.mjs'
 import { REFUND_WHY_SQL, refundWhy } from '../checkout/after.mjs'
 import { FAILED_REASONS } from '../checkout/emails.mjs'
@@ -279,7 +280,7 @@ const refundRefused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', 
 type FactsRow = {
   id: string; ref: string; status: string; paid: number; given: number; open_refunds: number; open_disputes: number; has_open_refund: boolean; has_open_dispute: boolean
   refused: boolean; last_day: string | null; provider: string; provider_id: string; course_title: string
-  r_status: string | null; r_back_via: string | null; r_asked: number | null; r_amount: number | null; r_reply: string | null; r_by: string | null
+  r_status: string | null; r_back_via: string | null; r_asked: number | null; r_amount: number | null; r_reply: string | null; r_by: string | null; r_note: string | null
   t_policy: string | null; t_terms: string | null
 }
 async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> {
@@ -292,10 +293,10 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
       exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,
       (case when o.self_paced then ((o.created_at at time zone 'Europe/London')::date + 14) else coalesce(k.ends_on, o.starts_on) end)::text last_day,
       g.name provider, g.id provider_id, o.course_title,
-      lr.status r_status, lr.back_via r_back_via, lr.asked_pence r_asked, lr.amount_pence r_amount, lr.provider_reply r_reply, lr.requested_by r_by,
+      lr.status r_status, lr.back_via r_back_via, lr.asked_pence r_asked, lr.amount_pence r_amount, lr.provider_reply r_reply, lr.requested_by r_by, lr.decision_note r_note,
       t.cancellation_policy t_policy, t.booking_terms t_terms
     from public.orders o join public.organisations g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id
-      left join lateral (select r.status::text status, r.back_via, r.asked_pence, r.amount_pence, r.provider_reply, r.requested_by from public.refunds r
+      left join lateral (select r.status::text status, r.back_via, r.asked_pence, r.amount_pence, r.provider_reply, r.requested_by, r.decision_note from public.refunds r
                          where r.order_id = o.id and r.asked_by = 'learner' order by r.created_at desc limit 1) lr on true
       left join public.provider_terms t on t.id = o.provider_terms_id
     where o.id in (${sql.join(orderIds.map((id) => sql`${id}::uuid`), sql`, `)})`)
@@ -303,7 +304,7 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
 const factsOf = (r: FactsRow): RefundFacts => ({
   status: r.status, paid: r.paid, given: r.given, openRefunds: r.open_refunds, openDisputes: r.open_disputes, hasOpenRefund: r.has_open_refund,
   hasOpenDispute: r.has_open_dispute, refusedBefore: r.refused, lastDay: r.last_day,
-  latest: r.r_status ? { status: r.r_status, backVia: r.r_back_via, askedPence: r.r_asked!, amountPence: r.r_amount!, providerReply: r.r_reply, requestedBy: r.r_by } : null,
+  latest: r.r_status ? { status: r.r_status, backVia: r.r_back_via, askedPence: r.r_asked!, amountPence: r.r_amount!, providerReply: r.r_reply, requestedBy: r.r_by, decisionNote: r.r_note } : null,
 })
 /** One course's refund answer for its buyer's pages: the rules' answer, and with `terms` the terms they accepted (the pop-up's). */
 function refundOf(r: FactsRow, userId: string, { terms = false } = {}) {
@@ -314,6 +315,31 @@ function refundOf(r: FactsRow, userId: string, { terms = false } = {}) {
     ...refundStanding(factsOf(r), ukToday(), userId),
     ...(terms ? { terms: r.t_policy || r.t_terms ? { cancellationPolicy: r.t_policy, bookingTerms: r.t_terms } : null } : {}),
   }
+}
+
+/** A learner's request for a refund of the whole booking, inside the caller's transaction, by the ONE set of rules (refundStanding):
+ *  the learner asking from their account (M5-11), or our team asking on the customer's behalf (M5-15, Q2: its requester is the
+ *  customer, so they can withdraw it and are told of each answer; the caller logs who asked). It locks the order, checks the rules
+ *  again under the lock, records the request for all that is left, takes the booking out of any payout not sent yet and rings the
+ *  provider's refund roles. `refused` words a refusal for its reader. */
+export async function askRefund(tx: Tx, orderId: string, a: { requestedBy: string | null; reason: string; ip: string | null; refused: (why: RefundWhy) => Error }) {
+  const o = await lockOrder(tx, orderId)
+  // the same rules the learner's pages show (refundStanding.mts), read again under the lock
+  const [facts] = await refundFacts(tx, [o.id])
+  const standing = refundStanding(factsOf(facts), ukToday(), a.requestedBy)
+  if (!standing.canAsk) throw a.refused(standing.why!)
+  const left = standing.leftPence
+  const [row] = await tx.execute<{ id: string }>(sql`
+    insert into public.refunds (order_id, kind, asked_by, asked_pence, amount_pence, reason, requested_by)
+    values (${o.id}::uuid, 'refund', 'learner', ${left}, ${left}, ${a.reason}, ${a.requestedBy}::uuid) returning id`)
+  // the booking waits for the decision: out of any payout not sent yet, logged as the system (the learner asked; architecture A10)
+  await takeOutOfPayouts(tx, o, { userId: null, ip: a.ip }, 'refund')
+  await addNotice(tx, await providerRecipients(tx, facts.provider_id, 'provider.refunds.decide'), {
+    kind: 'provider.refund',
+    title: `${facts.provider}: refund requested on ${o.ref}, ${o.course_title}`,
+    link: `/provider/requests?ref=${encodeURIComponent(o.ref)}`,
+  })
+  return { id: row.id, askedPence: left, ref: o.ref, providerId: facts.provider_id, provider: facts.provider, course: o.course_title }
 }
 
 /** The buyer's own order by its RT- reference, or not found (a learner who didn't buy it, or someone else's). */
@@ -444,24 +470,9 @@ export const bookingsRouter = createTRPCRouter({
     await limit(ctx, 'refundRequest')
     const orderId = await boughtOrder(ctx.db, ctx.user.id, input.ref)
     return ctx.db.transaction(async (tx) => {
-      const o = await lockOrder(tx, orderId)
-      // the same rules the learner's pages show (refundStanding.mts), read again under the lock
-      const [facts] = await refundFacts(tx, [o.id])
-      const standing = refundStanding(factsOf(facts), ukToday(), ctx.user.id)
-      if (!standing.canAsk) throw refundRefused(REFUND_REFUSED[standing.why!])
-      const m = { left: standing.leftPence }
-      const [row] = await tx.execute<{ id: string }>(sql`
-        insert into public.refunds (order_id, kind, asked_by, asked_pence, amount_pence, reason, requested_by)
-        values (${o.id}::uuid, 'refund', 'learner', ${m.left}, ${m.left}, ${input.reason}, ${ctx.user.id}::uuid) returning id`)
-      // the booking waits for the decision: out of any payout not sent yet, logged as the system (the learner asked; architecture A10)
-      await takeOutOfPayouts(tx, o, { userId: null, ip: ctx.ip }, 'refund')
-      await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'student', organisationId: facts.provider_id, action: 'refund.requested', targetType: 'order', targetId: o.ref, metadata: { pounds: (m.left / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
-      await addNotice(tx, await providerRecipients(tx, facts.provider_id, 'provider.refunds.decide'), {
-        kind: 'provider.refund',
-        title: `${facts.provider}: refund requested on ${o.ref}, ${o.course_title}`,
-        link: `/provider/requests?ref=${encodeURIComponent(o.ref)}`,
-      })
-      return { id: row.id, askedPence: m.left }
+      const asked = await askRefund(tx, orderId, { requestedBy: ctx.user.id, reason: input.reason, ip: ctx.ip, refused: (why) => refundRefused(REFUND_REFUSED[why]) })
+      await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'student', organisationId: asked.providerId, action: 'refund.requested', targetType: 'order', targetId: asked.ref, metadata: { pounds: (asked.askedPence / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
+      return { id: asked.id, askedPence: asked.askedPence }
     })
   }),
 

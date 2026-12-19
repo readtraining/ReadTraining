@@ -33,6 +33,8 @@ const t = initTRPC.context<TRPCContext>().create({
 })
 
 export const createTRPCRouter = t.router
+// one router from two (a router whose procedures live in two files: admin.refunds, M5-15)
+export const mergeRouters = t.mergeRouters
 export const createCallerFactory = t.createCallerFactory
 
 // Hidden text-direction characters (bidi controls) make a title or name show differently from what is stored ("txt.exe" shown

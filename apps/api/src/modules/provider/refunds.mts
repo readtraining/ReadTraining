@@ -8,19 +8,20 @@ import { logActivity } from '../../lib/activity.mjs'
 import { leftOf } from '../../lib/money.mjs'
 import { refundIsOpen } from '../../lib/refundOpen.mjs'
 import { addNotice } from '../../lib/notifications.mjs'
-import { addWorkingDays, bankHolidays } from '../../lib/workingDays.mjs'
+import { bankHolidays } from '../../lib/workingDays.mjs'
 import { createTRPCRouter, orgProcedure } from '../../trpc/trpc.mjs'
 import { chargebackOpen, lockOrder, moneySums } from '../admin/money.mjs'
+import { answerByOf } from '../admin/refundDecision.mjs'
 
 // A learner's refund requests to the provider (M5-13; the page is M5-14). Only a learner's own request (asked_by learner) comes here:
 // our team's own refunds and the system's never do (D2). The provider accepts all or part, or rejects; our team then approves an
 // accepted one (M5-15). Reading is `provider.refunds.view` (owner, admin, support, accounts: a suspended provider can still read);
 // deciding is `provider.refunds.decide` (owner, admin, accounts: a money decision, the user, 18 Dec). Amounts go only to the roles that
 // see money. Every figure is the shared one: what is left is lib/money.mts leftOf over admin money's moneySums (L2), the chargeback
-// check is chargebackOpen, the answer-by day is lib/workingDays.mts addWorkingDays (3 working days, D2; M5-18 uses the same).
+// check is chargebackOpen, the answer-by day is admin/refundDecision.mts answerByOf (3 working days, D2: our team's rule and M5-18
+// read the same).
 
 const PER_PAGE = 10
-const ANSWER_DAYS = 3
 const TABS = {
   waiting: sql.raw(`r.status = 'requested'`),
   accepted: sql.raw(`r.status = 'accepted'`),
@@ -31,13 +32,13 @@ type Tab = keyof typeof TABS
 
 type Row = {
   id: string; ref: string; payment_ref: string | null; buyer_name: string; buyer_email: string; course_title: string; starts_on: string | null
-  status: string; back_via: string | null; reason: string; asked_pence: number; amount_pence: number; provider_reply: string | null
+  status: string; back_via: string | null; reason: string; asked_pence: number; amount_pence: number; provider_reply: string | null; decision_note: string | null
   provider_decided_at: string | null; created_at: string; asked_day: string; order_status: string; paid: number
   given: number; open_refunds: number; open_disputes: number; requested_by: string | null
 }
 const FIELDS = sql`
   r.id, o.ref, (select p.ref from public.payments p where p.id = o.payment_id) payment_ref, o.buyer_name, o.buyer_email, o.course_title,
-  coalesce(k.starts_on, o.starts_on)::text starts_on, r.status::text status, r.back_via, r.reason, r.asked_pence, r.amount_pence, r.provider_reply,
+  coalesce(k.starts_on, o.starts_on)::text starts_on, r.status::text status, r.back_via, r.reason, r.asked_pence, r.amount_pence, r.provider_reply, r.decision_note,
   r.provider_decided_at, r.created_at, (r.created_at at time zone 'Europe/London')::date::text asked_day, o.status::text order_status,
   (o.gross_pence - o.discount_pence)::int paid, ${moneySums('o')}, r.requested_by`
 const FROM = sql`public.refunds r join public.orders o on o.id = r.order_id left join public.cohorts k on k.id = o.cohort_id`
@@ -60,10 +61,12 @@ function requestOf(r: Row, money: boolean, holidays: Set<string>) {
     state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status,
     reason: r.reason,
     reply: r.provider_reply,
+    // our team's reason, when we declined it or decided it instead of the provider (H1)
+    ourNote: r.decision_note,
     askedAt: new Date(r.created_at).toISOString(),
     decidedAt: r.provider_decided_at ? new Date(r.provider_decided_at).toISOString() : null,
     // 3 working days to answer while it waits for the provider (D2)
-    answerBy: r.status === 'requested' ? addWorkingDays(r.asked_day, ANSWER_DAYS, holidays) : null,
+    answerBy: r.status === 'requested' ? answerByOf(r.asked_day, holidays) : null,
     // money only for the roles that see it (support reads the request without its amounts)
     money: money ? { paidPence: r.paid, askedPence: r.asked_pence, amountPence: r.amount_pence, leftPence: leftBesides(r) } : null,
   }

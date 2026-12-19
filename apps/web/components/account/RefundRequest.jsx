@@ -22,7 +22,8 @@ const MAX = 1000;
 /** One course's refund state, as a line (the booking page's course, the pop-up's course choice). `onWithdraw`: offer Withdraw. */
 export function RefundState({ refund: r, reference, onWithdraw }) {
   const vars = { provider: r.provider, amount: pounds(r.amountPence ?? 0) };
-  const line = r.state !== "none" && copy.states[r.state] ? fill(copy.states[r.state], vars) : null;
+  const words = r.state === "approved" && copy.approvedBy[r.via] ? copy.approvedBy[r.via] : copy.states[r.state];
+  const line = r.state !== "none" && words ? fill(words, vars) : null;
   // nothing asked yet (or withdrawn): why there's no button, where saying so helps
   const why = (r.state === "none" || r.state === "withdrawn") && !r.canAsk ? copy.why[r.why] : null;
   if (!line && !why) return null;
@@ -31,6 +32,7 @@ export function RefundState({ refund: r, reference, onWithdraw }) {
     <div className="rt-acc__refund">
       {line && <p className="rt-acc__note"><b>{line}</b></p>}
       {r.providerReply && <p className="rt-acc__note">{fill(copy.reply, { provider: r.provider, text: r.providerReply })}</p>}
+      {r.ourNote && <p className="rt-acc__note">{fill(copy.ourNote, { text: r.ourNote })}</p>}
       {(r.state === "rejected" || r.state === "declined") && <p className="rt-acc__note"><Link href={contact} className="fb-textlink">{copy.disagree}</Link></p>}
       {why && <p className="rt-acc__note">{why}{r.why === "ended" && <> <Link href={contact} className="fb-textlink">{copy.contact}</Link></>}</p>}
       {r.canWithdraw && onWithdraw && <button type="button" className="fb-textlink rt-acc__refundbtn" onClick={() => onWithdraw(r)}>{copy.withdraw}<span className="rt-sr"> for {r.title}</span></button>}

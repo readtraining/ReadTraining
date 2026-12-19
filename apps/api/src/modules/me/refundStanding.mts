@@ -24,7 +24,7 @@ export type RefundFacts = {
   /** the course's last day as a UK day (yyyy-mm-dd), or null when no date is set yet */
   lastDay: string | null
   /** the buyer's latest own request on it, or null */
-  latest: { status: string; backVia: string | null; askedPence: number; amountPence: number; providerReply: string | null; requestedBy: string | null } | null
+  latest: { status: string; backVia: string | null; askedPence: number; amountPence: number; providerReply: string | null; requestedBy: string | null; decisionNote?: string | null } | null
 }
 
 export type RefundWhy = 'nothing_left' | 'open' | 'disputed' | 'refused' | 'ended'
@@ -36,6 +36,10 @@ export type RefundStanding = {
   canWithdraw: boolean
   /** the provider's reply, when it refused or accepted less than was asked */
   providerReply: string | null
+  /** our team's reason on their request (H1: the customer and the provider read it): a decline, or a decision instead of the provider */
+  ourNote: string | null
+  /** how an approved refund goes back (M5-15, Q4): stripe (their card or Klarna account), bank (a transfer), none (their wallet) */
+  via: string | null
   askedPence: number | null
   amountPence: number | null
   /** what is left to ask for now */
@@ -81,6 +85,8 @@ export function refundStanding(f: RefundFacts, today: string, userId: string | n
     why,
     canWithdraw: r !== null && r.status === 'requested' && userId !== null && r.requestedBy === userId,
     providerReply: r && (state === 'rejected' || (ACCEPTED_STATES.has(state) && partly)) ? r.providerReply : null,
+    ourNote: r?.decisionNote ?? null,
+    via: r?.backVia ?? null,
     askedPence: r?.askedPence ?? null,
     amountPence: r?.amountPence ?? null,
     leftPence: left,
