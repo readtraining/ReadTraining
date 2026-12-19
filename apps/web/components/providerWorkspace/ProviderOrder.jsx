@@ -11,6 +11,7 @@ import { formatOrderDay } from "./moneyParts";
 import { dayRange, timeRange } from "./ProviderCohorts";
 import { bookedByOf, pence } from "./ProviderOrders";
 import { useProviderAccess } from "@/lib/providerAccess";
+import { isOpenRefund } from "@/lib/refunds";
 import { useFromLink } from "@/lib/backLink";
 import { includedList } from "@/lib/packages";
 import LearnersList from "./LearnersList";
@@ -95,6 +96,33 @@ function DisputeEvent({ e }) {
   );
 }
 
+// While a refund on the order is open, where it stands (M5-14), read from the order's own history (the shared open rule), never a
+// new rule: a learner's request waiting for the provider (with its answer-by day and Answer for the roles that decide), one they
+// accepted, or one our team started, which is never the provider's to decide (D2). Only the roles that read refund requests get
+// the day and the link (sales and assistant see the order but not refund requests).
+const RQ = pw.requests.notice;
+function RefundNotice({ order: o }) {
+  const access = useProviderAccess();
+  const link = useFromLink();
+  const open = (o.history || []).find((e) => e.kind === "refund" && isOpenRefund(e.state));
+  const learners = open?.by === "learner";
+  const sees = access.can("provider.refunds.view");
+  const decides = access.can("provider.refunds.decide");
+  const req = api.provider.refunds.get.useQuery({ organisationId: access.organisationId, ref: o.ref }, { enabled: Boolean(learners && sees && access.organisationId), retry: false });
+  if (!learners) return <p className="rt-acc__notice -warn rt-adm-mt" role="status">{RQ.ours}</p>;
+  const waiting = open.state === "requested";
+  const answerBy = waiting ? req.data?.answerBy : null;
+  const href = link(`/provider/requests?ref=${encodeURIComponent(o.ref)}`);
+  return (
+    <div className="rt-acc__notice -warn rt-adm-mt rt-adm-arrange" role="status">
+      <p>
+        {waiting ? [RQ.waiting.replace("{date}", dayOf(open.at)), answerBy && RQ.answerBy.replace("{date}", formatOrderDay(`${answerBy}T12:00:00Z`)), !decides && RQ.teamAnswers].filter(Boolean).join(" ") : RQ.accepted}
+      </p>
+      {sees && <Link href={href} className={`button -sm ${waiting && decides ? "-purple-1 text-white" : "-outline-purple-1 text-purple-1"}`}>{waiting && decides ? RQ.answer : RQ.view}</Link>}
+    </div>
+  );
+}
+
 export default function ProviderOrder({ reference }) {
   const { organisationId } = useProviderAccess();
   const link = useFromLink();
@@ -121,7 +149,7 @@ export default function ProviderOrder({ reference }) {
           <div><dt>Paid by</dt><dd>{copy.methods[o.method] || o.method}</dd></div>
           {o.refundedPence > 0 && <div><dt>Refunded to the customer</dt><dd>{pence(o.refundedPence)}</dd></div>}
         </dl>
-        {o.openRefund && <p className="rt-acc__notice -warn rt-adm-mt" role="status">The customer has asked for a refund. Our team will contact you about it.</p>}
+        {o.openRefund && <RefundNotice order={o} />}
         {o.openDispute && <p className="rt-acc__notice -warn rt-adm-mt" role="status">The customer has disputed this payment with their bank. Our team will contact you about it.</p>}
       </section>
 

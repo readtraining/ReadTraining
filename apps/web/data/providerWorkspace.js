@@ -171,7 +171,6 @@ export const pw = {
     learners: "These learners and their details are made up, to show how this page works. Your real learners show here once they book.",
     performance: "These figures, reviews and leads are made up, to show how this page works. Your real ones show here once learners book and review.",
     notifications: "These notifications are made up, to show how this page works. Real ones show here once booking goes live.",
-    requests: "These refund requests and disputes are made up, to show how this page works. Real ones show here once booking goes live.",
     cohort: "This is a sample cohort with made-up learners, to show how the register and results work. Your real cohorts are in the Cohort list.",
   },
 
@@ -351,6 +350,84 @@ export const pw = {
     { key: "reminder", label: "Course reminder", subject: "Reminder: {course} starts soon", body: ["Hello {name},", "A reminder that {course} starts on {date} at {where}."] },
     { key: "certificate", label: "Certificate ready", subject: "Your {course} certificate", body: ["Hello {name},", "Well done on completing {course}. Your certificate is ready."] },
   ],
+  // Refund requests (M5-14; API provider.refunds, M5-13): a learner's own requests only. The owner, admin and accounts roles answer
+  // them (a money decision, the user, 18 Dec); support reads them without amounts. Each request's state is worded by
+  // orders.history.states (one map, guarded by lib/refundWords.test.mjs). 3 working days to answer (D2).
+  requests: {
+    tabs: { waiting: "Waiting for you", accepted: "Accepted", rejected: "Rejected", done: "Done" },
+    tabsLabel: "Refund requests",
+    // what each tab holds, under the tabs
+    about: {
+      waiting: "Answer each request by its date. Oldest first.",
+      accepted: "You accepted these. ReadTraining is processing them.",
+      rejected: "You didn't accept these. The customer has been told why.",
+      done: "Refunded, withdrawn by the customer, or decided by ReadTraining.",
+    },
+    empty: {
+      waiting: "Nothing waiting for you. When a customer asks for a refund, it shows here.",
+      accepted: "No accepted requests.",
+      rejected: "No rejected requests.",
+      done: "Nothing here yet.",
+    },
+    failed: "We couldn't load your refund requests.",
+    head: { request: "Request", learner: "Customer", course: "Course", amount: "Amount", reason: "Reason", answer: "Answer by", state: "Status" },
+    paid: "Paid {amount}",
+    asked: "Asked for {amount}",
+    askedOn: "Asked {date}",
+    answerBy: "Answer by {date}",
+    late: "Answer was due {date}",
+    more: "More",
+    less: "Less",
+    noDate: "No date: self-paced, or to be arranged",
+    answer: "Answer",
+    view: "View",
+    openOrder: "Open order",
+    // the pop-up
+    title: "Refund request {ref}",
+    readTitle: "Refund request {ref}",
+    theirReason: "Their reason",
+    yourReply: "Your reply",
+    left: "Left to refund",
+    leftNote: "What's left on the order after any earlier refund.",
+    choose: "Your answer",
+    choices: {
+      full: { label: "Accept in full", hint: "Refund {amount}." },
+      part: { label: "Accept part", hint: "Refund less than they asked. Tell them why." },
+      reject: { label: "Reject", hint: "No refund. Tell them why." },
+    },
+    amount: "Amount to refund (£)",
+    amountHint: "Up to {amount}.",
+    reply: "Your reply",
+    replyHint: { full: "Optional. The customer sees this.", part: "The customer sees this.", reject: "The customer sees this." },
+    count: "{n} of 1,000 characters",
+    send: "Send answer",
+    sending: "Sending…",
+    cancel: "Cancel",
+    close: "Close",
+    errors: {
+      choose: "Choose your answer.",
+      amount: "Enter an amount in pounds, such as 25 or 25.50.",
+      tooMuch: "Enter {amount} or less.",
+      noAmount: "Enter more than £0.",
+      reply: "Tell the customer why, in at least 10 characters.",
+    },
+    done: { full: "Refund accepted. ReadTraining is now processing it.", part: "Part refund accepted. ReadTraining is now processing it.", reject: "Refund not accepted. The customer has been told why." },
+    // the Dashboard's to-do row (agreed by the user, 18 Dec)
+    todo: (n, date, late) => `${n === 1 ? "1 refund request" : `${n} refund requests`} waiting for your answer · ${late ? `the first was due ${date}` : `the first by ${date}`}`,
+    todoLabel: (n) => `${n === 1 ? "1 refund request" : `${n} refund requests`} waiting for your answer`,
+    todoCta: "Answer",
+    // the order page, while a refund on it is open
+    notice: {
+      waiting: "The customer asked for a refund on {date}.",
+      answerBy: "Answer by {date}.",
+      teamAnswers: "Waiting for your team to answer.",
+      accepted: "You accepted this refund. ReadTraining is processing it.",
+      ours: "Our team is dealing with a refund on this order.",
+      answer: "Answer request",
+      view: "View request",
+    },
+  },
+
   payments: {
     card: { label: "Payment via card", hint: "Take the card details on the phone." },
     link: { label: "Payment via link", hint: "The customer pays by email. Places are held for 48 hours." },

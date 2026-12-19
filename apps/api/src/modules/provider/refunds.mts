@@ -49,6 +49,8 @@ const leftBesides = (r: Pick<Row, 'order_status' | 'paid' | 'given' | 'open_refu
 
 function requestOf(r: Row, money: boolean, holidays: Set<string>) {
   return {
+    // the request itself (an order can have several over time: one withdrawn, then asked again), so the page opens exactly it
+    id: r.id,
     ref: r.ref,
     paymentRef: r.payment_ref,
     learner: { name: r.buyer_name, email: r.buyer_email },
@@ -70,13 +72,14 @@ function requestOf(r: Row, money: boolean, holidays: Set<string>) {
 const reply = z.string().trim().max(1000, 'Keep it to 1,000 characters.').optional()
 
 export const providerRefundsRouter = createTRPCRouter({
-  // The provider's learner requests, newest first, 10 a page, by tab, with each tab's count
+  // The provider's learner requests, 10 a page, by tab, with each tab's count. Waiting is a work queue, so the oldest first (the
+  // soonest answer-by first: the page and the Dashboard's to-do read it so, the user, 18 Dec); the other tabs newest first
   list: orgProcedure('provider.refunds.view')
     .input(z.object({ tab: z.enum(['waiting', 'accepted', 'rejected', 'done']).default('waiting'), page: z.number().int().min(1).max(10000).default(1) }))
     .query(async ({ ctx, input }) => {
       const mine = sql`o.provider_id = ${input.organisationId}::uuid and r.asked_by = 'learner'`
       const [rows, [counts], holidays] = await Promise.all([
-        ctx.db.execute<Row>(sql`select ${FIELDS} from ${FROM} where ${mine} and ${TABS[input.tab as Tab]} order by r.created_at desc, r.id limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
+        ctx.db.execute<Row>(sql`select ${FIELDS} from ${FROM} where ${mine} and ${TABS[input.tab as Tab]} order by ${input.tab === 'waiting' ? sql`r.created_at asc, r.id` : sql`r.created_at desc, r.id`} limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
         ctx.db.execute<Record<Tab, number>>(sql`
           select count(*) filter (where ${TABS.waiting})::int waiting, count(*) filter (where ${TABS.accepted})::int accepted,
                  count(*) filter (where ${TABS.rejected})::int rejected, count(*) filter (where ${TABS.done})::int done
@@ -87,12 +90,14 @@ export const providerRefundsRouter = createTRPCRouter({
       return { requests: rows.map((r) => requestOf(r, money, holidays.days)), counts, perPage: PER_PAGE }
     }),
 
-  // One request, by its course's order reference (RT-): the order's latest learner request. Anyone else's, or our team's own: not found
+  // One request, by its course's order reference (RT-): the order's latest learner request, or the one named by `id` (a row of the
+  // list: an older one of the same order). Anyone else's, or our team's own: not found
   get: orgProcedure('provider.refunds.view')
-    .input(z.object({ ref: z.string().trim().max(60) }))
+    .input(z.object({ ref: z.string().trim().max(60), id: z.string().uuid().optional() }))
     .query(async ({ ctx, input }) => {
       const [r] = await ctx.db.execute<Row>(sql`select ${FIELDS} from ${FROM}
-        where o.ref = ${input.ref} and o.provider_id = ${input.organisationId}::uuid and r.asked_by = 'learner' order by r.created_at desc limit 1`)
+        where o.ref = ${input.ref} and o.provider_id = ${input.organisationId}::uuid and r.asked_by = 'learner' ${input.id ? sql`and r.id = ${input.id}::uuid` : sql``}
+        order by r.created_at desc limit 1`)
       if (!r) throw new TRPCError({ code: 'NOT_FOUND', message: 'This refund request was not found.' })
       const money = can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId })
       return requestOf(r, money, (await bankHolidays()).days)

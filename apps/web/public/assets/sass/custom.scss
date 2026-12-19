@@ -7490,7 +7490,8 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-rq-table td { vertical-align: top; }
 .rt-rq-who { display: block; font-weight: 600; color: var(--rt-c-text); }
 .rt-rq-table td small { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); overflow-wrap: anywhere; }
-@media (min-width: 992px) { .rt-rq-table td[data-label="Learner"] { white-space: nowrap; } .rt-rq-table td[data-label="Learner"] small { overflow-wrap: normal; } }
+/* a computer: the reference (RT-, BK-, asked on) and the amounts stay on one line each; a long email wraps instead */
+@media (min-width: 992px) { .rt-rq-table td[data-label="Request"], .rt-rq-table td[data-label="Amount"] { white-space: nowrap; } .rt-rq-table td[data-label="Request"] small, .rt-rq-table td[data-label="Amount"] small { overflow-wrap: normal; } }
 .rt-rq-amt { color: var(--rt-c-brand); }
 .rt-rq-reason { min-width: 240px; max-width: 420px; line-height: 1.5; }
 .rt-rq-note { max-width: 220px; }
@@ -7502,8 +7503,19 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 /* phones: the stacked rows keep each cell's small line (date, decision note, email) under its value */
 @media (max-width: 767px) {
   .rt-rq-table td { flex-wrap: wrap; }
-  .rt-rq-table td small, .rt-rq-table td .rt-rq-note { flex-basis: 100%; max-width: none; text-align: right; }
+  .rt-rq-table td small, .rt-rq-table td .rt-rq-note, .rt-rq-table td .rt-rq-why { flex-basis: 100%; max-width: none; text-align: right; }
 }
+/* M5-14: the customer's reason in two lines with More; an answer-by day that has passed in the error colour; the pop-up's quoted
+   reason and reply (the order page's notice uses rt-adm-arrange: its words, then the link under them) */
+.rt-rq-why__text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.rt-rq-why__text.is-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rt-rq-why__more { margin-top: 2px; padding: 0; border: 0; background: none; font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-brand); text-decoration: underline; cursor: pointer; }
+.rt-rq-late { color: var(--rt-c-error); font-weight: 600; }
+.rt-rq-sub { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); overflow-wrap: anywhere; }
+.rt-rq-quote { margin-top: 16px; }
+.rt-rq-quote__h { margin: 0 0 4px; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+.rt-rq-quote p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }
+.rt-rq-amount { max-width: 180px; }
 /* public profile and student profile: initials or logo, name, details, one action */
 .rt-pws-prof { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
 .rt-pws-prof__logo { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 96px; height: 96px; overflow: hidden; border-radius: 50%; background: var(--rt-c-brand-soft); font-size: var(--rt-app-h2); font-weight: 700; color: var(--rt-c-brand); }

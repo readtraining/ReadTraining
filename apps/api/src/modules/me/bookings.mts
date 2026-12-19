@@ -459,7 +459,7 @@ export const bookingsRouter = createTRPCRouter({
       await addNotice(tx, await providerRecipients(tx, facts.provider_id, 'provider.refunds.decide'), {
         kind: 'provider.refund',
         title: `${facts.provider}: refund requested on ${o.ref}, ${o.course_title}`,
-        link: `/provider/orders/${o.ref}`,
+        link: `/provider/requests?ref=${encodeURIComponent(o.ref)}`,
       })
       return { id: row.id, askedPence: m.left }
     })
@@ -484,7 +484,7 @@ export const bookingsRouter = createTRPCRouter({
       await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.refunds.decide'), {
         kind: 'provider.refund',
         title: `${g?.name ?? 'Your provider'}: refund request withdrawn on ${o.ref}`,
-        link: `/provider/orders/${o.ref}`,
+        link: `/provider/requests?ref=${encodeURIComponent(o.ref)}`,
       })
       return { ok: true }
     })

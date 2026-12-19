@@ -12,6 +12,7 @@ import { useFromLink } from "@/lib/backLink";
 import { api } from "@/lib/trpc/react";
 import { ErrorState } from "@/components/states/States";
 import { COURSE_TONE, Pill } from "./providerParts";
+import { formatOrderDay } from "./moneyParts";
 import { Seats, datedOf, todayIso, useSchedule, whyNotOnSale } from "./ProviderCohorts";
 import ProviderChecklist from "./ProviderChecklist";
 import ProviderAccountStatus from "./ProviderAccountStatus";
@@ -70,11 +71,21 @@ export default function ProviderDashboard() {
   // the to-do list: real things to act on, most urgent first, only those this person's role can do
   const editsCourses = access.can("provider.courses.edit");
   const status = useWorkspace()?.status;
+  // refund requests waiting for this provider's answer (M5-14, agreed by the user 18 Dec): for the roles that answer them, one row
+  // with how many and the soonest answer-by day (the Waiting tab lists the oldest first, so its first row has it)
+  const decidesRefunds = access.can("provider.refunds.decide");
+  const refunds = api.provider.refunds.list.useQuery({ organisationId: access.organisationId, tab: "waiting", page: 1 }, { enabled: Boolean(decidesRefunds && access.organisationId) });
+  const waitingRefunds = (decidesRefunds && refunds.data?.counts.waiting) || 0;
+  const firstDue = refunds.data?.requests[0]?.answerBy;
   const todo = loading || failed ? [] : [
     // our team asked for changes to the account itself (the bar above says so too): never "Nothing to do" while it waits on them
     ...(status === "changes_requested" && access.can("provider.review.send") ? [{
       key: "account", tone: "warn", href: "/provider/review", cta: "Review",
       text: <><b>Your account</b> · our team asked for changes</>, label: "Your account: our team asked for changes",
+    }] : []),
+    ...(waitingRefunds && firstDue ? [{
+      key: "refunds", tone: "warn", href: "/provider/requests", cta: pw.requests.todoCta,
+      text: <b>{pw.requests.todo(waitingRefunds, formatOrderDay(`${firstDue}T12:00:00Z`), firstDue < today)}</b>, label: pw.requests.todoLabel(waitingRefunds),
     }] : []),
     ...(editsCourses ? courses.filter((c) => c.status === "changes") : []).map((c) => ({
       key: `changes-${c.id}`, tone: "warn", href: `/provider/courses/${c.id}`, cta: "Edit",
