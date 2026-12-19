@@ -27,6 +27,8 @@ const ROUTINE = [
   'auth.banned', 'auth.unbanned', 'auth.account_deleted',
   // a staff session ending, resending an invite, a test email
   'admin.staff_access_ended', 'admin.invite_resent', 'admin.email_test_sent',
+  // a refund that went to Stripe as planned (M5-15): one that failed or couldn't be sent stays Important
+  'refund.sent',
   // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)
   'stripe.event_received',
   // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking

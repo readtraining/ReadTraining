@@ -50,7 +50,9 @@ export function walletShareOf(walletPence: number, returnedPence: number, paidPe
 export type HowBack = { via: 'stripe' | 'bank' | 'none'; outside: number; wallet: number; outsidePence: number }
 export function howBackOf(o: { online: boolean; charged: boolean; spent: boolean; walletPence: number; returnedPence: number; paidPence: number; givenPence: number }, amount: number): HowBack {
   const wallet = o.online && o.spent ? walletShareOf(o.walletPence, o.returnedPence, o.paidPence, o.givenPence, amount) : 0
-  const via = !o.online ? 'bank' : o.charged ? 'stripe' : 'none'
+  // nothing left for the card once the wallet's share is back (a penny refund on a mostly-wallet booking, rounded): nothing to send
+  // outside, so `none`, never Stripe for £0 (the refunds_back check refuses it)
+  const via = !o.online ? 'bank' : o.charged && amount - wallet > 0 ? 'stripe' : 'none'
   const outsidePence = via === 'none' ? 0 : amount - wallet
   return { via, outside: outsidePence / 100, wallet: wallet / 100, outsidePence }
 }

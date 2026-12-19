@@ -467,6 +467,13 @@ export const admin = {
       "admin.refund_declined": "Declined a refund",
       // a customer phoned or emailed us, and we asked their provider for them (M5-15, Q2)
       "admin.refund_asked_for_customer": "Asked for a refund for a customer",
+      // the money going back (M5-15b)
+      "admin.refund_retried": "Tried a refund at Stripe again",
+      "admin.refund_paid_by_transfer": "Marked a refund paid by bank transfer",
+      "admin.refund_paid_another_way": "Marked a failed refund paid back another way",
+      "refund.sent": "Sent a refund to Stripe",
+      "refund.failed": "A refund failed at Stripe",
+      "refund.not_sent": "Couldn’t send a refund to Stripe yet",
       "admin.dispute_opened": "Opened a dispute",
       "admin.dispute_won": "Marked a dispute as won",
       "admin.dispute_lost": "Marked a dispute as lost",
@@ -937,6 +944,39 @@ export const admin = {
     // how it goes back, once approved (one line a row; the bank transfer is marked paid from M5-15b)
     savedWay: { stripe: "{amount} going back to their card through Stripe", bank: "{amount} to send by bank transfer", none: "Back in their wallet" },
     failedWhy: "Stripe’s reason: {reason}",
+    // Stripe's failure reasons in words (docs.stripe.com/refunds#failed-refunds), and our own
+    failureReasons: {
+      lost_or_stolen_card: "the card was reported lost or stolen",
+      expired_or_canceled_card: "the card has expired or was cancelled",
+      charge_for_pending_refund_disputed: "the customer disputed the payment while the refund was pending",
+      insufficient_funds: "our Stripe balance was too low for 45 days",
+      declined: "Stripe’s banking partner declined it",
+      merchant_request: "it was cancelled at our request",
+      canceled: "it was cancelled at Stripe",
+      no_stripe_payment: "this booking has no Stripe payment to refund",
+      charge_already_refunded: "the payment was already refunded at Stripe",
+      charge_disputed: "the payment is disputed at Stripe",
+      unknown: "Stripe gave no reason",
+    },
+    // after approving or cancelling: what Stripe said
+    sent: {
+      refunded: "{steps} Stripe has refunded it.",
+      pending: "{steps} Stripe is processing it.",
+      failed: "Approved, but Stripe didn’t take the refund ({reason}). It’s in the Failed tab: try again, or pay it back another way.",
+      later: "Approved. Stripe couldn’t be reached, so the refund will be sent again automatically.",
+    },
+    // our team's buttons on the money (M5-15b)
+    retry: "Try again",
+    retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe." },
+    markPaid: "Mark paid by transfer",
+    markPaidAsk: { title: "Mark this refund paid?", text: "Only once you have sent {amount} to {name} by bank transfer. The refund then shows as refunded to the customer and the provider." },
+    markedPaid: "Refund marked paid by bank transfer",
+    another: "Paid back another way",
+    anotherTitle: "Paid back another way",
+    anotherLead: "For a refund Stripe couldn’t make, even after trying again. Say how {amount} reached the customer: it is kept in the activity log.",
+    anotherLabel: "How was it paid back?",
+    anotherHint: "For example: by bank transfer on 21 Dec, reference RT-2026-123456.",
+    anotherDone: "Refund marked paid back another way",
     requestTitle: "Start a refund",
     requestLead: "A second admin approves it before anything is given back.",
     amount: "Amount (£)",

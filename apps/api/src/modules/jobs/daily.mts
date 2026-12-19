@@ -7,6 +7,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { kv, kvPrefix } from '../../lib/rateLimit.mjs'
 import { catchUpAfterPayment } from '../checkout/after.mjs'
 import { cronAllowed, lapsedBookings, tidyHolds } from '../checkout/tidy.mjs'
+import { refundsToRetry, retryRefunds } from '../admin/refundSend.mjs'
 
 // The daily job (M5-48): Vercel Cron calls GET /api/cron/tidy-holds once a day at 03:00 UTC (vercel.json; Production only, with the
 // CRON_SECRET). It runs DAILY_STEPS in order, each on its own: one that fails never stops the others, and the whole run keeps inside
@@ -47,6 +48,14 @@ export const DAILY_STEPS: DailyStep[] = [
     label: 'Tidy up unfinished bookings',
     run: async (conn) => ({ ...(await tidyHolds(conn)) }),
     preview: async (conn) => (await lapsedBookings(conn, 10_000)).map((p) => `${p.ref}${p.intent ? `  (${p.intent})` : '  (no Stripe payment)'}`),
+  },
+  {
+    // refunds approved to go back through Stripe that Stripe didn't take at the time (unreachable, busy): sent again, each claimed
+    // under its own lock and looked for at Stripe first, so never twice (M5-15, J1)
+    name: 'refunds',
+    label: 'Send refunds Stripe didn’t take at the time',
+    run: async (conn, until) => ({ ...(await retryRefunds(conn, until)) }),
+    preview: async (conn) => (await refundsToRetry(conn, 10_000)).map((r) => `${r.ref}  £${r.pounds}`),
   },
   {
     name: 'emails',

@@ -29,6 +29,7 @@ import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } f
 import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
+import { RETRY_AFTER_MINUTES, sendRefund } from './refundSend.mjs'
 
 // Orders, refunds and disputes (Part B, B4), real in the database, with no payment provider yet. Orders come from staff bookings
 // (invoice, payment link or free, as staff do) and test data; every money movement is a ledger entry (lib/money.mts does
@@ -624,7 +625,7 @@ export const ordersRouter = createTRPCRouter({
   cancel: adminProcedure('admin.panel.open')
     .input(z.object({ orderId: z.string().uuid(), reason: text(3, 500, 'why the booking is cancelled') }))
     .mutation(async ({ ctx, input, path }) => {
-      return ctx.db.transaction(async (tx) => {
+      const out = await ctx.db.transaction(async (tx) => {
         const o = await lockOrder(tx, input.orderId)
         if (!tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so there is nothing to cancel.' : 'This booking has nothing left to cancel.' })
         const m = await moneyOf(tx, o)
@@ -635,7 +636,18 @@ export const ordersRouter = createTRPCRouter({
         const back = await howBack(tx, o.id, amount)
         // the booking is over: out of any payout not sent yet, as a refund request and a dispute take it (architecture review M2)
         await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'cancel')
-        if (m.purchase.grossPence + m.back.grossPence > 0) await giveBack(tx, o, 'cancel', amount, {}, input.reason, ctx.user.id)
+        // what goes back has a refund of its own (kind cancel, M5-15, A2): its way back saved once, so its Stripe refund has a record,
+        // a key and a state, and the ledger's cancel line points at it; nothing goes back, nothing to record
+        let refundId: string | null = null
+        if (amount > 0) {
+          const done = back.via === 'none'
+          const [row] = await tx.insert(refunds).values({
+            orderId: o.id, kind: 'cancel', askedBy: 'staff', askedPence: amount, amountPence: amount, reason: input.reason, requestedBy: ctx.user.id,
+            status: done ? 'refunded' : 'approved', decidedBy: ctx.user.id, decidedAt: new Date(), backVia: back.via, backOutsidePence: back.outsidePence, refundedAt: done ? new Date() : null,
+          }).returning({ id: refunds.id })
+          refundId = row.id
+        }
+        if (m.purchase.grossPence + m.back.grossPence > 0) await giveBack(tx, o, 'cancel', amount, refundId ? { refundId } : {}, input.reason, ctx.user.id)
         else await tx.execute(sql`update ${orders} set status = 'cancelled', updated_at = now() where id = ${o.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.order_cancelled', targetType: 'order', targetId: o.ref, metadata: { pounds: (amount / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
         // the provider's money roles are told, with no reason (Q1, the user 19 Dec; H1)
@@ -645,8 +657,11 @@ export const ordersRouter = createTRPCRouter({
           title: amount > 0 ? `${g.name}: ReadTraining cancelled ${o.ref} and is refunding £${pounds(amount)}` : `${g.name}: ReadTraining cancelled ${o.ref}`,
           link: `/provider/orders/${encodeURIComponent(o.ref)}`,
         })
-        return { ok: true, back }
+        return { back, refundId }
       })
+      // the card's part to Stripe, after the commit
+      const sent = out.refundId && out.back.via === 'stripe' && out.back.outsidePence > 0 ? await sendRefund(ctx.db, out.refundId) : null
+      return { ok: true, back: out.back, sent }
     }),
 })
 
@@ -780,7 +795,7 @@ const recorderOf = (alias: string) => `(select l.actor_user_id from public.activ
 type RefundRow = {
   id: string; order_id: string; ref: string; amount_pence: number; asked_pence: number; reason: string; status: string; kind: string; asked_by: string
   created_at: string; asked_day: string; decided_at: string | null; decision_note: string | null; provider_reply: string | null; provider_decided_at: string | null
-  back_via: string | null; back_outside_pence: number | null; failure_reason: string | null; refunded_at: string | null
+  back_via: string | null; back_outside_pence: number | null; failure_reason: string | null; refunded_at: string | null; retried: boolean; stripe_refund_id: string | null
   requested_by_id: string | null; requested_by: string | null; recorded_by_id: string | null; recorded_by: string | null; decided_by: string | null
   provider_suspended: boolean; date_cancelled: boolean; buyer_name: string; course_title: string; provider: string; gross_pence: number; paid_pence: number
   order_status: string; given: number; open_refunds: number; open_disputes: number; extra_ref: string | null
@@ -789,7 +804,8 @@ const REFUND_FROM = sql`${refunds} r join ${orders} o on o.id = r.order_id join 
   left join public.cohorts k on k.id = o.cohort_id left join public.order_extras x on x.id = r.extra_id`
 const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_pence, r.reason, r.status::text status, r.kind, r.asked_by, r.created_at,
   (r.created_at at time zone 'Europe/London')::date::text asked_day, r.decided_at, r.decision_note, r.provider_reply, r.provider_decided_at,
-  r.back_via, r.back_outside_pence, r.failure_reason, r.refunded_at,
+  r.back_via, r.back_outside_pence, r.failure_reason, r.refunded_at, r.stripe_refund_id,
+  exists (select 1 from public.activity_log l where l.action = 'admin.refund_retried' and l.metadata->>'refund' = r.id::text) retried,
   r.requested_by requested_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.requested_by) requested_by,
   ${recorderOf('r')} recorded_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = ${recorderOf('r')}) recorded_by,
   (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.decided_by) decided_by,
@@ -851,6 +867,11 @@ async function refundOut(db: Writer, actor: Parameters<typeof soleRefundApprover
     // still to decide: how its money would reach the buyer (howBack); decided: how it was saved at approval
     back: decidable ? await howBack(db, r.order_id, Math.max(1, most)) : null,
     saved: r.back_via ? { via: r.back_via, outsidePence: r.back_outside_pence ?? 0 } : null,
+    // our team's buttons on the money (refundSend.mts): Try again on a failed one, or one never sent to Stripe (approved over
+    // RETRY_AFTER_MINUTES ago with no Stripe refund); Paid back another way once Try again has been tried (Q3)
+    stuck: r.status === 'approved' && r.back_via === 'stripe' && r.back_outside_pence !== null && r.back_outside_pence > 0 && r.decided_at !== null
+      && Date.parse(r.decided_at) < Date.now() - RETRY_AFTER_MINUTES * 60000 && !r.stripe_refund_id,
+    retried: r.retried,
   }
 }
 
@@ -921,7 +942,7 @@ export const refundsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input, path }) => {
       const holidays = (await bankHolidays()).days
       const refuseWith = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
-      return ctx.db.transaction(async (tx) => {
+      const out = await ctx.db.transaction(async (tx) => {
         // the request first, then the order: the same order every decision on it locks them in
         const [r] = await tx.execute<{ id: string; order_id: string; amount_pence: number; asked_pence: number; status: string; kind: string; asked_by: string; asked_day: string; requested_by: string | null; extra_id: string | null; recorded_by: string | null }>(sql`
           select id, order_id, amount_pence, asked_pence, status::text status, kind, asked_by, (created_at at time zone 'Europe/London')::date::text asked_day, requested_by, extra_id,
@@ -991,8 +1012,11 @@ export const refundsRouter = createTRPCRouter({
           metadata: { pounds: pounds(amount), ...(note ? { reason: note } : {}), ...(d.may === 'instead' ? { insteadOfProvider: d.why } : {}), ...(back ? { back: back.via } : {}) }, ip: ctx.ip })
         if (own) await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.own_request_decided', targetType: 'order', targetId: o.ref, metadata: { decision: input.decision === 'approve' ? 'refund approved' : 'refund declined', pounds: pounds(amount), reason: input.ownReason!.trim() }, ip: ctx.ip })
         await refundBells(tx, { o, provider: f.provider, buyer: f.buyer, askedBy: r.asked_by, requestedBy: r.requested_by, may: d.may, approved: input.decision === 'approve', amount, back })
-        return { ok: true, back }
+        return { ok: true, back, refundId: r.id }
       })
+      // the card's part to Stripe, after the commit (never inside it); what Stripe says is saved on the refund and shown to the admin
+      const sent = out.back?.via === 'stripe' && out.back.outsidePence > 0 ? await sendRefund(ctx.db, out.refundId) : null
+      return { ok: true, back: out.back, sent }
     }),
 })
 

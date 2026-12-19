@@ -18,6 +18,7 @@ import { adminCoursesRouter } from './courses.mjs'
 import { emailsRouter } from './emails.mjs'
 import { disputesRouter, ordersRouter, refundsRouter } from './money.mjs'
 import { refundAskRouter } from './refundAsk.mjs'
+import { refundMoneyRouter } from './refundSend.mjs'
 import { feesRouter, ledgerRouter, payoutsRouter } from './payouts.mjs'
 import { platformRouter } from './platform.mjs'
 import { providersRouter } from './providers.mjs'
@@ -48,7 +49,7 @@ export const adminRouter = createTRPCRouter({
   reviews: adminReviewsRouter,
   platform: platformRouter,
   orders: ordersRouter,
-  refunds: mergeRouters(refundsRouter, refundAskRouter),
+  refunds: mergeRouters(refundsRouter, refundAskRouter, refundMoneyRouter),
   disputes: disputesRouter,
   payouts: payoutsRouter,
   ledger: ledgerRouter,

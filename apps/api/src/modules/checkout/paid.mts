@@ -6,6 +6,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, dateUnchanged, learnerOnDate, placesBookedOn, type DateSeen, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { requireStripe, stripeMode } from '../../lib/stripe.mjs'
+import { createStripeRefund } from '../../lib/stripeRefund.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { endBooking, giveWalletBack } from './holds.mjs'
 import { markPaid } from './start.mjs'
@@ -156,10 +157,7 @@ export async function paymentSucceeded(tx: Tx, event: Stripe.Event): Promise<voi
 // The booking's own payment, not bookable: given back in full (M15, or the wrong amount). Nothing was booked, so there is nothing in
 // the ledger to undo; Stripe keeps its fee, Read Training's cost. Its orders end failed, its wallet credit (if any) is given back.
 async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, why: 'wrong_amount' | 'cancelled' | 'wallet_returned' | 'places_gone' | 'learner_booked' | 'date_changed') {
-  const refund = await requireStripe().refunds.create(
-    { payment_intent: intent.id, reason: 'requested_by_customer', metadata: { payment_id: p.id, ref: p.ref, why } },
-    { idempotencyKey: `late-refund-${p.id}` },
-  )
+  const refund = await createStripeRefund(requireStripe(), { intentId: intent.id, key: `late-refund-${p.id}`, metadata: { payment_id: p.id, ref: p.ref, why } })
   await tx.execute(sql`update public.payments set status = 'refunded', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status in ('pending', 'failed')`)
   await giveWalletBack(tx, p.id, `Booking ${p.ref} refunded`)
@@ -170,10 +168,7 @@ async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, wh
 // Money taken through ANOTHER Stripe payment than the booking's own (only tampering or a fault could make one): given back in full at
 // once, the booking left as it is (its own payment books it), and logged for our team (QA 28-1).
 async function refundStray(tx: Tx, p: Paying, intent: Stripe.PaymentIntent) {
-  const refund = await requireStripe().refunds.create(
-    { payment_intent: intent.id, reason: 'requested_by_customer', metadata: { payment_id: p.id, ref: p.ref, why: 'other_payment' } },
-    { idempotencyKey: `stray-refund-${intent.id}` },
-  )
+  const refund = await createStripeRefund(requireStripe(), { intentId: intent.id, key: `stray-refund-${intent.id}`, metadata: { payment_id: p.id, ref: p.ref, why: 'other_payment' } })
   await logActivity(tx, { ...SYSTEM, action: 'checkout.payment_mismatch', targetType: 'payment', targetId: p.ref, metadata: { intent: intent.id, pounds: pounds(intent.amount_received), why: 'other_payment', refund: refund.id } })
 }
 

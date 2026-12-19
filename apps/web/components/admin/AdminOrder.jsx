@@ -13,7 +13,7 @@ import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { DetailSkeleton, Said, SortTh, formatWhen, Empty, FirstAidMark, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, RefundLines, RefundRequestForm, howBackSaid, refundPill, useMoneyRefresh } from "./moneyParts";
+import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, RefundLines, RefundMoneyActions, RefundRequestForm, refundPill, sentSaid, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
@@ -162,7 +162,7 @@ export default function AdminOrder({ reference }) {
                   <RefundLines refund={r} />
                   <HowBackNote back={r.back} kind="approve" />
                 </div>
-                <div className="rt-adm-list__side"><RefundDecision refund={r} limitPence={refunds.data?.limitPence} onDone={setSaid} /></div>
+                <div className="rt-adm-list__side"><RefundDecision refund={r} limitPence={refunds.data?.limitPence} onDone={setSaid} /><RefundMoneyActions refund={r} onDone={setSaid} /></div>
               </li>
             ))}
           </ul>
@@ -302,7 +302,7 @@ export function CancelForm({ order, onDone }) {
     try {
       const res = await cancel.mutateAsync({ orderId: order.id, reason: reason.trim() });
       await refresh();
-      onDone(howBackSaid(res?.back, "cancelled", d.cancelled));
+      onDone(sentSaid(res, "cancelled", d.cancelled));
     } catch (err) {
       const { fields, general } = errorsFrom(err);
       setError(fields.reason || (err?.data?.code === "FORBIDDEN" ? "Above your refund limit: a Full admin cancels this booking." : general));

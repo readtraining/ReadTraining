@@ -66,3 +66,8 @@ test('rounding: £33.33 of a £99 order (£10 wallet) gives the wallet its round
   assert.deepEqual(b, { via: 'stripe', outside: 29.96, wallet: 3.37, outsidePence: 2996 })
   assert.equal(Math.round((b.outside + b.wallet) * 100), 3333)
 })
+
+test('a penny refund the wallet covers entirely: nothing for the card, so none, never Stripe for £0', () => {
+  const b = howBackOf({ ...online, walletPence: 9900, paidPence: 10000 }, 1)
+  assert.deepEqual(b, { via: 'none', outside: 0, wallet: 0.01, outsidePence: 0 })
+})

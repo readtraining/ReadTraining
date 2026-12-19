@@ -1,0 +1,60 @@
+import type Stripe from 'stripe'
+
+// Every refund Read Training makes at Stripe goes through here (M5-15): our team's approved refunds and cancellations (refundSend.mts),
+// and the late-payment refunds the webhook makes (checkout/paid.mts, which keep their own keys). One way to refund at Stripe: the
+// PaymentIntent, the amount (none: all of it), our idempotency key, and our metadata, so a refund can always be matched back to its
+// row (M5-16 reads `refund_id` from Stripe's messages). Stripe's refund statuses (docs.stripe.com/api/refunds/object): pending,
+// requires_action, succeeded, failed, canceled; a succeeded one can still fail later (a closed card), which M5-16's message records.
+
+/** The few Stripe calls this needs, so tests can stand in for Stripe without a key. */
+export type RefundApi = Pick<Stripe, 'refunds'>
+
+export type RefundCall = { intentId: string; amountPence?: number; key: string; metadata: Record<string, string> }
+
+/** One refund at Stripe, under our idempotency key: the same key within Stripe's 24 hours answers the same refund, never a second. */
+export function createStripeRefund(api: RefundApi, c: RefundCall): Promise<Stripe.Refund> {
+  return api.refunds.create(
+    { payment_intent: c.intentId, ...(c.amountPence !== undefined ? { amount: c.amountPence } : {}), reason: 'requested_by_customer', metadata: c.metadata },
+    { idempotencyKey: c.key },
+  )
+}
+
+/** A refund already made at Stripe for our refund row (a call that reached Stripe but whose answer was never saved), found by our
+ *  metadata on the payment's refunds; a failed or cancelled one doesn't count, so it can be tried again. Stripe's key lasts only about
+ *  24 hours, so this, not the key, is what stops a retry days later from refunding twice. */
+export async function findStripeRefund(api: RefundApi, intentId: string, refundId: string): Promise<Stripe.Refund | null> {
+  const list = await api.refunds.list({ payment_intent: intentId, limit: 100 })
+  return list.data.find((r) => r.metadata?.refund_id === refundId && r.status !== 'failed' && r.status !== 'canceled') ?? null
+}
+
+/** Our refund row's state from Stripe's answer: succeeded → refunded; pending or waiting on the customer → still approved (M5-16's
+ *  message moves it on); failed or cancelled → failed, with Stripe's reason. */
+export function outcomeOf(r: Pick<Stripe.Refund, 'status' | 'failure_reason'>): { status: 'refunded' | 'approved' | 'failed'; reason: string | null } {
+  if (r.status === 'succeeded') return { status: 'refunded', reason: null }
+  if (r.status === 'failed') return { status: 'failed', reason: r.failure_reason ?? 'unknown' }
+  if (r.status === 'canceled') return { status: 'failed', reason: 'canceled' }
+  return { status: 'approved', reason: null }
+}
+
+/** The idempotency key for a refund row's call, always the same for the same attempt, never from the clock: two presses of Try again
+ *  at once (a double click, two admins) both pass the claim and both find nothing at Stripe, so only one key between them keeps it to
+ *  one refund (architecture review Z1). `refund-<id>` the first time; after a refund Stripe failed, `refund-<id>-after-<that refund's
+ *  id>`; after a call Stripe refused before making any refund (no id), `refund-<id>-again-<the activity log line that recorded that
+ *  refusal>`: new for each refusal, the same for every press on the same one. */
+export function refundKey(refundId: string, last: { stripeRefundId: string | null; failed: boolean; refusalLogId?: number | string | null }): string {
+  if (!last.failed) return `refund-${refundId}`
+  if (last.stripeRefundId) return `refund-${refundId}-after-${last.stripeRefundId}`
+  return `refund-${refundId}-again-${last.refusalLogId ?? 'first'}`
+}
+
+/** A Stripe error, sorted: `later` (Stripe couldn't be reached, was busy, or our key can't refund yet: the row waits for a retry) or
+ *  `refused` (Stripe answered no to this refund, or our key was reused with other details: trying again won't change it, so the row
+ *  fails with Stripe's words for a person to look at). */
+export function errorKind(e: unknown): { kind: 'later' | 'refused'; reason: string } {
+  const err = e as { type?: string; code?: string; message?: string; statusCode?: number }
+  const reason = (err?.code || err?.message || 'unknown').slice(0, 300)
+  // an idempotency error (our key reused with other details) never fixes itself, so it is refused for a person to look at, not retried
+  // every night (architecture review Z2)
+  const later = !err?.type || ['StripeConnectionError', 'StripeAPIError', 'StripeRateLimitError', 'StripeAuthenticationError', 'StripePermissionError'].includes(err.type) || (err.statusCode ?? 0) >= 500
+  return { kind: later ? 'later' : 'refused', reason }
+}

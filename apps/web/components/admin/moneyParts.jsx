@@ -13,6 +13,7 @@ import { Req } from "./adminParts";
 import DateField from "./DateField";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
+import { Confirm } from "@/components/providerWorkspace/settingsForm";
 
 // Shared parts of the money screens (Part B, B4): the status tones, the refund decision (with the limit and own-request rules
 // shown before anyone clicks), and the forms to ask for a refund and to record a dispute. All real (API admin.refunds /
@@ -62,6 +63,88 @@ export function howBackSaid(back, kind, plain) {
   return wallet ? A.back[`${kind}Wallet`].replace("{wallet}", wallet) : plain;
 }
 
+/** After approving or cancelling (M5-15b): what happens to the money, and what Stripe said when it was sent */
+export function sentSaid(res, kind, plain) {
+  const c = A.refunds;
+  const steps = howBackSaid(res?.back, kind, plain);
+  const s = res?.sent;
+  if (!s || s.status === "skipped") return steps;
+  if (s.status === "failed") return fill(c.sent.failed, { reason: reasonWords(s.reason) });
+  if (s.status === "approved" && s.reason) return c.sent.later;
+  return fill(s.status === "refunded" ? c.sent.refunded : c.sent.pending, { steps });
+}
+export const reasonWords = (code) => A.refunds.failureReasons[code] || code || A.refunds.failureReasons.unknown;
+
+/** Our team's buttons on a refund's money (M5-15b, the refunds switch): Mark paid by transfer (a bank refund), Try again (one Stripe
+ *  failed, or one never sent), Paid back another way (one that failed again after Try again: Q3). Each from the server's answer. */
+export function RefundMoneyActions({ refund: r, onDone }) {
+  const me = useAdminAccess();
+  const retry = api.admin.refunds.retry.useMutation();
+  const paid = api.admin.refunds.paidByTransfer.useMutation();
+  const another = api.admin.refunds.paidAnotherWay.useMutation();
+  const refresh = useMoneyRefresh();
+  const [ask, setAsk] = useState(null); // "paid" | "another"
+  const [note, setNote] = useState("");
+  const [errors, setErrors] = useState({});
+  const ref = useRef(null);
+  const c = A.refunds;
+  if (!me?.permissions?.includes("refunds")) return null;
+  const bank = r.status === "approved" && r.saved?.via === "bank";
+  const canRetry = (r.status === "failed" && r.saved?.via === "stripe") || r.stuck;
+  const canAnother = r.status === "failed" && r.retried;
+  if (!bank && !canRetry && !canAnother) return null;
+  const busy = retry.isPending || paid.isPending || another.isPending;
+  const fail = (err) => { onDone(errorsFrom(err).general); refresh().catch(() => {}); };
+  const again = async () => {
+    try {
+      const out = await retry.mutateAsync({ id: r.id });
+      onDone(fill(c.retryDone[out.status] || c.retryDone.approved, { reason: reasonWords(out.reason) }));
+      refresh().catch(() => {});
+    } catch (err) { fail(err); }
+  };
+  const markPaid = async () => {
+    try {
+      await paid.mutateAsync({ id: r.id });
+      setAsk(null);
+      onDone(c.markedPaid);
+      refresh().catch(() => {});
+    } catch (err) { setAsk(null); fail(err); }
+  };
+  const sendAnother = async (e) => {
+    e.preventDefault();
+    if (note.trim().length < 10) { setErrors({ note: "Say how it was paid back, in at least 10 characters." }); return focusFirstError(ref.current); }
+    try {
+      await another.mutateAsync({ id: r.id, note: note.trim() });
+      setAsk(null);
+      onDone(c.anotherDone);
+      refresh().catch(() => {});
+    } catch (err) {
+      const { fields, general } = errorsFrom(err);
+      setErrors({ ...fields, form: general });
+      focusFirstError(ref.current);
+    }
+  };
+  const amount = formatPrice((r.saved?.outsidePence ?? Math.round(r.amount * 100)) / 100);
+  return (
+    <>
+      {canAnother && <button type="button" className="rt-cd__link" onClick={() => { setNote(""); setErrors({}); setAsk("another"); }} disabled={busy}>{c.another}</button>}
+      {canRetry && <button type="button" className="button -sm -purple-1 text-white" onClick={again} disabled={busy} aria-busy={retry.isPending || undefined}>{c.retry}</button>}
+      {bank && <button type="button" className="button -sm -purple-1 text-white" onClick={() => setAsk("paid")} disabled={busy}>{c.markPaid}</button>}
+      <Confirm open={ask === "paid"} onClose={() => setAsk(null)} title={c.markPaidAsk.title} text={fill(c.markPaidAsk.text, { amount, name: r.order.buyer })} confirmLabel={c.markPaid} onConfirm={markPaid} busy={paid.isPending} />
+      <Sheet open={ask === "another"} onClose={() => setAsk(null)} title={c.anotherTitle} closeLabel="Close" description={fill(c.anotherLead, { amount })} busy={another.isPending} unsaved={Boolean(note.trim())}>
+        <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={sendAnother}>
+          {field("rt-rf-another", <>{c.anotherLabel}<Req /></>, c.anotherHint, errors.note, <TextArea id="rt-rf-another" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={errors.note ? true : undefined} aria-describedby={describedBy("rt-rf-another", c.anotherHint, errors.note)} />)}
+          {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
+          <div className="rt-pws-set__actions">
+            <button type="submit" className="button -md -purple-1 text-white" disabled={another.isPending}>{c.anotherTitle}</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setAsk(null)} disabled={another.isPending}>Cancel</button>
+          </div>
+        </form>
+      </Sheet>
+    </>
+  );
+}
+
 /** The pill a refund shows: its state, except a customer's request still with its provider, which waits on them, not on us */
 export const refundPill = (r) => (r.may === "wait" ? "waiting" : r.state);
 
@@ -82,7 +165,7 @@ export function RefundLines({ refund: r, when = true }) {
       {r.may === "wait" && <small className="rt-adm-refund__line">{fill(c.waiting, { provider: r.provider, date: day(r.answerBy) })}</small>}
       {r.may === "instead" && <small className="rt-adm-refund__line rt-adm-refund__flag">{fill(c.instead[r.why], { provider: r.provider, date: r.answerBy ? day(r.answerBy) : "" })}</small>}
       {r.saved && r.status === "approved" && <small className="rt-adm-refund__line">{fill(c.savedWay[r.saved.via], { amount: pounds(r.saved.outsidePence) })}</small>}
-      {r.failureReason && <small className="rt-adm-refund__line">{fill(c.failedWhy, { reason: r.failureReason })}</small>}
+      {r.failureReason && <small className="rt-adm-refund__line">{fill(c.failedWhy, { reason: reasonWords(r.failureReason) })}</small>}
       {r.decidedBy && <small className="rt-adm-refund__line">{fill(c.decidedBy, { status: c.statuses[r.state] || c.statuses[r.status], name: r.decidedBy })}{r.decisionNote ? `: ${r.decisionNote}` : ""}</small>}
     </>
   );
@@ -126,7 +209,7 @@ export function RefundDecision({ refund: r, limitPence, onDone }) {
     try {
       const res = await decide.mutateAsync({ id: r.id, decision, ...(note ? { note } : {}), ...(rule.own ? { ownReason: v.own.trim() } : {}), ...(amountPence && amountPence !== most ? { amountPence } : {}) });
       setMode(null);
-      onDone(decision === "approve" ? howBackSaid(res?.back, "approved", c.approved) : c.declined);
+      onDone(decision === "approve" ? sentSaid(res, "approved", c.approved) : c.declined);
       refresh().catch(() => {});
     } catch (err) {
       const { fields, general } = errorsFrom(err);

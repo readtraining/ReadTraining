@@ -8,7 +8,7 @@ import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
 import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, usePaging, getQuery, setQuery } from "./adminParts";
-import { HowBackNote, RefundDecision, RefundLines, refundPill, useMoneyRefresh } from "./moneyParts";
+import { HowBackNote, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
 
@@ -55,7 +55,7 @@ export function AdminRefunds() {
                   <RefundLines refund={r} />
                   <HowBackNote back={r.back} kind="approve" />
                 </div>
-                <div className="rt-adm-item__actions"><RefundDecision refund={r} limitPence={limit} onDone={setSaid} /></div>
+                <div className="rt-adm-item__actions"><RefundDecision refund={r} limitPence={limit} onDone={setSaid} /><RefundMoneyActions refund={r} onDone={setSaid} /></div>
               </li>
             ))}
           </ul>
