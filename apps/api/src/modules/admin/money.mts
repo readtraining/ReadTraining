@@ -34,6 +34,7 @@ import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from '
 import { workingDaysOver } from '../../lib/workingDays.mjs'
 import { RETRY_AFTER_MINUTES, sendRefund } from './refundSend.mjs'
 import { afterCancel, afterRefundChange } from './refundEmails.mjs'
+import { afterDisputeChange } from './disputeEmails.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
 import { outcomeOf } from '../../lib/stripeRefund.mjs'
 
@@ -1319,7 +1320,7 @@ export const disputesRouter = createTRPCRouter({
   open: adminProcedure('admin.disputes.manage')
     .input(z.object({ orderId: z.string().uuid(), amountPence: pence, reason: text(3, 500, 'what the dispute is about'), evidenceDue: day }))
     .mutation(async ({ ctx, input }) => {
-      return ctx.db.transaction(async (tx) => {
+      const out = await ctx.db.transaction(async (tx) => {
         const o = await lockOrder(tx, input.orderId)
         if (!tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only a paid booking can be disputed.' })
         if (!DISPUTABLE.includes(o.method)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only card, Klarna and payment-link payments can be disputed.' })
@@ -1331,6 +1332,9 @@ export const disputesRouter = createTRPCRouter({
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: (input.amountPence / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
         return { id: row.id }
       })
+      // the provider is asked for evidence (M5-20: a bank claim that didn't come through Stripe needs it too)
+      await afterDisputeChange(ctx.db, out.id)
+      return out
     }),
 
   // Won: nothing changes. Lost: the amount is reversed in the ledger ("dispute") and the order shows it.
@@ -1356,6 +1360,8 @@ export const disputesRouter = createTRPCRouter({
       })
       // the refunds team is told to check each held refund (refundEmails.mts afterRefundChange: admin-refund-check)
       for (const id of held) await afterRefundChange(ctx.db, id)
+      // the provider: won or lost (M5-20)
+      await afterDisputeChange(ctx.db, input.id)
       return out
     }),
 })

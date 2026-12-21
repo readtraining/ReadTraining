@@ -481,6 +481,10 @@ export const admin = {
       "admin.refund_recorded": "Recorded a refund made in Stripe",
       "email.admin_refund_failed_sent": "Told the refunds team a refund failed",
       "email.admin_refund_check_sent": "Asked the refunds team to check a refund held after a lost dispute",
+      // the dispute emails (M5-20)
+      "email.dispute_opened_sent": "Emailed a provider that a payment was disputed",
+      "email.dispute_closed_sent": "Emailed a provider that a dispute was decided",
+      "email.admin_dispute_opened_sent": "Told the disputes team a Stripe dispute opened",
       // the Phase 3 fixes (21 Dec): paid twice, failed late refunds, disputes settling refunds, closed accounts, cancellations
       "refund.paid_twice": "A customer was paid twice: Stripe refunded after it was paid another way",
       "checkout.late_refund_failed": "A refund of a booking that couldn’t be made failed at Stripe",

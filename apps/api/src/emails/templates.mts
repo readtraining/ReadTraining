@@ -954,6 +954,61 @@ export const TEMPLATES: Record<string, Template> = {
     sample: { firstName: 'Alex', ref: 'RT-2026-123456', provider: 'Harbour Training Group', amount: '£120.00', reason: 'the card has expired or was cancelled' },
   },
   // The admins' alerts kept by an Important log line (OR-1, OR-4: the user 21 Dec), each once per Stripe refund
+  // The dispute emails (M5-20; brief step 9; the user's Q2 and Q3, 21 Dec): sent once each, after the change, by admin/disputeEmails.mts.
+  // No amount (the booking-notice rule). {evidence} and {money} are worded in code: our evidence date and how to send it (none when the
+  // booking was already refunded), and what the dispute means for the provider's earning (lib/disputeMoney.mts, the list's words too).
+  'dispute-opened': {
+    name: 'Payment disputed (provider)',
+    audience: 'Provider',
+    trigger: 'When a customer disputes a booking’s payment with their bank, through Stripe or reported to our team (sent once per booking, to the provider’s dispute address).',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'reference', 'course', 'reason', 'evidence', 'money'],
+    required: ['evidence', 'money'],
+    link: (s, v) => `${s}/provider/orders/${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because this is your provider account’s address for disputes on ReadTraining.',
+    words: {
+      subject: 'A payment was disputed: {reference}',
+      heading: 'A customer disputed a payment',
+      body: 'Hi {firstName},\n\nThe customer who booked {course} ({reference}) has disputed the payment with their bank. The bank’s reason: {reason}.\n\n{evidence}\n\n{money}',
+      button: 'View the booking',
+    },
+    sample: { firstName: 'Sam', provider: 'Harbour Training Group', reference: 'RT-2026-123456', course: 'SIA Door Supervisor', reason: 'course not received',
+      evidence: 'Please send us your evidence by Monday 4 January: email info@readtraining.co.uk with RT-2026-123456 in the subject. Helpful evidence: your terms as the customer accepted them, attendance or completion records, and your messages with the customer. We send it to the bank for you.',
+      money: 'This booking’s earning is held until the bank decides.' },
+  },
+  'dispute-closed': {
+    name: 'Dispute decided (provider)',
+    audience: 'Provider',
+    trigger: 'When the customer’s bank decides a dispute, won or lost (sent once per outcome, to the provider’s dispute address).',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'reference', 'course', 'outcome', 'money'],
+    required: ['outcome', 'money'],
+    link: (s, v) => `${s}/provider/orders/${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because this is your provider account’s address for disputes on ReadTraining.',
+    words: {
+      subject: 'Dispute decided: {reference}',
+      heading: 'The bank has decided the dispute',
+      body: 'Hi {firstName},\n\nThe dispute on {course} ({reference}) is closed: {outcome}.\n\n{money}',
+      button: 'View the booking',
+    },
+    sample: { firstName: 'Sam', provider: 'Harbour Training Group', reference: 'RT-2026-123456', course: 'SIA Door Supervisor', outcome: 'the bank decided in your favour', money: 'Not affected: your earning stands.' },
+  },
+  'admin-dispute-opened': {
+    name: 'Stripe dispute opened',
+    audience: 'Admin',
+    trigger: 'When Stripe tells us a customer disputed a payment (once per dispute), to every admin who handles disputes. The provider is asked for evidence separately.',
+    status: 'live',
+    placeholders: ['firstName', 'payment', 'amount', 'reason', 'due', 'provider', 'stripeUrl'],
+    link: (_s, v) => v.stripeUrl ?? '',
+    footer: 'You are receiving this because you handle disputes on ReadTraining.',
+    words: {
+      subject: 'Dispute opened: {amount} on {payment}',
+      heading: 'A payment was disputed',
+      body: 'Hi {firstName},\n\nA customer disputed {amount} on payment {payment} ({provider}). The bank’s reason: {reason}.\n\nStripe needs our evidence by {due}. The provider has been asked to send theirs to info@readtraining.co.uk; submit it in Stripe’s dashboard.',
+      button: 'Open the dispute in Stripe',
+    },
+    sample: { firstName: 'Alex', payment: 'BK-2026-123456', amount: '£149.00', reason: 'course not received', due: 'Thursday 7 January', provider: 'Harbour Training Group', stripeUrl: 'https://dashboard.stripe.com/test/disputes/dp_123' },
+  },
   'admin-refund-paid-twice': {
     name: 'Customer paid twice',
     audience: 'Admin',

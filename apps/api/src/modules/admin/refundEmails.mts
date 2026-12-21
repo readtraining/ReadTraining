@@ -49,10 +49,10 @@ const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 's
 type Tx = Parameters<Parameters<Conn['transaction']>[0]>[0]
 /** One email of one refund, once: under a lock on the refund, the template and what it was for, skipped when already logged. `send`
  *  gets the transaction, so a bell that goes with the email (refundOverdue.mts) is kept only with it. */
-export async function once(db: Conn, f: Pick<Fact, 'id' | 'ref' | 'provider_id'>, template: string, what: string, to: string | null, send: (tx: Tx) => Promise<boolean>, target: 'refund' | 'order' = 'refund'): Promise<boolean> {
+export async function once(db: Conn, f: Pick<Fact, 'id' | 'ref' | 'provider_id'>, template: string, what: string, to: string | null, send: (tx: Tx) => Promise<boolean>, target: 'refund' | 'order' | 'dispute' = 'refund'): Promise<boolean> {
   if (!to) return false
   const action = `email.${template.replace(/-/g, '_')}_sent`
-  const targetId = target === 'refund' ? f.id : f.ref
+  const targetId = target === 'order' ? f.ref : f.id
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${targetId}:${what}`}))`)
@@ -285,5 +285,8 @@ export async function catchUpRefundEmails(db: Conn, days = 2, limit = 300): Prom
     where l.action = 'admin.order_cancelled' and l.target_type = 'order' and l.at > now() - make_interval(days => ${days}) order by l.id limit ${limit}`)
   for (const o of cancelled) await afterCancel(db, o.id)
   await sendAdminAlerts(db, { days })
-  return rows.length + cancelled.length
+  // the dispute emails (M5-20): imported here, at call time, so neither module loads the other mid-way
+  const { catchUpDisputeEmails } = await import('./disputeEmails.mjs')
+  const disputed = await catchUpDisputeEmails(db, days, limit)
+  return rows.length + cancelled.length + disputed
 }

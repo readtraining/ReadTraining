@@ -10,6 +10,7 @@ import { stripe, stripeMode } from '../../lib/stripe.mjs'
 import { afterPayment } from '../checkout/after.mjs'
 import { afterRefund, refundEvent } from './refunds.mjs'
 import { afterDisputeClosed, sendAdminAlerts } from '../admin/refundEmails.mjs'
+import { afterStripeDispute } from '../admin/disputeEmails.mjs'
 import { stripeDisputeClosed, stripeDisputeOpened, stripeDisputeUpdated, type StripeDispute } from '../admin/money.mjs'
 import { paymentCanceled, paymentFailed, paymentSucceeded } from '../checkout/paid.mjs'
 
@@ -116,6 +117,8 @@ export async function stripeWebhook(req: Request, res: Response) {
     }
     // a lost dispute that settled refunds waiting on its order (P3F-1): their emails
     if (fresh && event.type === 'charge.dispute.closed') await afterDisputeClosed(db, (event.data.object as { id: string }).id)
+    // the dispute emails its rows' state calls for (M5-20: opened while open, closed once per outcome), whichever event came first
+    if (fresh && event.type.startsWith('charge.dispute.')) await afterStripeDispute(db, (event.data.object as { id: string }).id)
     // a refund that has just failed: the admins who handle refunds are emailed, once (M5-17 adds the customer's emails here)
     if (fresh && event.type.startsWith('refund.')) await afterRefund(db, event.data.object as Stripe.Refund)
     res.status(200).json({ received: true })

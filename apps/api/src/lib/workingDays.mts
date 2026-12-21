@@ -47,6 +47,18 @@ export function addWorkingDays(day: string, n: number, holidays: Set<string>): s
   return iso(d)
 }
 
+/** `n` working days before `day` (yyyy-mm-dd): `day` itself never counts, weekends and bank holidays are skipped. Our evidence date
+ *  for a dispute is the bank's less 2 working days (M5-20): due Monday, ours is the Thursday before. */
+export function subtractWorkingDays(day: string, n: number, holidays: Set<string>): string {
+  let d = utc(day)
+  let left = n
+  while (left > 0) {
+    d = new Date(d.getTime() - 86400000)
+    if (isWorking(d, holidays)) left--
+  }
+  return iso(d)
+}
+
 /** The working day before `day` (yyyy-mm-dd): a provider's reminder goes then (M5-18, Q1). The day before a Monday is the Friday. */
 export function previousWorkingDay(day: string, holidays: Set<string>): string {
   let d = new Date(utc(day).getTime() - 86400000)
