@@ -753,8 +753,19 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
     if (hand) {
       await tx.execute(sql`update ${disputes} set stripe_dispute_id = ${d.id}, stripe_status = ${d.status}, stripe_reason = ${d.reason}, evidence_due = ${due}::date,
         amount_pence = ${amount > 0 ? amount : hand.amount_pence} where id = ${hand.id}::uuid`)
-      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_matched', targetType: 'order', targetId: o.ref, metadata: { stripe: d.id, pounds: pounds(amount > 0 ? amount : hand.amount_pence), was: pounds(hand.amount_pence) }, ip: null })
+      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_matched', targetType: 'order', targetId: o.ref, metadata: { stripe: d.id, stripeAmount: pounds(d.amount), pounds: pounds(amount > 0 ? amount : hand.amount_pence), was: pounds(hand.amount_pence) }, ip: null })
       recorded += amount > 0 ? amount : hand.amount_pence
+      continue
+    }
+    // a dispute our team recorded by hand and already marked LOST (the bank's decision reached us before Stripe's message): it IS
+    // this one, so it takes Stripe's id, with no new record and no ledger change (its loss is already in the ledger); Stripe's close
+    // then finds it closed (review of Phase 4, #4)
+    const [lostHand] = await tx.execute<{ id: string; amount_pence: number }>(sql`
+      select id, amount_pence from ${disputes} where order_id = ${o.id}::uuid and status = 'lost' and stripe_dispute_id is null order by closed_at desc nulls last limit 1 for update`)
+    if (lostHand) {
+      await tx.execute(sql`update ${disputes} set stripe_dispute_id = ${d.id}, stripe_status = ${d.status}, stripe_reason = ${d.reason} where id = ${lostHand.id}::uuid`)
+      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_matched', targetType: 'order', targetId: o.ref, metadata: { stripe: d.id, stripeAmount: pounds(d.amount), pounds: pounds(lostHand.amount_pence), lost: true }, ip: null })
+      recorded += shares[n]
       continue
     }
     // recorded on every booking it covers, at £0 when nothing is left on it (J1-d, M19-b, the user 21 Dec 2026: migration 0087): a
@@ -763,7 +774,7 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
     // it (shareAll); a £0 one lost gives nothing back in the ledger (stripeDisputeClosed: nothing kept)
     await tx.insert(disputes).values({ orderId: o.id, amountPence: amount, reason: `Disputed with the card issuer (Stripe: ${d.reason.replace(/_/g, ' ')})`, evidenceDue: due, stripeDisputeId: d.id, stripeStatus: d.status, stripeReason: d.reason })
     await takeOutOfPayouts(tx, o, { userId: null, ip: null }, 'dispute')
-    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(amount), reason: d.reason, payment: p.ref }, ip: null })
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(amount), reason: d.reason, payment: p.ref, stripe: d.id, stripeAmount: pounds(d.amount) }, ip: null })
     recorded += amount
     if (m.openRefunds && !quiet) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_refund_open', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(m.openRefunds), note: 'Decline the open refund request: Stripe has taken the money for the dispute.' }, ip: null })
   }
@@ -882,6 +893,15 @@ export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<voi
   // already closed here (Stripe sent its close again, as another event): nothing to do and nothing to log (QA STR-1b, 16 Dec 2026). With
   // no record at all (nothing was left to record), its difference line says the close was handled
   if (!rows.length) {
+    if (had && d.status === 'won') {
+      const lostRows = await tx.execute<{ id: string; ref: string; provider_id: string; reversed: number }>(sql`
+        select d.id, o.ref, o.provider_id, (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.dispute_id = d.id and l.type = 'dispute')::int reversed
+        from ${disputes} d join ${orders} o on o.id = d.order_id where d.stripe_dispute_id = ${d.id} and d.status = 'lost'`)
+      for (const r of lostRows) {
+        const [said] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.dispute_won_after_lost' and metadata->>'dispute' = ${r.id} limit 1`)
+        if (!said) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: r.provider_id, action: 'stripe.dispute_won_after_lost', targetType: 'order', targetId: r.ref, metadata: { stripe: d.id, dispute: r.id, pounds: pounds(r.reversed) }, ip: null })
+      }
+    }
     if (had) return
     const [logged] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.dispute_amount_differs' and metadata->>'stripe' = ${d.id} limit 1`)
     if (logged) return
@@ -1357,6 +1377,10 @@ export const disputesRouter = createTRPCRouter({
         const o = await lockOrder(tx, input.orderId)
         if (!tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only a paid booking can be disputed.' })
         if (!DISPUTABLE.includes(o.method)) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only card, Klarna and payment-link payments can be disputed.' })
+        // one open dispute per booking (the review of Phase 4, the user 21 Dec): a second (ours beside Stripe's, or two of ours) would hold and,
+        // if lost, reverse more than the bank took, and tell the provider twice
+        const [open] = await tx.execute<{ stripe: string | null }>(sql`select stripe_dispute_id stripe from ${disputes} where order_id = ${o.id}::uuid and status = 'open' limit 1`)
+        if (open) throw new TRPCError({ code: 'BAD_REQUEST', message: `A dispute is already open on this booking (${open.stripe ? `Stripe ${open.stripe}` : 'recorded by our team'}): decide that one.` })
         const m = await moneyOf(tx, o)
         if (input.amountPence > m.left) throw fieldError('amountPence', `Enter £${(m.left / 100).toFixed(2)} or less: that is what is left on this order.`)
         const [row] = await tx.insert(disputes).values({ orderId: o.id, amountPence: input.amountPence, reason: input.reason, evidenceDue: input.evidenceDue, openedBy: ctx.user.id }).returning({ id: disputes.id })

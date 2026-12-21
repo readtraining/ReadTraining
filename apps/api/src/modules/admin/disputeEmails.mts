@@ -47,7 +47,10 @@ export const DISPUTE_FACTS = sql`
   pl.gross_pence gross, pl.discount_pence discount, pl.commission_pence commission,
   (select -coalesce(sum(l.provider_pence), 0) from public.ledger_entries l where l.dispute_id = d.id and l.type = 'dispute')::int lost_pence,
   p.ref payment_ref,
-  (select sum(x.amount_pence) from public.disputes x where x.stripe_dispute_id = d.stripe_dispute_id)::int stripe_amount`
+  -- what the bank disputed (Stripe's own amount, kept on its lines), else what our rows hold
+  coalesce((select max((l.metadata->>'stripeAmount')::numeric * 100)::int from public.activity_log l
+              where l.action in ('stripe.dispute_opened', 'stripe.dispute_matched') and l.metadata->>'stripe' = d.stripe_dispute_id),
+           (select sum(x.amount_pence) from public.disputes x where x.stripe_dispute_id = d.stripe_dispute_id))::int stripe_amount`
 export const DISPUTE_FROM = sql`public.disputes d join public.orders o on o.id = d.order_id join public.organisations g on g.id = o.provider_id
   left join public.payments p on p.id = o.payment_id
   left join lateral (select l.gross_pence, l.discount_pence, l.commission_pence from public.ledger_entries l where l.order_id = o.id and l.type = 'purchase' order by l.id limit 1) pl on true`
@@ -116,6 +119,16 @@ export async function afterStripeDispute(db: Conn, stripeDisputeId: string): Pro
   try {
     const rows = await db.execute<{ id: string }>(sql`select id from public.disputes where stripe_dispute_id = ${stripeDisputeId} order by created_at, id`)
     for (const r of rows) await afterDisputeChange(db, r.id)
+    // Stripe says won on one our team marked lost (review of Phase 4, #4): the disputes admins, once per dispute row
+    const wrong = await db.execute<{ dispute: string; ref: string; organisation_id: string | null; pounds: string }>(sql`
+      select l.metadata->>'dispute' dispute, l.target_id ref, l.organisation_id, l.metadata->>'pounds' pounds from public.activity_log l
+      where l.action = 'stripe.dispute_won_after_lost' and l.metadata->>'stripe' = ${stripeDisputeId}`)
+    for (const w of wrong)
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`email.admin_dispute_won_after_lost_sent:${w.dispute}`}))`)
+        const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_dispute_won_after_lost_sent' and target_type = 'dispute' and target_id = ${w.dispute} limit 1`)
+        if (!had) await notifyAdmins(db, 'disputes', 'admin-dispute-won-after-lost', { ref: w.ref, amount: `£${w.pounds}` }, { action: 'email.admin_dispute_won_after_lost_sent', organisationId: w.organisation_id, targetType: 'dispute', targetId: w.dispute }, null)
+      })
   } catch (e) {
     console.error(`dispute emails for ${stripeDisputeId}: ${(e as Error)?.message ?? 'error'}`)
   }

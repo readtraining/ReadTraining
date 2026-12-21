@@ -41,6 +41,9 @@ export function payoutDayOf(periodEnd: string, payoutDay: number, holidays: Set<
 /** The latest period whose payout day is today or has passed (M5-26: the daily job's run, which catches up a missed night): of the
  *  last two month ends, the later one whose payout day has come. On 2 Mar 2026: 31 Jan; on 3 Mar too (28 Feb's day is 30 Mar). */
 export function latestDuePeriod(today: string, payoutDay: number, holidays: Set<string>): string {
-  const last = lastMonthEnd(today)
-  return payoutDayOf(last, payoutDay, holidays) <= today ? last : lastMonthEnd(last)
+  // walked back until a period's own payout day has come (L1, the review of M5-26: on 1 Mar 2026, January's day is Mon 2 Mar, so
+  // December's is the latest due, never January's a day early)
+  let p = lastMonthEnd(today)
+  while (payoutDayOf(p, payoutDay, holidays) > today) p = lastMonthEnd(p)
+  return p
 }

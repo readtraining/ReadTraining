@@ -81,5 +81,6 @@ describe('payoutDayOf and latestDuePeriod: when the daily job runs a period (M5-
     assert.equal(latestDuePeriod('2026-03-02', 28, H), '2026-01-31')
     assert.equal(latestDuePeriod('2026-03-03', 28, H), '2026-01-31')
     assert.equal(latestDuePeriod('2026-02-28', 28, H), '2025-12-31')
+    assert.equal(latestDuePeriod('2026-03-01', 28, H), '2025-12-31') // the day before the moved payout day: never January a day early
   })
 })

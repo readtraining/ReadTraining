@@ -993,6 +993,23 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { firstName: 'Sam', provider: 'Harbour Training Group', reference: 'RT-2026-123456', course: 'SIA Door Supervisor', outcome: 'the bank decided in your favour', money: 'Not affected: your earning stands.' },
   },
+  // Stripe says the bank ruled for us on a dispute our team had already marked lost (review of Phase 4, #4): no automatic change
+  'admin-dispute-won-after-lost': {
+    name: 'Dispute won after we marked it lost',
+    audience: 'Admin',
+    trigger: 'When Stripe says the bank ruled for us on a dispute our team had already marked as lost (sent once), to every admin who handles disputes.',
+    status: 'live',
+    placeholders: ['firstName', 'ref', 'amount'],
+    link: (s) => `${s}/admin/disputes?tab=lost`,
+    footer: 'You are receiving this because you handle disputes on ReadTraining.',
+    words: {
+      subject: 'Stripe says we won the dispute on {ref}',
+      heading: 'A dispute we marked lost was won',
+      body: 'Hi {firstName},\n\nStripe says the bank ruled for us on {ref}. We had marked it lost, and reversed {amount} from the provider’s earning then.\n\nNothing has been changed automatically. Correct it with an adjustment on the provider’s balance, and note why.',
+      button: 'Open disputes',
+    },
+    sample: { firstName: 'Alex', ref: 'RT-2026-123456', amount: '£150.00' },
+  },
   'admin-dispute-opened': {
     name: 'Stripe dispute opened',
     audience: 'Admin',
