@@ -134,7 +134,7 @@ export const pw = {
 
   // the sidebar: our dashboard, then the sections in order. Courses and Cohorts open to show their pages (the group heading
   // is a button, not a link); Orders and Performance are plain links because their pages already offer Create order and the
-  // Overview / Reviews / Leads tabs. Team, Settings and Help come last; Public profile is in the account menu
+  // Overview / Reviews tabs. Team, Settings and Help come last; Public profile is in the account menu
   nav: [
     { key: "dashboard", label: "Dashboard", icon: "icon-bar-chart", href: "/provider" },
     { key: "courses", label: "Courses", icon: "icon-book", can: "provider.courses.view", items: [
@@ -154,6 +154,7 @@ export const pw = {
       { label: "Transactions", href: "/provider/transactions", can: "provider.finance.view" },
       { label: "Payouts", href: "/provider/payouts", can: "provider.finance.view" },
     ] },
+    { key: "enquiries", label: "Enquiries", href: "/provider/enquiries", navIcon: "requests", badge: "enquiries", can: "provider.leads.view" },
     { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", badge: "reviews", can: "provider.performance.view" },
     // the provider's team and own account, then help, last
     { key: "team", label: "Team", href: "/provider/team", navIcon: "team", can: "provider.team.view" },
@@ -167,6 +168,9 @@ export const pw = {
     { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
 
+  // team training enquiries (M5-30); the list's and page's own words are data/enquiries.js
+  enquiries: { none: { title: "No enquiries yet", text: "When a company or group asks for a quote on one of your course pages, it appears here." } },
+
   // the notes about a page's made-up records (development and test copies only, lib/demo.js); the "Demo data" tag that showed
   // them beside a page's title was removed at the owner's request (2 Dec 2026)
   demo: {
@@ -174,7 +178,7 @@ export const pw = {
     partly: { label: "Some demo data", note: "Some records on this page are made up for now. They become real when bookings and payments are connected." },
     orders: "These orders, customers and amounts are made up, to show how this page works. Your real orders show here once learners can book and pay.",
     learners: "These learners and their details are made up, to show how this page works. Your real learners show here once they book.",
-    performance: "These figures, reviews and leads are made up, to show how this page works. Your real ones show here once learners book and review.",
+    performance: "These figures and reviews are made up, to show how this page works. Your real ones show here once learners book and review.",
     notifications: "These notifications are made up, to show how this page works. Real ones show here once booking goes live.",
     cohort: "This is a sample cohort with made-up learners, to show how the register and results work. Your real cohorts are in the Cohort list.",
   },
@@ -182,7 +186,7 @@ export const pw = {
   pages: {
     dashboard: { title: "Dashboard", lead: "What needs you today, what is with our team and what is coming up." },
     review: { title: "Account review", lead: "Where your provider account stands, what our team needs from you, and what has happened so far." },
-    performance: { title: "Performance", lead: "Revenue, enrolments and enquiries over time, and what learners say about your courses." },
+    performance: { title: "Performance", lead: "Revenue and enrolments over time, and what learners say about your courses." },
     courses: { title: "Courses", lead: "Every course you run. New courses, and changes to a live course's wording, are reviewed before they go live." },
     packages: { title: "Price plans" },
     course: { title: "Edit course" },
@@ -193,6 +197,7 @@ export const pw = {
     learners: { title: "Learners", lead: "Everyone booked on your courses, with their bookings, results and certificates." },
     learner: { title: "Learner" },
     orders: { title: "Orders", lead: "Bookings from ReadTraining, your website and the orders you add yourself." },
+    enquiries: { title: "Enquiries", lead: "Companies and groups asking about team training on your courses." },
     newOrder: { title: "Create order", lead: "Book a customer onto a course yourself: by phone, for a company or for free." },
     order: { title: "Order details" },
     notifications: { title: "Notifications", lead: "Updates on your courses, orders and reviews." },
@@ -596,7 +601,7 @@ export const pw = {
     { key: "tutor", label: "Tutor", can: "Their cohorts: students, learning records and results" },
     { key: "course_editor", label: "Course editor", can: "Courses, their dates and venues, and FAQs" },
     { key: "support", label: "Customer support", can: "Learners, orders and refund requests" },
-    { key: "sales", label: "Sales executive", can: "Orders, new orders and leads" },
+    { key: "sales", label: "Sales executive", can: "Orders, new orders and enquiries" },
     { key: "accounts", label: "Accounts analyst", can: "Orders, earnings and VAT" },
     { key: "marketing", label: "Marketing executive", can: "Course pages, SEO and reviews" },
     { key: "assistant", label: "Account assistant", can: "View everything, change nothing" },
@@ -861,13 +866,6 @@ export function seedProvider(now = Date.now()) {
     { id: "R5", courseId: "C4", name: "Ellie B.", rating: 5, text: "", at: at(-1), reply: "" },
   ];
 
-  const leads = [
-    { id: "Q1", at: at(-12), name: "Harbour Logistics", email: "hr@harbourlogistics.example", courseId: "C2", text: "We need 8 staff trained on site in November. Can you quote?", status: "new" },
-    { id: "Q2", at: at(-9), name: "Lena Fischer", email: "lena.fischer@example.co.uk", courseId: "C1", text: "Do you run Saturday courses?", status: "replied" },
-    { id: "Q3", at: at(-5), name: "Westgate School", email: "office@westgate.example", courseId: "C4", text: "Could the fire marshal course run for 15 staff on an inset day?", status: "new" },
-    { id: "Q4", at: at(-2), name: "Omar Haddad", email: "omar.haddad@example.co.uk", courseId: "C3", text: "Is the exam fee included in the price?", status: "new" },
-  ];
-
   const refunds = [
     { id: "RR1", orderRef: "NF-24842", learnerId: "L104", at: at(-24), amount: 349, reason: "Can't attend: started a new job that week.", status: "approved", note: "Full refund, more than 10 days before.", decided: at(-23) },
     { id: "RR2", orderRef: "NF-24870", learnerId: "L112", at: at(-10), amount: 235, reason: "Staff member has left the company.", status: "approved", note: "One of three places refunded.", decided: at(-9) },
@@ -911,6 +909,6 @@ export function seedProvider(now = Date.now()) {
       terms: "Bookings are confirmed when paid. Learners must bring photo ID. Certificates are issued once every assessment is passed. We may move a course to another date or venue if numbers are too low, and offer a full refund if the new date does not suit.",
     },
     me: { id: "T1", name: "Joanne Fielding", email: "joanne@northfieldsafety.co.uk", role: "Account owner" },
-    courses, cohorts, venues, faqs, packages, team, learners, orders, enrolments, reviews, leads, refunds, qa, notifications,
+    courses, cohorts, venues, faqs, packages, team, learners, orders, enrolments, reviews, refunds, qa, notifications,
   };
 }

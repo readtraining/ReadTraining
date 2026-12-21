@@ -58,7 +58,7 @@ const PROVIDER_ROUTINE = [
   'venue.created', 'venue.updated', 'venue.archived', 'venue.restored', 'venue.deleted',
   'plan.created', 'plan.updated', 'plan.archived', 'plan.restored', 'plan.deleted', 'addon.created',
   'provider.profile_updated', 'provider.terms_updated', 'provider.logo_updated', 'provider.logo_removed', 'provider.faqs_updated', 'provider.notice_emails_updated',
-  'provider.member_invite_resent', 'provider.member_invite_cancelled',
+  'provider.member_invite_resent', 'provider.member_invite_cancelled', 'provider.enquiry_updated',
 ]
 const inList = (list: string[]) => sql.join(list.map((a) => sql`${a}`), sql`, `)
 const IMPORTANT = sql`(not (

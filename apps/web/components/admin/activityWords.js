@@ -56,6 +56,11 @@ export function entrySummary(e) {
   if (Array.isArray(m.fields) && m.fields.length) add(fill(s.fields, { v: fieldWords(m.fields) }));
   if (m.packagesChanged === true) add(s.packages);
   if (a === "provider.faqs_updated" && m.count !== undefined) add(fill(s.count, { v: m.count }));
+  // an enquiry's status, before → after, and that its note changed (never its words)
+  if (e.target?.type === "enquiry") {
+    if (m.from && m.to) add(fill(s.change, { from: s.enquiry[m.from] ?? m.from, to: s.enquiry[m.to] ?? m.to }));
+    if (m.noteChanged) add(s.enquiry.note);
+  }
   if (m.registered !== undefined) add(s.registered[String(m.registered)]);
   if (m.rating !== undefined && a.startsWith("admin.review_")) add(fill(s.rating, { v: m.rating }));
   // Stripe's own name for the event (payment_intent.succeeded), as its dashboard shows it, to find it there

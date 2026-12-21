@@ -2540,6 +2540,8 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-eq__kinds .rt-q__err { grid-column: 1 / -1; }
 .rt-eq__kinds .rt-ck__way input { width: auto; height: auto; flex: none; }
 .rt-eq__kinds .rt-ck__way:focus-within { outline: 2px solid var(--color-purple-1); outline-offset: 2px; }
+/* the message as it was typed, line breaks kept */
+.rt-eqd__message { white-space: pre-wrap; }
 .rt-eq-sheet .rt-q__form { gap: 16px; }
 .rt-eq-sheet .rt-field textarea { min-height: 96px; }
 @media (min-width: 576px) { .rt-tq-sheet.rt-eq-sheet .rt-dd__panel { width: 640px; } }

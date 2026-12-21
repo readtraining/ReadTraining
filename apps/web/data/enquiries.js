@@ -1,0 +1,30 @@
+// The words of the enquiry lists and pages, the provider's (/provider/enquiries) and our team's (/admin/enquiries)
+// (components/providerWorkspace/EnquiryList, EnquiryDetail)
+export const enquiryWords = {
+  statuses: { new: "New", contacted: "Contacted", won: "Won", lost: "Lost" },
+  tones: { new: "warn", contacted: "info", won: "ok", lost: "muted" },
+  kinds: { onsite: "At their workplace", group: "Places on dates" },
+  kindLong: { onsite: "Training at their workplace", group: "Places on dates already running" },
+  search: "Name, email, company or reference",
+  filters: { status: "All statuses", kind: "All kinds", course: "All courses", from: "From", to: "To", anyDay: "Any day", dayWrong: "The first day is after the last. Change one of them." },
+  noMatch: "No enquiries match these filters",
+  people: (n) => `${n} ${n === 1 ? "person" : "people"}`,
+  detail: {
+    asked: "What they asked for",
+    contact: "Contact details",
+    message: "Their message",
+    noMessage: "They didn’t add a message.",
+    work: "Your follow-up",
+    status: "Status",
+    note: "Private note",
+    noteHint: "Only your team can see this. It’s never sent to the person who asked.",
+    save: "Save changes",
+    saved: "Enquiry saved",
+    reply: "Reply by email",
+    subject: "Your enquiry {ref}: {about}",
+    readOnly: "Only an owner, admin or sales role can change the status or add a note.",
+    failed: "We couldn’t save that. Please try again.",
+    reload: "Load the latest version",
+    missing: "Enquiry {ref} was not found",
+  },
+};

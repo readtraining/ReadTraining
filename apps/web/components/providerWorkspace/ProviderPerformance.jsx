@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
-import { isoDay, replyReview, setLeadStatus, useProvider, editorHref } from "@/lib/providerWorkspace";
+import { isoDay, replyReview, useProvider, editorHref } from "@/lib/providerWorkspace";
 import { useFromLink } from "@/lib/backLink";
 import { focusFirstError } from "@/lib/focusFirstError";
 import Toast from "@/components/courses/Toast";
@@ -17,15 +17,12 @@ import { Req } from "./settingsForm";
 const VIEWS = [
   { key: "overview", label: "Overview" },
   { key: "reviews", label: "Reviews" },
-  { key: "leads", label: "Leads" },
 ];
 const REVIEW_FILTERS = { all: "All", open: "Not answered", comment: "Has a comment" };
 const RATING_OPTIONS = [{ value: "", label: "All ratings" }, ...[5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} ${n === 1 ? "star" : "stars"}` }))];
-const LEAD_STATUSES = { new: "New", replied: "Replied", closed: "Closed" };
-const LEAD_TONE = { new: "warn", replied: "info", closed: "muted" };
 
-// Performance: three tabs (Overview, Reviews, Leads) and date ranges, in our design. Overview: the three KPI cards
-// (total revenue, leads, enrolments, each with this month's figure) switch one interactive chart; each card also shows the change
+// Performance: two tabs (Overview, Reviews; enquiries have their own page, M5-30) and date ranges, in our design. Overview: the KPI cards
+// (total revenue, enrolments, each with this month's figure) switch one interactive chart; each card also shows the change
 // on the previous period and a sparkline, and the chart draws the previous period dashed. Below it, revenue by course and by sales
 // channel. The tab, range and filters are kept in the address.
 export default function ProviderPerformance() {
@@ -43,9 +40,9 @@ export default function ProviderPerformance() {
   if (!data) return <Loading stats rows={2} />;
 
   const now = Date.now();
-  const earliest = Math.min(now, ...data.orders.map((o) => o.at), ...data.leads.map((l) => l.at), ...data.reviews.map((r) => r.at));
+  const earliest = Math.min(now, ...data.orders.map((o) => o.at), ...data.reviews.map((r) => r.at));
   const start = rangeStart(range, now, earliest);
-  const tabs = VIEWS.map((v) => ({ ...v, count: v.key === "reviews" ? data.counts.reviews || undefined : v.key === "leads" ? data.counts.leads || undefined : undefined }));
+  const tabs = VIEWS.map((v) => ({ ...v, count: v.key === "reviews" ? data.counts.reviews || undefined : undefined }));
 
   return (
     <div className="rt-acc__stack">
@@ -55,7 +52,6 @@ export default function ProviderPerformance() {
       </div>
       {view === "overview" && <Overview data={data} start={start} now={now} range={range} />}
       {view === "reviews" && <Reviews data={data} onSaved={(m) => setToast({ message: m })} />}
-      {view === "leads" && <Leads data={data} start={start} now={now} onSaved={(m) => setToast({ message: m })} />}
       <Toast toast={toast} onDone={done} />
     </div>
   );
@@ -69,7 +65,6 @@ function RangeTabs({ value, onChange }) {
 
 const KPIS = [
   { key: "revenue", label: "Total revenue", isMoney: true, icon: "icon-save-money" },
-  { key: "leads", label: "Total leads", icon: "icon-message" },
   { key: "enrolments", label: "Total enrolments", icon: "icon-person-2" },
 ];
 
@@ -80,7 +75,6 @@ function Overview({ data, start, now, range }) {
   const places = (o) => o.lines.reduce((n, l) => n + l.qty, 0);
   const valueIn = (key, from, to) => {
     if (key === "revenue") return sold.filter((o) => o.at >= from && o.at < to).reduce((t, o) => t + o.money.gross, 0);
-    if (key === "leads") return data.leads.filter((l) => l.at >= from && l.at < to).length;
     return sold.filter((o) => o.at >= from && o.at < to).reduce((t, o) => t + places(o), 0);
   };
   const end = now + 1;
@@ -126,7 +120,7 @@ function Overview({ data, start, now, range }) {
 
   return (
     <>
-      <div className="rt-perf-kpis" role="tablist" aria-label="Measures">
+      <div className="rt-perf-kpis -two" role="tablist" aria-label="Measures">
         {KPIS.map((x) => {
           const v = valueIn(x.key, start, end);
           return (
@@ -288,56 +282,5 @@ function ReviewCard({ r, course, onSaved }) {
         </form>
       )}
     </li>
-  );
-}
-
-function Leads({ data, start, now, onSaved }) {
-  const [status, setStatus] = useState("all");
-  useEffect(() => {
-    const s = getQuery("status");
-    if (LEAD_STATUSES[s]) setStatus(s);
-  }, []);
-  const inRange = data.leads.filter((l) => l.at >= start && l.at <= now);
-  const list = inRange.filter((l) => status === "all" || l.status === status).sort((a, b) => b.at - a.at);
-  const tabs = [{ key: "all", label: "All", count: inRange.length }, ...Object.entries(LEAD_STATUSES).map(([key, label]) => ({ key, label, count: inRange.filter((l) => l.status === key).length }))];
-
-  if (!data.leads.length) return <Empty title="No leads yet" text="Enquiries from your Enquiries courses appear here." />;
-
-  return (
-    <>
-      <div className="rt-perf-kpis -two">
-        <div className="rt-perf-kpi -static"><span className="rt-perf-kpi__label">Total leads</span><strong className="rt-perf-kpi__value">{inRange.length}</strong></div>
-        <div className="rt-perf-kpi -static"><span className="rt-perf-kpi__label">This month</span><strong className="rt-perf-kpi__value">{data.leads.filter((l) => l.at >= Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).length}</strong></div>
-      </div>
-      <p className="rt-acc__note">Leads come from your Enquiries courses. Reply by email, then mark each one replied or closed.</p>
-      <Tabs tabs={tabs} value={status} onChange={(v) => { setStatus(v); setQuery("status", v === "all" ? "" : v); }} label="Show leads" />
-      <p className="rt-sr" aria-live="polite">{`${list.length} ${list.length === 1 ? "lead" : "leads"}`}</p>
-      {list.length ? (
-        <ul className="rt-adm-items">
-          {list.map((l) => {
-            const course = data.byId.course[l.courseId];
-            return (
-              <li key={l.id} className="rt-acc__card rt-adm-item">
-                <div className="rt-adm-item__body">
-                  <div className="rt-adm-item__top">
-                    <Pill tone={LEAD_TONE[l.status]}>{LEAD_STATUSES[l.status]}</Pill>
-                    <span className="rt-adm-item__when">{shortDay(isoDay(l.at))}</span>
-                  </div>
-                  <b className="rt-pws-perf__leadname">{l.name}</b>
-                  <p className="rt-adm-muted">{course ? course.title : "General enquiry"} · <a href={`mailto:${l.email}`}>{l.email}</a></p>
-                  <p className="rt-adm-item__reason">{l.text}</p>
-                </div>
-                <div className="rt-adm-item__actions">
-                  <a href={`mailto:${l.email}?subject=${encodeURIComponent(`Your enquiry${course ? `: ${course.title}` : ""}`)}`} className="button -sm -outline-purple-1 text-purple-1">Reply by email<span className="rt-sr"> to {l.name}</span></a>
-                  <ToolSelect id={`rt-pws-lead-${l.id}`} label={`Status of the enquiry from ${l.name}`} value={l.status} onChange={(v) => { setLeadStatus(l.id, v); onSaved(`Marked ${LEAD_STATUSES[v].toLowerCase()}`); }} options={Object.entries(LEAD_STATUSES).map(([value, label]) => ({ value, label }))} />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <Empty icon="search" title="No leads match" />
-      )}
-    </>
   );
 }

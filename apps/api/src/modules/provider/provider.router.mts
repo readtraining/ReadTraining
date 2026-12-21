@@ -1,5 +1,6 @@
 import { createTRPCRouter } from '../../trpc/trpc.mjs'
 import { providerCoursesRouter } from './courses.mjs'
+import { providerEnquiriesRouter } from './enquiries.mjs'
 import { providerFaqsRouter } from './faqs.mjs'
 import { providerLearnersRouter, providerOrdersRouter } from './orders.mjs'
 import { providerRefundsRouter } from './refunds.mjs'
@@ -28,6 +29,8 @@ export const providerRouter = createTRPCRouter({
   // the finance roles' money pages: all refunds, transactions, payouts, the next payout (Phase 5; the payout account stays `payouts`)
   money: providerMoneyRouter,
   learners: providerLearnersRouter,
+  // team training enquiries (M5-30)
+  enquiries: providerEnquiriesRouter,
   // the payout account: Stripe Connect onboarding (M4-46)
   payouts: providerPayoutsRouter,
   // the invited person's side (/provider/join): signed in, not a member yet
