@@ -16,6 +16,7 @@ import { commissionRouter } from './commission.mjs'
 import { couponsRouter } from './coupons.mjs'
 import { adminCoursesRouter } from './courses.mjs'
 import { emailsRouter } from './emails.mjs'
+import { adminLinksRouter } from './links.mjs'
 import { adminEnquiriesRouter } from './enquiries.mjs'
 import { disputesRouter, ordersRouter, refundsRouter } from './money.mjs'
 import { refundAskRouter } from './refundAsk.mjs'
@@ -49,7 +50,8 @@ export const adminRouter = createTRPCRouter({
   coupons: couponsRouter,
   reviews: adminReviewsRouter,
   platform: platformRouter,
-  orders: ordersRouter,
+  // our team's payment links (M5-37, links.mts) sit beside the orders' own procedures
+  orders: mergeRouters(ordersRouter, adminLinksRouter),
   enquiries: adminEnquiriesRouter,
   refunds: mergeRouters(refundsRouter, refundAskRouter, refundMoneyRouter),
   disputes: disputesRouter,

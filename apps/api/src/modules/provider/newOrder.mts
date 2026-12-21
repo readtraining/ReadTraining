@@ -1,7 +1,13 @@
+import { TRPCError } from '@trpc/server'
+
 import { can } from '@readtraining/permissions'
 
-import { orgProcedure } from '../../trpc/trpc.mjs'
-import { handOptions, handQuote, handQuoteInput, type HandQuote } from '../checkout/handOrder.mjs'
+import { onlineBooking } from '../../lib/onlineBooking.mjs'
+import { orgProcedure, refuse } from '../../trpc/trpc.mjs'
+import { handOptions, handOrderInput, handQuote, handQuoteInput, placeHandOrder, type HandQuote } from '../checkout/handOrder.mjs'
+
+/** Payment links follow the online-booking switch (decision E): off on the live site until launch, even from a direct call. */
+export const LINKS_OFF = 'Payment links are coming soon. Until then, give the place free or ask the customer to book on the website.'
 
 // The provider's New order (M5-36 to M5-39, docs/phase-8-build-detail.md): an order taken by phone, through the shared step in
 // checkout/handOrder.mts. Only the roles that create orders (owner, admin, support, sales); never ReadTraining staff working in the
@@ -27,5 +33,14 @@ export const newOrderProcedures = {
     .query(async ({ ctx, input }) => {
       const q = await handQuote(ctx.db, input, input.organisationId)
       return { ...quoteFor(q, can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId })), seesMoney: can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId }) }
+    }),
+
+  // place it (M5-37): free (owner and admins only, T3) or a payment link (M5-38), through the shared step
+  create: orgProcedure('provider.orders.create')
+    .input(handOrderInput)
+    .mutation(async ({ ctx, input, path }) => {
+      if (input.method === 'free' && !can(ctx.actor, 'provider.orders.free', { organisationId: input.organisationId })) await refuse(ctx, 'provider.orders.free', input.organisationId, path)
+      if (input.method === 'payment_link' && !onlineBooking()) throw new TRPCError({ code: 'FORBIDDEN', message: LINKS_OFF })
+      return placeHandOrder(ctx.db, input, { userId: ctx.user.id, channel: 'provider', organisationId: input.organisationId, ip: ctx.ip })
     }),
 }

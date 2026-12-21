@@ -1,12 +1,22 @@
+import { createHash } from 'node:crypto'
+
+import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
-import { sql } from '@readtraining/db'
+import { orderDelegates, orderExtras, orders, payments, sql } from '@readtraining/db'
 
-import { DATE_FROM, DATE_STATE, dateProblem, placesBookedSql, type DateState } from '../../lib/bookings.mjs'
+import { logActivity } from '../../lib/activity.mjs'
+import { DATE_FROM, DATE_STATE, dateProblem, learnerOnDate, placesBookedSql, type DateSeen, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { splitOf } from '../../lib/money.mjs'
+import { formatPostcode } from '../../lib/postcode.mjs'
+import { termsVersion } from '../../lib/sellers.mjs'
 import { defaultCommission } from '../admin/commission.mjs'
-import { feeFor, fees } from '../admin/money.mjs'
+import { feeFor, fees, newRef } from '../admin/money.mjs'
+import { existingAccount } from './account.mjs'
+import { afterPayment, ringBooked } from './after.mjs'
+import { FIRST_AID_NAME } from './quote.mjs'
+import { markPaid } from './start.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { includedCourses, includedIds, siaCourse, type IncludedCourse, type Tier } from '../provider/plans.mjs'
 import { loadQuote, MAX_PLACES, priceOf, priceQuote, type QuoteLine } from './quote.mjs'
@@ -194,7 +204,9 @@ export async function handQuote(db: Writer, input: { method: HandMethod; lines: 
       // another provider's date or course: nothing about it
       return { ...blank, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, firstAid: false, firstAidPence: null, firstAidNeed: 0, extrasPence: 0, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, placesLeft: null, problem: NOT_YOURS }
     }
-    if (l.problem || l.totalPence === null) return blank
+    // the checkout's words are about a basket; an order taken by hand has none
+    if (l.problem) return { ...blank, problem: l.problem.replace('your basket has', 'this order has') }
+    if (l.totalPence === null) return blank
     if (free) return { ...blank, firstAid: false, firstAidPence: null, firstAidNeed: 0, extrasPence: 0, unitPence: 0, wasPence: null, totalPence: 0, vatPence: 0, vatPaidPence: 0 }
     const split = splitOf(l.totalPence, feeBps, (owner ? rates.get(owner) : null) ?? fallback)
     return { ...blank, feePence: split.feePence, commissionPence: split.commissionPence, earningPence: split.providerPence }
@@ -214,4 +226,255 @@ export async function handQuote(db: Writer, input: { method: HandMethod; lines: 
     deadline: deadline ? deadline.toISOString() : null,
     quick: deadline ? deadline.getTime() - now.getTime() <= 30 * 60_000 : false,
   }
+}
+
+// ---- placing it (M5-37) ----------------------------------------------------------------------------------------------------------
+type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
+const digits = (v: string) => v.replace(/\D/g, '')
+const text = (max: number, what: string) => z.string().trim().min(1, `Enter ${what}.`).max(max, `Keep ${what} to ${max} characters or fewer.`)
+const email = z.string().trim().toLowerCase().max(254).email('Enter an email address in the correct format, like name@example.com.')
+const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i
+const optional = (max: number) => z.string().trim().max(max).optional().transform((v) => v || null)
+
+export const handLearner = z.object({
+  line: z.number().int().min(0).max(MAX_HAND_LINES - 1),
+  firstName: text(80, 'the learner’s first name'),
+  lastName: text(80, 'the learner’s last name'),
+  email,
+  phone: z.string().trim().max(30).refine((v) => !v || digits(v).length >= 10, 'Enter a phone number, like 07700 900 982, or leave it empty.').optional().transform((v) => v || null),
+  firstAid: z.enum(['have', 'need']).optional(),
+})
+export type HandLearner = z.infer<typeof handLearner>
+
+export const handOrderInput = handQuoteInput.extend({
+  // one per opening of the form: Place pressed twice, or again after a timeout, is one order; a payment link's pay code comes from it
+  key: z.string().uuid(),
+  buyer: z.object({
+    firstName: text(80, 'the customer’s first name'),
+    lastName: text(80, 'the customer’s last name'),
+    email,
+    phone: z.string().trim().max(30).refine((v) => digits(v).length >= 10, 'Enter the customer’s phone number, like 07700 900 982.'),
+    company: optional(120),
+    street: optional(200),
+    city: optional(100),
+    postcode: z.string().trim().max(16).optional().refine((v) => !v || POSTCODE.test(v), 'Enter a real postcode, like SW1A 1AA, or leave it empty.').transform((v) => (v ? formatPostcode(v) : null)),
+  }),
+  // one per place; on a payment link a line may have none, for the customer to fill in on the pay page (not a line that asks the
+  // first aid question: those answers are needed now, so the amount never changes after the link is sent)
+  learners: z.array(handLearner).max(5000),
+  // the two ticks (M5-40): the customer's confirmation and receipt, and each learner's joining instructions
+  sendReceipt: z.boolean().default(true),
+  sendJoining: z.boolean().default(true),
+  seenTotalPence: z.number().int().min(0), // the total the form showed
+  note: optional(500),
+})
+export type HandOrderInput = z.infer<typeof handOrderInput>
+
+export type HandBy = {
+  userId: string
+  channel: 'provider' | 'staff' // the provider's New order, or our team's payment link
+  organisationId: string | null // the provider taking it (its own courses only); null for our team
+  ip: string | null
+}
+export type HandOrderResult = { paymentId: string; ref: string; orders: string[]; paid: boolean; deadline: string | null; already: boolean }
+
+const fieldError = (field: string, message: string) => new TRPCError({ code: 'BAD_REQUEST', message, cause: Object.assign(new Error(message), { field }) })
+const refused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
+
+/** A payment link's pay code: the SHA-256 of "pay:" and the payment's key, so never the booking page's view code ("view:"). */
+export const payCode = (idempotencyKey: string) => createHash('sha256').update(`pay:${idempotencyKey}`, 'utf8').digest('hex')
+
+/**
+ * One learner per place, or (a payment link) none on a line for the customer to fill in; each email once on a date (or self-paced
+ * course) across the order's lines. A line that asks the first aid question needs its learners and each one's answer now.
+ */
+export function checkHandLearners(input: Pick<HandOrderInput, 'lines' | 'learners' | 'method'>, asks: boolean[] = []) {
+  if (input.learners.some((x) => x.line >= input.lines.length)) throw fieldError('learners', 'A learner is for a course that isn’t in this order.')
+  input.lines.forEach((l, i) => {
+    const mine = input.learners.filter((x) => x.line === i)
+    const later = input.method === 'payment_link' && mine.length === 0
+    if (later && asks[i]) throw fieldError('learners', 'Enter the learners for each course that asks the first aid question: their answers decide the price.')
+    if (!later && mine.length !== l.quantity) throw fieldError('learners', `Enter one learner for each place: ${l.quantity} ${l.quantity === 1 ? 'place needs' : 'places need'} ${l.quantity} ${l.quantity === 1 ? 'learner' : 'learners'}${input.method === 'payment_link' ? ', or leave them all for the customer to fill in' : ''}.`)
+  })
+  const seen = new Map<string, Set<string>>()
+  for (const x of input.learners) {
+    const l = input.lines[x.line]
+    const on = l.cohortId ? `date:${l.cohortId}` : `course:${l.courseId}`
+    const emails = seen.get(on) ?? new Set<string>()
+    if (emails.has(x.email)) throw fieldError('learners', `${x.email} is entered twice on one date. Each place needs a different person.`)
+    seen.set(on, emails.add(x.email))
+  }
+  const missing = input.learners.find((x) => asks[x.line] && !x.firstAid)
+  if (missing) throw fieldError('learners', `Answer the first aid question for ${missing.firstName} ${missing.lastName}: do they have a valid Emergency First Aid at Work certificate, or need one?`)
+}
+
+/**
+ * The shared step (decision 1, P4): saves an order taken by hand, inside the caller's transaction (tests roll it back). The checkout's
+ * shape and locks (start.mts): the courses for share, then the dates for update, each by id; the price worked out again under them
+ * (handQuote); places across the whole order; one person once per date (learnerOnDate); the seller and terms as they stand; the date's
+ * days, times and venue as seen (F2). One payment and one order per line. Free: £0, booked at once through markPaid (the webhook's own
+ * step), so its emails go through afterPayment; a payment link: pending until its deadline, paid by Stripe's webhook.
+ * `owner`: the account the customer's email already has (read before the transaction).
+ */
+export async function createHandOrder(tx: Tx, input: HandOrderInput, by: HandBy, owner: string | null, now = new Date()): Promise<HandOrderResult> {
+  const free = input.method === 'free'
+  const lines = input.lines.map((l, i) => ({ ...l, firstAidNeed: free ? 0 : input.learners.filter((x) => x.line === i && x.firstAid === 'need').length }))
+  // the shape first (one per place, each email once), then again with the first aid question once the quote says which lines ask it
+  checkHandLearners({ ...input, learners: free ? input.learners.map(({ firstAid: _f, ...x }) => x) : input.learners })
+
+  // 1. the locks, in the checkout's order
+  const cohortIds = [...new Set(lines.flatMap((l) => (l.cohortId ? [l.cohortId] : [])))].sort()
+  const dated = cohortIds.length ? await tx.execute<{ id: string; course_id: number }>(sql`select id, course_id from public.cohorts where id in (${sql.join(cohortIds.map((id) => sql`${id}::uuid`), sql`, `)})`) : []
+  const courseIds = [...new Set([...dated.map((d) => d.course_id), ...lines.flatMap((l) => (l.courseId ? [l.courseId] : []))])].sort((a, b) => a - b)
+  if (courseIds.length) await tx.execute(sql`select 1 from public.courses where id in (${sql.join(courseIds.map((id) => sql`${id}`), sql`, `)}) order by id for share`)
+  const seen = new Map(cohortIds.length
+    ? (await tx.execute<{ id: string; sessions: DateSeen['sessions']; venue_id: string | null }>(sql`select id, sessions, venue_id from public.cohorts where id in (${sql.join(cohortIds.map((id) => sql`${id}::uuid`), sql`, `)}) order by id for update`)).map((d) => [d.id, { sessions: d.sessions, venueId: d.venue_id }])
+    : [])
+
+  // 2. the price again, under the locks
+  const q = await handQuote(tx, { method: input.method, lines }, by.organisationId, now)
+  const stuck = q.lines.find((l) => l.problem)
+  if (stuck) throw refused(`${stuck.title ?? 'A course in this order'}: ${stuck.problem!.replace(/\.?$/, '.')}`)
+  checkHandLearners(input, q.lines.map((l) => l.firstAid))
+  if (q.totalPence !== input.seenTotalPence) {
+    throw new TRPCError({ code: 'CONFLICT', message: `The price has changed since the form worked it out: the total is now £${(q.totalPence / 100).toFixed(2)}. Check it, then place the order again.` })
+  }
+  const onDates = input.learners.flatMap((x) => (lines[x.line].cohortId ? [{ cohort: lines[x.line].cohortId!, email: x.email, name: `${x.firstName} ${x.lastName}` }] : []))
+  const taken = await learnerOnDate(tx, onDates)
+  if (taken) {
+    const name = onDates.find((x) => x.email === taken.email)?.name ?? taken.email
+    throw fieldError('learners', `${name} already has a place on this date${taken.held ? ' that is waiting for payment' : ''}. Each person can be booked once on a date.`)
+  }
+
+  // 3. the sellers as they stand
+  const sellers = new Map(
+    (await tx.execute<{ course_id: number; organisation_id: string; name: string; vat_registered: boolean; vat_number: string | null; city: string | null; commission_bps: number | null; cancellation_policy: string | null; booking_terms: string | null }>(sql`
+      select c.id course_id, o.id organisation_id, o.name, o.vat_registered, o.vat_number, o.city, o.commission_bps, o.cancellation_policy, o.booking_terms
+      from public.courses c join public.organisations o on o.id = c.organisation_id
+      where c.id in (${sql.join([...new Set(q.lines.map((l) => l.courseId!))].map((id) => sql`${id}`), sql`, `)})`)).map((r) => [Number(r.course_id), r]),
+  )
+  const termsOf = new Map<string, string | null>()
+  for (const s of sellers.values()) if (!termsOf.has(s.organisation_id)) termsOf.set(s.organisation_id, await termsVersion(tx, s.organisation_id, s.cancellation_policy, s.booking_terms))
+  const settings = await fees(tx)
+  const fallback = (await defaultCommission(tx as unknown as typeof Db)).bps
+  const deadline = free ? null : new Date(q.deadline!)
+
+  // 4. the payment and its orders
+  const ref = await newRef(tx, 'BK')
+  const [payment] = await tx
+    .insert(payments)
+    .values({ ref, buyerUserId: owner, buyerEmail: input.buyer.email, idempotencyKey: input.key, amountPence: q.totalPence, discountPence: 0, walletPence: 0, status: 'pending', holdExpiresAt: deadline ?? (sql`now() + interval '15 minutes'` as unknown as Date) })
+    .returning({ id: payments.id })
+  const refs: string[] = []
+  for (const [i, l] of q.lines.entries()) {
+    const s = sellers.get(l.courseId!)!
+    const method = free ? 'free' : 'payment_link'
+    const [order] = await tx
+      .insert(orders)
+      .values({
+        ref: await newRef(tx, 'RT'),
+        channel: by.channel,
+        paymentId: payment.id,
+        buyerUserId: owner,
+        buyerName: `${input.buyer.firstName} ${input.buyer.lastName}`,
+        buyerEmail: input.buyer.email,
+        buyerPhone: input.buyer.phone,
+        billingLine1: input.buyer.street,
+        billingCity: input.buyer.city,
+        billingPostcode: input.buyer.postcode,
+        buyerCompany: input.buyer.company,
+        providerId: s.organisation_id,
+        courseId: l.courseId!,
+        courseTitle: l.title!,
+        cohortId: l.cohortId,
+        dateSeen: l.cohortId ? seen.get(l.cohortId) ?? null : null,
+        startsOn: l.startsOn,
+        selfPaced: !l.cohortId,
+        quantity: l.quantity,
+        unitPence: l.unitPence!,
+        extrasPence: l.extrasPence,
+        grossPence: l.totalPence!,
+        discountPence: 0,
+        saverPence: 0,
+        walletPence: 0,
+        vatPence: l.vatPence,
+        packageName: l.packageName,
+        packageIncludes: l.includes,
+        method,
+        status: 'pending',
+        feeBps: feeFor(method, settings),
+        commissionBps: s.commission_bps ?? fallback,
+        sellerName: s.name,
+        sellerVatNumber: s.vat_registered ? s.vat_number : null,
+        sellerCity: s.city,
+        providerTermsId: termsOf.get(s.organisation_id) ?? null,
+        bookedBy: by.userId,
+        sendReceipt: input.sendReceipt,
+        sendJoining: input.sendJoining,
+        note: input.note,
+      })
+      .returning({ id: orders.id, ref: orders.ref })
+    refs.push(order.ref)
+    const mine = input.learners.filter((x) => x.line === i)
+    if (mine.length) {
+      const kept = await tx.insert(orderDelegates).values(mine.map((x) => ({ orderId: order.id, firstName: x.firstName, lastName: x.lastName, email: x.email, phone: x.phone, firstAid: l.firstAid ? x.firstAid ?? null : null }))).returning({ id: orderDelegates.id, email: orderDelegates.email })
+      if (l.firstAidPence && l.extrasPence > 0) {
+        const needing = mine.filter((x) => x.firstAid === 'need')
+        await tx.insert(orderExtras).values(needing.map((x, n) => ({ orderId: order.id, ref: `${order.ref}-FA${n + 1}`, kind: 'first_aid', name: FIRST_AID_NAME, pricePence: l.firstAidPence!, delegateId: kept.find((d) => d.email === x.email)?.id ?? null, place: n + 1 })))
+      }
+    }
+  }
+
+  // 5. logged as the member or admin who took it (never as the customer)
+  await logActivity(tx, {
+    actorUserId: by.userId,
+    actorIdentity: by.channel === 'provider' ? 'provider' : 'admin',
+    organisationId: by.organisationId,
+    action: by.channel === 'provider' ? 'provider.order_created' : 'admin.order_link_sent',
+    targetType: 'payment',
+    targetId: ref,
+    metadata: { method: input.method, pounds: (q.totalPence / 100).toFixed(2), orders: refs.length, ...(deadline ? { until: deadline.toISOString() } : {}), ...(input.learners.length < lines.reduce((n, l) => n + l.quantity, 0) ? { learnersLater: true } : {}) },
+    ip: by.ip,
+  })
+  // free: booked now, the webhook's own step (its log line is the system's), and the bell with it
+  if (free) {
+    await markPaid(tx, payment.id)
+    await ringBooked(tx, payment.id)
+  }
+  return { paymentId: payment.id, ref, orders: refs, paid: free, deadline: deadline?.toISOString() ?? null, already: false }
+}
+
+/**
+ * Places an order taken by hand: the same form opened once is one order (its key), then the shared step in one transaction, then
+ * (free) its account and emails after the commit. A key already used for something else (another provider's order, a learner's
+ * checkout) is refused without saying what it is.
+ */
+export async function placeHandOrder(db: typeof Db, input: HandOrderInput, by: HandBy): Promise<HandOrderResult> {
+  const again = async (): Promise<HandOrderResult | null> => {
+    const [p] = await db.execute<{ id: string; ref: string; status: string; hold_expires_at: string | null; channel: string | null; provider_id: string | null; booked_by: string | null }>(sql`
+      select p.id, p.ref, p.status::text status, p.hold_expires_at, o.channel, o.provider_id, o.booked_by from public.payments p
+      left join lateral (select channel, provider_id, booked_by from public.orders where payment_id = p.id order by created_at limit 1) o on true
+      where p.idempotency_key = ${input.key}`)
+    if (!p) return null
+    const mine = p.channel === by.channel && (by.channel === 'provider' ? p.provider_id === by.organisationId : p.booked_by === by.userId)
+    if (!mine) throw new TRPCError({ code: 'CONFLICT', message: 'This form can’t place an order. Reload the page and try again.' })
+    const refs = await db.execute<{ ref: string }>(sql`select ref from public.orders where payment_id = ${p.id}::uuid order by created_at, id`)
+    return { paymentId: p.id, ref: p.ref, orders: refs.map((r) => r.ref), paid: p.status === 'paid', deadline: input.method === 'free' || !p.hold_expires_at ? null : new Date(p.hold_expires_at).toISOString(), already: true }
+  }
+  const made = await again()
+  if (made) return made
+  const owner = await existingAccount(db, input.buyer.email)
+  let result: HandOrderResult
+  try {
+    result = await db.transaction((tx) => createHandOrder(tx, input, by, owner))
+  } catch (e) {
+    // the same key saved at the same moment by a second press: its order, made once
+    if ((e as { cause?: { code?: string } })?.cause?.code === '23505') {
+      const same = await again()
+      if (same) return same
+    }
+    throw e
+  }
+  if (result.paid) await afterPayment(db, result.paymentId)
+  return result
 }

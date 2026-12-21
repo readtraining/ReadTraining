@@ -116,25 +116,36 @@ export async function afterStaffBooking(db: typeof Db, orderId: string): Promise
 // booking, too), and the provider's team members who see orders, "…: new booking … booked online". The same words and pages as a
 // staff booking's (admin/money.mts).
 async function notifyBooked(db: typeof Db, paymentId: string) {
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`notices:${paymentId}`}))`)
-    const rows = await tx.execute<{ ref: string; buyer: string | null; provider_id: string; provider: string; title: string; starts_on: string | null; quantity: number }>(sql`
-      select o.ref, p.buyer_user_id buyer, o.provider_id, g.name provider, o.course_title title, o.starts_on::text starts_on, o.quantity
-      from public.orders o join public.payments p on p.id = o.payment_id join public.organisations g on g.id = o.provider_id
-      where o.payment_id = ${paymentId}::uuid and o.status = 'paid' order by o.created_at, o.id`)
-    for (const o of rows) {
-      const when = o.starts_on ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${o.starts_on}T00:00:00Z`))}` : ''
-      const had = async (kind: string, link: string) => (await tx.execute(sql`select 1 from public.notifications where kind = ${kind} and link = ${link} limit 1`)).length > 0
-      const mine = `/account/bookings/${o.ref}`
-      if (o.buyer && !(await had('learner.booking', mine))) await addNotice(tx, o.buyer, { kind: 'learner.booking', title: `Booking confirmed: ${o.title}${when}`, link: mine })
-      const theirs = `/provider/orders/${o.ref}`
-      if (!(await had('provider.booking', theirs))) {
-        await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), {
-          kind: 'provider.booking',
-          title: `${o.provider}: new booking ${o.ref} for ${o.title}${when}, ${o.quantity} ${o.quantity === 1 ? 'place' : 'places'}, booked online`,
-          link: theirs,
-        })
-      }
+  await db.transaction((tx) => ringBooked(tx, paymentId))
+}
+
+// how the provider's bell says a booking was made: online, by phone (the provider's own New order, M5-37), or by our team (our team's
+// payment link: its orders have a payment, so they come here; our team's invoice and free bookings ring in admin/money.mts book)
+export const BOOKED_HOW: Record<string, string> = { online: 'booked online', provider: 'booked by phone', staff: 'made by our team' }
+
+/**
+ * The bell for a paid booking's orders, inside the caller's transaction (a provider's free order rings with the order itself, M5-37;
+ * every other paid booking rings from afterPayment). Each order once: under a lock on the payment, an order whose notice is already
+ * there is left as it is.
+ */
+export async function ringBooked(tx: Parameters<Parameters<typeof Db.transaction>[0]>[0], paymentId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`notices:${paymentId}`}))`)
+  const rows = await tx.execute<{ ref: string; buyer: string | null; provider_id: string; provider: string; title: string; starts_on: string | null; quantity: number; channel: string }>(sql`
+    select o.ref, p.buyer_user_id buyer, o.provider_id, g.name provider, o.course_title title, o.starts_on::text starts_on, o.quantity, o.channel
+    from public.orders o join public.payments p on p.id = o.payment_id join public.organisations g on g.id = o.provider_id
+    where o.payment_id = ${paymentId}::uuid and o.status = 'paid' order by o.created_at, o.id`)
+  for (const o of rows) {
+    const when = o.starts_on ? ` on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${o.starts_on}T00:00:00Z`))}` : ''
+    const had = async (kind: string, link: string) => (await tx.execute(sql`select 1 from public.notifications where kind = ${kind} and link = ${link} limit 1`)).length > 0
+    const mine = `/account/bookings/${o.ref}`
+    if (o.buyer && !(await had('learner.booking', mine))) await addNotice(tx, o.buyer, { kind: 'learner.booking', title: `Booking confirmed: ${o.title}${when}`, link: mine })
+    const theirs = `/provider/orders/${o.ref}`
+    if (!(await had('provider.booking', theirs))) {
+      await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), {
+        kind: 'provider.booking',
+        title: `${o.provider}: new booking ${o.ref} for ${o.title}${when}, ${o.quantity} ${o.quantity === 1 ? 'place' : 'places'}, ${BOOKED_HOW[o.channel] ?? BOOKED_HOW.online}`,
+        link: theirs,
+      })
     }
-  })
+  }
 }

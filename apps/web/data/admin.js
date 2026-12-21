@@ -230,6 +230,8 @@ export const admin = {
       "provider.cohorts.edit": "change a course date",
       "provider.cohorts.view": "open course dates",
       "provider.courses.delete": "delete a course",
+      "provider.orders.create": "take an order for a customer",
+      "provider.orders.free": "give a customer a free place",
       "provider.courses.edit": "change a course",
       "provider.courses.editPage": "change a course's page",
       "provider.courses.view": "open courses",
@@ -466,6 +468,9 @@ export const admin = {
       "admin.coupon_turned_off": "Turned a coupon off",
       "admin.coupon_deleted": "Deleted a coupon",
       "admin.order_booked": "Booked an order for a customer",
+      // an order taken by hand (M5-37): our team's payment link, and a provider's New order (free or a payment link)
+      "admin.order_link_sent": "Sent a payment link for a customer",
+      "provider.order_created": "Took an order by phone",
       "admin.order_cancelled": "Cancelled an order",
       "admin.refund_requested": "Started a refund",
       "admin.refund_approved": "Approved a refund",

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { handQuoteInput, linkDeadline, ukMidnight, type HandQuote } from './handOrder.mjs'
+import { checkHandLearners, handQuoteInput, linkDeadline, ukMidnight, type HandQuote } from './handOrder.mjs'
 import { quoteFor } from '../provider/newOrder.mjs'
 
 const at = (iso: string) => new Date(iso)
@@ -74,4 +74,25 @@ describe('quoteFor: the provider’s money only for the roles that see it', () =
     assert.deepEqual([o.feePence, o.commissionPence, o.earningPence], [0, 0, 0])
     assert.deepEqual([o.lines[0].feePence, o.lines[0].commissionPence, o.lines[0].earningPence, o.lines[0].totalPence], [0, 0, 0, 15000])
   })
+})
+
+describe('checkHandLearners: one learner per place, or (a link) none for the customer to fill in', () => {
+  const D = '7d0e3f5a-1111-4c3b-9a55-1c2d3e4f5a6b'
+  const L = (n: number, line = 0, firstAid?: 'have' | 'need') => ({ line, firstName: 'A', lastName: `B${n}`, email: `l${n}@example.com`, phone: null, ...(firstAid ? { firstAid } : {}) })
+  const lines = [{ cohortId: D, quantity: 2 }]
+  const throws = (f: () => void, re: RegExp) => assert.throws(f, (e: Error) => re.test(e.message))
+  it('every place filled: fine', () => checkHandLearners({ method: 'free', lines, learners: [L(1), L(2)] }))
+  it('a link with none on a line: left for the pay page', () => checkHandLearners({ method: 'payment_link', lines, learners: [] }))
+  it('free with none: refused (nobody fills them in later)', () => throws(() => checkHandLearners({ method: 'free', lines, learners: [] }), /one learner for each place/))
+  it('some but not all: refused', () => throws(() => checkHandLearners({ method: 'payment_link', lines, learners: [L(1)] }), /or leave them all for the customer/))
+  it('the same email twice on one date, even across two lines: refused', () =>
+    throws(() => checkHandLearners({ method: 'free', lines: [{ cohortId: D, quantity: 1 }, { cohortId: D, quantity: 1 }], learners: [L(1, 0), L(1, 1)] }), /entered twice/))
+  it('the same person on two different courses: fine', () =>
+    checkHandLearners({ method: 'free', lines: [{ cohortId: D, quantity: 1 }, { courseId: 4, quantity: 1 }], learners: [L(1, 0), L(1, 1)] }))
+  it('a line that asks the first aid question: learners now, each with an answer', () => {
+    throws(() => checkHandLearners({ method: 'payment_link', lines, learners: [] }, [true]), /their answers decide the price/)
+    throws(() => checkHandLearners({ method: 'payment_link', lines, learners: [L(1, 0, 'need'), L(2)] }, [true]), /Answer the first aid question for A B2/)
+    checkHandLearners({ method: 'payment_link', lines, learners: [L(1, 0, 'need'), L(2, 0, 'have')] }, [true])
+  })
+  it('a learner for a line that isn’t there: refused', () => throws(() => checkHandLearners({ method: 'free', lines, learners: [L(1), L(2), L(3, 1)] }), /isn’t in this order/))
 })
