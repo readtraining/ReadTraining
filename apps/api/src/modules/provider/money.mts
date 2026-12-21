@@ -6,6 +6,7 @@ import { sql } from '@readtraining/db'
 import { LONDON_DAY, PROVIDER_LEDGER_FROM, TRANSACTION_TYPES, providerLedger, providerLines } from '../../lib/providerMoney.mjs'
 import { nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
+import type { db as Db } from '../../lib/db.mjs'
 import { createTRPCRouter, orgProcedure } from '../../trpc/trpc.mjs'
 import { fees } from '../admin/money.mjs'
 import { due, dueLines, type DueLine } from '../admin/payouts.mjs'
@@ -135,75 +136,90 @@ export const providerMoneyRouter = createTRPCRouter({
   // of THAT period not held. Why: what is held back (an open request, a dispute, a refund being checked), what goes in a later payout
   // (with the course's last day), what is carried (a refund's card fee), held and earlier payouts, the payout account (stored state,
   // never a Stripe call). Never a reason our team typed (H1). ----
-  next: orgProcedure('provider.finance.view').query(async ({ ctx, input }) => {
-    const org = input.organisationId
-    const [f, h] = await Promise.all([fees(ctx.db), bankHolidays()])
-    const day = nextPayoutDay(ukToday(), f.payoutDay, h.days)
-    const periodEnd = payoutPeriodEnd(day, f.payoutDay, h.days)
-    const [[g], [d], lines, everything, unsent] = await Promise.all([
-      ctx.db.execute<{ status: string; account: string | null; ready: boolean | null }>(sql`
-        select g.status::text status, s.stripe_account_id account, s.payouts_enabled ready from public.organisations g left join public.stripe_accounts s on s.organisation_id = g.id where g.id = ${org}::uuid`),
-      due(ctx.db, periodEnd, org),
-      dueLines(ctx.db, periodEnd, org),
-      // every line in no payout yet, whenever paid: what isn't in THIS payout goes in a later one (a booking paid after the period's
-      // end included, so nothing owed is missing from the page)
-      dueLines(ctx.db, '9999-12-31', org),
-      ctx.db.execute<{ period_end: string; amount_pence: number; status: string; kind: string }>(sql`
-        select period_end::text, amount_pence, status::text status, kind from public.payouts where provider_id = ${org}::uuid and status <> 'sent' order by period_end, created_at`),
-    ])
-    const suspended = g?.status === 'suspended'
-    const account = !g?.account ? 'none' : g.ready ? 'ready' : 'started'
-    // L2 (the review of 6c52084): a course finishing INSIDE the period (after today) isn't delivered yet, but this payout pays it once it
-    // has run (the run is after the period's end): counted, and listed as such; "a later payout" is only past the period or undated
-    const soon = lines.filter((r) => !r.delivered && !r.open_case && r.last_day !== null && r.last_day <= periodEnd)
-    const soonOf = (kind: string) => soon.filter((r) => r.kind === kind).reduce((n, r) => n + r.provider_pence, 0)
-    const transferNow = (d?.transfer.payable ?? 0) + soonOf('transfer')
-    const recordedNow = (d?.recorded.payable ?? 0) + soonOf('recorded')
-    // L4: a transfer waits while the payout account can't receive one (the run holds that payout): never in "will be paid"
-    const ready = account === 'ready'
-    const thisPeriod = unsent.filter((w) => w.period_end === periodEnd && w.status !== 'held')
-    const thisPeriodOf = (kind: string) => thisPeriod.filter((w) => w.kind === kind).reduce((n, w) => n + w.amount_pence, 0)
-    const payable = (ready ? Math.max(0, transferNow) + thisPeriodOf('transfer') : 0) + Math.max(0, recordedNow) + thisPeriodOf('recorded')
-    const carried = Math.min(0, transferNow) + Math.min(0, recordedNow)
-    const accountHeld = ready ? 0 : Math.max(0, transferNow) + thisPeriodOf('transfer')
-    // L3: an unsent payout of ANY other period (an earlier run, or a Full admin's run to another day), not held: being prepared
-    const earlier = unsent.filter((w) => w.period_end !== periodEnd && w.status !== 'held')
-    // a held payout's reason, worked out (never the words our team typed): the provider suspended, the payout account, or our check
-    const heldReasons = [...new Set(unsent.filter((w) => w.status === 'held').map((w) => (suspended ? 'suspended' : w.kind === 'transfer' && account !== 'ready' ? 'account' : 'checking')))]
-    // each booking once, with what it holds or waits for
-    const byOrder = <T extends object>(rows: DueLine[], of: (r: DueLine) => T) => {
-      const m = new Map<string, { ref: string; course: string; pence: number } & T>()
-      for (const r of rows) {
-        if (!r.ref) continue
-        const had = m.get(r.ref)
-        if (had) had.pence += r.provider_pence
-        else m.set(r.ref, { ref: r.ref, course: r.course_title ?? '', pence: r.provider_pence, ...of(r) })
-      }
-      return [...m.values()]
-    }
-    const held = byOrder(lines.filter((r) => r.delivered && r.open_case), (r) => ({ reason: (r.refund_open ? 'refund_request' : r.dispute_open ? 'dispute' : 'checking') as 'refund_request' | 'dispute' | 'checking' }))
-    const inPeriod = new Set(lines.map((r) => String(r.id)))
-    const later = byOrder([...lines.filter((r) => !r.delivered && !(r.last_day !== null && r.last_day <= periodEnd)), ...everything.filter((r) => !inPeriod.has(String(r.id)))], (r) => ({ lastDay: r.last_day }))
-    const finishing = byOrder(soon, (r) => ({ lastDay: r.last_day }))
-    // a transfer waiting (to pay now, in this period's run, or approved) while the account can't receive one
-    const transferWaiting = transferNow > 0 || unsent.some((w) => w.kind === 'transfer' && w.status !== 'held')
-    return {
-      day,
-      periodEnd,
-      suspended,
-      // what goes on that day: payable now plus this period's run already made (not held); nothing while suspended
-      willBePaidPence: suspended ? 0 : payable,
-      // waiting for the payout account (L4), shown on its own line
-      accountHeldPence: suspended ? 0 : accountHeld,
-      carriedPence: carried,
-      held: held.map((x) => ({ ref: x.ref, course: x.course, reason: x.reason, pence: x.pence })),
-      later: later.map((x) => ({ ref: x.ref, course: x.course, lastDay: x.lastDay, pence: x.pence })),
-      // in this payout once its course has finished (L2)
-      finishing: finishing.map((x) => ({ ref: x.ref, course: x.course, lastDay: x.lastDay, pence: x.pence })),
-      // payouts of an earlier period still being prepared (T4: no reference; the amount once approved)
-      preparing: earlier.length ? { count: earlier.length, approvedPence: earlier.filter((w) => w.status === 'approved').reduce((n, w) => n + w.amount_pence, 0) || null } : null,
-      heldPayouts: heldReasons,
-      accountNeeded: !suspended && transferWaiting && account !== 'ready',
-    }
-  }),
+  next: orgProcedure('provider.finance.view').query(async ({ ctx, input }) => nextPayoutOf(ctx.db, input.organisationId)),
 })
+
+type Unsent = { period_end: string; amount_pence: number; status: string; kind: string }
+type Kinds = { transfer: { payable: number }; recorded: { payable: number } }
+
+/** The next payout's figures, from the provider's lines and payouts as read (pure: provider/money.test.mts, any chosen day). */
+export function nextPayoutFigures(x: { day: string; periodEnd: string; suspended: boolean; account: 'none' | 'started' | 'ready'; due: Kinds | null; lines: DueLine[]; everything: DueLine[]; unsent: Unsent[] }) {
+  const { periodEnd, account, suspended, lines, unsent } = x
+  // L2: a course finishing INSIDE the period (after today) isn't delivered yet, but this payout pays it once it has run (the run is
+  // after the period's end): counted, and listed as such; "a later payout" is only past the period or undated
+  const inside = (r: DueLine) => r.last_day !== null && r.last_day <= periodEnd
+  const soon = lines.filter((r) => !r.delivered && !r.open_case && inside(r))
+  const soonOf = (kind: string) => soon.filter((r) => r.kind === kind).reduce((n, r) => n + r.provider_pence, 0)
+  let transferNow = (x.due?.transfer.payable ?? 0) + soonOf('transfer')
+  let recordedNow = (x.due?.recorded.payable ?? 0) + soonOf('recorded')
+  // bug 5 (the review of d6ed2ad): the run nets one kind's minus against the other's plus (payouts.mts due()); after adding the
+  // finishing courses, the same netting again, so the page and the run agree
+  if (transferNow < 0 && recordedNow > 0) [recordedNow, transferNow] = [recordedNow + transferNow, 0]
+  else if (recordedNow < 0 && transferNow > 0) [transferNow, recordedNow] = [transferNow + recordedNow, 0]
+  // L4: a transfer waits while the payout account can't receive one (the run holds that payout): never in "will be paid"
+  const ready = account === 'ready'
+  const thisPeriod = unsent.filter((w) => w.period_end === periodEnd && w.status !== 'held')
+  const thisPeriodOf = (kind: string) => thisPeriod.filter((w) => w.kind === kind).reduce((n, w) => n + w.amount_pence, 0)
+  const payable = (ready ? Math.max(0, transferNow) + thisPeriodOf('transfer') : 0) + Math.max(0, recordedNow) + thisPeriodOf('recorded')
+  const carried = Math.min(0, transferNow) + Math.min(0, recordedNow)
+  const accountHeld = ready ? 0 : Math.max(0, transferNow) + thisPeriodOf('transfer')
+  // L3: an unsent payout of ANY other period (an earlier run, or a Full admin's run to another day), not held: being prepared
+  const earlier = unsent.filter((w) => w.period_end !== periodEnd && w.status !== 'held')
+  // a held payout's reason, worked out (never the words our team typed): the provider suspended, the payout account, or our check
+  const heldReasons = [...new Set(unsent.filter((w) => w.status === 'held').map((w) => (suspended ? 'suspended' : w.kind === 'transfer' && !ready ? 'account' : 'checking')))]
+  // each booking once, its lines netted (a sale less its refunds), with what it holds or waits for
+  const byOrder = <T extends object>(rows: DueLine[], of: (r: DueLine) => T) => {
+    const m = new Map<string, { ref: string; course: string; pence: number } & T>()
+    for (const r of rows) {
+      if (!r.ref) continue
+      const had = m.get(r.ref)
+      if (had) had.pence += r.provider_pence
+      else m.set(r.ref, { ref: r.ref, course: r.course_title ?? '', pence: r.provider_pence, ...of(r) })
+    }
+    return [...m.values()]
+  }
+  // bug 4: an open case holds a booking whether its course has finished or finishes inside the period; one finishing later waits
+  // in a later payout either way
+  const held = byOrder(lines.filter((r) => r.open_case && (r.delivered || inside(r))), (r) => ({ reason: (r.refund_open ? 'refund_request' : r.dispute_open ? 'dispute' : 'checking') as 'refund_request' | 'dispute' | 'checking' }))
+  const inPeriod = new Set(lines.map((r) => String(r.id)))
+  const later = byOrder([...lines.filter((r) => !r.delivered && !inside(r)), ...x.everything.filter((r) => !inPeriod.has(String(r.id)))], (r) => ({ lastDay: r.last_day }))
+  const finishing = byOrder(soon, (r) => ({ lastDay: r.last_day }))
+  // a transfer waiting (to pay now, in this period's run, or approved) while the account can't receive one
+  const transferWaiting = transferNow > 0 || unsent.some((w) => w.kind === 'transfer' && w.status !== 'held')
+  return {
+    day: x.day,
+    periodEnd,
+    suspended,
+    // what goes on that day: payable now plus this period's run already made (not held); nothing while suspended
+    willBePaidPence: suspended ? 0 : payable,
+    // waiting for the payout account (L4), shown on its own line
+    accountHeldPence: suspended ? 0 : accountHeld,
+    carriedPence: carried,
+    held: held.map((y) => ({ ref: y.ref, course: y.course, reason: y.reason, pence: y.pence })),
+    later: later.map((y) => ({ ref: y.ref, course: y.course, lastDay: y.lastDay, pence: y.pence })),
+    // in this payout once its course has finished (L2)
+    finishing: finishing.map((y) => ({ ref: y.ref, course: y.course, lastDay: y.lastDay, pence: y.pence })),
+    // payouts of an earlier period still being prepared (T4: no reference; the amount once approved)
+    preparing: earlier.length ? { count: earlier.length, approvedPence: earlier.filter((w) => w.status === 'approved').reduce((n, w) => n + w.amount_pence, 0) || null } : null,
+    heldPayouts: heldReasons,
+    accountNeeded: !suspended && transferWaiting && !ready,
+  }
+}
+
+/** The next payout for one provider, read on `today` (ukToday() by default; a check can choose another day). */
+export async function nextPayoutOf(db: typeof Db, org: string, today = ukToday()) {
+  const [f, h] = await Promise.all([fees(db), bankHolidays()])
+  const day = nextPayoutDay(today, f.payoutDay, h.days)
+  const periodEnd = payoutPeriodEnd(day, f.payoutDay, h.days)
+  const [[g], [d], lines, everything, unsent] = await Promise.all([
+    db.execute<{ status: string; account: string | null; ready: boolean | null }>(sql`
+      select g.status::text status, s.stripe_account_id account, s.payouts_enabled ready from public.organisations g left join public.stripe_accounts s on s.organisation_id = g.id where g.id = ${org}::uuid`),
+    due(db, periodEnd, org),
+    dueLines(db, periodEnd, org),
+    // every line in no payout yet, whenever paid: what isn't in THIS payout goes in a later one (a booking paid after the period's end
+    // included, so nothing owed is missing from the page)
+    dueLines(db, '9999-12-31', org),
+    db.execute<Unsent>(sql`select period_end::text, amount_pence, status::text status, kind from public.payouts where provider_id = ${org}::uuid and status <> 'sent' order by period_end, created_at`),
+  ])
+  return nextPayoutFigures({ day, periodEnd, suspended: g?.status === 'suspended', account: !g?.account ? 'none' : g.ready ? 'ready' : 'started', due: d ?? null, lines, everything, unsent })
+}

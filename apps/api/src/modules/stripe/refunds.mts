@@ -73,8 +73,10 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
       // refunded < refunded < failed), each with its own line (the failure emails go per part: refundEmails.mts OR-8)
       if (saved && step === 'forward') {
         for (const id of await partsOf(tx, refund.id)) {
-          const [p] = await tx.execute<{ status: string; amount: number }>(sql`select status::text status, amount_pence amount from public.refunds where id = ${id}::uuid for update`)
+          const [p] = await tx.execute<{ status: string; amount: number; failure_reason: string | null }>(sql`select status::text status, amount_pence amount, failure_reason from public.refunds where id = ${id}::uuid for update`)
           if (!p || !(p.status in RANK) || RANK[out.status] <= RANK[p.status]) continue
+          // settled (paid back another way, or by a dispute): final, never failed again (the same rule as eventStep's 'settled')
+          if (p.status === 'refunded' && p.failure_reason) continue
           await tx.execute(sql`update public.refunds set status = ${out.status}, failure_reason = ${out.reason},
             refunded_at = ${out.status === 'refunded' ? sql`to_timestamp(${event.created})` : sql`refunded_at`} where id = ${id}::uuid`)
           await log(out.status === 'failed' ? 'refund.failed' : 'refund.sent', { refund: id, pounds: (p.amount / 100).toFixed(2), part: true, ...(out.reason ? { reason: out.reason } : {}) })

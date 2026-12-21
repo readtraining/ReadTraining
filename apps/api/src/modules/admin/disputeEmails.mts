@@ -2,6 +2,7 @@ import { sql } from '@readtraining/db'
 
 import { BANK_REASON_WORDS, bankReasonWords, disputeMoneyOf } from '../../lib/disputeMoney.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { recordedPart } from '../../lib/recordedParts.mjs'
 import { providerShareOf } from '../../lib/money.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
@@ -42,7 +43,7 @@ export const DISPUTE_FACTS = sql`
   exists (select 1 from public.ledger_entries l join public.payout_items i on i.ledger_entry_id = l.id join public.payouts w on w.id = i.payout_id
           where l.order_id = o.id and l.type = 'purchase' and (w.status = 'sent' or w.sending_at is not null)) paid_out,
   -- a refund waiting to go back through Stripe, held while a dispute is open (J1)
-  exists (select 1 from public.refunds r where r.order_id = o.id and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null) or r.status = 'failed')) refund_on_hold,
+  exists (select 1 from public.refunds r where r.order_id = o.id and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null and not ${recordedPart('r')}) or r.status = 'failed')) refund_on_hold,
   pl.gross_pence gross, pl.discount_pence discount, pl.commission_pence commission,
   (select -coalesce(sum(l.provider_pence), 0) from public.ledger_entries l where l.dispute_id = d.id and l.type = 'dispute')::int lost_pence,
   p.ref payment_ref,

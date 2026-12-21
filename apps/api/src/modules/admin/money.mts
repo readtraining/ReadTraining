@@ -30,7 +30,7 @@ import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { LATE_OWED } from '../../lib/lateRefund.mjs'
 import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
-import { recordedPartText } from '../../lib/recordedParts.mjs'
+import { recordedPart, recordedPartText } from '../../lib/recordedParts.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
@@ -832,7 +832,7 @@ async function settleByDispute(tx: Tx, o: { id: string; ref: string; provider_id
   if (overlap <= 0) return []
   const waiting = await tx.execute<{ id: string; status: string; card: number }>(sql`
     select r.id, r.status::text status, coalesce(r.back_outside_pence, 0)::int card from ${refunds} r
-    where r.order_id = ${o.id}::uuid and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null) or r.status = 'failed')
+    where r.order_id = ${o.id}::uuid and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null and not ${recordedPart('r')}) or r.status = 'failed')
     order by r.decided_at nulls last, r.created_at, r.id for update of r`)
   let left = overlap
   const changed: string[] = []
@@ -859,7 +859,7 @@ async function settleByDispute(tx: Tx, o: { id: string; ref: string; provider_id
 async function holdForCheck(tx: Tx, o: { id: string; ref: string; provider_id: string }, disputeId: string): Promise<string[]> {
   const waiting = await tx.execute<{ id: string; card: number }>(sql`
     select r.id, coalesce(r.back_outside_pence, 0)::int card from ${refunds} r
-    where r.order_id = ${o.id}::uuid and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null) or r.status = 'failed')
+    where r.order_id = ${o.id}::uuid and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null and not ${recordedPart('r')}) or r.status = 'failed')
     order by r.created_at, r.id for update of r`)
   for (const r of waiting) {
     await tx.execute(sql`update ${refunds} set status = 'failed', failure_reason = 'dispute_check' where id = ${r.id}::uuid`)
@@ -1263,7 +1263,9 @@ export async function recordStripeRefund(ctx: { db: typeof Db; user: { id: strin
     const parts = order.map((o) => ({ orderId: o.id, amountPence: partsIn.find((p) => p.orderId === o.id)!.amountPence }))
     const locked: OrderRow[] = []
     for (const p of parts) locked.push(await lockOrder(tx, p.orderId))
-    const [done] = await tx.execute(sql`select 1 from ${refunds} where stripe_refund_id = ${refund.id}`)
+    // recorded already: a row carries its id, or (after a Try again replaced the first part's id) a part's line names it
+    const [done] = await tx.execute(sql`select 1 from ${refunds} where stripe_refund_id = ${refund.id}
+      union all select 1 from public.activity_log where action = 'admin.refund_recorded' and metadata->>'stripe' = ${refund.id} limit 1`)
     if (done) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This Stripe refund has already been recorded.' })
     if (!can(ctx.actor, 'admin.refunds.decide', { amountPence: total })) await refuse(ctx, 'admin.refunds.decide', locked[0].provider_id, path)
     const rows: string[] = []
