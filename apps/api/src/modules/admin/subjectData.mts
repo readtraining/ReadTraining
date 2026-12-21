@@ -93,7 +93,7 @@ const ABOUT_BOOKING = [
   'email.refund_decision_sent', 'email.refund_done_sent', 'email.booking_cancelled_sent', 'email.booking_place_cancelled_sent',
   // an order taken by phone with a payment link (M5-37, M5-38): made, resent, cancelled, the learners filled in, cards refused, and
   // the link emails that went to them
-  'provider.order_created', 'admin.order_link_sent', 'checkout.link_resent', 'checkout.link_learners', 'checkout.link_declined',
+  'provider.order_created', 'admin.order_link_sent', 'checkout.link_resent', 'checkout.link_learners', 'checkout.link_declined', 'checkout.link_stopped',
   'provider.order_cancelled', 'admin.order_link_cancelled', 'email.payment_link_sent', 'email.payment_link_reminder_sent', 'email.payment_link_ended_sent',
 ]
 // Logged about a booking or a refund but not about the person: our team's alerts and working steps, money between us, Stripe and the
@@ -105,6 +105,7 @@ export const NOT_ABOUT_PERSON: Record<string, string> = {
   'refund.event_ignored': 'a message from Stripe we did not act on',
   'refund.overdue_skipped': 'the daily job noting it could not run (no bank holiday list); about no one',
   'refund.overdue_skipped_again': 'the same note on a second night in a row; about no one',
+  'checkout.link_intent': 'our own working step: Stripe’s payment made when Pay is pressed on a payment link; the card’s outcome (paid or declined) is listed',
   'checkout.coupon_over_limit': 'a discount code going over its use limit, for our team; about the code',
   'stripe.dispute_amount_differs': 'a bookkeeping alert for our team: Stripe’s figure differs from ours',
   'stripe.dispute_fee': 'the dispute fee between Stripe, ReadTraining and the provider; not the customer’s money',
@@ -254,6 +255,7 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'checkout.link_resent': return `The payment link for booking${r} was sent again`
     case 'checkout.link_learners': return `The learners for booking${r} were filled in on its payment page`
     case 'checkout.link_declined': return `A card payment for booking${r} was declined`
+    case 'checkout.link_stopped': return `The payment link for booking${r} stopped taking cards after several declined cards`
     case 'provider.order_cancelled': return `The training provider cancelled the unpaid booking${r}`
     case 'admin.order_link_cancelled': return `Our team cancelled the unpaid booking${r}`
     case 'email.payment_link_sent': return `We emailed you the payment link for booking${r}`
