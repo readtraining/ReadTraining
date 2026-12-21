@@ -29,6 +29,7 @@ import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } f
 import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { LATE_OWED } from '../../lib/lateRefund.mjs'
+import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
@@ -972,8 +973,8 @@ const overdueSql = (cut: string) => sql`(r.kind = 'refund' and r.asked_by = 'lea
 // Made in Stripe (M5-16, S3): a refund someone made in Stripe's dashboard on one of our payments, logged once by the webhook
 // (stripe.refund_unrecorded) and listed until our team records it on its booking (a refunds row then holds its Stripe id), or Stripe
 // says it failed (stripe.refund_unrecorded_cleared: no money moved)
-const UNRECORDED = sql`public.activity_log l where l.action = 'stripe.refund_unrecorded' and not exists (select 1 from public.refunds x where x.stripe_refund_id = l.target_id)
-  and not exists (select 1 from public.activity_log c where c.action = 'stripe.refund_unrecorded_cleared' and c.target_id = l.target_id)`
+// (lib/unrecordedRefund.mts: the one rule, which the payout hold reads too)
+const UNRECORDED = unrecordedFrom('l')
 const LIST_TABS = [...REFUND_TABS, 'stripe'] as const
 // A late or stray payment's refund that Stripe failed (OR-4, Q1, the user 21 Dec): no refund row (nothing was booked), listed in
 // Failed until our team pays it back another way (refundSend.mts latePaidAnotherWay); counted in the tab and the Dashboard

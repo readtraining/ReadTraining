@@ -17,6 +17,7 @@ import { ukToday } from '../provider/courses.mjs'
 import { nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
+import { unrecordedOn } from '../../lib/unrecordedRefund.mjs'
 
 // Payouts, the ledger and the fee settings (Part B, B4; M4-47). A payout run pays each provider for what has been delivered: each
 // ledger entry (a booking's purchase, a refund, cancellation or lost dispute on it, an adjustment or a charge) goes into one payout
@@ -47,13 +48,22 @@ const KINDS: Kind[] = ['transfer', 'recorded']
 // course is delivered once its last day has passed (plan M10): by the run's day, never on that day itself (QA: a run up to today
 // paid a course still running today). A self-paced place 14 days after it was bought; a "date to be arranged" booking only once it
 // is given a date that has passed (decided 10 Dec), so a provider is never paid for training not given.
-const DUE = (periodEnd: string) => sql`
-  select l.id, l.provider_id, l.provider_pence,
+// why a booking's lines wait (M5-25 says each): an open refund request, an open dispute (a £0 one too), or a refund made in Stripe not
+// recorded yet on its payment (the impact map row, lib/unrecordedRefund.mts)
+const REFUND_OPEN = sql`exists (select 1 from public.refunds r where r.order_id = l.order_id and ${refundIsOpen('r')})`
+const DUE = (periodEnd: string, providerId?: string) => sql`
+  select l.id, l.provider_id, l.provider_pence, o.ref, o.course_title,
+    (l.order_id is not null and ${REFUND_OPEN}) refund_open,
+    (l.order_id is not null and ${disputeOpenOn('l.order_id')}) dispute_open,
+    (l.order_id is not null and ${unrecordedOn('l.order_id')}) unrecorded,
+    -- the course's last day, as delivered reads it (null: a date to be arranged)
+    (case when o.cohort_id is not null then (select k.ends_on from public.cohorts k where k.id = o.cohort_id and k.cancelled_at is null)
+          when o.starts_on is not null then o.starts_on
+          when o.self_paced then (o.created_at at time zone 'Europe/London')::date + 13 end)::text last_day,
     (case when l.order_id is null then (case when exists (select 1 from public.stripe_accounts s where s.organisation_id = l.provider_id) then 'transfer' else 'recorded' end)
           -- where the money is, not who booked it (M5-47, A4): Stripe holds a payment link's money too, so payment_id, never channel
           when o.payment_id is not null then 'transfer' else 'recorded' end) kind,
-    (l.order_id is not null and (exists (select 1 from public.refunds r where r.order_id = l.order_id and ${refundIsOpen('r')})
-                                 or ${disputeOpenOn('l.order_id')})) open_case,
+    (l.order_id is not null and (${REFUND_OPEN} or ${disputeOpenOn('l.order_id')} or ${unrecordedOn('l.order_id')})) open_case,
     (l.order_id is null or o.status in ('refunded', 'cancelled')
       or coalesce(case when o.cohort_id is not null then (select case when k.cancelled_at is null then k.ends_on end from public.cohorts k where k.id = o.cohort_id)
                        when o.starts_on is not null then o.starts_on
@@ -62,17 +72,22 @@ const DUE = (periodEnd: string) => sql`
           <= least(${periodEnd}::date, (now() at time zone 'Europe/London')::date - 1)) delivered
   from ${ledgerEntries} l left join public.orders o on o.id = l.order_id
   where l.type <> 'payout' and l.at < ${endOf(periodEnd)}
+    ${providerId ? sql`and l.provider_id = ${providerId}::uuid` : sql``}
     and not exists (select 1 from public.payout_items i where i.ledger_entry_id = l.id)`
 
 type Due = { payable: number; held: number; later: number; entries: { id: number; pence: number }[] }
 // What each provider can be paid up to `periodEnd`, by kind: payable now, held back (an open case), not delivered yet
-async function due(db: typeof Db | Tx, periodEnd: string) {
-  const rows = await db.execute<{ id: number; provider_id: string; provider_pence: number; kind: Kind; open_case: boolean; delivered: boolean }>(DUE(periodEnd))
+export type DueLine = { id: number; provider_id: string; provider_pence: number; kind: Kind; open_case: boolean; delivered: boolean; ref: string | null; course_title: string | null; refund_open: boolean; dispute_open: boolean; unrecorded: boolean; last_day: string | null }
+/** The lines of what is due up to `periodEnd` (one provider's with `providerId`): the provider's Next payout reads them (M5-25) */
+export const dueLines = (db: typeof Db | Tx, periodEnd: string, providerId?: string) => db.execute<DueLine>(DUE(periodEnd, providerId))
+export async function due(db: typeof Db | Tx, periodEnd: string, providerId?: string) {
+  const rows = await dueLines(db, periodEnd, providerId)
   const orgs = await db.execute<{ id: string; name: string; slug: string; status: string; account: string | null; account_ready: boolean | null; waiting: number }>(sql`
     select g.id, g.name, g.slug, g.status, s.stripe_account_id account, s.payouts_enabled account_ready,
       (select coalesce(sum(amount_pence), 0) from ${payouts} w where w.provider_id = g.id and w.status <> 'sent')::int waiting
     from ${organisations} g left join public.stripe_accounts s on s.organisation_id = g.id
     where g.type = 'provider' and exists (select 1 from ${ledgerEntries} l where l.provider_id = g.id)
+      ${providerId ? sql`and g.id = ${providerId}::uuid` : sql``}
     order by g.name`)
   const empty = (): Due => ({ payable: 0, held: 0, later: 0, entries: [] })
   const by = new Map(orgs.map((g) => [g.id, { ...g, transfer: empty(), recorded: empty() }]))
@@ -104,11 +119,11 @@ const OPEN_CASE = (payoutId: string) => sql`
   select o.ref from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id
   where i.payout_id = ${payoutId}::uuid
     and (exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')})
-      or ${disputeOpenOn('o.id')})
+      or ${disputeOpenOn('o.id')} or ${unrecordedOn('o.id')})
   limit 1`
 const refuseOpenCase = async (db: typeof Db | Tx, payoutId: string) => {
   const [c] = await db.execute<{ ref: string }>(OPEN_CASE(payoutId))
-  if (c) throw new TRPCError({ code: 'BAD_REQUEST', message: `${c.ref} in this payout has a refund awaiting approval or an open dispute. Decide it first: the booking then goes into a later payout.` })
+  if (c) throw new TRPCError({ code: 'BAD_REQUEST', message: `${c.ref} in this payout has a refund awaiting approval, an open dispute, or a refund made in Stripe not recorded yet. Decide or record it first: the booking then goes into a later payout.` })
 }
 
 /** A refund request or dispute was just opened on `order` (plan M12: only that booking waits). Every payout not sent yet that pays

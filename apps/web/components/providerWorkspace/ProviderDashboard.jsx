@@ -16,6 +16,7 @@ import { formatOrderDay } from "./moneyParts";
 import { Seats, datedOf, todayIso, useSchedule, whyNotOnSale } from "./ProviderCohorts";
 import ProviderChecklist from "./ProviderChecklist";
 import ProviderAccountStatus from "./ProviderAccountStatus";
+import NextPayout from "./NextPayout";
 import NavIcon from "@/components/admin/navIcons";
 import { NewCourseButton } from "./NewCourse";
 import { canSend, useSendForApproval } from "./CourseSettings";
@@ -130,6 +131,8 @@ export default function ProviderDashboard() {
     <div className="rt-acc__stack rt-dash" aria-busy={loading || undefined}>
       <ProviderAccountStatus place="dashboard" />
       {access.can("provider.payoutAccount.manage") && <PayoutBanner />}
+      {/* the next payout, for the finance roles (M5-25) */}
+      {access.can("provider.finance.view") && <NextPayout compact />}
       <section className="rt-dash__hello" aria-labelledby="rt-dash-hi">
         <div>
           <h2 className="rt-dash__hi" id="rt-dash-hi">{greet(hour)}{firstName ? `, ${firstName}` : ""}</h2>

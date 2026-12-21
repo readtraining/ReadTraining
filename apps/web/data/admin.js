@@ -1180,6 +1180,8 @@ export const admin = {
     adjustAmount: "Amount (£)",
     adjustAmountHint: "For an adjustment, a minus sign takes money off the balance. A charge is always taken off.",
     adjustNote: "What it is for",
+    // the provider reads it on their Transactions page (M5-23): never an internal reason or anything about a person (H1)
+    adjustNoteHint: "The provider sees this note on their Transactions page, so write it for them.",
     adjusted: "Balance adjusted",
   },
 

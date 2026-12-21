@@ -6,6 +6,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { outcomeOf, refundKey } from '../../lib/stripeRefund.mjs'
 import { SERVER_LOG, saveStripeOutcome } from '../admin/refundSend.mjs'
+import { takeOutOfPayouts } from '../admin/payouts.mjs'
 import { afterRefundChange, sendAdminAlerts } from '../admin/refundEmails.mjs'
 
 // Stripe's refund messages (M5-16): refund.created, refund.updated and refund.failed, one handler. A refund we made carries our
@@ -106,6 +107,10 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
   if (seen) return
   const [g] = await tx.execute<{ provider_id: string }>(sql`select provider_id from public.orders where payment_id = ${p.id}::uuid order by created_at limit 1`)
   await log('stripe.refund_unrecorded', { payment: p.ref, pence: refund.amount, pounds: (refund.amount / 100).toFixed(2), created: refund.created }, { type: 'stripe_refund', id: refund.id, org: g?.provider_id ?? null })
+  // its payment's bookings come out of every payout not sent yet (Phase 5, M5-25), so one drafted or approved before this refund
+  // is never sent with them; they go into a later payout once our team records the refund (the payout hold reads the same rule)
+  for (const o of await tx.execute<{ id: string; ref: string }>(sql`select id, ref from public.orders where payment_id = ${p.id}::uuid order by created_at, id for update`))
+    await takeOutOfPayouts(tx, o, { userId: null, ip: null }, 'refund')
 }
 
 /** A late or stray payment's refund that Stripe failed or cancelled (OR-4, Q1, the user 21 Dec): logged once per Stripe refund

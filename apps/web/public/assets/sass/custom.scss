@@ -7424,6 +7424,11 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 @keyframes rt-chart-grow { from { transform: scaleX(0.4); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .rt-chart__line, .rt-chart__area, .rt-chart-bars__bar { animation: none; } .rt-chart__tip { transition: none; } }
 /* provider dashboard (ours): greeting, to do, courses and what is with our team, coming up */
+// the next payout on the Dashboard (M5-25): one line and its link, side by side, wrapping on phones
+.rt-dash__payout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.rt-dash__payout p { margin: 0; }
+// the Next payout card's lists (Payouts page)
+.rt-np__h { display: block; margin: 16px 0 4px; }
 .rt-dash__hello { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; padding: 24px 28px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-card); background: radial-gradient(80% 160% at 100% 0%, var(--rt-c-brand-soft) 0%, var(--rt-c-surface) 62%); }
 .rt-dash__hi { margin: 0; font-size: var(--rt-app-h2); font-weight: 700; letter-spacing: -0.02em; color: var(--rt-c-text); }
 .rt-dash__sub { max-width: 62ch; min-height: 1.5em; margin: 6px 0 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }

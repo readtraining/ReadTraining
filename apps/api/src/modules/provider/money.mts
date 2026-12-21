@@ -1,9 +1,15 @@
+import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
 import { sql } from '@readtraining/db'
 
 import { LONDON_DAY, PROVIDER_LEDGER_FROM, TRANSACTION_TYPES, providerLedger, providerLines } from '../../lib/providerMoney.mjs'
+import { nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
+import { bankHolidays } from '../../lib/workingDays.mjs'
 import { createTRPCRouter, orgProcedure } from '../../trpc/trpc.mjs'
+import { fees } from '../admin/money.mjs'
+import { due, dueLines, type DueLine } from '../admin/payouts.mjs'
+import { ukToday } from './courses.mjs'
 
 // The provider's money pages (Phase 5, M5-22 to M5-25; the plan docs/m5-phase5-plan.md): the finance roles (`provider.finance.view`:
 // owner, admin, accounts, assistant) read their own provider's money, never another's, never our team's names or a discount
@@ -19,6 +25,7 @@ const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')).default(''
 const REFUND_KINDS = ['all', 'refund', 'cancel', 'dispute'] as const
 const REFUND_STATUSES = ['all', 'in_progress', 'done'] as const
 const REFUNDS_PER_PAGE = 10
+const PAYOUTS_PER_PAGE = 10
 // still on its way to the customer: approved and not yet back (to send, or waiting on a dispute), or a refund Stripe failed that our
 // team is sorting out ("Refund in progress", the same words as the learner's and the order's, OR-9). A refund approved before refunds
 // were automatic (no way back saved, R1) was settled by hand: done.
@@ -70,4 +77,118 @@ export const providerMoneyRouter = createTRPCRouter({
       perPage: 20,
       ...(await providerLedger(ctx.db, input.organisationId, { types: input.type === 'all' ? undefined : [input.type], from: input.from, to: input.to, page: input.page, per: 20 })),
     })),
+
+  // ---- M5-24 Payouts: the provider's SENT payouts (T4: a draft can be deleted, so its reference could disappear), newest first, 10 a
+  // page; everything not sent yet is one "Being prepared" line, its amount only once approved, never our team's hold reason (H1). The
+  // one thing said about a held transfer: the payout account can't receive transfers yet (from the stored account state, never a
+  // Stripe call on a page view) ----
+  payouts: orgProcedure('provider.finance.view')
+    .input(z.object({ page: z.number().int().min(1).max(10000).default(1) }))
+    .query(async ({ ctx, input }) => {
+      const org = input.organisationId
+      const [[s], [prep], [acct]] = await Promise.all([
+        ctx.db.execute<{ n: number }>(sql`select count(*)::int n from public.payouts where provider_id = ${org}::uuid and status = 'sent'`),
+        ctx.db.execute<{ n: number; approved: number | null; transfer: boolean }>(sql`
+          select count(*)::int n, sum(amount_pence) filter (where status = 'approved')::int approved, coalesce(bool_or(kind = 'transfer'), false) transfer
+          from public.payouts where provider_id = ${org}::uuid and status <> 'sent'`),
+        ctx.db.execute<{ ready: boolean | null }>(sql`select payouts_enabled ready from public.stripe_accounts where organisation_id = ${org}::uuid`),
+      ])
+      const page = Math.min(input.page, Math.max(1, Math.ceil(s.n / PAYOUTS_PER_PAGE)))
+      const rows = await ctx.db.execute<{ ref: string; amount_pence: number; kind: string; period_end: string; sent_at: string; lines: number }>(sql`
+        select w.ref, w.amount_pence, w.kind, w.period_end::text, w.sent_at, (select count(*)::int from public.payout_items i where i.payout_id = w.id) lines
+        from public.payouts w where w.provider_id = ${org}::uuid and w.status = 'sent' order by w.sent_at desc nulls last, w.ref desc
+        limit ${PAYOUTS_PER_PAGE} offset ${(page - 1) * PAYOUTS_PER_PAGE}`)
+      const account = !acct ? 'none' : acct.ready ? 'ready' : 'started'
+      return {
+        page,
+        perPage: PAYOUTS_PER_PAGE,
+        total: s.n,
+        payouts: rows.map((w) => ({ ref: w.ref, amountPence: w.amount_pence, kind: w.kind as 'transfer' | 'recorded', periodEnd: w.period_end, sentAt: new Date(w.sent_at).toISOString(), lines: w.lines })),
+        preparing: prep.n > 0 ? { count: prep.n, approvedPence: prep.approved } : null,
+        // a payout to send by Stripe transfer waits for the payout account (Settings › Payouts)
+        accountNeeded: prep.n > 0 && prep.transfer && account !== 'ready',
+      }
+    }),
+
+  // One sent payout and the lines inside it (payout_items with their ledger lines), adding up to its amount. Not sent, or another
+  // provider's: not found. Never our team's names.
+  payout: orgProcedure('provider.finance.view')
+    .input(z.object({ ref: z.string().trim().min(1).max(40) }))
+    .query(async ({ ctx, input }) => {
+      const [w] = await ctx.db.execute<{ id: string; ref: string; amount_pence: number; kind: string; period_end: string; sent_at: string }>(sql`
+        select id, ref, amount_pence, kind, period_end::text, sent_at from public.payouts where provider_id = ${input.organisationId}::uuid and ref = ${input.ref} and status = 'sent'`)
+      if (!w) throw new TRPCError({ code: 'NOT_FOUND', message: 'That payout wasn’t found.' })
+      const lines = await ctx.db.execute<{ id: string; type: string; on_day: string; ref: string | null; course: string | null; earning: number }>(sql`
+        select l.id, l.type::text type, to_char(${LONDON_DAY}, 'YYYY-MM-DD') on_day, o.ref, o.course_title course, i.provider_pence earning
+        from public.payout_items i join public.ledger_entries l on l.id = i.ledger_entry_id left join public.orders o on o.id = l.order_id
+        where i.payout_id = ${w.id}::uuid order by l.at, l.id`)
+      return {
+        ref: w.ref, amountPence: w.amount_pence, kind: w.kind as 'transfer' | 'recorded', periodEnd: w.period_end, sentAt: new Date(w.sent_at).toISOString(),
+        lines: lines.map((l) => ({ id: String(l.id), type: l.type, day: l.on_day, ref: l.ref, course: l.course, earningPence: l.earning })),
+        totalPence: lines.reduce((n, l) => n + l.earning, 0),
+      }
+    }),
+
+  // ---- M5-25 Next payout: how much, when and why (the plan, corrected 21 Dec). The day is the next payout day (Financial settings'
+  // day as a working day); the period is THAT payout day's (payoutPeriodEnd(day), never today's: on 29 Jan 2026 the next payout, Mon
+  // 2 Mar, pays to 31 Jan). How much: this provider's due() for that period (the run's own rule, one provider), plus its unsent payouts
+  // of THAT period not held. Why: what is held back (an open request, a dispute, a refund being checked), what goes in a later payout
+  // (with the course's last day), what is carried (a refund's card fee), held and earlier payouts, the payout account (stored state,
+  // never a Stripe call). Never a reason our team typed (H1). ----
+  next: orgProcedure('provider.finance.view').query(async ({ ctx, input }) => {
+    const org = input.organisationId
+    const [f, h] = await Promise.all([fees(ctx.db), bankHolidays()])
+    const day = nextPayoutDay(ukToday(), f.payoutDay, h.days)
+    const periodEnd = payoutPeriodEnd(day, f.payoutDay, h.days)
+    const [[g], [d], lines, everything, unsent] = await Promise.all([
+      ctx.db.execute<{ status: string; account: string | null; ready: boolean | null }>(sql`
+        select g.status::text status, s.stripe_account_id account, s.payouts_enabled ready from public.organisations g left join public.stripe_accounts s on s.organisation_id = g.id where g.id = ${org}::uuid`),
+      due(ctx.db, periodEnd, org),
+      dueLines(ctx.db, periodEnd, org),
+      // every line in no payout yet, whenever paid: what isn't in THIS payout goes in a later one (a booking paid after the period's
+      // end included, so nothing owed is missing from the page)
+      dueLines(ctx.db, '9999-12-31', org),
+      ctx.db.execute<{ period_end: string; amount_pence: number; status: string; kind: string }>(sql`
+        select period_end::text, amount_pence, status::text status, kind from public.payouts where provider_id = ${org}::uuid and status <> 'sent' order by period_end, created_at`),
+    ])
+    const suspended = g?.status === 'suspended'
+    const account = !g?.account ? 'none' : g.ready ? 'ready' : 'started'
+    const kinds = d ? [d.transfer, d.recorded] : []
+    const payable = kinds.reduce((n, k) => n + Math.max(0, k.payable), 0)
+    const carried = kinds.reduce((n, k) => n + Math.min(0, k.payable), 0)
+    const thisPeriod = unsent.filter((w) => w.period_end === periodEnd && w.status !== 'held')
+    const earlier = unsent.filter((w) => w.period_end < periodEnd && w.status !== 'held')
+    // a held payout's reason, worked out (never the words our team typed): the provider suspended, the payout account, or our check
+    const heldReasons = [...new Set(unsent.filter((w) => w.status === 'held').map((w) => (suspended ? 'suspended' : w.kind === 'transfer' && account !== 'ready' ? 'account' : 'checking')))]
+    // each booking once, with what it holds or waits for
+    const byOrder = <T extends object>(rows: DueLine[], of: (r: DueLine) => T) => {
+      const m = new Map<string, { ref: string; course: string; pence: number } & T>()
+      for (const r of rows) {
+        if (!r.ref) continue
+        const had = m.get(r.ref)
+        if (had) had.pence += r.provider_pence
+        else m.set(r.ref, { ref: r.ref, course: r.course_title ?? '', pence: r.provider_pence, ...of(r) })
+      }
+      return [...m.values()]
+    }
+    const held = byOrder(lines.filter((r) => r.delivered && r.open_case), (r) => ({ reason: (r.refund_open ? 'refund_request' : r.dispute_open ? 'dispute' : 'checking') as 'refund_request' | 'dispute' | 'checking' }))
+    const inPeriod = new Set(lines.map((r) => String(r.id)))
+    const later = byOrder([...lines.filter((r) => !r.delivered), ...everything.filter((r) => !inPeriod.has(String(r.id)))], (r) => ({ lastDay: r.last_day }))
+    // a transfer waiting (to pay now, in this period's run, or approved) while the account can't receive one
+    const transferWaiting = (d?.transfer.payable ?? 0) > 0 || unsent.some((w) => w.kind === 'transfer' && w.status !== 'held')
+    return {
+      day,
+      periodEnd,
+      suspended,
+      // what goes on that day: payable now plus this period's run already made (not held); nothing while suspended
+      willBePaidPence: suspended ? 0 : payable + thisPeriod.reduce((n, w) => n + w.amount_pence, 0),
+      carriedPence: carried,
+      held: held.map((x) => ({ ref: x.ref, course: x.course, reason: x.reason, pence: x.pence })),
+      later: later.map((x) => ({ ref: x.ref, course: x.course, lastDay: x.lastDay, pence: x.pence })),
+      // payouts of an earlier period still being prepared (T4: no reference; the amount once approved)
+      preparing: earlier.length ? { count: earlier.length, approvedPence: earlier.filter((w) => w.status === 'approved').reduce((n, w) => n + w.amount_pence, 0) || null } : null,
+      heldPayouts: heldReasons,
+      accountNeeded: !suspended && transferWaiting && account !== 'ready',
+    }
+  }),
 })

@@ -152,6 +152,7 @@ export const pw = {
       { label: "All orders", href: "/provider/orders", can: "provider.orders.view" },
       { label: "Refunds and disputes", href: "/provider/requests", can: ["provider.refunds.view", "provider.finance.view"] },
       { label: "Transactions", href: "/provider/transactions", can: "provider.finance.view" },
+      { label: "Payouts", href: "/provider/payouts", can: "provider.finance.view" },
     ] },
     { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", badge: "reviews", can: "provider.performance.view" },
     // the provider's team and own account, then help, last
@@ -200,6 +201,7 @@ export const pw = {
     venues: { title: "Venues" },
     profile: { title: "Public profile", lead: "What learners see about you on ReadTraining." },
     transactions: { title: "Transactions", lead: "Every sale, refund, fee and payout on your account." },
+    payouts: { title: "Payouts", lead: "What ReadTraining has paid you, and the bookings in each payout." },
     requests: { title: "Refunds and disputes", lead: "Your learners' refund requests and the payments disputed with their bank, in one place." },
     team: { title: "Team", lead: "People who can use this workspace, and what each of them can do." },
     help: { title: "Help", lead: "Guides, help articles and a person to talk to when you need one." },
@@ -380,6 +382,43 @@ export const pw = {
   // Refund requests (M5-14; API provider.refunds, M5-13): a learner's own requests only. The owner, admin and accounts roles answer
   // them (a money decision, the user, 18 Dec); support reads them without amounts. Each request's state is worded by
   // orders.history.states (one map, guarded by lib/refundWords.test.mjs). 3 working days to answer (D2).
+  // Next payout (M5-25; API provider.money.next): how much, when and why; never a reason our team typed (H1)
+  nextPayout: {
+    title: "Next payout",
+    headline: "{amount} on {day}",
+    headlineNone: "Nothing to be paid on {day}",
+    suspended: "Held: your account is suspended. Contact us.",
+    period: "For courses delivered up to {date}.",
+    see: "See what's in it",
+    failed: "We couldn't load your next payout.",
+    account: "Part of it goes to your Stripe account, which can't receive payouts yet.",
+    carried: "{amount} is taken off this payout: the card fee on refunds isn't given back.",
+    preparing: "An earlier payout is being prepared. We'll email you when it's sent.",
+    preparingAmount: "An earlier payout of {amount} is ready to send. We'll email you when it's sent.",
+    heldPayout: { account: "A payout is held until your Stripe account can receive payouts.", suspended: "Payouts are held while your account is suspended.", checking: "A payout is held while ReadTraining checks it." },
+    heldTitle: "Held back",
+    heldReasons: { refund_request: "A refund request is open", dispute: "The payment is disputed", checking: "Being checked by ReadTraining" },
+    laterTitle: "In a later payout",
+    finishes: "The course finishes {date}",
+    noDate: "Its date is still to be arranged",
+  },
+  // Payouts (M5-24; API provider.money.payouts / payout): sent payouts only (T4); the rest "being prepared", never our reasons
+  payoutsPage: {
+    preparing: "A payout is being prepared",
+    preparingNote: "We'll email you when it's sent. Its amount shows here once it's ready.",
+    preparingAmount: "{amount}, ready to send. We'll email you when it's sent.",
+    accountNeeded: "Part of it goes to your Stripe account, which can't receive payouts yet.",
+    finishSetup: "Finish setting up payouts",
+    head: { ref: "Payout", sent: "Sent", how: "How", period: "Covers", amount: "Amount", booking: "Booking" },
+    how: { transfer: "To your Stripe account", recorded: "Bank transfer from ReadTraining" },
+    upTo: "Bookings up to {date}",
+    lines: "{n} lines",
+    total: "Total",
+    none: "No payouts yet. Once a payout is sent, it shows here with the bookings in it.",
+    notFound: "Payout not found",
+    notFoundText: "It may not have been sent yet. Sent payouts are listed on your Payouts page.",
+    failed: "We couldn't load your payouts.",
+  },
   // All transactions (M5-23; API provider.money.transactions): the brief's nine columns
   transactions: {
     lead: "Sales are shown at the full price: a ReadTraining discount (a coupon or Skill Saver) never lowers your earning. The card fee isn't given back on a refund.",
