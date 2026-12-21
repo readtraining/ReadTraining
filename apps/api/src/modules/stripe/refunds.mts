@@ -4,6 +4,7 @@ import { sql } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { partsOf } from '../../lib/recordedParts.mjs'
 import { outcomeOf, refundKey } from '../../lib/stripeRefund.mjs'
 import { SERVER_LOG, saveStripeOutcome } from '../admin/refundSend.mjs'
 import { takeOutOfPayouts } from '../admin/payouts.mjs'
@@ -68,6 +69,17 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
       const out = outcomeOf(refund)
       const saved = await saveStripeOutcome(tx, row!.id, { status: row!.status, stripeRefundId: row!.stripe_refund_id }, { status: out.status, stripeId: refund.id, reason: out.reason, at: event.created })
       if (saved) await log(out.status === 'failed' ? 'refund.failed' : 'refund.sent', { refund: row!.id, pounds: (row!.amount / 100).toFixed(2), ...(out.reason ? { reason: out.reason } : {}), ...(step === 'adopt' ? { adopted: true } : {}) })
+      // a Stripe dashboard refund our team recorded across bookings (M1): its other parts follow the first, forward only (being
+      // refunded < refunded < failed), each with its own line (the failure emails go per part: refundEmails.mts OR-8)
+      if (saved && step === 'forward') {
+        for (const id of await partsOf(tx, refund.id)) {
+          const [p] = await tx.execute<{ status: string; amount: number }>(sql`select status::text status, amount_pence amount from public.refunds where id = ${id}::uuid for update`)
+          if (!p || !(p.status in RANK) || RANK[out.status] <= RANK[p.status]) continue
+          await tx.execute(sql`update public.refunds set status = ${out.status}, failure_reason = ${out.reason},
+            refunded_at = ${out.status === 'refunded' ? sql`to_timestamp(${event.created})` : sql`refunded_at`} where id = ${id}::uuid`)
+          await log(out.status === 'failed' ? 'refund.failed' : 'refund.sent', { refund: id, pounds: (p.amount / 100).toFixed(2), part: true, ...(out.reason ? { reason: out.reason } : {}) })
+        }
+      }
       return
     }
     // paid back another way, and now Stripe's refund went through too (OR-1): the customer has been paid twice. Never applied (the
@@ -134,6 +146,8 @@ export async function afterRefund(conn: typeof Db, refund: Stripe.Refund): Promi
     const [r] = await conn.execute<{ id: string }>(sql`
       select r.id from public.refunds r where ${ours ? sql`r.id = ${ours}::uuid` : sql`r.stripe_refund_id = ${refund.id}`}`)
     if (r) await afterRefundChange(conn, r.id)
+    // the other parts of a recorded dashboard refund (M1): their emails too
+    for (const id of await partsOf(conn, refund.id)) await afterRefundChange(conn, id)
     await sendAdminAlerts(conn, { stripe: refund.id })
   } catch (error) {
     console.error(`after refund ${refund.id}:`, error instanceof Error ? error.message : error)

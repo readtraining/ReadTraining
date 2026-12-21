@@ -153,11 +153,21 @@ export const providerMoneyRouter = createTRPCRouter({
     ])
     const suspended = g?.status === 'suspended'
     const account = !g?.account ? 'none' : g.ready ? 'ready' : 'started'
-    const kinds = d ? [d.transfer, d.recorded] : []
-    const payable = kinds.reduce((n, k) => n + Math.max(0, k.payable), 0)
-    const carried = kinds.reduce((n, k) => n + Math.min(0, k.payable), 0)
+    // L2 (the review of 6c52084): a course finishing INSIDE the period (after today) isn't delivered yet, but this payout pays it once it
+    // has run (the run is after the period's end): counted, and listed as such; "a later payout" is only past the period or undated
+    const soon = lines.filter((r) => !r.delivered && !r.open_case && r.last_day !== null && r.last_day <= periodEnd)
+    const soonOf = (kind: string) => soon.filter((r) => r.kind === kind).reduce((n, r) => n + r.provider_pence, 0)
+    const transferNow = (d?.transfer.payable ?? 0) + soonOf('transfer')
+    const recordedNow = (d?.recorded.payable ?? 0) + soonOf('recorded')
+    // L4: a transfer waits while the payout account can't receive one (the run holds that payout): never in "will be paid"
+    const ready = account === 'ready'
     const thisPeriod = unsent.filter((w) => w.period_end === periodEnd && w.status !== 'held')
-    const earlier = unsent.filter((w) => w.period_end < periodEnd && w.status !== 'held')
+    const thisPeriodOf = (kind: string) => thisPeriod.filter((w) => w.kind === kind).reduce((n, w) => n + w.amount_pence, 0)
+    const payable = (ready ? Math.max(0, transferNow) + thisPeriodOf('transfer') : 0) + Math.max(0, recordedNow) + thisPeriodOf('recorded')
+    const carried = Math.min(0, transferNow) + Math.min(0, recordedNow)
+    const accountHeld = ready ? 0 : Math.max(0, transferNow) + thisPeriodOf('transfer')
+    // L3: an unsent payout of ANY other period (an earlier run, or a Full admin's run to another day), not held: being prepared
+    const earlier = unsent.filter((w) => w.period_end !== periodEnd && w.status !== 'held')
     // a held payout's reason, worked out (never the words our team typed): the provider suspended, the payout account, or our check
     const heldReasons = [...new Set(unsent.filter((w) => w.status === 'held').map((w) => (suspended ? 'suspended' : w.kind === 'transfer' && account !== 'ready' ? 'account' : 'checking')))]
     // each booking once, with what it holds or waits for
@@ -173,18 +183,23 @@ export const providerMoneyRouter = createTRPCRouter({
     }
     const held = byOrder(lines.filter((r) => r.delivered && r.open_case), (r) => ({ reason: (r.refund_open ? 'refund_request' : r.dispute_open ? 'dispute' : 'checking') as 'refund_request' | 'dispute' | 'checking' }))
     const inPeriod = new Set(lines.map((r) => String(r.id)))
-    const later = byOrder([...lines.filter((r) => !r.delivered), ...everything.filter((r) => !inPeriod.has(String(r.id)))], (r) => ({ lastDay: r.last_day }))
+    const later = byOrder([...lines.filter((r) => !r.delivered && !(r.last_day !== null && r.last_day <= periodEnd)), ...everything.filter((r) => !inPeriod.has(String(r.id)))], (r) => ({ lastDay: r.last_day }))
+    const finishing = byOrder(soon, (r) => ({ lastDay: r.last_day }))
     // a transfer waiting (to pay now, in this period's run, or approved) while the account can't receive one
-    const transferWaiting = (d?.transfer.payable ?? 0) > 0 || unsent.some((w) => w.kind === 'transfer' && w.status !== 'held')
+    const transferWaiting = transferNow > 0 || unsent.some((w) => w.kind === 'transfer' && w.status !== 'held')
     return {
       day,
       periodEnd,
       suspended,
       // what goes on that day: payable now plus this period's run already made (not held); nothing while suspended
-      willBePaidPence: suspended ? 0 : payable + thisPeriod.reduce((n, w) => n + w.amount_pence, 0),
+      willBePaidPence: suspended ? 0 : payable,
+      // waiting for the payout account (L4), shown on its own line
+      accountHeldPence: suspended ? 0 : accountHeld,
       carriedPence: carried,
       held: held.map((x) => ({ ref: x.ref, course: x.course, reason: x.reason, pence: x.pence })),
       later: later.map((x) => ({ ref: x.ref, course: x.course, lastDay: x.lastDay, pence: x.pence })),
+      // in this payout once its course has finished (L2)
+      finishing: finishing.map((x) => ({ ref: x.ref, course: x.course, lastDay: x.lastDay, pence: x.pence })),
       // payouts of an earlier period still being prepared (T4: no reference; the amount once approved)
       preparing: earlier.length ? { count: earlier.length, approvedPence: earlier.filter((w) => w.status === 'approved').reduce((n, w) => n + w.amount_pence, 0) || null } : null,
       heldPayouts: heldReasons,

@@ -15,6 +15,8 @@ import { pence } from "./ProviderOrders";
 // earlier payouts being prepared, held payouts, the payout account. For the finance roles only (the caller checks).
 const copy = pw.nextPayout;
 const day = (ymd) => formatOrderDay(`${ymd}T12:00:00Z`);
+// a booking's lines netted: nothing or less to pay reads in words, never a bare minus (the carried line is the real minus)
+const money = (p) => (p > 0 ? pence(p) : copy.refundedNothing);
 
 export default function NextPayout({ compact = false }) {
   const { organisationId } = useProviderAccess();
@@ -37,6 +39,7 @@ export default function NextPayout({ compact = false }) {
       <p className="rt-adm-strong">{headline}</p>
       <p className="rt-acc__note">{copy.period.replace("{date}", day(n.periodEnd))}</p>
       {n.accountNeeded && <p className="rt-acc__notice -warn" role="status">{copy.account} <Link href={pw.payouts.connect}>{pw.payoutsPage.finishSetup}</Link></p>}
+      {n.accountHeldPence > 0 && <p className="rt-acc__note">{copy.accountHeld.replace("{amount}", pence(n.accountHeldPence))}</p>}
       {n.carriedPence < 0 && <p className="rt-acc__note">{copy.carried.replace("{amount}", pence(-n.carriedPence))}</p>}
       {n.preparing && <p className="rt-acc__note">{n.preparing.approvedPence ? copy.preparingAmount.replace("{amount}", pence(n.preparing.approvedPence)) : copy.preparing}</p>}
       {n.heldPayouts.map((r) => <p key={r} className="rt-acc__note">{copy.heldPayout[r]}</p>)}
@@ -45,7 +48,17 @@ export default function NextPayout({ compact = false }) {
           <h3 className="rt-adm-strong rt-np__h">{copy.heldTitle}</h3>
           <ul className="rt-adm-list">
             {n.held.map((x) => (
-              <li key={x.ref}><div><Link href={link(`/provider/orders/${encodeURIComponent(x.ref)}`)} className="rt-adm-strong">{x.ref}</Link> {x.course}<small>{copy.heldReasons[x.reason]}</small></div><div className="rt-adm-list__side">{pence(x.pence)}</div></li>
+              <li key={x.ref}><div><Link href={link(`/provider/orders/${encodeURIComponent(x.ref)}`)} className="rt-adm-strong">{x.ref}</Link> {x.course}<small>{copy.heldReasons[x.reason]}</small></div><div className="rt-adm-list__side">{money(x.pence)}</div></li>
+            ))}
+          </ul>
+        </>
+      )}
+      {n.finishing.length > 0 && (
+        <>
+          <h3 className="rt-adm-strong rt-np__h">{copy.finishingTitle}</h3>
+          <ul className="rt-adm-list">
+            {n.finishing.map((x) => (
+              <li key={x.ref}><div><Link href={link(`/provider/orders/${encodeURIComponent(x.ref)}`)} className="rt-adm-strong">{x.ref}</Link> {x.course}<small>{copy.finishes.replace("{date}", day(x.lastDay))}</small></div><div className="rt-adm-list__side">{money(x.pence)}</div></li>
             ))}
           </ul>
         </>
@@ -55,7 +68,7 @@ export default function NextPayout({ compact = false }) {
           <h3 className="rt-adm-strong rt-np__h">{copy.laterTitle}</h3>
           <ul className="rt-adm-list">
             {n.later.map((x) => (
-              <li key={x.ref}><div><Link href={link(`/provider/orders/${encodeURIComponent(x.ref)}`)} className="rt-adm-strong">{x.ref}</Link> {x.course}<small>{x.lastDay ? copy.finishes.replace("{date}", day(x.lastDay)) : copy.noDate}</small></div><div className="rt-adm-list__side">{pence(x.pence)}</div></li>
+              <li key={x.ref}><div><Link href={link(`/provider/orders/${encodeURIComponent(x.ref)}`)} className="rt-adm-strong">{x.ref}</Link> {x.course}<small>{x.lastDay ? copy.finishes.replace("{date}", day(x.lastDay)) : copy.noDate}</small></div><div className="rt-adm-list__side">{money(x.pence)}</div></li>
             ))}
           </ul>
         </>

@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import { ErrorState } from "@/components/states/States";
 import Sheet from "@/components/testPrep/runner/Sheet";
-import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { admin as A } from "@/data/admin";
 import { useAdminAccess } from "@/lib/adminContext";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -97,17 +96,33 @@ function MadeInStripe({ made: m, onDone }) {
   const record = api.admin.refunds.record.useMutation();
   const refresh = useMoneyRefresh();
   const [open, setOpen] = useState(false);
-  const [orderId, setOrderId] = useState("");
+  // the amount on each booking (M1: a refund across the payment's bookings), in pounds as typed
+  const [amounts, setAmounts] = useState({});
   const [error, setError] = useState("");
   const c = A.refunds;
   const fill = (s, v) => Object.entries(v).reduce((t, [k, x]) => t.replaceAll(`{${k}}`, x), s);
+  const toPence = (v) => (/^\d+(\.\d{1,2})?$/.test((v || "").trim()) ? Math.round(Number(v.trim()) * 100) : null);
+  const target = Math.round(m.amount * 100);
+  const entered = m.bookings.reduce((n, b) => n + (toPence(amounts[b.id]) ?? 0), 0);
+  const adds = entered === target;
+  const start = () => {
+    setError("");
+    // one booking: all of it there; several: left for our team to share
+    setAmounts(m.bookings.length === 1 ? { [m.bookings[0].id]: (target / 100).toFixed(2) } : {});
+    setOpen(true);
+  };
   const go = async (e) => {
     e.preventDefault();
-    if (!orderId) return setError(c.made.choose);
+    const parts = m.bookings.filter((b) => (amounts[b.id] || "").trim()).map((b) => ({ b, pence: toPence(amounts[b.id]) }));
+    const bad = parts.find((p) => p.pence === null || p.pence <= 0);
+    if (bad) return setError(c.amountError);
+    const over = parts.find((p) => p.pence > Math.round(p.b.left * 100));
+    if (over) return setError(fill(c.made.tooMuch, { left: formatPrice(over.b.left), ref: over.b.ref }));
+    if (!adds) return setError(fill(c.made.notAddUp, { amount: formatPrice(m.amount), entered: formatPrice(entered / 100) }));
     try {
-      await record.mutateAsync({ stripeRefundId: m.stripeId, orderId });
+      await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })) });
       setOpen(false);
-      onDone(fill(c.made.done, { ref: m.bookings.find((b) => b.id === orderId)?.ref ?? "" }));
+      onDone(fill(c.made.done, { refs: parts.map((p) => p.b.ref).join(", ") }));
       refresh().catch(() => {});
     } catch (err) {
       setError(errorText(err));
@@ -122,20 +137,27 @@ function MadeInStripe({ made: m, onDone }) {
       </div>
       {me?.permissions?.includes("refunds") && (
         <div className="rt-adm-item__actions">
-          <button type="button" className="button -sm -purple-1 text-white" onClick={() => { setError(""); setOrderId(m.bookings.length === 1 ? m.bookings[0].id : ""); setOpen(true); }}>{c.made.record}</button>
+          <button type="button" className="button -sm -purple-1 text-white" onClick={start}>{c.made.record}</button>
         </div>
       )}
       <Sheet open={open} onClose={() => setOpen(false)} title={c.made.title} closeLabel="Close" busy={record.isPending}
         description={fill(c.made.text, { amount: formatPrice(m.amount), payment: m.payment, id: m.stripeId })}>
         <form className="rt-q__form rt-biz__sheetform" noValidate onSubmit={go}>
-          <div className="rt-field">
-            <label htmlFor={`rt-made-${m.stripeId}`}>{c.made.booking}<Req /></label>
-            <FieldSelect id={`rt-made-${m.stripeId}`} label={c.made.booking} value={orderId} onChange={(v) => { setOrderId(v); setError(""); }} placeholder={c.made.choose} invalid={Boolean(error)}
-              options={m.bookings.map((b) => ({ value: b.id, label: fill(c.made.bookingOption, { ref: b.ref, buyer: b.buyer, course: b.course, left: formatPrice(b.left) }) }))} />
-          </div>
+          {m.bookings.map((b) => {
+            const id = `rt-made-${m.stripeId}-${b.id}`;
+            return (
+              <div className="rt-field" key={b.id}>
+                <label htmlFor={id}>{fill(c.made.partLabel, { ref: b.ref, buyer: b.buyer, course: b.course })}</label>
+                <small className="rt-field__hint" id={`${id}-h`}>{fill(c.made.partHint, { left: formatPrice(b.left) })}</small>
+                <input id={id} type="text" inputMode="decimal" className="rt-adm-num" value={amounts[b.id] ?? ""} aria-describedby={`${id}-h`} aria-invalid={error ? true : undefined}
+                  onChange={(e) => { setAmounts((x) => ({ ...x, [b.id]: e.target.value })); setError(""); }} />
+              </div>
+            );
+          })}
+          <p className={`rt-adm-strong${adds ? "" : " rt-adm-muted"}`} role="status" aria-live="polite">{fill(c.made.total, { entered: formatPrice(entered / 100), amount: formatPrice(m.amount) })}</p>
           {error && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
           <div className="rt-pws-set__actions">
-            <button type="submit" className="button -md -purple-1 text-white" disabled={record.isPending}>{c.made.save}</button>
+            <button type="submit" className="button -md -purple-1 text-white" disabled={record.isPending || !adds}>{c.made.save}</button>
             <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setOpen(false)} disabled={record.isPending}>Cancel</button>
           </div>
         </form>

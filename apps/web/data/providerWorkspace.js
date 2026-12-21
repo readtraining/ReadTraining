@@ -399,6 +399,12 @@ export const pw = {
     heldTitle: "Held back",
     heldReasons: { refund_request: "A refund request is open", dispute: "The payment is disputed", checking: "Being checked by ReadTraining" },
     laterTitle: "In a later payout",
+    // a booking whose lines net to nothing or less (its sale paid out before, a refund since): never a bare minus
+    refundedNothing: "Refunded: nothing to pay",
+    // L2: a course finishing inside the period: this payout pays it once it has run
+    finishingTitle: "In this payout once the course has run",
+    // L4: what waits for the payout account
+    accountHeld: "{amount} is held until your payout account is ready.",
     finishes: "The course finishes {date}",
     noDate: "Its date is still to be arranged",
   },

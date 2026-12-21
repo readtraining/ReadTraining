@@ -6,6 +6,7 @@ import { sql } from '@readtraining/db'
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { disputeOpenOn, openDisputeOf } from '../../lib/refundOpen.mjs'
+import { recordedPart } from '../../lib/recordedParts.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
 import { createStripeRefund, errorKind, findStripeRefund, outcomeOf, refundKey, type RefundApi } from '../../lib/stripeRefund.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
@@ -51,19 +52,21 @@ export type SendResult = { status: 'refunded' | 'approved' | 'failed' | 'skipped
 export async function sendRefund(conn: Conn, refundId: string, o: { api?: RefundApi; again?: boolean; by?: string | null; wait?: boolean } = {}): Promise<SendResult> {
   let row: (Claimed & { back_via: string | null; dispute: string | null }) | null
   try {
-    row = await conn.transaction(async (tx) => {
+    row = await conn.transaction(async (tx): Promise<(Claimed & { back_via: string | null; dispute: string | null }) | null> => {
       if (o.wait) await tx.execute(sql`set local lock_timeout = '5s'`)
-      const [r] = await tx.execute<Claimed & { back_via: string | null; dispute: string | null }>(sql`
+      const [r] = await tx.execute<Claimed & { back_via: string | null; dispute: string | null; part: boolean }>(sql`
         select r.id, r.status::text status, r.kind, r.back_via, r.back_outside_pence amount, r.stripe_refund_id, o.ref, o.provider_id, p.stripe_payment_intent_id intent,
           -- the log line of the latest refusal (refund.failed), which names a Try again's key after a refusal with no Stripe refund (Z1)
           (select max(l.id)::text from public.activity_log l where l.action = 'refund.failed' and l.metadata->>'refund' = r.id::text) refusal_log,
           ${SERVER_LOG} server_log,
           -- a dispute open on the order, by hand or from Stripe (J1)
-          ${openDisputeOf('r.order_id')} dispute
+          ${openDisputeOf('r.order_id')} dispute,
+          -- a second or later part of a recorded Stripe dashboard refund (M1): its money moved in that one refund, so never sent itself
+          ${recordedPart('r')} part
         from public.refunds r join public.orders o on o.id = r.order_id left join public.payments p on p.id = o.payment_id
         where r.id = ${refundId}::uuid for update of r ${o.wait ? sql`` : sql`skip locked`}`)
       if (!r || r.back_via !== 'stripe' || !(r.amount > 0)) return null
-      const sendable = (r.status === 'approved' && !r.stripe_refund_id) || (o.again === true && r.status === 'failed')
+      const sendable = (r.status === 'approved' && !r.stripe_refund_id && !r.part) || (o.again === true && r.status === 'failed')
       return sendable ? r : null
     })
   } catch (e) {
@@ -129,6 +132,7 @@ export async function refundsToRetry(conn: Conn, limit = RETRY_LIMIT) {
   return conn.execute<{ id: string; ref: string; pounds: string }>(sql`
     select r.id, o.ref, to_char(r.back_outside_pence / 100.0, 'FM999999990.00') pounds from public.refunds r join public.orders o on o.id = r.order_id
     where r.status = 'approved' and r.back_via = 'stripe' and r.stripe_refund_id is null and r.decided_at < now() - make_interval(mins => ${RETRY_AFTER_MINUTES})
+      and not ${recordedPart('r')}
     order by r.decided_at, r.id limit ${limit}`)
 }
 
@@ -156,7 +160,7 @@ async function lockRefund(tx: Parameters<Parameters<typeof Db.transaction>[0]>[0
       coalesce(r.failure_reason = 'dispute_partial', false) partial, coalesce(r.failure_reason = 'dispute_check', false) check_first,
       ${disputeOpenOn('r.order_id')} disputed,
       exists (select 1 from public.activity_log l where l.action = 'admin.refund_retried' and l.metadata->>'refund' = r.id::text) retried,
-      (r.status = 'approved' and r.back_via = 'stripe' and r.stripe_refund_id is null and r.decided_at < now() - make_interval(mins => ${RETRY_AFTER_MINUTES})) stuck
+      (r.status = 'approved' and r.back_via = 'stripe' and r.stripe_refund_id is null and r.decided_at < now() - make_interval(mins => ${RETRY_AFTER_MINUTES}) and not ${recordedPart('r')}) stuck
     from public.refunds r join public.orders o on o.id = r.order_id where r.id = ${id}::uuid for update of r`)
   if (!r) throw new TRPCError({ code: 'NOT_FOUND', message: 'That refund no longer exists.' })
   return r

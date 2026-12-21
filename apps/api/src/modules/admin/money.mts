@@ -30,6 +30,7 @@ import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { LATE_OWED } from '../../lib/lateRefund.mjs'
 import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
+import { recordedPartText } from '../../lib/recordedParts.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
@@ -939,7 +940,7 @@ type RefundRow = {
   back_via: string | null; back_outside_pence: number | null; failure_reason: string | null; refunded_at: string | null; retried: boolean; stripe_refund_id: string | null; provider_decided_day: string | null
   requested_by_id: string | null; requested_by: string | null; recorded_by_id: string | null; recorded_by: string | null; decided_by: string | null
   provider_suspended: boolean; date_cancelled: boolean; buyer_name: string; course_title: string; provider: string; gross_pence: number; paid_pence: number
-  order_status: string; given: number; open_refunds: number; open_disputes: number; extra_ref: string | null; wallet_lost: string | null
+  order_status: string; given: number; open_refunds: number; open_disputes: number; extra_ref: string | null; wallet_lost: string | null; recorded_part: boolean
 }
 const REFUND_FROM = sql`${refunds} r join ${orders} o on o.id = r.order_id join ${organisations} g on g.id = o.provider_id
   left join public.cohorts k on k.id = o.cohort_id left join public.order_extras x on x.id = r.extra_id`
@@ -953,6 +954,7 @@ const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_
   (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.decided_by) decided_by,
   g.status = 'suspended' provider_suspended, k.cancelled_at is not null date_cancelled, o.buyer_name, o.course_title, g.name provider,
   o.gross_pence, (o.gross_pence - o.discount_pence)::int paid_pence, o.status::text order_status, x.ref extra_ref,
+  ${recordedPartText('r')} recorded_part,
   (select (s.metadata->>'pounds')::numeric from public.activity_log s where s.action = 'refund.wallet_lost' and s.metadata->>'refund' = r.id::text limit 1) wallet_lost`)
 // The tab each refund sits in, as SQL for the lists' filters and counts: the same answer as refundDecision.mts tabOf(ourDecision(…))
 // (the M5-15 checks compare the two for every row). `cut`: overdueAskedBy(today), the latest asked day already past its answer-by day.
@@ -1039,7 +1041,8 @@ async function refundOut(db: Writer, actor: Parameters<typeof soleRefundApprover
     saved: r.back_via ? { via: r.back_via, outsidePence: r.back_outside_pence ?? 0 } : null,
     // our team's buttons on the money (refundSend.mts): Try again on a failed one, or one never sent to Stripe (approved over
     // RETRY_AFTER_MINUTES ago with no Stripe refund); Paid back another way once Try again has been tried (Q3)
-    stuck: r.status === 'approved' && r.back_via === 'stripe' && r.back_outside_pence !== null && r.back_outside_pence > 0 && r.decided_at !== null
+    // a recorded part of a Stripe dashboard refund (M1) is never sent itself: never stuck
+    stuck: !r.recorded_part && r.status === 'approved' && r.back_via === 'stripe' && r.back_outside_pence !== null && r.back_outside_pence > 0 && r.decided_at !== null
       && Date.parse(r.decided_at) < Date.now() - RETRY_AFTER_MINUTES * 60000 && !r.stripe_refund_id,
     retried: r.retried,
     // J1: Try again and Paid back another way wait while a dispute is open on the order (refundSend.mts DISPUTE_FIRST)
@@ -1085,7 +1088,12 @@ export const refundsRouter = createTRPCRouter({
   // another way). The record is our team's own refund, approved, its way back the card's (all of it), the ledger moved as an approval
   // moves it, but the wallet untouched (Stripe refunded card money only); refunded or still being refunded by Stripe's status.
   record: adminProcedure('admin.refunds.decide')
-    .input(z.object({ stripeRefundId: z.string().trim().regex(/^re_[A-Za-z0-9]+$/, 'That isn’t a Stripe refund.'), orderId: z.string().uuid() }))
+    // `parts`: the payment's bookings it refunded and how much on each (M1, the user 21 Dec): each at most what is left on it, together
+    // exactly Stripe's amount. One booking is the simple case: one part.
+    .input(z.object({
+      stripeRefundId: z.string().trim().regex(/^re_[A-Za-z0-9]+$/, 'That isn’t a Stripe refund.'),
+      parts: z.array(z.object({ orderId: z.string().uuid(), amountPence: z.number().int().min(1).max(100_000_000) })).min(1).max(20),
+    }))
     .mutation(async ({ ctx, input, path }) => {
       let refund: Awaited<ReturnType<ReturnType<typeof requireStripe>['refunds']['retrieve']>>
       try {
@@ -1094,36 +1102,7 @@ export const refundsRouter = createTRPCRouter({
         const err = e as { type?: string; message?: string }
         throw new TRPCError({ code: 'BAD_REQUEST', message: err?.type === 'StripeInvalidRequestError' ? 'Stripe has no such refund.' : 'Stripe couldn’t be reached. Try again in a minute.' })
       }
-      const out = outcomeOf(refund)
-      if (out.status === 'failed') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Stripe says this refund failed or was cancelled, so no money moved: there is nothing to record.' })
-      const intent = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id ?? null
-      const saved = await ctx.db.transaction(async (tx) => {
-        const o = await lockOrder(tx, input.orderId)
-        const [p] = await tx.execute<{ intent: string | null }>(sql`select p.stripe_payment_intent_id intent from ${orders} o join public.payments p on p.id = o.payment_id where o.id = ${o.id}::uuid`)
-        if (!p || !intent || p.intent !== intent) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This Stripe refund isn’t on this booking’s payment. Choose a booking of the payment it refunds.' })
-        const [done] = await tx.execute(sql`select 1 from ${refunds} where stripe_refund_id = ${refund.id}`)
-        if (done) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This Stripe refund has already been recorded.' })
-        const amount = refund.amount
-        if (!can(ctx.actor, 'admin.refunds.decide', { amountPence: amount })) await refuse(ctx, 'admin.refunds.decide', o.provider_id, path)
-        const [sums] = await tx.execute<{ given: number; open_refunds: number; open_disputes: number }>(sql`select ${moneySums('o')} from ${orders} o where o.id = ${o.id}::uuid`)
-        const left = leftOf({ status: o.status, paid: paidOf(o), given: sums.given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes })
-        if (amount > left) throw new TRPCError({ code: 'BAD_REQUEST', message: `This Stripe refund (£${pounds(amount)}) is more than is left on this booking (£${pounds(Math.max(0, left))}). If it covers more than one booking, record it on the main one, and use Paid back another way for the rest, naming the Stripe refund.` })
-        const refunded = out.status === 'refunded'
-        const [row] = await tx.insert(refunds).values({
-          orderId: o.id, kind: 'refund', askedBy: 'staff', askedPence: amount, amountPence: amount, reason: `Refunded in Stripe’s dashboard (${refund.id})`, requestedBy: ctx.user.id,
-          status: refunded ? 'refunded' : 'approved', decidedBy: ctx.user.id, decidedAt: new Date(), backVia: 'stripe', backOutsidePence: amount, stripeRefundId: refund.id,
-          refundedAt: refunded ? new Date(refund.created * 1000) : null,
-        }).returning({ id: refunds.id })
-        // the booking's purchase may sit in a payout not sent yet: out of it, so the refund comes off with it (as a request takes it)
-        await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'refund')
-        await giveBack(tx, o, 'refund', amount, { refundId: row.id }, `Refunded in Stripe’s dashboard (${refund.id})`, ctx.user.id, false, false)
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.refund_recorded', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(amount), stripe: refund.id, stripeStatus: refund.status }, ip: ctx.ip })
-        const [f] = await tx.execute<{ provider: string; buyer: string | null }>(sql`select g.name provider, o.buyer_user_id buyer from ${orders} o join ${organisations} g on g.id = o.provider_id where o.id = ${o.id}::uuid`)
-        await refundBells(tx, { o, provider: f.provider, buyer: f.buyer, askedBy: 'staff', requestedBy: ctx.user.id, may: 'ours', approved: true, amount, back: { via: 'stripe', outside: amount / 100, wallet: 0, outsidePence: amount } })
-        return { ok: true, status: refunded ? 'refunded' : 'approved', refundId: row.id }
-      })
-      await afterRefundChange(ctx.db, saved.refundId)
-      return { ok: true, status: saved.status }
+      return recordStripeRefund(ctx, refund, input.parts, path)
     }),
 
   // Ask for a refund on an order (support can): up to what is left on it.
@@ -1266,6 +1245,57 @@ async function madeInStripe(db: Writer, page: number, limit: number) {
 }
 
 const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
+
+/** Records a Stripe dashboard refund on its payment's bookings, one refund row and one reversal per part (M1). Only the first part
+ *  (the parts in the bookings' own order) carries Stripe's id; each part's log line names the Stripe refund, its row and its part number
+ *  (lib/recordedParts.mts). */
+export async function recordStripeRefund(ctx: { db: typeof Db; user: { id: string }; ip: string | null; actor: Parameters<typeof can>[0] } & Parameters<typeof refuse>[0], refund: { id: string; amount: number; status: string | null; failure_reason?: string | null; payment_intent: string | { id: string } | null; created: number }, partsIn: { orderId: string; amountPence: number }[], path: string) {
+  const out = outcomeOf(refund as Parameters<typeof outcomeOf>[0])
+  if (out.status === 'failed') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Stripe says this refund failed or was cancelled, so no money moved: there is nothing to record.' })
+  const intent = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id ?? null
+  if (new Set(partsIn.map((p) => p.orderId)).size !== partsIn.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Each booking can be given one amount.' })
+  const total = partsIn.reduce((n, p) => n + p.amountPence, 0)
+  if (total !== refund.amount) throw new TRPCError({ code: 'BAD_REQUEST', message: `The amounts add up to £${pounds(total)}, but Stripe refunded £${pounds(refund.amount)}. Make them add up to Stripe’s amount.` })
+  const saved = await ctx.db.transaction(async (tx) => {
+    // the bookings locked in their own order (as every other path locks them), so two records at once wait for each other
+    const order = await tx.execute<{ id: string }>(sql`select id from ${orders} where id in (${sql.join(partsIn.map((p) => sql`${p.orderId}::uuid`), sql`, `)}) order by created_at, id`)
+    if (order.length !== partsIn.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'One of these bookings no longer exists.' })
+    const parts = order.map((o) => ({ orderId: o.id, amountPence: partsIn.find((p) => p.orderId === o.id)!.amountPence }))
+    const locked: OrderRow[] = []
+    for (const p of parts) locked.push(await lockOrder(tx, p.orderId))
+    const [done] = await tx.execute(sql`select 1 from ${refunds} where stripe_refund_id = ${refund.id}`)
+    if (done) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This Stripe refund has already been recorded.' })
+    if (!can(ctx.actor, 'admin.refunds.decide', { amountPence: total })) await refuse(ctx, 'admin.refunds.decide', locked[0].provider_id, path)
+    const rows: string[] = []
+    for (const [n, o] of locked.entries()) {
+      const amount = parts[n].amountPence
+      const [p] = await tx.execute<{ intent: string | null }>(sql`select p.stripe_payment_intent_id intent from ${orders} o join public.payments p on p.id = o.payment_id where o.id = ${o.id}::uuid`)
+      if (!p || !intent || p.intent !== intent) throw new TRPCError({ code: 'BAD_REQUEST', message: `${o.ref} isn’t on the payment this Stripe refund refunds. Choose its payment’s bookings.` })
+      const [sums] = await tx.execute<{ given: number; open_refunds: number; open_disputes: number }>(sql`select ${moneySums('o')} from ${orders} o where o.id = ${o.id}::uuid`)
+      const left = leftOf({ status: o.status, paid: paidOf(o), given: sums.given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes })
+      if (amount > left) throw new TRPCError({ code: 'BAD_REQUEST', message: `£${pounds(amount)} on ${o.ref} is more than is left on it (£${pounds(Math.max(0, left))}).` })
+      const refunded = out.status === 'refunded'
+      const [row] = await tx.insert(refunds).values({
+        orderId: o.id, kind: 'refund', askedBy: 'staff', askedPence: amount, amountPence: amount, reason: `Refunded in Stripe’s dashboard (${refund.id})`, requestedBy: ctx.user.id,
+        status: refunded ? 'refunded' : 'approved', decidedBy: ctx.user.id, decidedAt: new Date(), backVia: 'stripe', backOutsidePence: amount,
+        // only the first part carries Stripe's id (the unique key; Stripe's later messages find this row and reach the others)
+        stripeRefundId: n === 0 ? refund.id : null,
+        refundedAt: refunded ? new Date(refund.created * 1000) : null,
+      }).returning({ id: refunds.id })
+      rows.push(row.id)
+      // the booking's purchase may sit in a payout not sent yet: out of it, so the refund comes off with it (as a request takes it)
+      await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'refund')
+      await giveBack(tx, o, 'refund', amount, { refundId: row.id }, `Refunded in Stripe’s dashboard (${refund.id})`, ctx.user.id, false, false)
+      await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.refund_recorded', targetType: 'order', targetId: o.ref,
+        metadata: { pounds: pounds(amount), stripe: refund.id, stripeStatus: refund.status, refund: row.id, ...(parts.length > 1 ? { part: n + 1, of: parts.length, total: pounds(total) } : {}) }, ip: ctx.ip })
+      const [f] = await tx.execute<{ provider: string; buyer: string | null }>(sql`select g.name provider, o.buyer_user_id buyer from ${orders} o join ${organisations} g on g.id = o.provider_id where o.id = ${o.id}::uuid`)
+      await refundBells(tx, { o, provider: f.provider, buyer: f.buyer, askedBy: 'staff', requestedBy: ctx.user.id, may: 'ours', approved: true, amount, back: { via: 'stripe', outside: amount / 100, wallet: 0, outsidePence: amount } })
+    }
+    return { status: out.status === 'refunded' ? 'refunded' : 'approved', rows, refs: locked.map((o) => o.ref) }
+  })
+  for (const id of saved.rows) await afterRefundChange(ctx.db, id)
+  return { ok: true, status: saved.status, refs: saved.refs }
+}
 
 /** What our team's decision tells the customer and the provider, by bell (M5-15; the emails are M5-17). The customer: a learner's
  *  request either way, our own refund only once approved (a declined one was never theirs to know). The provider: a learner's request
