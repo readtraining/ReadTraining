@@ -8,6 +8,9 @@ import { splitOf } from '../../lib/money.mjs'
 import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { createTRPCRouter, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
+import { bankReasonWords } from '../../lib/disputeMoney.mjs'
+import { bankHolidays, subtractWorkingDays } from '../../lib/workingDays.mjs'
+import { DISPUTE_FACTS, DISPUTE_FROM, moneyOfRow } from '../admin/disputeEmails.mjs'
 
 // A provider's real orders and learners (M4-35, plan A9): what learners booked with it online (the checkout, M4-26) and what our
 // team booked for it (staff bookings). Read only: every figure is what was saved on the order; refunds, cancellations and lost
@@ -146,14 +149,14 @@ type Session = { date: string; end: string; from: string; to: string }
 type HistoryEvent =
   | { kind: 'refund'; at: string; by: 'learner' | 'staff' | 'system'; state: string; backVia: 'stripe' | 'bank' | 'none' | null; reason: string | null; providerReply: string | null; ourNote: string | null; providerDecidedAt: string | null; decidedAt: string | null; refundedAt: string | null; firstAidRef: string | null; askedPence: number | null; amountPence: number | null }
   | { kind: 'cancel'; at: string; amountPence: number | null }
-  | { kind: 'dispute'; at: string; state: string; stripeStatus: string | null; reason: string; evidenceDue: string | null; closedAt: string | null; amountPence: number | null }
+  | { kind: 'dispute'; at: string; state: string; stripeStatus: string | null; reason: string | null; evidenceDue: string | null; closedAt: string | null; amountPence: number | null; money: string }
 // `o`: the order's id, reference and status. A booking our team cancelled that held no money (a free place) has no ledger cancel line:
 // its cancellation comes from our own log line (admin.order_cancelled), so the history still says it was cancelled (M5-09).
 async function historyOf(db: Parameters<typeof extrasOf>[0], o: { id: string; ref: string; status: string }, finance: boolean): Promise<HistoryEvent[]> {
   const orderId = o.id
   const iso = (v: string | null) => (v ? new Date(v).toISOString() : null)
   const money = (n: number) => (finance ? n : null)
-  const [refundRows, cancelRows, disputeRows] = await Promise.all([
+  const [refundRows, cancelRows, disputeRows, holidays] = await Promise.all([
     db.execute<{ created_at: string; asked_by: 'learner' | 'staff' | 'system'; status: string; back_via: string | null; reason: string; provider_reply: string | null; decision_note: string | null; provider_decided_at: string | null; decided_at: string | null; refunded_at: string | null; first_aid_ref: string | null; asked_pence: number; amount_pence: number }>(sql`
       select r.created_at, r.asked_by, r.status::text status, r.back_via, r.reason, r.provider_reply, r.decision_note, r.provider_decided_at, r.decided_at, r.refunded_at,
         (select x.ref from public.order_extras x where x.id = r.extra_id) first_aid_ref, r.asked_pence, r.amount_pence
@@ -163,10 +166,12 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], o: { id: string; re
       select l.at, -(l.gross_pence - l.discount_pence)::int given from public.ledger_entries l where l.order_id = ${orderId}::uuid and l.type = 'cancel'`),
     // a dispute lost gives back what was left on the order, which can be less than the bank disputed: its ledger line's amount (gross
     // less the discount undone, as the cancel line's), never disputes.amount_pence
-    db.execute<{ created_at: string; status: string; stripe_status: string | null; reason: string; evidence_due: string | null; closed_at: string | null; amount_pence: number; given: number }>(sql`
-      select d.created_at, d.status::text status, d.stripe_status, d.reason, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.closed_at, d.amount_pence,
+    // with the facts the dispute emails and the Disputes list read (disputeEmails.mts DISPUTE_FACTS), so its money words are the same
+    db.execute<Parameters<typeof moneyOfRow>[0] & { created_at: string; stripe_status: string | null; stripe_reason: string | null; evidence_due: string; closed_at: string | null; given: number }>(sql`
+      select ${DISPUTE_FACTS}, d.created_at, d.stripe_status, d.closed_at,
         (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from public.ledger_entries l where l.dispute_id = d.id and l.type = 'dispute')::int given
-      from public.disputes d where d.order_id = ${orderId}::uuid`),
+      from ${DISPUTE_FROM} where d.order_id = ${orderId}::uuid`),
+    bankHolidays(),
   ])
   // a cancelled booking with no ledger cancel line (nothing was held: a free place): the day our team cancelled it, from our log
   const [freeCancel] = o.status === 'cancelled' && !cancelRows.length
@@ -195,7 +200,16 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], o: { id: string; re
     })),
     ...cancelRows.map((c) => ({ kind: 'cancel' as const, at: iso(c.at)!, amountPence: money(c.given) })),
     ...(freeCancel ? [{ kind: 'cancel' as const, at: iso(freeCancel.at)!, amountPence: money(0) }] : []),
-    ...disputeRows.map((d) => ({ kind: 'dispute' as const, at: iso(d.created_at)!, state: d.status, stripeStatus: d.stripe_status, reason: d.reason, evidenceDue: d.evidence_due, closedAt: iso(d.closed_at), amountPence: money(d.status === 'lost' ? d.given : d.amount_pence) })),
+    // the bank's reason in words (never our team's own note on a dispute it recorded by hand), our evidence date (the bank's less 2
+    // working days, as the email says), and what it means for the earning: disputeMoneyOf, with the provider's share for the finance roles
+    ...disputeRows.map((d) => {
+      const m = moneyOfRow(d)
+      return {
+        kind: 'dispute' as const, at: iso(d.created_at)!, state: d.status, stripeStatus: d.stripe_status, reason: bankReasonWords(d.stripe_reason),
+        evidenceDue: d.status === 'open' && d.amount_pence > 0 ? subtractWorkingDays(d.evidence_due, 2, holidays.days) : null, closedAt: iso(d.closed_at),
+        amountPence: money(d.status === 'lost' ? d.given : d.amount_pence), money: finance ? m.listWords : m.words,
+      }
+    }),
   ]
   return events.sort((a, b) => b.at.localeCompare(a.at))
 }

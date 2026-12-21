@@ -8,6 +8,7 @@ import { providerPlansRouter } from './plans.mjs'
 import { providerProfileRouter } from './profile.mjs'
 import { providerCohortsRouter, providerVenuesRouter } from './schedule.mjs'
 import { providerTeamRouter, teamInviteRouter } from './team.mjs'
+import { providerDisputesRouter } from './disputes.mjs'
 
 // The provider workspace (/provider/*): every procedure takes the provider's organisationId and checks the caller's role in it.
 export const providerRouter = createTRPCRouter({
@@ -21,6 +22,8 @@ export const providerRouter = createTRPCRouter({
   // real orders and learners (M4-35)
   orders: providerOrdersRouter,
   refunds: providerRefundsRouter,
+  // the finance roles' Disputes list (M5-21)
+  disputes: providerDisputesRouter,
   learners: providerLearnersRouter,
   // the payout account: Stripe Connect onboarding (M4-46)
   payouts: providerPayoutsRouter,

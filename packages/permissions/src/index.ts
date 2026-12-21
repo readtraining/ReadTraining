@@ -91,7 +91,8 @@ const PROVIDER_RULES = {
   'provider.orders.create': { roles: ['owner', 'admin', 'support', 'sales'] }, // new orders and payment links
   // a learner's refund request (M5-13): deciding it is a money decision, so the roles that see money (the user, 18 Dec: "money
   // decisions are not for the support"); support reads the requests, without their amounts, to talk with the customer
-  'provider.refunds.view': { roles: ['owner', 'admin', 'support', 'accounts'] },
+  // the assistant reads them too (M5-21, decided 21 Dec), never decides
+  'provider.refunds.view': { roles: ['owner', 'admin', 'support', 'accounts', 'assistant'] },
   'provider.refunds.decide': { roles: ['owner', 'admin', 'accounts'] },
   'provider.finance.view': { roles: ['owner', 'admin', 'accounts', 'assistant'] }, // earnings, transactions, payouts, invoices
   'provider.finance.manage': { roles: ['owner', 'admin', 'accounts'] },

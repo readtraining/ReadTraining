@@ -158,7 +158,8 @@ export const pw = {
   // identities on this login, added by ProviderShell from the API) and log out
   accountMenu: [
     { label: "Account settings", href: "/account/settings" },
-    { label: "Refund requests", href: "/provider/requests", need: "provider.refunds.view" },
+    // refund requests and payment disputes, one page (M5-21): it opens for either section's role
+    { label: "Refunds and disputes", href: "/provider/requests", need: ["provider.refunds.view", "provider.finance.view"] },
     { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
 
@@ -195,7 +196,7 @@ export const pw = {
     settings: { title: "Settings" },
     venues: { title: "Venues" },
     profile: { title: "Public profile", lead: "What learners see about you on ReadTraining." },
-    requests: { title: "Refund requests", lead: "Get all your learners' refund requests in one place." },
+    requests: { title: "Refunds and disputes", lead: "Your learners' refund requests and the payments disputed with their bank, in one place." },
     team: { title: "Team", lead: "People who can use this workspace, and what each of them can do." },
     help: { title: "Help", lead: "Guides, help articles and a person to talk to when you need one." },
   },
@@ -355,7 +356,7 @@ export const pw = {
       openedOn: "Opened {date}",
       closedOn: "Closed {date}",
       // our team answers the bank, not the provider (the notice above the card says we will contact them)
-      evidence: "The bank’s deadline for evidence: {date}",
+      evidence: "Send your evidence by {date}",
     },
   },
   orderStatuses: { paid: "Paid", incomplete: "Incomplete", cancelled: "Cancelled", refunded: "Refunded", partial: "Partially refunded", dispute: "In dispute", lost: "Disputed" },
@@ -375,6 +376,26 @@ export const pw = {
   // Refund requests (M5-14; API provider.refunds, M5-13): a learner's own requests only. The owner, admin and accounts roles answer
   // them (a money decision, the user, 18 Dec); support reads them without amounts. Each request's state is worded by
   // orders.history.states (one map, guarded by lib/refundWords.test.mjs). 3 working days to answer (D2).
+  // Disputes (M5-21; API provider.disputes.list): the finance roles' list. The bank's reasons and Stripe's steps are the same words as the
+  // dispute emails' and the admin's (apps/api lib/disputeMoney.mts; lib/disputeWords.test.mjs keeps them alike)
+  disputes: {
+    sections: { requests: "Refund requests", disputes: "Disputes" },
+    sectionsLabel: "Refunds and disputes",
+    statuses: { all: "All", open: "Open", won: "Won", lost: "Lost" },
+    statusesLabel: "Disputes by status",
+    evidenceNote: "A customer disputed these payments with their bank. Send your evidence to info@readtraining.co.uk with the booking reference in the subject: we send it to the bank for you.",
+    empty: { all: "No disputes. When a customer disputes a payment with their bank, it shows here.", open: "No open disputes.", won: "No disputes won.", lost: "No disputes lost." },
+    failed: "We couldn't load your disputes.",
+    head: { order: "Booking", course: "Course", amount: "Amount", reason: "Bank’s reason", evidence: "Your evidence", status: "Status" },
+    byHand: "raised with the customer’s bank",
+    evidenceBy: "Send by {date}",
+    evidenceLate: "Send it as soon as possible",
+    noEvidence: "Nothing to send",
+    step: "Stripe: {step}",
+    fee: "Stripe’s dispute fee charged to you: {amount}",
+    steps: { needs_response: "needs a response", warning_needs_response: "inquiry, needs a response", under_review: "under review", warning_under_review: "inquiry under review", won: "won", lost: "lost", warning_closed: "inquiry closed" },
+    bankReasons: { fraudulent: "fraud (the card holder didn’t make it)", unrecognized: "not recognised", duplicate: "charged twice", product_not_received: "course not received", product_unacceptable: "course not as described", credit_not_processed: "refund not given", subscription_canceled: "subscription cancelled", general: "other" },
+  },
   requests: {
     tabs: { waiting: "Waiting for you", accepted: "Accepted", rejected: "Rejected", done: "Done" },
     tabsLabel: "Refund requests",

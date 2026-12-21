@@ -94,6 +94,7 @@ function DisputeEvent({ e }) {
         <small>{line(on(H.openedOn, e.at), e.closedAt && on(H.closedOn, e.closedAt), e.amountPence === 0 ? H.disputeZero : money(e))}</small>
         {e.reason && <small>{H.disputeReason.replace("{text}", e.reason)}</small>}
         {e.state === "open" && e.evidenceDue && <small>{H.evidence.replace("{date}", formatOrderDay(`${e.evidenceDue}T12:00:00Z`))}</small>}
+        {e.money && <small>{e.money}</small>}
       </div>
       <div className="rt-adm-list__side"><Pill tone={H.disputeTones[e.state]}>{H.disputeStates[e.state] || e.state}</Pill></div>
     </>
