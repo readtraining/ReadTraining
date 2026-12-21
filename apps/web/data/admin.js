@@ -552,6 +552,7 @@ export const admin = {
       "stripe.dispute_unrecorded": "Stripe: a dispute took money no booking shows",
       "stripe.dispute_refund_open": "Stripe: a disputed booking has a refund request waiting",
       "stripe.dispute_amount_differs": "Stripe: a lost dispute's amount differs from our records",
+      "enquiry.sent": "Sent a team training enquiry",
       "checkout.started": "Started a booking (places held while paying)",
       "checkout.replaced": "Replaced an unpaid booking with a new one",
       "checkout.paid": "Booking paid",

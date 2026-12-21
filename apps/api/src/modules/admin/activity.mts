@@ -48,6 +48,8 @@ const ROUTINE = [
   'account.created_from_booking', 'checkout.booking_linked',
   // a learner's own saved cards (M4-43): added, removed, made default
   'account.card_added', 'account.card_removed', 'account.card_default',
+  // a team training enquiry arriving (M5-28): everyday, it waits in its own list
+  'enquiry.sent',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [
@@ -107,6 +109,7 @@ const AREAS: [AdminPermission[], SQL][] = [
   [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings'], sql`(${ownDecided('order', 'payout')} or ${actions('admin.order_%', 'admin.refund_%', 'refund.%', 'provider.refund_%', 'admin.dispute_%', 'admin.payout_%', 'payout.%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
     // the learners' checkout and its booking emails, for whoever works on orders and money (QA review: Finance and Support saw none)
     'checkout.%', 'email.admin_refund_failed_sent', 'email.admin_refund_accepted_sent', 'email.admin_refunds_overdue_sent', 'email.admin_payout_run_ready_sent', 'email.admin_dispute_opened_sent', 'email.admin_dispute_won_after_lost_sent', 'email.admin_refund_check_sent', 'email.admin_refund_paid_twice_sent', 'email.admin_late_refund_failed_sent', 'email.refund_%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')})`],
+  [['orders.book'], actions('enquiry.%')],
   [['wallet', 'orders.view', 'refunds'], actions('admin.wallet_%')],
   [['export'], actions('admin.data_exported')],
 ]
@@ -164,7 +167,7 @@ end`
 // An account that has since been deleted is named as such, never by its raw id; an order or payout by its reference; anything
 // else without a name of its own by its provider or business.
 const ACCOUNT = ['account', 'profile', 'user']
-const REFERENCE = ['order', 'payout']
+const REFERENCE = ['order', 'payout', 'enquiry']
 function targetLabel(r: Row) {
   if (r.target_email ?? r.target_name) return r.target_email ?? r.target_name
   if (ACCOUNT.includes(r.target_type ?? '')) return 'Deleted account'
