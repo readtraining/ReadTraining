@@ -193,6 +193,9 @@ const ADMIN_RULES = {
   'admin.orders.view': { permission: 'orders.view' },
   'admin.orders.book': { permission: 'orders.book' },
   'admin.orders.bookFree': { permission: 'orders.free' },
+  // Read Training's own team training enquiries (M5-32): the switch that works with customers
+  'admin.enquiries.view': { permission: 'orders.book' },
+  'admin.enquiries.manage': { permission: 'orders.book' },
   'admin.refunds.decide': { permission: 'refunds', limited: true, notOwnRequest: true },
   'admin.wallet.credit': { permission: 'wallet', limited: true },
   'admin.disputes.manage': { permission: 'disputes' },

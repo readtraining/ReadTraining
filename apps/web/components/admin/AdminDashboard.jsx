@@ -75,6 +75,7 @@ export default function AdminDashboard() {
   const opens = (key) => (key === "applications" || key === "approvals" ? may("approve") : may(pageFor(key)?.permission));
   const providers = api.admin.providers.counts.useQuery(undefined, { enabled: opens("applications"), retry: false });
   const courses = api.admin.courses.counts.useQuery(undefined, { enabled: opens("approvals"), retry: false });
+  const enquiries = api.admin.enquiries.counts.useQuery(undefined, { enabled: opens("enquiries"), retry: false });
   const money = api.admin.orders.summary.useQuery(undefined, { enabled: seesMoney });
   const latestOrders = api.admin.orders.list.useQuery({ limit: 5 }, { enabled: seesMoney });
   if (!data) return <DetailSkeleton />;
@@ -94,6 +95,7 @@ export default function AdminDashboard() {
     ...(m ? [{ key: "refunds", n: m.refunds, overdue: m.refundsOverdue ?? 0 }, { key: "disputes", n: m.disputes, overdue: m.disputesOverdue }, ...(may("payouts.approve") ? [{ key: "payouts", n: m.payoutsToApprove, overdue: 0 }] : [])] : []),
     { key: "applications", n: providers.data?.applications ?? 0, overdue: 0 },
     { key: "approvals", n: courses.data?.waiting ?? 0, overdue: courses.data?.overdue ?? 0 },
+    { key: "enquiries", n: enquiries.data?.waiting ?? 0, overdue: 0 },
     // DEMO queues (lib/admin.js, lib/adminWork.js): development and the test copy only (lib/demo.js)
     ...(SHOW_DEMO ? [
       { key: "changes", n: open.length, overdue: open.filter((c) => c.due < now).length },
@@ -106,8 +108,8 @@ export default function AdminDashboard() {
   // Queues lists only what has something waiting; a queue comes back as soon as it has work. Until every count has loaded it
   // shows placeholders, so a queue is never left out just because its number hadn't arrived
   const waiting = queues.filter((q) => q.n > 0 && opens(q.key));
-  const queuesLoading = (opens("applications") && providers.isLoading) || (opens("approvals") && courses.isLoading) || (seesMoney && money.isLoading);
-  const queuesFailed = providers.error || courses.error || (seesMoney && money.error);
+  const queuesLoading = (opens("applications") && providers.isLoading) || (opens("approvals") && courses.isLoading) || (opens("enquiries") && enquiries.isLoading) || (seesMoney && money.isLoading);
+  const queuesFailed = providers.error || courses.error || enquiries.error || (seesMoney && money.error);
   // the same sessions as Sessions and venues > Next 7 days
   const soon = data.sessions.filter((s) => !s.cancelled && s.daysAway <= 7 && !s.joiningSent);
 
@@ -123,7 +125,7 @@ export default function AdminDashboard() {
             <h2 className="rt-acc__h2" id="rt-adm-queues-h">{copy.queues}</h2>
           </div>
           {queuesFailed ? (
-            <ErrorState inCard onRetry={() => { providers.refetch(); courses.refetch(); if (seesMoney) money.refetch(); }} />
+            <ErrorState inCard onRetry={() => { providers.refetch(); courses.refetch(); if (opens("enquiries")) enquiries.refetch(); if (seesMoney) money.refetch(); }} />
           ) : queuesLoading ? (
             <ul className="rt-adm-feed" aria-hidden="true">
               {[0, 1, 2].map((i) => <li key={i}><span className="rt-skel rt-skel--line" style={{ width: "70%", height: 14 }}></span></li>)}

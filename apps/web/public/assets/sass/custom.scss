@@ -2542,6 +2542,8 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-eq__kinds .rt-ck__way:focus-within { outline: 2px solid var(--color-purple-1); outline-offset: 2px; }
 /* the message as it was typed, line breaks kept */
 .rt-eqd__message { white-space: pre-wrap; }
+/* a dropdown's search box in a pop-up: its own frame shows the focus, so no second ring inside it */
+.rt-dd .rt-cat-dd__search input:focus-visible { outline: none; }
 .rt-eq-sheet .rt-q__form { gap: 16px; }
 .rt-eq-sheet .rt-field textarea { min-height: 96px; }
 @media (min-width: 576px) { .rt-tq-sheet.rt-eq-sheet .rt-dd__panel { width: 640px; } }

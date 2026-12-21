@@ -16,6 +16,7 @@ import { commissionRouter } from './commission.mjs'
 import { couponsRouter } from './coupons.mjs'
 import { adminCoursesRouter } from './courses.mjs'
 import { emailsRouter } from './emails.mjs'
+import { adminEnquiriesRouter } from './enquiries.mjs'
 import { disputesRouter, ordersRouter, refundsRouter } from './money.mjs'
 import { refundAskRouter } from './refundAsk.mjs'
 import { refundMoneyRouter } from './refundSend.mjs'
@@ -49,6 +50,7 @@ export const adminRouter = createTRPCRouter({
   reviews: adminReviewsRouter,
   platform: platformRouter,
   orders: ordersRouter,
+  enquiries: adminEnquiriesRouter,
   refunds: mergeRouters(refundsRouter, refundAskRouter, refundMoneyRouter),
   disputes: disputesRouter,
   payouts: payoutsRouter,

@@ -64,7 +64,7 @@ export default function EnquiryList({ useList, base, none, views = null, showPro
   if (query.error) return <ErrorState onRetry={() => query.refetch()} />;
   if (!query.data) return <Loading rows={2} />;
   const { enquiries, total, any, courses, perPage } = query.data;
-  if (!any && !view) return <Empty title={none.title} text={none.text} />;
+  if (!any) return <Empty title={none.title} text={none.text} />;
   const pages = Math.max(1, Math.ceil(total / perPage));
   const count = Object.values(f).filter(Boolean).length;
   const filtered = Boolean(term || count);
@@ -134,7 +134,7 @@ export default function EnquiryList({ useList, base, none, views = null, showPro
           {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={Math.min(page, pages)} totalPages={pages} hrefFor={(p) => `?page=${p}`} onNavigate={goTo} /></div>}
         </div>
       ) : (
-        <Empty icon="search" title={w.noMatch} action={filtered ? { label: "Clear filters", onClick: clear } : undefined} />
+        filtered || !views ? <Empty icon="search" title={w.noMatch} action={filtered ? { label: "Clear filters", onClick: clear } : undefined} /> : <Empty {...views.find((v) => v.value === view)?.none} />
       )}
     </div>
   );

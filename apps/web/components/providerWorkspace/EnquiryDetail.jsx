@@ -18,17 +18,18 @@ const NOTE_MAX = 2000;
 // change it (`note` is null for anyone else: the API never sends it). A save goes with the version read (`version`), so one saved
 // somewhere else since is never overwritten: it is said, with a button to load the latest. `save(change)` saves and answers the
 // enquiry as it stands; `reload()` reads it again. `children`: the page's own cards (our team's Pass to a provider), above the
-// follow-up; `locked`: why nothing can be changed here now (one already passed on).
-export default function EnquiryDetail({ enquiry: e, save, reload, canChange, locked = null, children }) {
+// follow-up; `locked`: nothing can be changed here now (one already passed on). `named`: the admin's record pages carry their own
+// h1 in the head card, where the workspace's have the page's title above.
+export default function EnquiryDetail({ enquiry: e, save, reload, canChange, locked = null, named = false, children }) {
   return (
     <div className="rt-acc__stack">
       <section className="rt-acc__card" aria-labelledby="rt-eqd-ask">
         <div className="rt-acc__cardhead">
-          <h2 className="rt-acc__h2" id="rt-eqd-ask">{d.asked}</h2>
+          {named ? <h1 className="rt-acc__h2" id="rt-eqd-ask">Enquiry {e.ref}</h1> : <h2 className="rt-acc__h2" id="rt-eqd-ask">{d.asked}</h2>}
           <Pill tone={w.tones[e.status]}>{w.statuses[e.status]}</Pill>
         </div>
         <dl className="rt-adm-dl">
-          <div><dt>Reference</dt><dd>{e.ref}</dd></div>
+          {!named && <div><dt>Reference</dt><dd>{e.ref}</dd></div>}
           <div><dt>Sent</dt><dd>{formatOrderDay(e.at)}</dd></div>
           <div><dt>Course</dt><dd>{e.about}</dd></div>
           <div><dt>Kind</dt><dd>{w.kindLong[e.kind]}</dd></div>

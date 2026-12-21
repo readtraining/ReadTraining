@@ -60,6 +60,7 @@ export function entrySummary(e) {
   if (e.target?.type === "enquiry") {
     if (m.from && m.to) add(fill(s.change, { from: s.enquiry[m.from] ?? m.from, to: s.enquiry[m.to] ?? m.to }));
     if (m.noteChanged) add(s.enquiry.note);
+    if (m.passedTo) add(fill(s.enquiry.passed, { v: m.passedTo }));
   }
   if (m.registered !== undefined) add(s.registered[String(m.registered)]);
   if (m.rating !== undefined && a.startsWith("admin.review_")) add(fill(s.rating, { v: m.rating }));

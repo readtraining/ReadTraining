@@ -63,11 +63,13 @@ export default function AdminShell({ current, title, actions = null, detail = nu
   const courses = api.admin.courses.counts.useQuery(undefined, { staleTime: 30000, retry: false, enabled: may(["approve", "catalogue"]) });
   // refunds to decide, open disputes and payouts to approve are real too (for admins who can see orders)
   const money = api.admin.orders.summary.useQuery(undefined, { staleTime: 30000, retry: false, enabled: Boolean(me?.permissions?.includes("orders.view")) });
+  // Read Training's enquiries nobody has answered yet (M5-32)
+  const enquiries = api.admin.enquiries.counts.useQuery(undefined, { staleTime: 30000, retry: false, enabled: Boolean(me?.permissions?.includes("orders.book")) });
   // account closure requests waiting (for admins who can close accounts)
   const closures = api.admin.closures.counts.useQuery(undefined, { staleTime: 30000, retry: false, enabled: Boolean(me?.permissions?.includes("suspend")) });
   // applications and approvals waiting count only for an admin who decides them (the approve switch)
   const decides = may("approve");
-  const counts = { ...(SHOW_DEMO ? data?.counts || {} : {}), applications: decides ? providers.data?.applications ?? 0 : 0, approvals: decides ? courses.data?.waiting ?? 0 : 0, refunds: money.data?.refunds ?? 0, disputes: money.data?.disputes ?? 0, payouts: may("payouts.approve") ? money.data?.payoutsToApprove ?? 0 : 0, closures: closures.data?.open ?? 0 };
+  const counts = { ...(SHOW_DEMO ? data?.counts || {} : {}), applications: decides ? providers.data?.applications ?? 0 : 0, approvals: decides ? courses.data?.waiting ?? 0 : 0, refunds: money.data?.refunds ?? 0, disputes: money.data?.disputes ?? 0, payouts: may("payouts.approve") ? money.data?.payoutsToApprove ?? 0 : 0, closures: closures.data?.open ?? 0, enquiries: enquiries.data?.waiting ?? 0 };
   // pages behind an admin switch are listed only for admins who have it, and opening one by its address says so instead
   const nav = A.nav.map((g) => ({ ...g, items: g.items.filter((x) => may(x.permission)) })).filter((g) => g.items.length);
   const items = nav.flatMap((g) => g.items);

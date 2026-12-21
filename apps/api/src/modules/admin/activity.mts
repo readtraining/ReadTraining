@@ -49,7 +49,7 @@ const ROUTINE = [
   // a learner's own saved cards (M4-43): added, removed, made default
   'account.card_added', 'account.card_removed', 'account.card_default',
   // a team training enquiry arriving (M5-28): everyday, it waits in its own list
-  'enquiry.sent',
+  'enquiry.sent', 'admin.enquiry_updated',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [
