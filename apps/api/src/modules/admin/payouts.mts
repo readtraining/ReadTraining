@@ -12,9 +12,10 @@ import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { DEFAULT_FEES, FEES_KEY, fees, newRef } from './money.mjs'
 import { DISPUTE_FEE } from '../../lib/disputes.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
-import { refreshPayoutAccounts } from '../provider/payouts.mjs'
+import { refreshPayoutAccounts, syncStripeAccount } from '../provider/payouts.mjs'
 import { ukToday } from '../provider/courses.mjs'
-import { nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
+import { latestDuePeriod, nextPayoutDay, payoutDayOf, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
+import { notifyAdmins } from '../../lib/notify.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { unrecordedOn } from '../../lib/unrecordedRefund.mjs'
@@ -177,6 +178,103 @@ const lockPayout = async (tx: Tx, id: string) => {
   return row
 }
 
+// ---- the run (M5-26: one function for our admin's run by hand and the daily job's scheduled run) ------------------------------------
+const MARKER = 'payout.run_made'
+const markerOf = (db: typeof Db | Tx, periodEnd: string) => db.execute(sql`select 1 from public.activity_log where action = ${MARKER} and target_type = 'payout_period' and target_id = ${periodEnd} limit 1`)
+
+/** Drafts the payouts due up to `periodEnd` (never approves or sends: D5). `by` null: the daily job, logged as the system. `marker`: this
+ *  run is the period's own (the usual period, on or after its payout day): it writes `payout.run_made` in the same transaction, and a
+ *  run that finds the marker already there (the job after an admin's run, or two at once) makes nothing. Under the run's lock, so two
+ *  runs at once go one after the other and the second finds the lines taken. */
+export async function makePayoutRun(db: typeof Db, o: { periodEnd: string; by: string | null; identity: 'admin' | 'system'; ip: string | null; reason: string | null; marker: boolean }) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('readtraining.payouts.run'))`)
+    // checked again under the lock: the job and an admin at the same moment make one run for the period
+    if (o.marker && o.identity === 'system' && (await markerOf(tx, o.periodEnd)).length) return { created: 0, totalPence: 0, held: 0, already: true }
+    let created = 0
+    let totalPence = 0
+    let held = 0
+    for (const r of await due(tx, o.periodEnd)) {
+      if (r.status === 'rejected') continue
+      for (const kind of KINDS) {
+        const d = r[kind]
+        if (d.payable <= 0) continue
+        const hold = r.status === 'suspended' ? 'The provider is suspended.' : kind === 'transfer' && !r.account_ready ? (r.account ? 'The provider hasn’t finished setting up payouts with Stripe yet.' : 'The provider hasn’t set up payouts yet (Settings › Payouts).') : null
+        const ref = await newRef(tx, 'PO')
+        const [w] = await tx.insert(payouts).values({ ref, providerId: r.id, periodEnd: o.periodEnd, amountPence: d.payable, heldBackPence: Math.max(0, d.held), kind, createdBy: o.by, status: hold ? 'held' : 'draft', holdReason: hold }).returning({ id: payouts.id })
+        await tx.execute(sql`
+          insert into public.payout_items (payout_id, ledger_entry_id, provider_pence)
+          select ${w.id}::uuid, e.id, e.pence from unnest(${`{${d.entries.map((e) => e.id).join(',')}}`}::bigint[], ${`{${d.entries.map((e) => e.pence).join(',')}}`}::int[]) as e(id, pence)`)
+        await logActivity(tx, { actorUserId: o.by, actorIdentity: o.identity, organisationId: r.id, action: 'admin.payout_created', targetType: 'payout', targetId: ref, metadata: { pounds: (d.payable / 100).toFixed(2), kind, entries: d.entries.length, ...(hold ? { held: hold } : {}), ...(o.reason ? { upTo: o.periodEnd, reason: o.reason } : {}), ...(o.identity === 'system' ? { scheduled: true } : {}) }, ip: o.ip })
+        created++
+        totalPence += d.payable
+        if (hold) held++
+      }
+    }
+    // the period's marker, in the same transaction as its payouts (a lost answer can't leave one without the other); a run that pays
+    // nobody still writes it, so the job doesn't try every night
+    if (o.marker && !(await markerOf(tx, o.periodEnd)).length)
+      await logActivity(tx, { actorUserId: o.by, actorIdentity: o.identity, action: MARKER, targetType: 'payout_period', targetId: o.periodEnd, metadata: { payouts: created, pounds: (totalPence / 100).toFixed(2), held, by: o.identity }, ip: o.ip })
+    return { created, totalPence, held, already: false }
+  })
+}
+
+/** Our team's email that the period's run is ready to approve (M5-26, Q1 the user 21 Dec: once per period, whoever made the run; "no
+ *  payouts" when there were none), after the commit. notifyAdmins logs only what it sent, so the next night sends one refused. */
+export async function runReadyEmail(db: typeof Db, periodEnd: string): Promise<void> {
+  try {
+    const [m] = await db.execute<{ metadata: { payouts?: number; pounds?: string; held?: number } }>(sql`select metadata from public.activity_log where action = ${MARKER} and target_type = 'payout_period' and target_id = ${periodEnd} order by id limit 1`)
+    if (!m) return
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`email.admin_payout_run_ready_sent:${periodEnd}`}))`)
+      const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_payout_run_ready_sent' and target_type = 'payout_period' and target_id = ${periodEnd} limit 1`)
+      if (had) return
+      const n = m.metadata.payouts ?? 0
+      const upTo = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${periodEnd}T00:00:00Z`))
+      const summary = n === 0 ? 'No payouts to make for this period.' : `${n === 1 ? '1 payout' : `${n} payouts`} worth £${m.metadata.pounds ?? '0.00'}${m.metadata.held ? `, ${m.metadata.held} held` : ''}, ready for a second admin to approve and send.`
+      await notifyAdmins(db, 'payouts', 'admin-payout-run-ready', { upTo, summary }, { action: 'email.admin_payout_run_ready_sent', organisationId: null, targetType: 'payout_period', targetId: periodEnd }, null)
+    })
+  } catch (e) {
+    console.error(`payout run email for ${periodEnd}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
+
+/** The daily job's step (M5-26, D5): the not-ready payout accounts are refreshed every night; on or after a period's payout day with no
+ *  run for it yet, every account is refreshed and the period's run is drafted, then our team is emailed. Nothing on a night with no bank
+ *  holiday list (the payout day could be a substitute holiday). It never approves or sends. */
+export async function scheduledPayoutRun(db: typeof Db, until?: Date) {
+  const [f, h] = await Promise.all([fees(db), bankHolidays()])
+  const today = ukToday()
+  if (!h.known) {
+    await logActivity(db, { actorUserId: null, actorIdentity: 'system', action: 'payout.run_skipped', targetType: 'day', targetId: today, metadata: { why: 'no bank holiday list' }, ip: null })
+    return { skipped: true, created: 0 }
+  }
+  // a provider who finished Stripe's onboarding without coming back shows as ready (Next payout, the run)
+  await refreshPayoutAccounts(db, false, until)
+  const periodEnd = latestDuePeriod(today, f.payoutDay, h.days)
+  let created = 0
+  if (!(await markerOf(db, periodEnd)).length) {
+    await refreshPayoutAccounts(db, true, until)
+    created = (await makePayoutRun(db, { periodEnd, by: null, identity: 'system', ip: null, reason: null, marker: true })).created
+  }
+  await runReadyEmail(db, periodEnd)
+  return { skipped: false, created }
+}
+/** What the step would do tonight (the job's script without --confirm) */
+export async function scheduledPayoutPreview(db: typeof Db): Promise<string[]> {
+  const [f, h] = await Promise.all([fees(db), bankHolidays()])
+  if (!h.known) return ['no bank holiday list: nothing tonight']
+  const today = ukToday()
+  const periodEnd = latestDuePeriod(today, f.payoutDay, h.days)
+  if ((await markerOf(db, periodEnd)).length) {
+    // the next period: the end of the month after this one
+    const d = new Date(`${periodEnd}T00:00:00Z`)
+    const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 0)).toISOString().slice(0, 10)
+    return [`up to ${periodEnd}: already run; the next run (up to ${next}) is on ${payoutDayOf(next, f.payoutDay, h.days)}`]
+  }
+  return [`draft the run up to ${periodEnd} (its payout day was ${payoutDayOf(periodEnd, f.payoutDay, h.days)})`]
+}
+
 export const payoutsRouter = createTRPCRouter({
   // What a run up to `periodEnd` would pay each provider, by kind: payable now, held back for an open refund request or dispute,
   // not delivered yet; what is already waiting in unsent payouts; and whether its payout account can be sent transfers.
@@ -205,9 +303,10 @@ export const payoutsRouter = createTRPCRouter({
       const where = [sql`true`]
       if (input.status) where.push(sql`w.status = ${input.status}`)
       if (input.providerId) where.push(sql`w.provider_id = ${input.providerId}::uuid`)
-      const rows = await ctx.db.execute<{ id: string; ref: string; amount_pence: number; held_back_pence: number; status: string; hold_reason: string | null; period_end: string; created_at: string; approved_at: string | null; sent_at: string | null; kind: Kind; stripe_transfer_id: string | null; provider: string; slug: string; created_by_id: string | null; created_by: string | null; approved_by: string | null; sent_by: string | null }>(sql`
+      const rows = await ctx.db.execute<{ id: string; ref: string; amount_pence: number; held_back_pence: number; status: string; hold_reason: string | null; period_end: string; created_at: string; approved_at: string | null; sent_at: string | null; kind: Kind; stripe_transfer_id: string | null; provider: string; slug: string; created_by_id: string | null; created_by: string | null; approved_by: string | null; sent_by: string | null; scheduled: boolean }>(sql`
         select w.id, w.ref, w.amount_pence, w.held_back_pence, w.status, w.hold_reason, to_char(w.period_end, 'YYYY-MM-DD') period_end, w.created_at, w.approved_at, w.sent_at, w.kind, w.stripe_transfer_id,
-               g.name provider, g.slug, w.created_by created_by_id, ${who('w.created_by')} created_by, ${who('w.approved_by')} approved_by, ${who('w.sent_by')} sent_by
+               g.name provider, g.slug, w.created_by created_by_id, ${who('w.created_by')} created_by, ${who('w.approved_by')} approved_by, ${who('w.sent_by')} sent_by,
+               exists (select 1 from public.activity_log c where c.action = 'admin.payout_created' and c.target_id = w.ref and c.actor_identity = 'system') scheduled
         from ${payouts} w join ${organisations} g on g.id = w.provider_id
         where ${sql.join(where, sql` and `)}
         order by (w.status = 'sent'), w.created_at desc limit 300`)
@@ -216,7 +315,7 @@ export const payoutsRouter = createTRPCRouter({
                count(*) filter (where status = 'held')::int held, count(*) filter (where status = 'sent')::int sent from ${payouts}`)
       return {
         counts,
-        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, mine: w.created_by_id === ctx.user.id, canApprove: w.status === 'draft' && can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by_id ?? undefined }), approvedBy: w.approved_by, sentBy: w.sent_by })),
+        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, scheduled: w.scheduled, mine: w.created_by_id === ctx.user.id, canApprove: w.status === 'draft' && can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by_id ?? undefined }), approvedBy: w.approved_by, sentBy: w.sent_by })),
       }
     }),
 
@@ -256,26 +355,12 @@ export const payoutsRouter = createTRPCRouter({
       // each payout account as Stripe has it now, before the transaction (no Stripe call inside one): ready ones are not held for a
       // switch we never updated, and one Stripe has restricted since is held
       await refreshPayoutAccounts(ctx.db, true)
-      return ctx.db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('readtraining.payouts.run'))`)
-        let created = 0
-        for (const r of await due(tx, input.periodEnd)) {
-          if (r.status === 'rejected') continue
-          for (const kind of KINDS) {
-            const d = r[kind]
-            if (d.payable <= 0) continue
-            const hold = r.status === 'suspended' ? 'The provider is suspended.' : kind === 'transfer' && !r.account_ready ? (r.account ? 'The provider hasn’t finished setting up payouts with Stripe yet.' : 'The provider hasn’t set up payouts yet (Settings › Payouts).') : null
-            const ref = await newRef(tx, 'PO')
-            const [w] = await tx.insert(payouts).values({ ref, providerId: r.id, periodEnd: input.periodEnd, amountPence: d.payable, heldBackPence: Math.max(0, d.held), kind, createdBy: ctx.user.id, status: hold ? 'held' : 'draft', holdReason: hold }).returning({ id: payouts.id })
-            await tx.execute(sql`
-              insert into public.payout_items (payout_id, ledger_entry_id, provider_pence)
-              select ${w.id}::uuid, e.id, e.pence from unnest(${`{${d.entries.map((e) => e.id).join(',')}}`}::bigint[], ${`{${d.entries.map((e) => e.pence).join(',')}}`}::int[]) as e(id, pence)`)
-            await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.id, action: 'admin.payout_created', targetType: 'payout', targetId: ref, metadata: { pounds: (d.payable / 100).toFixed(2), kind, entries: d.entries.length, ...(hold ? { held: hold } : {}), ...(override ? { upTo: input.periodEnd, reason: input.reason } : {}) }, ip: ctx.ip })
-            created++
-          }
-        }
-        return { created }
-      })
+      // the period's marker (M5-26) only for the usual period run on or after its payout day: an early run or an override never stops
+      // the scheduled one
+      const marker = !override && today >= payoutDayOf(input.periodEnd, f.payoutDay, h.days)
+      const out = await makePayoutRun(ctx.db, { periodEnd: input.periodEnd, by: ctx.user.id, identity: 'admin', ip: ctx.ip, reason: override ? input.reason ?? null : null, marker })
+      if (marker) await runReadyEmail(ctx.db, input.periodEnd)
+      return { created: out.created }
     }),
 
   // The approval: the approve-payouts switch (Full admins), never the admin who made the payout, except the super admin (logged as
@@ -370,6 +455,8 @@ export const payoutsRouter = createTRPCRouter({
       if (!w.account) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The provider hasn’t set up payouts yet.' })
       await refuseOpenCase(ctx.db, w.id)
       const account = await s.v2.core.accounts.retrieve(w.account, { include: ['configuration.recipient'] }).catch(() => null)
+      // what Stripe says now is kept, so a restricted account shows as such everywhere (Next payout, the run)
+      if (account) await syncStripeAccount(ctx.db, account)
       if (account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status !== 'active') {
         throw new TRPCError({ code: 'BAD_REQUEST', message: account ? 'Stripe can’t send transfers to this provider yet: they need to finish setting up payouts.' : 'We couldn’t reach Stripe. Try again in a moment.' })
       }

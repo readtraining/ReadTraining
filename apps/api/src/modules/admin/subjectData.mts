@@ -120,6 +120,7 @@ export const NOT_ABOUT_PERSON: Record<string, string> = {
   'email.admin_refund_accepted_sent': 'emailed to our team',
   'email.admin_refund_failed_sent': 'emailed to our team',
   'email.admin_refund_check_sent': 'emailed to our team',
+  'email.admin_payout_run_ready_sent': 'emailed to our team',
   'email.admin_dispute_opened_sent': 'emailed to our team',
   'email.dispute_opened_sent': 'emailed to the training provider',
   'email.dispute_closed_sent': 'emailed to the training provider',

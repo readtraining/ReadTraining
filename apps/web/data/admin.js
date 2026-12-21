@@ -512,6 +512,10 @@ export const admin = {
       "admin.dispute_won": "Marked a dispute as won",
       "admin.dispute_lost": "Marked a dispute as lost",
       "admin.payout_created": "Worked out a payout",
+      // the month's payout run (M5-26)
+      "payout.run_made": "Made the month’s payout run",
+      "payout.run_skipped": "Skipped the payout run: no bank holiday list",
+      "email.admin_payout_run_ready_sent": "Told the payouts team the run is ready",
       "admin.payout_approved": "Approved a payout",
       "admin.payout_held": "Held a payout",
       "admin.order_date_set": "Gave a booking its date",
@@ -1113,6 +1117,8 @@ export const admin = {
   },
 
   payouts: {
+    // a payout the daily job drafted on the payout day (M5-26)
+    scheduled: "Made by the monthly schedule",
     title: "Payouts",
     lead: "What each provider is owed from the ledger, the payout runs, and their approval by a second admin.",
     tabs: { draft: "To approve", approved: "Approved", held: "Held", sent: "Sent" },

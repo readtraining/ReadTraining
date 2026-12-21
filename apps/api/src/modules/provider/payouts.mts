@@ -80,12 +80,14 @@ export async function syncStripeAccountById(db: Reader, accountId: string): Prom
  * restricted one is held too); otherwise only those not marked ready (the preview, read on every visit). A few at a time; an account
  * Stripe can't be asked about keeps what we last knew (sending a transfer checks Stripe again anyway).
  */
-export async function refreshPayoutAccounts(db: Reader, all: boolean): Promise<void> {
+export async function refreshPayoutAccounts(db: Reader, all: boolean, until?: Date): Promise<void> {
   if (!stripe) return
   const rows = await db.execute<{ stripe_account_id: string }>(sql`
     select s.stripe_account_id from public.stripe_accounts s
     where ${all ? sql`exists (select 1 from public.ledger_entries l where l.provider_id = s.organisation_id)` : sql`not s.payouts_enabled`}`)
   for (let i = 0; i < rows.length; i += 8) {
+    // the daily job's budget (M5-26): stop when it has passed; an account not reached keeps what we last knew (send checks Stripe again)
+    if (until && Date.now() >= until.getTime()) break
     await Promise.all(rows.slice(i, i + 8).map(async (r) => {
       const account = await stripe!.v2.core.accounts.retrieve(r.stripe_account_id, { include: INCLUDE }).catch(() => null)
       if (account) await syncStripeAccount(db, account)

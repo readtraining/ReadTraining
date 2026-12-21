@@ -1009,6 +1009,23 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { firstName: 'Alex', payment: 'BK-2026-123456', amount: '£149.00', reason: 'course not received', due: 'Thursday 7 January', provider: 'Harbour Training Group', stripeUrl: 'https://dashboard.stripe.com/test/disputes/dp_123' },
   },
+  // The month's payout run drafted (M5-26): to the admins with the payouts switch, once per period, whoever made it
+  'admin-payout-run-ready': {
+    name: 'Payout run ready',
+    audience: 'Admin',
+    trigger: 'When the month’s payout run is made (by the daily job on the payout day, or by an admin on or after it). Sent once per month, to every admin with the payouts switch.',
+    status: 'live',
+    placeholders: ['firstName', 'upTo', 'summary'],
+    link: (s) => `${s}/admin/payouts`,
+    footer: 'You are receiving this because you handle payouts on ReadTraining.',
+    words: {
+      subject: 'Payouts up to {upTo} are ready',
+      heading: 'The payout run is ready',
+      body: 'Hi {firstName},\n\nThe payout run for courses delivered up to {upTo} has been made. {summary}\n\nNothing is sent until a second admin approves each payout.',
+      button: 'Open payouts',
+    },
+    sample: { firstName: 'Alex', upTo: '30 November 2026', summary: '12 payouts worth £8,420.50, 1 held, ready for a second admin to approve and send.' },
+  },
   'admin-refund-paid-twice': {
     name: 'Customer paid twice',
     audience: 'Admin',

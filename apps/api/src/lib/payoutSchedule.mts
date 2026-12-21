@@ -30,3 +30,17 @@ export function payoutPeriodEnd(today: string, payoutDay: number, holidays: Set<
   const lastMonths = workingDay(iso(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, payoutDay))), holidays)
   return lastMonths >= today ? lastMonthEnd(lastMonthEnd(today)) : lastMonthEnd(today)
 }
+
+/** The payout day of the period ending `periodEnd` (a month's last day): Financial settings' day in the month after it, as a working
+ *  day (M5-26). 31 Jan 2026 → Mon 2 Mar (28 Feb is a Saturday); 30 Nov 2026 → Tue 29 Dec (28 Dec is the Boxing Day substitute). */
+export function payoutDayOf(periodEnd: string, payoutDay: number, holidays: Set<string>): string {
+  const p = utc(periodEnd)
+  return workingDay(iso(new Date(Date.UTC(p.getUTCFullYear(), p.getUTCMonth() + 1, payoutDay))), holidays)
+}
+
+/** The latest period whose payout day is today or has passed (M5-26: the daily job's run, which catches up a missed night): of the
+ *  last two month ends, the later one whose payout day has come. On 2 Mar 2026: 31 Jan; on 3 Mar too (28 Feb's day is 30 Mar). */
+export function latestDuePeriod(today: string, payoutDay: number, holidays: Set<string>): string {
+  const last = lastMonthEnd(today)
+  return payoutDayOf(last, payoutDay, holidays) <= today ? last : lastMonthEnd(last)
+}

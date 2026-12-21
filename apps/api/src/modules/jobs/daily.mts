@@ -10,6 +10,7 @@ import { cronAllowed, lapsedBookings, tidyHolds } from '../checkout/tidy.mjs'
 import { refundsToRetry, retryRefunds } from '../admin/refundSend.mjs'
 import { catchUpRefundEmails } from '../admin/refundEmails.mjs'
 import { overdueToday, refundsOverdue } from '../admin/refundOverdue.mjs'
+import { scheduledPayoutPreview, scheduledPayoutRun } from '../admin/payouts.mjs'
 
 // The daily job (M5-48): Vercel Cron calls GET /api/cron/tidy-holds once a day at 03:00 UTC (vercel.json; Production only, with the
 // CRON_SECRET). It runs DAILY_STEPS in order, each on its own: one that fails never stops the others, and the whole run keeps inside
@@ -70,6 +71,15 @@ export const DAILY_STEPS: DailyStep[] = [
       if (!t.known) return ['no bank holiday list: nothing would be sent tonight']
       return [...t.remind.map((w) => `remind ${w.ref} (answer by ${w.answerBy})`), ...t.late.map((w) => `overdue ${w.ref} (was due ${w.answerBy})`), ...(t.overdue.length ? [`summary: ${t.overdue.length} overdue, the oldest ${t.overdue[0].ref}`] : [])]
     },
+    liveOnly: true,
+  },
+  {
+    // the month's payout run (M5-26, D5): drafted on or after the payout day (a missed night caught up), never approved or sent; the
+    // not-ready payout accounts refreshed every night. Our team is emailed, so the live cron only
+    name: 'payoutRun',
+    label: 'Draft the month’s payout run on the payout day',
+    run: async (conn, until) => ({ ...(await scheduledPayoutRun(conn, until)) }),
+    preview: (conn) => scheduledPayoutPreview(conn),
     liveOnly: true,
   },
   {

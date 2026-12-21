@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { lastMonthEnd, nextPayoutDay, payoutPeriodEnd } from './payoutSchedule.mjs'
+import { lastMonthEnd, latestDuePeriod, nextPayoutDay, payoutDayOf, payoutPeriodEnd } from './payoutSchedule.mjs'
 import { addWorkingDays, previousWorkingDay, workingDay, workingDaysOver } from './workingDays.mjs'
 
 describe('payout schedule (plan M10: the 28th, for the month before)', () => {
@@ -63,4 +63,23 @@ describe('previousWorkingDay and workingDaysOver: the overdue refund requests (M
   })
   it('over Christmas: due 24 Dec, on 29 Dec only 1 working day over', () => assert.equal(workingDaysOver('2026-12-24', '2026-12-29', XMAS), 1))
   it('due Friday, read that weekend: 1 over, never 0', () => { assert.equal(workingDaysOver('2026-12-18', '2026-12-19', new Set()), 1); assert.equal(workingDaysOver('2026-12-18', '2026-12-20', new Set()), 1) })
+})
+
+describe('payoutDayOf and latestDuePeriod: when the daily job runs a period (M5-26)', () => {
+  const H = new Set(['2025-12-25', '2025-12-26', '2026-01-01', '2026-12-25', '2026-12-28', '2027-01-01'])
+  it('a period’s payout day: the day in the month after, as a working day', () => {
+    assert.equal(payoutDayOf('2026-01-31', 28, H), '2026-03-02') // 28 Feb 2026 is a Saturday
+    assert.equal(payoutDayOf('2026-11-30', 28, H), '2026-12-29') // 28 Dec 2026 is the Boxing Day substitute
+    assert.equal(payoutDayOf('2026-02-28', 28, H), '2026-03-30')
+  })
+  it('the latest period due: on the payout day, after it (catching up), and the day before', () => {
+    assert.equal(latestDuePeriod('2026-12-29', 28, H), '2026-11-30')
+    assert.equal(latestDuePeriod('2026-12-31', 28, H), '2026-11-30') // missed nights: still November
+    assert.equal(latestDuePeriod('2026-12-24', 28, H), '2026-10-31') // before the day: October's, already run
+  })
+  it('a moved payout day: 2 Mar 2026 runs January; 3 Mar still January (February’s day is 30 Mar)', () => {
+    assert.equal(latestDuePeriod('2026-03-02', 28, H), '2026-01-31')
+    assert.equal(latestDuePeriod('2026-03-03', 28, H), '2026-01-31')
+    assert.equal(latestDuePeriod('2026-02-28', 28, H), '2025-12-31')
+  })
 })

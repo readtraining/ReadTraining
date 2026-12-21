@@ -140,7 +140,8 @@ export function AdminPayouts() {
                 </div>
                 <p className="rt-adm-strong rt-adm-review__title">{formatPrice(w.amount)} <span className="rt-adm-muted">to {w.provider}</span></p>
                 <p className="rt-acc__note">
-                  Created by {w.createdBy || "an admin"} {formatWhen(Date.parse(w.at))}
+                  {/* a run the daily job drafted (M5-26) says so, never "an admin" */}
+                  {w.scheduled ? P.scheduled : `Created by ${w.createdBy || "an admin"}`} {formatWhen(Date.parse(w.at))}
                   {w.approvedBy && ` · approved by ${w.approvedBy}`}
                   {w.sentBy && ` · ${w.kind === "transfer" ? "sent" : "marked as sent"} by ${w.sentBy} ${formatWhen(Date.parse(w.sentAt))}`}
                   {w.transferId && ` · ${P.transferId.replace("{id}", w.transferId)}`}
