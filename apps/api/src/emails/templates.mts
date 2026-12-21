@@ -970,6 +970,22 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { firstName: 'Alex', ref: 'RT-2026-123456', provider: 'Harbour Training Group', amount: '£120.00' },
   },
+  'admin-refund-check': {
+    name: 'Refund on hold: check first',
+    audience: 'Admin',
+    trigger: 'When our team marks a dispute recorded by hand as lost while a refund on the same booking is waiting to go back to the card: the refund is held, and every admin who can approve refunds is asked to check first. Sent once.',
+    status: 'live',
+    placeholders: ['firstName', 'ref', 'provider', 'amount', 'reason'],
+    link: (s) => `${s}/admin/refunds?tab=failed`,
+    footer: 'You are receiving this because you can approve refunds on ReadTraining.',
+    words: {
+      subject: 'Check before paying: the {amount} refund on {ref}',
+      heading: 'A refund is on hold',
+      body: 'Hi {firstName},\n\nThe bank’s claim on {ref} ({provider}) was lost. Check whether it covered this {amount} refund before paying.\n\nIf the bank’s claim covered it, mark it paid back another way and say so. If it didn’t, send it.',
+      button: 'Open failed refunds',
+    },
+    sample: { firstName: 'Alex', ref: 'RT-2026-123456', provider: 'Harbour Training Group', amount: '£120.00', reason: '' },
+  },
   'admin-late-refund-failed': {
     name: 'Refund failed: booking not made',
     audience: 'Admin',

@@ -5,6 +5,7 @@ import { sql } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { disputeOpenOn, openDisputeOf } from '../../lib/refundOpen.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
 import { createStripeRefund, errorKind, findStripeRefund, outcomeOf, refundKey, type RefundApi } from '../../lib/stripeRefund.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
@@ -58,7 +59,7 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
           (select max(l.id)::text from public.activity_log l where l.action = 'refund.failed' and l.metadata->>'refund' = r.id::text) refusal_log,
           ${SERVER_LOG} server_log,
           -- a dispute open on the order, by hand or from Stripe (J1)
-          (select x.id::text from public.disputes x where x.order_id = r.order_id and x.status = 'open' order by x.created_at limit 1) dispute
+          ${openDisputeOf('r.order_id')} dispute
         from public.refunds r join public.orders o on o.id = r.order_id left join public.payments p on p.id = o.payment_id
         where r.id = ${refundId}::uuid for update of r ${o.wait ? sql`` : sql`skip locked`}`)
       if (!r || r.back_via !== 'stripe' || !(r.amount > 0)) return null
@@ -150,10 +151,10 @@ export async function retryRefunds(conn: typeof Db, until: Date, api?: RefundApi
 // ---- our team's three buttons (the refunds switch) ----------------------------------------------------------------------------
 const refuseWith = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
 async function lockRefund(tx: Parameters<Parameters<typeof Db.transaction>[0]>[0], id: string) {
-  const [r] = await tx.execute<{ id: string; status: string; back_via: string | null; stripe_refund_id: string | null; decided_at: string | null; ref: string; provider_id: string; amount: number; retried: boolean; stuck: boolean; disputed: boolean; partial: boolean }>(sql`
+  const [r] = await tx.execute<{ id: string; status: string; back_via: string | null; stripe_refund_id: string | null; decided_at: string | null; ref: string; provider_id: string; amount: number; retried: boolean; stuck: boolean; disputed: boolean; partial: boolean; check_first: boolean }>(sql`
     select r.id, r.status::text status, r.back_via, r.stripe_refund_id, r.decided_at, o.ref, o.provider_id, coalesce(r.back_outside_pence, r.amount_pence) amount,
-      coalesce(r.failure_reason = 'dispute_partial', false) partial,
-      exists (select 1 from public.disputes x where x.order_id = r.order_id and x.status = 'open') disputed,
+      coalesce(r.failure_reason = 'dispute_partial', false) partial, coalesce(r.failure_reason = 'dispute_check', false) check_first,
+      ${disputeOpenOn('r.order_id')} disputed,
       exists (select 1 from public.activity_log l where l.action = 'admin.refund_retried' and l.metadata->>'refund' = r.id::text) retried,
       (r.status = 'approved' and r.back_via = 'stripe' and r.stripe_refund_id is null and r.decided_at < now() - make_interval(mins => ${RETRY_AFTER_MINUTES})) stuck
     from public.refunds r join public.orders o on o.id = r.order_id where r.id = ${id}::uuid for update of r`)
@@ -163,6 +164,7 @@ async function lockRefund(tx: Parameters<Parameters<typeof Db.transaction>[0]>[0
 /** J1 (the user, 21 Dec): Try again and Paid back another way wait while any dispute is open on the order, by hand or from Stripe: the
  *  bank may give the money back, and paying as well would pay the customer twice. */
 export const DISPUTE_FIRST = 'Decide the dispute first.'
+const CHECK_FIRST = 'The bank’s claim on this booking was lost. Check whether it covered this refund first, then send it or mark it paid back another way.'
 const PARTIAL = 'The customer’s bank returned part of this refund through a dispute, so Stripe can’t send it. Pay the rest by hand, then mark it paid back another way.'
 
 /** OR-1: before a failed refund is marked paid back another way, Stripe is asked whether a refund for it went through after all (a Try
@@ -230,7 +232,8 @@ export const refundMoneyRouter = createTRPCRouter({
 
   // Try again: a refund Stripe failed or refused, or one never sent (Stripe couldn't be reached since it was approved)
   retry: adminProcedure('admin.refunds.decide')
-    .input(z.object({ id: z.string().uuid() }))
+    // `checked`: "Send it" on a refund held after a lost hand dispute, once our team has checked the bank's claim didn't cover it
+    .input(z.object({ id: z.string().uuid(), checked: z.boolean().optional() }))
     .mutation(async ({ ctx, input }) => {
       await ctx.db.transaction(async (tx) => {
         const r = await lockRefund(tx, input.id)
@@ -238,7 +241,8 @@ export const refundMoneyRouter = createTRPCRouter({
         if (r.disputed) throw refuseWith(DISPUTE_FIRST)
         // P3F-1: the bank returned part of it; Stripe would pay all of it again
         if (r.partial) throw refuseWith(PARTIAL)
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.provider_id, action: 'admin.refund_retried', targetType: 'order', targetId: r.ref, metadata: { refund: r.id, pounds: (r.amount / 100).toFixed(2) }, ip: ctx.ip })
+        if (r.check_first && !input.checked) throw refuseWith(CHECK_FIRST)
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.provider_id, action: 'admin.refund_retried', targetType: 'order', targetId: r.ref, metadata: { refund: r.id, pounds: (r.amount / 100).toFixed(2), ...(r.check_first ? { checked: true } : {}) }, ip: ctx.ip })
       })
       const out = await sendRefund(ctx.db, input.id, { again: true, by: ctx.user.id, wait: true })
       await afterRefundChange(ctx.db, input.id)
@@ -266,7 +270,7 @@ export const refundMoneyRouter = createTRPCRouter({
     .input(z.object({ id: z.string().uuid(), note: z.string().trim().min(10, 'Say how it was paid back, in at least 10 characters.').max(500, 'Keep it to 500 characters.') }))
     .mutation(async ({ ctx, input }) => {
       // a dispute open on the order first (J1): read here so its words aren't hidden behind Stripe's; checked again under the lock
-      const [held] = await ctx.db.execute(sql`select 1 from public.refunds r join public.disputes x on x.order_id = r.order_id and x.status = 'open' where r.id = ${input.id}::uuid limit 1`)
+      const [held] = await ctx.db.execute(sql`select 1 from public.refunds r where r.id = ${input.id}::uuid and ${disputeOpenOn('r.order_id')}`)
       if (held) throw refuseWith(DISPUTE_FIRST)
       // Stripe first, outside the transaction (OR-1): a refund that went through after all is never paid a second time
       const at = await stripeHasIt(ctx.db, input.id)
@@ -279,7 +283,7 @@ export const refundMoneyRouter = createTRPCRouter({
         const r = await lockRefund(tx, input.id)
         if (r.status !== 'failed') throw refuseWith(r.status === 'refunded' ? 'This refund has already gone back to the customer.' : 'Only a refund Stripe failed can be marked as paid back another way.')
         if (r.disputed) throw refuseWith(DISPUTE_FIRST)
-        if (!r.retried && !r.partial) throw refuseWith('Try again first: Stripe may take it this time.')
+        if (!r.retried && !r.partial && !r.check_first) throw refuseWith('Try again first: Stripe may take it this time.')
         await tx.execute(sql`update public.refunds set status = 'refunded', refunded_at = now() where id = ${r.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.provider_id, action: 'admin.refund_paid_another_way', targetType: 'order', targetId: r.ref, metadata: { refund: r.id, pounds: (r.amount / 100).toFixed(2), reason: input.note }, ip: ctx.ip })
         return { ok: true }

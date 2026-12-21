@@ -120,6 +120,9 @@ export const account = {
 
   // Purchase history: every booking paid for, with its receipt (API me.bookings.purchases)
   purchases: {
+    // what was given back, on each purchase's line; while a refund Stripe couldn't make is sorted out, it is still on its way (OR-9)
+    given: "{amount} refunded",
+    givenPending: "{amount} being refunded",
     title: "Purchase history",
     lead: "Every booking you paid for, what you paid and how, and any refund.",
     columns: ["Booking", "Date", "Courses", "Paid", "Status"],
@@ -335,6 +338,9 @@ export const account = {
       way: { card: "card", bnpl: "Klarna account" },
     },
     lineRefunded: "{amount} of this course was refunded.",
+    // while a refund Stripe couldn't make is sorted out by our team (OR-9): not yet back
+    refundedPending: "{amount} being refunded. It didn’t go through at first, so our team is sorting it out and will email you once it is on its way.",
+    lineRefundPending: "{amount} of this course is being refunded.",
     // after the server's reason (the same words as the refund email): the places gone, someone already on the date, the date changed…
     lateRefunded: "Nothing was booked, and we refunded your payment in full straight away.",
     staffBooking: "Our team made this booking for you, so it has no online receipt. Contact us if you need its paperwork.",

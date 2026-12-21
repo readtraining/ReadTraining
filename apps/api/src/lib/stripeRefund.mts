@@ -22,6 +22,8 @@ export const FAILURE_WORDS: Record<string, string> = {
   // a refund the customer's bank covered only in part by a dispute it decided for them (P3F-1): never sent by Stripe (it would pay all
   // of it); our team pays the rest by hand (Paid back another way)
   dispute_partial: 'the customer’s bank returned part of it through a dispute, so pay the rest by hand',
+  // a dispute our team recorded by hand was lost: whether the bank's claim covered this refund can't be told from the record (the user 21 Dec)
+  dispute_check: 'the customer’s bank claim on this booking was lost: check whether it covered this refund before paying',
   unknown: 'Stripe gave no reason',
 }
 

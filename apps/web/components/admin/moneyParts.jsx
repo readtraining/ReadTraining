@@ -94,13 +94,24 @@ export function RefundMoneyActions({ refund: r, onDone }) {
   const bank = r.status === "approved" && r.saved?.via === "bank";
   // P3F-1: the bank's dispute returned part of it, so Stripe can't send it (it would pay all of it): paid by hand only
   const partial = r.failureReason === "dispute_partial";
+  // a lost hand dispute (the user 21 Dec): held for our team to check whether the bank's claim covered it; "Send it" once checked
+  const check = r.failureReason === "dispute_check";
   const stripeWaiting = (r.status === "failed" && r.saved?.via === "stripe") || r.stuck;
   // J1: both wait while a dispute is open on the booking (the server refuses them too)
   if (r.disputeOpen && stripeWaiting && !bank) return <small className="rt-adm-refund__line">{c.disputeFirst}</small>;
-  const canRetry = stripeWaiting && !partial;
-  const canAnother = r.status === "failed" && (r.retried || partial);
+  const canRetry = stripeWaiting && !partial && !check;
+  const canAnother = r.status === "failed" && (r.retried || partial || check);
   if (!bank && !canRetry && !canAnother) return null;
   const busy = retry.isPending || paid.isPending || another.isPending;
+  const sendChecked = async () => {
+    try {
+      const out = await retry.mutateAsync({ id: r.id, checked: true });
+      setAsk(null);
+      const said = out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
+      onDone(fill(said, { reason: reasonWords(out.reason) }));
+      refresh().catch(() => {});
+    } catch (err) { setAsk(null); fail(err); }
+  };
   const fail = (err) => { onDone(errorsFrom(err).general); refresh().catch(() => {}); };
   const again = async () => {
     try {
@@ -138,6 +149,8 @@ export function RefundMoneyActions({ refund: r, onDone }) {
     <>
       {canAnother && <button type="button" className="rt-cd__link" onClick={() => { setNote(""); setErrors({}); setAsk("another"); }} disabled={busy}>{c.another}</button>}
       {canRetry && <button type="button" className="button -sm -purple-1 text-white" onClick={again} disabled={busy} aria-busy={retry.isPending || undefined}>{c.retry}</button>}
+      {check && r.status === "failed" && <button type="button" className="button -sm -purple-1 text-white" onClick={() => setAsk("send")} disabled={busy}>{c.sendChecked}</button>}
+      <Confirm open={ask === "send"} onClose={() => setAsk(null)} title={c.sendCheckedAsk.title} text={fill(c.sendCheckedAsk.text, { amount, ref: r.order.ref })} confirmLabel={c.sendChecked} onConfirm={sendChecked} busy={retry.isPending} />
       {bank && <button type="button" className="button -sm -purple-1 text-white" onClick={() => setAsk("paid")} disabled={busy}>{c.markPaid}</button>}
       <Confirm open={ask === "paid"} onClose={() => setAsk(null)} title={c.markPaidAsk.title} text={fill(c.markPaidAsk.text, { amount, name: r.order.buyer })} confirmLabel={c.markPaid} onConfirm={markPaid} busy={paid.isPending} />
       <Sheet open={ask === "another"} onClose={() => setAsk(null)} title={c.anotherTitle} closeLabel="Close" description={fill(c.anotherLead, { amount })} busy={another.isPending} unsaved={Boolean(note.trim())}>

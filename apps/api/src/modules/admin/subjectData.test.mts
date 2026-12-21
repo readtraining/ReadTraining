@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { ACTIVITY_ACTIONS, NOT_ABOUT_PERSON, activityLine, refundKind, refundStatus, shareable } from './subjectData.mjs'
+import { ACTIVITY_ACTIONS, NOT_ABOUT_PERSON, activityLine, refundKind, refundStatus } from './subjectData.mjs'
 
 // A subject access report's activity lines (decided 15 Dec 2026): every action it can show has its own plain words, never a code
 describe('subject access report: activity in plain words', () => {
@@ -55,13 +55,11 @@ describe('subject access report: refunds', () => {
     assert.equal(activityLine('refund.requested', { pounds: '120.00', reason: 'I can’t make the date' }, '', 'BK-2026-000001'), 'You asked for a refund of £120.00 on booking BK-2026-000001: “I can’t make the date”')
     assert.equal(activityLine('provider.refund_rejected', { reason: 'Outside our 14-day terms' }, 'provider', 'BK-2026-000001'), 'The training provider didn’t accept your refund request on booking BK-2026-000001: “Outside our 14-day terms”')
     assert.doesNotMatch(activityLine('admin.refund_paid_another_way', { pounds: '50.00', reason: 'Sent from the business account, ref 4471' }, 'admin', 'BK-2026-000001')!, /4471/)
-    assert.doesNotMatch(activityLine('admin.refund_requested', { pounds: '50.00', reason: 'Goodwill after complaint #12' }, 'admin', 'RT-2026-000001')!, /complaint/)
+    // our team's reasons are the person's own data (the user 21 Dec: H1 is about providers): shown
+    assert.match(activityLine('admin.refund_requested', { pounds: '50.00', reason: 'Goodwill after complaint #12' }, 'admin', 'RT-2026-000001')!, /complaint/)
+    assert.match(activityLine('admin.order_cancelled', { pounds: '50.00', reason: 'The date was moved' }, 'admin', 'RT-2026-000001')!, /date was moved/)
     assert.doesNotMatch(activityLine('refund.failed', { pounds: '50.00', reason: 'expired_or_canceled_card', stripe: 're_123' }, 'system', 'BK-2026-000001')!, /expired|re_123/)
-    // a decline's note: only the one the customer was sent on their own request
-    const declined = { pounds: '50.00', reason: 'Internal: suspected abuse' }
-    assert.doesNotMatch(activityLine('admin.refund_declined', shareable('admin.refund_declined', declined, false), 'admin', 'BK-2026-000001')!, /abuse/)
-    assert.match(activityLine('admin.refund_declined', shareable('admin.refund_declined', declined, true), 'admin', 'BK-2026-000001')!, /abuse/)
-    assert.deepEqual(shareable('provider.refund_rejected', { reason: 'x' }, false), { reason: 'x' })
+    assert.match(activityLine('admin.refund_declined', { pounds: '50.00', reason: 'Outside the terms' }, 'admin', 'BK-2026-000001')!, /Outside the terms/)
   })
 })
 

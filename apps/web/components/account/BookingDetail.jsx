@@ -141,7 +141,7 @@ function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
           })()}
         </div>
       )}
-      {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{copy.lineRefunded.replace("{amount}", pounds(line.givenPence))}</p>}
+      {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{(line.failedRefund ? copy.lineRefundPending : copy.lineRefunded).replace("{amount}", pounds(line.givenPence))}</p>}
       {/* the buyer's refund request for this course (M5-12): the button while the server says they can ask, and the request's state */}
       {refund && <RefundState refund={refund} reference={p.ref} onWithdraw={onWithdraw} />}
       {refund?.canAsk && <p className="rt-acc__note"><button type="button" className="fb-textlink rt-acc__refundbtn" onClick={onAsk}>{account.refund.button}<span className="rt-sr"> for {p.title}</span></button></p>}
@@ -171,6 +171,7 @@ function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
 
 // what was given back and where it goes, from how the booking was paid
 function refundNote(m) {
+  if (m.failedRefund) return copy.refundedPending.replace("{amount}", pounds(m.givenPence));
   const r = copy.refunded;
   const kind = !m.online ? "staff" : m.chargedPence > 0 ? (m.walletPence > 0 ? "mixed" : "card") : "wallet";
   return r[kind].replace("{amount}", pounds(m.givenPence)).replace("{way}", r.way[m.method] || r.way.card);

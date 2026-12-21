@@ -28,6 +28,7 @@ import { takeOutOfPayouts } from './payouts.mjs'
 import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
 import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
+import { LATE_OWED } from '../../lib/lateRefund.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
@@ -846,6 +847,21 @@ async function settleByDispute(tx: Tx, o: { id: string; ref: string; provider_id
   return changed
 }
 
+/** A hand dispute lost (the user 21 Dec): each refund waiting on the booking to go back through Stripe (approved and never sent, or
+ *  failed) is held for our team to check whether the bank's claim covered it (failed, reason dispute_check): never sent by itself;
+ *  Try again is refused; our team sends it after checking ("Send it") or marks it paid back another way. Returns the refunds held. */
+async function holdForCheck(tx: Tx, o: { id: string; ref: string; provider_id: string }, disputeId: string): Promise<string[]> {
+  const waiting = await tx.execute<{ id: string; card: number }>(sql`
+    select r.id, coalesce(r.back_outside_pence, 0)::int card from ${refunds} r
+    where r.order_id = ${o.id}::uuid and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null) or r.status = 'failed')
+    order by r.created_at, r.id for update of r`)
+  for (const r of waiting) {
+    await tx.execute(sql`update ${refunds} set status = 'failed', failure_reason = 'dispute_check' where id = ${r.id}::uuid`)
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'refund.failed', targetType: 'order', targetId: o.ref, metadata: { refund: r.id, pounds: pounds(r.card), reason: 'dispute_check', dispute: disputeId }, ip: null })
+  }
+  return waiting.map((r) => r.id)
+}
+
 export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<void> {
   // a closed dispute whose opening never reached us: recorded first, then closed
   const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
@@ -957,8 +973,6 @@ const UNRECORDED = sql`public.activity_log l where l.action = 'stripe.refund_unr
 const LIST_TABS = [...REFUND_TABS, 'stripe'] as const
 // A late or stray payment's refund that Stripe failed (OR-4, Q1, the user 21 Dec): no refund row (nothing was booked), listed in
 // Failed until our team pays it back another way (refundSend.mts latePaidAnotherWay); counted in the tab and the Dashboard
-export const LATE_OWED = sql`public.activity_log f where f.action = 'checkout.late_refund_failed' and f.metadata->>'stripe' is not null
-  and not exists (select 1 from public.activity_log s where s.action = 'admin.late_refund_paid_another_way' and s.metadata->>'stripe' = f.metadata->>'stripe')`
 async function lateOwed(db: Writer) {
   const rows = await db.execute<{ ref: string; stripe: string; pounds: string | null; reason: string | null; why: string | null; at: string }>(sql`
     select f.target_id ref, f.metadata->>'stripe' stripe, f.metadata->>'pounds' pounds, f.metadata->>'reason' reason, f.metadata->>'why' why, f.at from ${LATE_OWED} order by f.id`)
@@ -1320,7 +1334,8 @@ export const disputesRouter = createTRPCRouter({
   close: adminProcedure('admin.disputes.manage')
     .input(z.object({ id: z.string().uuid(), outcome: z.enum(['won', 'lost']) }))
     .mutation(async ({ ctx, input }) => {
-      return ctx.db.transaction(async (tx) => {
+      let held: string[] = []
+      const out = await ctx.db.transaction(async (tx) => {
         const [d] = await tx.execute<{ id: string; order_id: string; amount_pence: number; status: string; stripe: boolean }>(sql`select id, order_id, amount_pence, status, stripe_dispute_id is not null stripe from ${disputes} where id = ${input.id}::uuid for update`)
         if (!d) throw notFound('dispute')
         if (d.status !== 'open') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This dispute is already closed.' })
@@ -1330,10 +1345,14 @@ export const disputesRouter = createTRPCRouter({
         const o = await lockOrder(tx, d.order_id)
         await tx.execute(sql`update ${disputes} set status = ${input.outcome}, closed_by = ${ctx.user.id}::uuid, closed_at = now() where id = ${d.id}::uuid`)
         if (input.outcome === 'lost') await giveBack(tx, o, 'dispute', d.amount_pence, { disputeId: d.id }, 'Dispute lost', ctx.user.id)
-        // P3F-1: a hand dispute's record IS what the bank returned (no Stripe amount to compare), so its overlap with a waiting refund is
-        // nothing: the refund, held while it was open (J1), goes out at its next send; our team can decline it first
+        // a hand dispute lost (the user 21 Dec): its record can't show whether the bank's claim also covered a refund waiting on this
+        // booking (its amount was capped at what was left, the waiting refund left out), so each one is held for our team to check
+        if (input.outcome === 'lost') held = await holdForCheck(tx, o, d.id)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: input.outcome === 'won' ? 'admin.dispute_won' : 'admin.dispute_lost', targetType: 'order', targetId: o.ref, metadata: { pounds: (d.amount_pence / 100).toFixed(2) }, ip: ctx.ip })
         return { ok: true }
       })
+      // the refunds team is told to check each held refund (refundEmails.mts afterRefundChange: admin-refund-check)
+      for (const id of held) await afterRefundChange(ctx.db, id)
+      return out
     }),
 })

@@ -268,6 +268,9 @@ export const pw = {
   cohortStatuses: { upcoming: "Upcoming", progress: "In progress", completed: "Completed", partial: "Partly certificated", certificated: "Certificated", cancelled: "Cancelled" },
   // the real orders and learners (M4-35; API provider.orders / provider.learners): statuses, how an order came in, how it was paid
   orders: {
+    // what went back to the customer; while a refund Stripe couldn't make is sorted out (OR-9), it is still on its way
+    refundedToCustomer: "Refunded to the customer",
+    beingRefunded: "Being refunded to the customer",
     statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
     tones: { paid: "ok", part_refunded: "warn", refunded: "muted", cancelled: "muted" },
     // a refund on the order that Stripe couldn't make (OR-9): our team is sorting it out, so the pill says so instead of Refunded or

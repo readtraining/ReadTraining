@@ -119,6 +119,7 @@ export const NOT_ABOUT_PERSON: Record<string, string> = {
   'email.provider_booking_sent': 'emailed to the training provider',
   'email.admin_refund_accepted_sent': 'emailed to our team',
   'email.admin_refund_failed_sent': 'emailed to our team',
+  'email.admin_refund_check_sent': 'emailed to our team',
   'email.admin_refunds_overdue_sent': 'emailed to our team',
   'email.admin_refund_paid_twice_sent': 'emailed to our team',
   'email.admin_late_refund_failed_sent': 'emailed to our team',
@@ -205,13 +206,10 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'checkout.cancelled_after_declines': return `Booking${r} was cancelled after several declined cards`
     case 'checkout.payment_mismatch': return `A payment for booking${r} didn’t match it and was refunded`
     case 'admin.order_booked': return `Our team booked${r} for you${amount(m) ? ` (${amount(m)}${str(m, 'method') ? `, ${PAID_BY[str(m, 'method')!]?.toLowerCase() ?? ''}` : ''})` : ''}`
-    // never our team's reason (H1): the customer's cancellation email doesn't carry it either
-    case 'admin.order_cancelled': return `Our team cancelled booking${r}`
+    case 'admin.order_cancelled': return `Our team cancelled booking${r}${quoted(str(m, 'reason'))}`
     case 'admin.order_date_set': return `Our team set the date of booking${r}${str(m, 'startsOn') ? `: it starts on ${ukDay(str(m, 'startsOn')!)}` : ''}`
-    // our team's own refund: its reason is our team's, never shown (H1)
-    case 'admin.refund_requested': return `Our team started a refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r}`
+    case 'admin.refund_requested': return `Our team started a refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r}${quoted(str(m, 'reason'))}`
     case 'admin.refund_approved': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was approved`
-    // the reason only when it is the one the customer was sent (their own request: shareable() leaves it in)
     case 'admin.refund_declined': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was declined${quoted(str(m, 'reason'))}`
     case 'admin.refund_asked_for_customer': return `Our team asked the training provider for a refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} for you${quoted(str(m, 'reason'))}`
     // the provider's reply is sent to the customer, so it is quoted
@@ -251,14 +249,6 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
 }
 
 export const BLOCK_SIGN_OUT = 'You were signed out because our team blocked your account'
-
-/** A line's metadata with our team's internal reason taken out (H1): a decline's reason stays only when it is the note the customer
- *  was sent, on their own request (`customerNote`: the order holds a learner's request declined with that same note). */
-export function shareable(action: string, m: Meta, customerNote: boolean): Meta {
-  if (action !== 'admin.refund_declined' || customerNote) return m
-  const { reason: _internal, ...rest } = m
-  return rest
-}
 
 export type SubjectData = Awaited<ReturnType<typeof subjectData>>
 
@@ -314,12 +304,9 @@ export async function subjectData(db: Writer, userId: string) {
   // the activity lines about them (see the top of the file), each with its booking reference when it is about a booking; the IP
   // address only where they did it themselves
   // a refund's lines (its emails) are logged against the refund (target_type 'refund', its id), and shown with its booking's reference;
-  // a decline's reason only when it is the note the customer was sent (`customer_note`, see shareable)
-  const lines = await db.execute<{ at: string; action: string; identity: string; self: boolean; target_type: string; target_id: string | null; refund_ref: string | null; customer_note: boolean | null; metadata: Meta | null; ip: string | null }>(sql`
+  const lines = await db.execute<{ at: string; action: string; identity: string; self: boolean; target_type: string; target_id: string | null; refund_ref: string | null; metadata: Meta | null; ip: string | null }>(sql`
     select l.at, l.action, l.actor_identity identity, coalesce(l.actor_user_id = ${userId}::uuid, false) self, l.target_type, l.target_id, l.metadata,
            case when l.target_type = 'refund' then (select o.ref from public.refunds r join public.orders o on o.id = r.order_id where r.id::text = l.target_id) end refund_ref,
-           case when l.action = 'admin.refund_declined' then exists (select 1 from public.refunds r join public.orders o on o.id = r.order_id
-             where o.ref = l.target_id and r.asked_by = 'learner' and r.decision_note = l.metadata->>'reason') end customer_note,
            case when l.actor_user_id = ${userId}::uuid then l.ip end ip
     from public.activity_log l
     where (l.actor_user_id = ${userId}::uuid and l.action in (${sql.join(OWN.map((a) => sql`${a}`), sql`, `)}))
@@ -391,11 +378,11 @@ export async function subjectData(db: Writer, userId: string) {
         providerDecided: iso(x.provider_decided_at),
         decided: iso(x.decided_at),
         refunded: iso(x.refunded_at),
-        // their own reason, and our team's note only on their own request (it was sent to them); a refund or cancellation of ours keeps
-        // its reasons to our team (H1)
+        // their own reason; our team's reasons on every refund (the person's own data: the user 21 Dec; H1 is about providers): our
+        // reason for a refund or cancellation of ours, and our decision note
         yourReason: learnerAsked ? x.reason : null,
         providerReply: x.provider_reply,
-        ourReason: learnerAsked ? x.decision_note : null,
+        ourReason: [learnerAsked ? null : x.reason, x.decision_note].filter(Boolean).join(' ') || null,
       }
     }),
     enquiries: enquiries.map((e) => ({
@@ -416,7 +403,7 @@ export async function subjectData(db: Writer, userId: string) {
         // a sign-out within a minute of our team blocking the account is the block ending their sessions (it is logged a moment
         // before the block's own line)
         const byBlock = l.action === 'auth.logout' && blocks.some((at) => Math.abs(at - Date.parse(l.at)) <= 60_000)
-        const what = byBlock ? BLOCK_SIGN_OUT : activityLine(l.action, shareable(l.action, l.metadata ?? {}, Boolean(l.customer_note)), l.self ? '' : l.identity, ref)
+        const what = byBlock ? BLOCK_SIGN_OUT : activityLine(l.action, l.metadata ?? {}, l.self ? '' : l.identity, ref)
         return what ? [{ date: iso(l.at), what, ...(l.ip ? { ipAddress: l.ip } : {}) }] : []
       }),
       ...(refused.n ? [{ date: iso(refused.last), what: `${refused.n} ${refused.n === 1 ? 'time' : 'times'} a page or action wasn’t open to your account (between ${ukDay(iso(refused.first)!)} and ${ukDay(iso(refused.last)!)})` }] : []),

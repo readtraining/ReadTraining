@@ -480,6 +480,7 @@ export const admin = {
       "stripe.refund_unknown": "A Stripe refund names a record we don’t have",
       "admin.refund_recorded": "Recorded a refund made in Stripe",
       "email.admin_refund_failed_sent": "Told the refunds team a refund failed",
+      "email.admin_refund_check_sent": "Asked the refunds team to check a refund held after a lost dispute",
       // the Phase 3 fixes (21 Dec): paid twice, failed late refunds, disputes settling refunds, closed accounts, cancellations
       "refund.paid_twice": "A customer was paid twice: Stripe refunded after it was paid another way",
       "checkout.late_refund_failed": "A refund of a booking that couldn’t be made failed at Stripe",
@@ -989,6 +990,7 @@ export const admin = {
       charge_already_refunded: "the payment was already refunded at Stripe",
       charge_disputed: "the payment is disputed at Stripe",
       dispute_partial: "the customer’s bank returned part of it through a dispute, so pay the rest by hand",
+      dispute_check: "the customer’s bank claim on this booking was lost: check whether it covered this refund before paying",
       unknown: "Stripe gave no reason",
     },
     // J1: Try again and Paid back another way wait while a dispute is open on the booking
@@ -1016,6 +1018,9 @@ export const admin = {
     // what Try again says, from Stripe's answer (QA M15B-1): `later` when Stripe couldn't be reached or had its own error
     retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", later: "Stripe couldn’t be reached. Try again later.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe." },
     markPaid: "Mark paid by transfer",
+    // a refund held after a lost hand dispute (the user 21 Dec): sent only once our team has checked the bank's claim didn't cover it
+    sendChecked: "Send it",
+    sendCheckedAsk: { title: "Send this refund?", text: "Only once you have checked that the bank’s claim on {ref} didn’t cover this {amount} refund. It goes back to the customer’s card through Stripe." },
     markPaidAsk: { title: "Mark this refund paid?", text: "Only once you have sent {amount} to {name} by bank transfer. The refund then shows as refunded to the customer and the provider." },
     markedPaid: "Refund marked paid by bank transfer",
     another: "Paid back another way",

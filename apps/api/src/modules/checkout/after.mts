@@ -26,12 +26,6 @@ export const REFUND_WHY_SQL = sql<string | null>`(select a.metadata->>'why' from
   and a.action in ('checkout.late_refunded', 'checkout.payment_mismatch') and coalesce(a.metadata->>'why', '') <> 'other_payment'
   order by a.id desc limit 1)`
 
-/** A late or stray payment's refund that failed and that our team hasn't yet paid back another way (OR-4, Q1): the booking's page says
- *  "Refund in progress" (booking.mts), and Admin › Refunds › Failed lists it. SQL for the payment `p`. */
-export const LATE_REFUND_OWED_SQL = sql<boolean>`exists (select 1 from public.activity_log f where f.action = 'checkout.late_refund_failed' and f.target_type = 'payment'
-  and f.target_id = p.ref and coalesce(f.metadata->>'why', '') <> 'other_payment'
-  and not exists (select 1 from public.activity_log s where s.action = 'admin.late_refund_paid_another_way' and s.metadata->>'stripe' = f.metadata->>'stripe'))`
-
 /** What the booking's state now calls for (pure: after.test.mts). `lateRefund`: its payment reached us late and we refunded it (or
  *  tried: Q1-A), so it was charged: never "your card was declined, nothing was charged", even after an earlier refused card. */
 export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null; lateRefund?: boolean }):

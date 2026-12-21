@@ -154,12 +154,15 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
       const reason = f.failure_reason === 'dispute_partial' && m.covered
         ? `the customer’s bank returned £${m.covered} of it through a dispute: pay the remaining £${m.remaining} by hand`
         : FAILURE_WORDS[f.failure_reason ?? 'unknown'] ?? f.failure_reason ?? FAILURE_WORDS.unknown
+      // a lost hand dispute's held refund asks our team to check first (the user 21 Dec), in its own words
+      const template = f.failure_reason === 'dispute_check' ? 'admin-refund-check' : 'admin-refund-failed'
+      const action = `email.${template.replace(/-/g, '_')}_sent`
       await db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`email.admin_refund_failed_sent:${f.id}:${what}`}))`)
-        const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_refund_failed_sent' and target_type = 'refund' and target_id = ${f.id} and metadata->>'what' = ${what} limit 1`)
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${f.id}:${what}`}))`)
+        const [had] = await tx.execute(sql`select 1 from public.activity_log where action = ${action} and target_type = 'refund' and target_id = ${f.id} and metadata->>'what' = ${what} limit 1`)
         if (had) return
-        await notifyAdmins(db, 'refunds', 'admin-refund-failed', { ref: f.ref, provider: f.provider, amount: pounds(f.back_outside_pence ?? f.amount_pence), reason },
-          { action: 'email.admin_refund_failed_sent', organisationId: f.provider_id, targetType: 'refund', targetId: f.id, metadata: { what, order: f.ref } }, null)
+        await notifyAdmins(db, 'refunds', template, { ref: f.ref, provider: f.provider, amount: pounds(f.back_outside_pence ?? f.amount_pence), reason },
+          { action, organisationId: f.provider_id, targetType: 'refund', targetId: f.id, metadata: { what, order: f.ref } }, null)
       })
     }
     // the money is back: where it went, in the same words as the learner's page. Once per WAY it went (architecture review D1): a card

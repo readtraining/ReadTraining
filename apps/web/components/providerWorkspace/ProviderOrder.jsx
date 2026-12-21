@@ -152,7 +152,7 @@ export default function ProviderOrder({ reference }) {
           <div><dt>Booked</dt><dd>{formatOrderDay(o.at)}</dd></div>
           <div><dt>Booked by</dt><dd>{bookedByOf(o)}</dd></div>
           <div><dt>Paid by</dt><dd>{copy.methods[o.method] || o.method}</dd></div>
-          {o.refundedPence > 0 && <div><dt>Refunded to the customer</dt><dd>{pence(o.refundedPence)}</dd></div>}
+          {o.refundedPence > 0 && <div><dt>{o.failedRefund ? pw.orders.beingRefunded : pw.orders.refundedToCustomer}</dt><dd>{pence(o.refundedPence)}</dd></div>}
         </dl>
         {o.openRefund && <RefundNotice order={o} />}
         {o.openDispute && <p className="rt-acc__notice -warn rt-adm-mt" role="status">The customer has disputed this payment with their bank. Our team will contact you about it.</p>}
