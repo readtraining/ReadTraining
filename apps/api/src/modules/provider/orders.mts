@@ -5,7 +5,7 @@ import { sql } from '@readtraining/db'
 import { can } from '@readtraining/permissions'
 
 import { splitOf } from '../../lib/money.mjs'
-import { refundIsOpen } from '../../lib/refundOpen.mjs'
+import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { createTRPCRouter, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { extrasOf } from '../../lib/extras.mjs'
 
@@ -107,7 +107,7 @@ const ORDER = sql`
   (select case when bool_or(r.asked_by = 'learner') then 'learner' when count(*) > 0 then 'ours' end from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) open_refund,
   -- a refund Stripe couldn't make, still being sorted out by our team (OR-9): "Refund in progress", never Refunded
   exists (select 1 from public.refunds fr where fr.order_id = o.id and fr.status = 'failed') failed_refund,
-  exists (select 1 from public.disputes x where x.order_id = o.id and x.status = 'open') open_dispute,
+  ${disputeOpenOn('o.id')} open_dispute,
   -- who booked it, only for the provider's own bookings (M5-47 channel 'provider'): its member's name. Never our staff's name or id on
   -- our team's bookings: the provider sees "Read Training" (the user, P2-Q1)
   case when o.channel = 'provider' then ${memberName(sql.raw('o.booked_by'))} end booked_by_name`

@@ -16,7 +16,7 @@ import { refreshPayoutAccounts } from '../provider/payouts.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
-import { refundIsOpen } from '../../lib/refundOpen.mjs'
+import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
 
 // Payouts, the ledger and the fee settings (Part B, B4; M4-47). A payout run pays each provider for what has been delivered: each
 // ledger entry (a booking's purchase, a refund, cancellation or lost dispute on it, an adjustment or a charge) goes into one payout
@@ -53,7 +53,7 @@ const DUE = (periodEnd: string) => sql`
           -- where the money is, not who booked it (M5-47, A4): Stripe holds a payment link's money too, so payment_id, never channel
           when o.payment_id is not null then 'transfer' else 'recorded' end) kind,
     (l.order_id is not null and (exists (select 1 from public.refunds r where r.order_id = l.order_id and ${refundIsOpen('r')})
-                                 or exists (select 1 from public.disputes d where d.order_id = l.order_id and d.status = 'open'))) open_case,
+                                 or ${disputeOpenOn('l.order_id')})) open_case,
     (l.order_id is null or o.status in ('refunded', 'cancelled')
       or coalesce(case when o.cohort_id is not null then (select case when k.cancelled_at is null then k.ends_on end from public.cohorts k where k.id = o.cohort_id)
                        when o.starts_on is not null then o.starts_on
@@ -104,7 +104,7 @@ const OPEN_CASE = (payoutId: string) => sql`
   select o.ref from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id
   where i.payout_id = ${payoutId}::uuid
     and (exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')})
-      or exists (select 1 from public.disputes d where d.order_id = o.id and d.status = 'open'))
+      or ${disputeOpenOn('o.id')})
   limit 1`
 const refuseOpenCase = async (db: typeof Db | Tx, payoutId: string) => {
   const [c] = await db.execute<{ ref: string }>(OPEN_CASE(payoutId))

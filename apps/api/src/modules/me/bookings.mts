@@ -11,7 +11,7 @@ import { extrasOf } from '../../lib/extras.mjs'
 import { createTRPCRouter, limit, protectedProcedure } from '../../trpc/trpc.mjs'
 import { logActivity } from '../../lib/activity.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
-import { refundIsOpen } from '../../lib/refundOpen.mjs'
+import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { lockOrder, moneySums } from '../admin/money.mjs'
 import { REFUND_REFUSED, refundStanding, type RefundFacts, type RefundWhy } from './refundStanding.mjs'
 import { takeOutOfPayouts } from '../admin/payouts.mjs'
@@ -298,7 +298,7 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
     select o.id, o.ref, o.status::text status, (o.gross_pence - o.discount_pence)::int paid,
       ${moneySums('o')},
       exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) has_open_refund,
-      exists (select 1 from public.disputes d where d.order_id = o.id and d.status = 'open') has_open_dispute,
+      ${disputeOpenOn('o.id')} has_open_dispute,
       exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,
       (case when o.self_paced then ((o.created_at at time zone 'Europe/London')::date + 14) else coalesce(k.ends_on, o.starts_on) end)::text last_day,
       g.name provider, g.id provider_id, o.course_title,

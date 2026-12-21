@@ -175,7 +175,7 @@ export default function AdminOrder({ reference }) {
           <ul className="rt-adm-list">
             {o.disputes.map((x) => (
               <li key={x.id}>
-                <div><span className="rt-adm-strong">{formatPrice(x.amount)}</span> <AdminStatus kind="dispute" status={x.status}>{A.disputes.statuses[x.status]}</AdminStatus><small>{x.reason} · {A.disputes.columns.due}: {formatDate(x.evidenceDue)}</small></div>
+                <div><span className="rt-adm-strong">{x.amount === 0 ? A.disputes.zero : formatPrice(x.amount)}</span> <AdminStatus kind="dispute" status={x.status}>{A.disputes.statuses[x.status]}</AdminStatus><small>{x.reason} · {A.disputes.columns.due}: {formatDate(x.evidenceDue)}</small></div>
               </li>
             ))}
           </ul>

@@ -91,7 +91,7 @@ function DisputeEvent({ e }) {
     <>
       <div>
         <span className="rt-adm-strong">{H.disputed}</span>
-        <small>{line(on(H.openedOn, e.at), e.closedAt && on(H.closedOn, e.closedAt), money(e))}</small>
+        <small>{line(on(H.openedOn, e.at), e.closedAt && on(H.closedOn, e.closedAt), e.amountPence === 0 ? H.disputeZero : money(e))}</small>
         {e.reason && <small>{H.disputeReason.replace("{text}", e.reason)}</small>}
         {e.state === "open" && e.evidenceDue && <small>{H.evidence.replace("{date}", formatOrderDay(`${e.evidenceDue}T12:00:00Z`))}</small>}
       </div>

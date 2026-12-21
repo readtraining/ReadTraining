@@ -1069,6 +1069,8 @@ export const admin = {
 
   disputes: {
     title: "Disputes",
+    // a Stripe dispute on a booking already refunded (J1-d, M19-b): recorded at £0, so its fee and any refund still owed are tracked
+    zero: "£0 (already refunded)",
     lead: "Card disputes (chargebacks): the booking stays out of the provider’s payouts until the dispute is won or lost.",
     tabs: { open: "Open", won: "Won", lost: "Lost" },
     statuses: { open: "Open", won: "Won", lost: "Lost" },

@@ -1231,7 +1231,9 @@ export const disputes = pgTable(
     // one record per order of a Stripe dispute; any number by hand (no Stripe id: nulls don't clash). Starts with the Stripe id, so a
     // dispute is still found by it quickly. M5-19 attaches Stripe's id to an open hand record instead of making a second one
     uniqueIndex('disputes_stripe_order_key').on(t.stripeDisputeId, t.orderId),
-    check('disputes_amount_positive', sql`${t.amountPence} > 0`),
+    // a Stripe dispute is recorded on every booking it covers, at £0 when nothing was left to give back (J1-d, M19-b, 21 Dec 2026): so its
+    // fee is shared, our team's money buttons wait for it, and a lost one settles a refund still owed; one our team opens is never £0
+    check('disputes_amount', sql`${t.amountPence} > 0 or (${t.amountPence} = 0 and ${t.stripeDisputeId} is not null)`),
     check('disputes_stripe_fields', sql`${t.stripeDisputeId} is not null or (${t.stripeStatus} is null and ${t.stripeReason} is null and ${t.stripeFeePence} is null)`),
     check('disputes_stripe_fee', sql`${t.stripeFeePence} is null or ${t.stripeFeePence} >= 0`),
     apiOnly('disputes'),

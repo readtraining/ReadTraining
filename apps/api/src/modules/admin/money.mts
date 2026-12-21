@@ -754,7 +754,10 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
       recorded += amount > 0 ? amount : hand.amount_pence
       continue
     }
-    if (amount <= 0) continue
+    // recorded on every booking it covers, at £0 when nothing is left on it (J1-d, M19-b, the user 21 Dec 2026: migration 0087): a
+    // booking already refunded, or one whose refund is still owed (approved and not yet sent, or failed). Then our team's money buttons
+    // wait for it (J1), a lost one settles a refund still owed (P3F-1: its share less a record of £0), and Stripe's fee is shared over
+    // it (shareAll); a £0 one lost gives nothing back in the ledger (stripeDisputeClosed: nothing kept)
     await tx.insert(disputes).values({ orderId: o.id, amountPence: amount, reason: `Disputed with the card issuer (Stripe: ${d.reason.replace(/_/g, ' ')})`, evidenceDue: due, stripeDisputeId: d.id, stripeStatus: d.status, stripeReason: d.reason })
     await takeOutOfPayouts(tx, o, { userId: null, ip: null }, 'dispute')
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(amount), reason: d.reason, payment: p.ref }, ip: null })
@@ -1279,10 +1282,10 @@ async function refundBells(tx: Tx, x: { o: OrderRow; provider: string; buyer: st
         : b?.via === 'stripe'
           ? `ReadTraining is refunding you ${amount}. We’ll email you when it is on its way to your ${way}`
           : b?.via === 'bank'
-            ? `ReadTraining approved your refund of ${amount}. We’ll send it by bank transfer`
+            ? `ReadTraining is refunding you ${amount} by bank transfer`
             : b && b.wallet > 0
-              ? `ReadTraining approved your refund of ${amount}. It’s in your wallet now`
-              : `ReadTraining approved your refund of ${amount}`
+              ? `ReadTraining is refunding you ${amount}: it’s in your wallet now`
+              : `ReadTraining is refunding you ${amount}`
     await addNotice(tx, learner, { kind: 'learner.refund', title, link: `/account/bookings/${x.o.ref}` })
   }
   if (x.askedBy === 'learner' && (x.may === 'instead' || (x.may === 'accepted' && !x.approved))) {

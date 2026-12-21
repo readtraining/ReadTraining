@@ -1,0 +1,2 @@
+ALTER TABLE "disputes" DROP CONSTRAINT "disputes_amount_positive";--> statement-breakpoint
+ALTER TABLE "disputes" ADD CONSTRAINT "disputes_amount" CHECK ("disputes"."amount_pence" > 0 or ("disputes"."amount_pence" = 0 and "disputes"."stripe_dispute_id" is not null));

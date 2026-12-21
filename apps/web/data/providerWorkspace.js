@@ -343,6 +343,8 @@ export const pw = {
       // our team's reason on a learner's request (H1): a decline, or a decision made instead of you
       ourNote: "ReadTraining’s reason: “{text}”",
       disputeReason: "Reason: {text}",
+      // a Stripe dispute on a booking already refunded (J1-d): recorded at £0
+      disputeZero: "£0 (already refunded)",
       asked: "Asked for {amount}",
       askedOn: "Asked {date}",
       answeredOn: "You answered {date}",
