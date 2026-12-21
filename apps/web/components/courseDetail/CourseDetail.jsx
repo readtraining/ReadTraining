@@ -198,7 +198,7 @@ export default function CourseDetail({ course, query = {}, path, reviews = null 
 
                   <PackagesSection course={course} />
 
-                  <BusinessSection business={guide?.business} course={course} />
+                  <BusinessSection business={guide?.business} />
 
                   <LicenceSection licence={guide?.licence} costs={guide?.costs} careers={guide?.careers} course={course} />
 

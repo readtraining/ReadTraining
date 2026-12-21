@@ -2,8 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { Check } from "./Icon";
 import { formatPrice } from "@/lib/format";
-import { QUOTE_HREF } from "@/lib/routes";
-import { TEAM } from "@/lib/teamTraining";
+import TeamQuoteButton from "./TeamQuoteButton";
 import { inlineParts, textBlocks } from "@/lib/courseGuide";
 import { topBar } from "@/data/home";
 
@@ -13,7 +12,6 @@ import { topBar } from "@/data/home";
 // (.rt-cd__staff). Every section is left out when its guide has nothing for it. Prices are never typed in a guide: they are the
 // course's live prices (course.price, its lowest; course.sessions).
 
-const quote = (course) => `${QUOTE_HREF}?course=${course.slug}`;
 const tel = (phone) => `tel:${phone.replace(/\s+/g, "")}`;
 // the team training tiles' icons, in turn
 const TILE_ICONS = ["icon-location", "icon-friend", "icon-basket", "icon-badge", "icon-calendar", "icon-person-3"];
@@ -97,7 +95,7 @@ export function TickCard({ id, title, items, note }) {
 
 // Training for a team, in the site's own words (Site content › Team training, switched on by the page's guide): the trust boxes'
 // tiles, then the staff training callout with the quote button (TEAM.cta, the one team button the whole site has).
-export function BusinessSection({ business, course }) {
+export function BusinessSection({ business }) {
   if (!business?.title) return null;
   return (
     <section className="rt-cd__sec" id="business" aria-labelledby="rt-cg-biz-h">
@@ -120,7 +118,7 @@ export function BusinessSection({ business, course }) {
           {business.quote.text ? `${business.quote.text} ` : ""}Prefer to talk? Call <a href={tel(topBar.phone)} className="rt-cg__inline">{topBar.phone}</a> or email{" "}
           <a href={`mailto:${topBar.email}`} className="rt-cg__inline">{topBar.email}</a>.
         </p>
-        <Link href={quote(course)} className="rt-cd__link">{TEAM.cta}</Link>
+        <TeamQuoteButton className="rt-cd__link" />
       </div>
     </section>
   );

@@ -2534,6 +2534,17 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
 .rt-q__form { display: grid; gap: 20px; }
 .rt-q__err { margin: 0; color: var(--color-red-3); font-size: 14px; line-height: 20px; }
 
+/* the team training enquiry (components/enquiry): the kind as two cards (.rt-ck__way), then the fields in pairs; in the course page's pop-up or /quote's frame */
+.rt-eq__kinds { margin: 0; }
+.rt-eq__kinds legend { grid-column: 1 / -1; float: none; width: 100%; margin: 0; font-size: 12px; font-weight: 600; color: var(--color-dark-1); }
+.rt-eq__kinds .rt-q__err { grid-column: 1 / -1; }
+.rt-eq__kinds .rt-ck__way input { width: auto; height: auto; flex: none; }
+.rt-eq__kinds .rt-ck__way:focus-within { outline: 2px solid var(--color-purple-1); outline-offset: 2px; }
+.rt-eq-sheet .rt-q__form { gap: 16px; }
+.rt-eq-sheet .rt-field textarea { min-height: 96px; }
+@media (min-width: 576px) { .rt-tq-sheet.rt-eq-sheet .rt-dd__panel { width: 640px; } }
+.rt-q__done h2:focus { outline: 0; }
+
 .rt-q__done { padding: 8px 0 0; }
 .rt-q__done h2 { margin: 0 0 8px; font-size: var(--rt-app-h3); line-height: 1.3; color: var(--rt-c-text); }
 .rt-q__done p { margin: 0 0 16px; }

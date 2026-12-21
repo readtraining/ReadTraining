@@ -1,5 +1,6 @@
 import { topBar } from "@/data/home";
 import { startCheckout } from "@/lib/checkout";
+import { sendEnquiry } from "@/lib/enquiries";
 import { getHumanCheck } from "@/lib/humanCheck";
 
 // The website's public forms, and whether each one really sends yet. This is the ONE switch for each form:
@@ -17,6 +18,8 @@ export const FORMS = {
   // NEXT_PUBLIC_ONLINE_BOOKING in next.config.ts); elsewhere the "coming soon" panel
   checkout: { send: process.env.NEXT_PUBLIC_ONLINE_BOOKING === "on" ? startCheckout : null, title: "Online booking is coming soon", text: "To book a place now, call us or email {email} and we’ll arrange it for you." },
   contact: { send: null, title: "Our contact form is coming soon", text: "In the meantime, call us or email {email} and we’ll get back to you." },
+  // the team training enquiry (M5-29): /quote, the course page's pop-up and the home page's band. Its send is sendEnquiry, switched on
+  // once there is a page to read enquiries on (M5-32)
   quote: { send: null, title: "Online quotes are coming soon", text: "For a group or team quote now, call us or email {email} with the course, the number of people and where." },
   jobs: { send: null, title: "Online applications are coming soon", text: "To register your interest now, email {email} with your name, phone number and SIA licence details." },
   hseTest: { send: null, title: "Online test booking is coming soon", text: "To book your CITB HS&E test now, call us or email {email} with your preferred centre and dates." },

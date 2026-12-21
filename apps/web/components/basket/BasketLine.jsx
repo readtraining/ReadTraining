@@ -9,7 +9,8 @@ import { useNav } from "@/lib/navContext";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
 import { RowMenu } from "@/components/admin/adminParts";
-import { QUOTE_HREF, coursePath } from "@/lib/routes";
+import { coursePath } from "@/lib/routes";
+import { quoteLink } from "@/lib/enquiries";
 import { fixFor, linePrice } from "@/lib/quoteLines";
 import { providerHref } from "@/lib/providers";
 import { includesNote } from "@/lib/packages";
@@ -161,7 +162,7 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
 
       {/* not under the server's own reason ("Only 2 places are left on this date."): its count is the one that holds (QA B3-2) */}
       {quantity >= max && !problem && (
-        <p className="rt-bk__note">{max < MAX_DELEGATES ? `This date has ${max} ${max === 1 ? "place" : "places"} left. Need more?` : `Need more than ${MAX_DELEGATES} places?`} <Link href={`${QUOTE_HREF}?course=${item.id}`} className="fb-textlink">Ask for a group quote</Link></p>
+        <p className="rt-bk__note">{max < MAX_DELEGATES ? `This date has ${max} ${max === 1 ? "place" : "places"} left. Need more?` : `Need more than ${MAX_DELEGATES} places?`} <Link href={quoteLink({ course: item.slug || item.id, kind: "group", people: quantity })} className="fb-textlink">Ask for a group quote</Link></p>
       )}
 
       {dated && needsFirstAid(item) && firstAidInBundle(item) && (

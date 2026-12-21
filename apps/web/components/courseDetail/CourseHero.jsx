@@ -4,9 +4,9 @@ import Crumbs from "./Crumbs";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
 import { formatPrice, getSubjectLabel, getSubLabel, savePercent } from "@/lib/courses";
 import Link from "next/link";
-import { CATALOGUE_HREF, QUOTE_HREF, coursePath } from "@/lib/routes";
+import { CATALOGUE_HREF, coursePath } from "@/lib/routes";
 import { trustFigures } from "@/lib/siteContent";
-import { TEAM } from "@/lib/teamTraining";
+import TeamQuoteButton from "./TeamQuoteButton";
 import RatingStars from "./RatingStars";
 import { ALL_FULL, isOpen } from "@/lib/courseModes";
 
@@ -62,7 +62,7 @@ export default function CourseHero({ course, hasReviews = false, heroTitle = nul
           )}
           <div className="rt-cd__hctas">
             <BookNow />
-            <Link href={`${QUOTE_HREF}?course=${course.slug}`} className="button -md -outline-white text-white rt-cd__hteam">{TEAM.cta}</Link>
+            <TeamQuoteButton className="button -md -outline-white text-white rt-cd__hteam" />
           </div>
         </div>
 
