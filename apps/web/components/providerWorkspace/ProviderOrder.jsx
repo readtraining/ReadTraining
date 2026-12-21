@@ -5,7 +5,8 @@ import Link from "next/link";
 import { pw } from "@/data/providerWorkspace";
 import { api } from "@/lib/trpc/react";
 import { contactHref } from "@/lib/forms";
-import { Empty, Loading, Pill } from "./providerParts";
+import { useSearchParams } from "next/navigation";
+import { Empty, Loading, Pill, setQuery } from "./providerParts";
 import { ErrorState } from "@/components/states/States";
 import { formatOrderDay } from "./moneyParts";
 import { dayRange, timeRange } from "./ProviderCohorts";
@@ -156,6 +157,15 @@ export default function ProviderOrder({ reference }) {
   const { organisationId } = useProviderAccess();
   const link = useFromLink();
   const [cancelled, setCancelled] = React.useState(false);
+  // just placed from New order (M5-39): said once, then the address is tidied so a reload doesn't say it again. Read from the router
+  // (the address changes after a page change has drawn, so window.location still has New order's on the first draw)
+  const params = useSearchParams();
+  const [placed, setPlaced] = React.useState(false);
+  React.useEffect(() => {
+    if (params.get("placed") !== "1") return;
+    setPlaced(true);
+    setQuery("placed", "");
+  }, [params]);
   const query = api.provider.orders.get.useQuery({ organisationId, ref: reference }, { enabled: Boolean(organisationId) && !cancelled, retry: (n, e) => !["NOT_FOUND", "BAD_REQUEST"].includes(e?.data?.code) && n < 1 });
   // a payment link cancelled here: its order leaves the order pages, so say what happened rather than "not found"
   if (cancelled) return <Empty headingLevel={2} title={copy.link.cancelledTitle} text={copy.link.cancelledText} action={{ href: "/provider/orders", label: "Back to orders" }} />;
@@ -170,6 +180,7 @@ export default function ProviderOrder({ reference }) {
 
   return (
     <div className="rt-acc__stack">
+      {placed && <p className="rt-acc__notice -ok" role="status">{pw.newOrder.placed[o.method === "free" ? "free" : "payment_link"].replace("{email}", c.email)}</p>}
       <section className="rt-acc__card" aria-labelledby="rt-pws-ord-det">
         <div className="rt-acc__cardhead">
           <h2 className="rt-acc__h2" id="rt-pws-ord-det">Order {o.ref}</h2>

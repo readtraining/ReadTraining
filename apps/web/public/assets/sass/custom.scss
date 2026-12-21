@@ -9211,3 +9211,5 @@ body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, b
 .rt-pay__booking .rt-ck__booked > li:last-child { border-bottom: 0; padding-bottom: 0; }
 .rt-pay__go:disabled { opacity: .5; cursor: not-allowed; }
 .rt-pay__card .rt-acc__notice { margin: 0 0 16px; }
+/* New order's summary (M5-39): the totals' own rule is the only line under the last course */
+.rt-pws-ord__summary .rt-adm-list > li:last-child { border-bottom: 0; }

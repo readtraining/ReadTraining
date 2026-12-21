@@ -1,0 +1,79 @@
+// The New order form's own rules (lib/newOrder.js), with no browser. `pnpm test` runs it.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { blankLine, blankPerson, lineInput, orderInput, orderProblems, sizedPeople } from "./newOrder.js";
+
+const D = "7d0e3f5a-1111-4c3b-9a55-1c2d3e4f5a6b";
+const person = (n, over = {}) => ({ ...blankPerson(), first: "Ana", last: `L${n}`, email: `p${n}@example.com`, ...over });
+const customer = { first: "Sam", last: "Taylor", email: "Sam@Example.com ", phone: "07700 900 982", company: "", street: "", city: "", postcode: "" };
+const line = (over = {}) => ({ ...blankLine(), courseId: "12", when: D, places: "2", people: [person(1), person(2)], ...over });
+
+describe("sizedPeople: one learner block per place", () => {
+  it("grows with new empty ones, shrinks from the end", () => {
+    const a = [person(1)];
+    assert.equal(sizedPeople(a, 3).length, 3);
+    assert.equal(sizedPeople(a, 3)[0], a[0]);
+    assert.equal(sizedPeople([person(1), person(2), person(3)], 1)[0].last, "L1");
+  });
+  it("never fewer than one, never more than 500", () => {
+    assert.equal(sizedPeople([], 0).length, 1);
+    assert.equal(sizedPeople([], 900).length, 500);
+  });
+});
+
+describe("lineInput: a date or a self-paced course, the package and the places; never a price", () => {
+  it("a date", () => assert.deepEqual(lineInput(line({ package: "Gold" })), { cohortId: D, package: "Gold", quantity: 2 }));
+  it("self-paced", () => assert.deepEqual(lineInput(line({ when: "self-paced" })), { courseId: 12, quantity: 2 }));
+  it("first aid needed by some", () => assert.equal(lineInput(line(), 1).firstAidNeed, 1));
+  it("nothing chosen yet: none", () => {
+    assert.equal(lineInput(line({ when: "" })), null);
+    assert.equal(lineInput(line({ places: "x" })), null);
+  });
+});
+
+describe("orderProblems: what the form says before sending", () => {
+  const order = (over = {}) => ({ customer, lines: [line()], method: "payment_link", ...over });
+  it("filled in: nothing", () => assert.deepEqual(orderProblems(order()), {}));
+  it("the customer’s name, email and phone are needed (a phone booking)", () => {
+    const e = orderProblems(order({ customer: { ...customer, first: "", email: "x", phone: "0770" } }));
+    assert.deepEqual(Object.keys(e).sort(), ["c-email", "c-first", "c-phone"]);
+  });
+  it("a course, its dates and a package when it has them", () => {
+    assert.ok(orderProblems(order({ lines: [line({ courseId: "" })] }))["l0-course"]);
+    assert.ok(orderProblems(order({ lines: [line({ when: "" })] }))["l0-when"]);
+    assert.ok(orderProblems(order(), { packagesOf: () => [{ name: "Gold" }] })["l0-package"]);
+  });
+  it("more places than are left", () => assert.match(orderProblems(order(), { left: () => 1 })["l0-places"], /Only 1 place is left/));
+  it("the same person twice on one date, even across lines", () => {
+    const e = orderProblems(order({ lines: [line({ places: "1", people: [person(1)] }), line({ places: "1", people: [person(1, { first: "Ben" })] })] }));
+    assert.match(e["l1-p0-email"], /already on these dates/);
+  });
+  it("a payment link may leave the learners for the customer, unless the line asks the first aid question", () => {
+    assert.deepEqual(orderProblems(order({ lines: [line({ later: true, people: [blankPerson(), blankPerson()] })] })), {});
+    assert.ok(orderProblems(order({ lines: [line({ later: true, people: [blankPerson(), blankPerson()] })] }), { asks: () => true })["l0-p0-first"]);
+  });
+  it("free: every learner is needed (nobody fills them in later)", () => assert.ok(orderProblems(order({ method: "free", lines: [line({ later: true, people: [blankPerson(), blankPerson()] })] }))["l0-p0-first"]));
+  it("the first aid answer where it is asked", () => assert.ok(orderProblems(order(), { asks: () => true })["l0-p0-firstAid"]));
+});
+
+describe("orderInput: what is sent", () => {
+  const base = { customer, lines: [line({ people: [person(1, { firstAid: "need" }), person(2, { firstAid: "have" })] })], method: "payment_link", sendReceipt: true, sendJoining: false };
+  it("the customer tidied, the ticks, the key and the total shown", () => {
+    const x = orderInput(base, { key: "K", seenTotalPence: 30000, organisationId: "O" });
+    assert.equal(x.buyer.email, "sam@example.com");
+    assert.deepEqual([x.key, x.seenTotalPence, x.organisationId, x.sendReceipt, x.sendJoining], ["K", 30000, "O", true, false]);
+  });
+  it("first aid answers and the count needing it only where asked", () => {
+    const x = orderInput(base, { asks: () => true });
+    assert.equal(x.lines[0].firstAidNeed, 1);
+    assert.deepEqual(x.learners.map((l) => l.firstAid), ["need", "have"]);
+    assert.equal(orderInput(base, {}).learners[0].firstAid, undefined);
+  });
+  it("free: never first aid", () => {
+    const x = orderInput({ ...base, method: "free" }, { asks: () => true });
+    assert.equal(x.lines[0].firstAidNeed, undefined);
+    assert.equal(x.learners[0].firstAid, undefined);
+  });
+  it("learners left for the customer: none sent for that line", () => assert.deepEqual(orderInput({ ...base, lines: [line({ later: true })] }, {}).learners, []));
+});
