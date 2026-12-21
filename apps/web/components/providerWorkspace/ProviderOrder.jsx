@@ -9,7 +9,7 @@ import { Empty, Loading, Pill } from "./providerParts";
 import { ErrorState } from "@/components/states/States";
 import { formatOrderDay } from "./moneyParts";
 import { dayRange, timeRange } from "./ProviderCohorts";
-import { bookedByOf, pence } from "./ProviderOrders";
+import { OrderStatus, bookedByOf, pence } from "./ProviderOrders";
 import { useProviderAccess } from "@/lib/providerAccess";
 import { isOpenRefund } from "@/lib/refunds";
 import { useFromLink } from "@/lib/backLink";
@@ -31,7 +31,7 @@ export const dateLine = (d) => {
 // is its own (plan D4). Changes and moves go through our team (plan M13); a learner asks for a refund from their account (M5-11, M5-12).
 // The order's refunds, cancellations and disputes, newest first (M5-09; API provider.orders.get `history`). Amounts arrive only for
 // the roles that view finance; our team's own refund or cancellation is one line with no reasons. Each row: what happened and its
-// days (asked, then answered, decided or refunded), with its state on the right, lined up down the card.
+// days (asked, then answered, decided and refunded, each with its own day), with its state on the right, lined up down the card.
 const H = copy.history;
 const dayOf = (iso) => formatOrderDay(iso);
 const on = (words, iso) => words.replace("{date}", dayOf(iso));
@@ -56,17 +56,20 @@ function RefundEvent({ e }) {
   const title = e.by === "staff" ? (e.firstAidRef ? H.ourFirstAid.replace("{ref}", e.firstAidRef) : H.ourRefund)
     : e.by === "system" ? H.systemRefund
       : e.firstAidRef ? H.firstAidAsked.replace("{ref}", e.firstAidRef) : H.refundAsked;
-  // the latest step it has reached: refunded; for a customer's request, ReadTraining's decision, then the provider's own answer
-  const settled = e.refundedAt ? on(H.refundedOn, e.refundedAt)
-    : !learner ? null
-      : e.decidedAt ? on(H.decidedOn, e.decidedAt)
-        : e.providerDecidedAt ? on(H.answeredOn, e.providerDecidedAt) : null;
+  // every step it has reached, each on its own day (M5-09): for a customer's request, asked, the provider's answer and ReadTraining's
+  // decision; our team's own refund, the day we made it; then refunded
+  const steps = learner
+    ? [on(H.askedOn, e.at), e.providerDecidedAt && on(H.answeredOn, e.providerDecidedAt), e.decidedAt && on(H.decidedOn, e.decidedAt)]
+    : [dayOf(e.at)];
+  if (e.refundedAt) steps.push(on(H.refundedOn, e.refundedAt));
+  // the amount and how it goes back (to the card, or by bank transfer), once our team has approved it
+  const amount = [money(e), e.state !== "recorded" && H.via[e.backVia]].filter(Boolean).join(" ");
   const asked = learner && e.askedPence != null && e.amountPence != null && e.amountPence !== e.askedPence ? H.asked.replace("{amount}", pence(e.askedPence)) : null;
   return (
     <>
       <div>
         <span className="rt-adm-strong">{title}</span>
-        <small>{line(learner ? on(H.askedOn, e.at) : !e.refundedAt && dayOf(e.at), settled, money(e), asked)}</small>
+        <small>{line(...steps, amount, asked)}</small>
         {e.reason && <small>{H.reason.replace("{text}", e.reason)}</small>}
         {e.providerReply && <small>{H.reply.replace("{text}", e.providerReply)}</small>}
         {e.ourNote && <small>{H.ourNote.replace("{text}", e.ourNote)}</small>}
@@ -105,12 +108,13 @@ const RQ = pw.requests.notice;
 function RefundNotice({ order: o }) {
   const access = useProviderAccess();
   const link = useFromLink();
-  const open = (o.history || []).find((e) => e.kind === "refund" && isOpenRefund(e.state));
-  const learners = open?.by === "learner";
+  const learners = o.openRefund === "learner";
+  const open = learners ? (o.history || []).find((e) => e.kind === "refund" && e.by === "learner" && isOpenRefund(e.state)) : null;
   const sees = access.can("provider.refunds.view");
   const decides = access.can("provider.refunds.decide");
   const req = api.provider.refunds.get.useQuery({ organisationId: access.organisationId, ref: o.ref }, { enabled: Boolean(learners && sees && access.organisationId), retry: false });
-  if (!learners) return <p className="rt-acc__notice -warn rt-adm-mt" role="status">{RQ.ours}</p>;
+  // our team's (or the system's) refund: never the provider's to answer (P3F-3)
+  if (!learners || !open) return <p className="rt-acc__notice -warn rt-adm-mt" role="status">{RQ.ours}</p>;
   const waiting = open.state === "requested";
   const answerBy = waiting ? req.data?.answerBy : null;
   const href = link(`/provider/requests?ref=${encodeURIComponent(o.ref)}`);
@@ -142,7 +146,7 @@ export default function ProviderOrder({ reference }) {
       <section className="rt-acc__card" aria-labelledby="rt-pws-ord-det">
         <div className="rt-acc__cardhead">
           <h2 className="rt-acc__h2" id="rt-pws-ord-det">Order {o.ref}</h2>
-          <Pill tone={copy.tones[o.status]}>{copy.statuses[o.status]}</Pill>
+          <OrderStatus order={o} />
         </div>
         <dl className="rt-adm-dl">
           <div><dt>Booked</dt><dd>{formatOrderDay(o.at)}</dd></div>

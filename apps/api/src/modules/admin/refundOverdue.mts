@@ -4,7 +4,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
-import { bankHolidays, previousWorkingDay, workingDaysOver } from '../../lib/workingDays.mjs'
+import { bankHolidays, previousWorkingDay, workingDay, workingDaysOver } from '../../lib/workingDays.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { answerByOf } from './refundDecision.mjs'
 import { mail, once } from './refundEmails.mjs'
@@ -61,13 +61,19 @@ export async function overdueToday(conn: Conn, today = ukToday(), given?: Holida
   return { known: h.known, holidays: h.days, remind, late, overdue }
 }
 
+const previousDay = (day: string) => new Date(Date.parse(`${day}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)
+
 /** The daily step: the reminders, the overdue notices and our team's summary, each once. */
 export async function refundsOverdue(conn: Conn, today = ukToday(), given?: Holidays) {
   const t = await overdueToday(conn, today, given)
   if (!t.known) {
-    await logActivity(conn, { actorUserId: null, actorIdentity: 'system', action: 'refund.overdue_skipped', targetType: 'day', targetId: today, metadata: { why: 'no bank holiday list' }, ip: null })
+    // routine the first night; Important from the second night in a row, so nobody misses that the reminders have stopped
+    const [again] = await conn.execute(sql`select 1 from public.activity_log where action in ('refund.overdue_skipped', 'refund.overdue_skipped_again') and target_type = 'day' and target_id = ${previousDay(today)} limit 1`)
+    await logActivity(conn, { actorUserId: null, actorIdentity: 'system', action: again ? 'refund.overdue_skipped_again' : 'refund.overdue_skipped', targetType: 'day', targetId: today, metadata: { why: 'no bank holiday list' }, ip: null })
     return { skipped: true, reminders: 0, notices: 0, summary: false }
   }
+  // reminders, notices and our team's summary go on working days only; the next working day sends them (each is keyed, so none doubles)
+  if (workingDay(today, t.holidays) !== today) return { skipped: true, reminders: 0, notices: 0, summary: false }
   let reminders = 0
   let notices = 0
   const notify = async (w: Waiting & { answerBy: string }, template: 'refund-due-soon' | 'refund-overdue', what: string, title: string) => {

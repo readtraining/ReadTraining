@@ -6,6 +6,7 @@ import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
 import { contactHref } from "@/lib/forms";
 import { pounds } from "@/lib/myBookings";
+import { isOpenRefund } from "@/lib/refunds";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import TextArea from "@/components/forms/TextArea";
 import FormattedText from "@/components/forms/FormattedText";
@@ -24,8 +25,9 @@ export function RefundState({ refund: r, reference, onWithdraw }) {
   const vars = { provider: r.provider, amount: pounds(r.amountPence ?? 0) };
   const words = r.state === "approved" && copy.approvedBy[r.via] ? copy.approvedBy[r.via] : copy.states[r.state];
   const line = r.state !== "none" && words ? fill(words, vars) : null;
-  // nothing asked yet (or withdrawn): why there's no button, where saying so helps
-  const why = (r.state === "none" || r.state === "withdrawn") && !r.canAsk ? copy.why[r.why] : null;
+  // nothing asked yet (or withdrawn): why there's no button, where saying so helps; and a refund our team started while their own
+  // request isn't the open one (their earlier one is settled), so the button never just disappears
+  const why = !r.canAsk && (r.state === "none" || r.state === "withdrawn" || (r.why === "open" && !isOpenRefund(r.state))) ? copy.why[r.why] : null;
   if (!line && !why) return null;
   const contact = contactHref("booking", { reference });
   return (

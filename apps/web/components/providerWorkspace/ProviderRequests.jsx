@@ -138,7 +138,7 @@ export default function ProviderRequests() {
               ))}
             </tbody>
           </table>
-          {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={Math.min(page, pages)} totalPages={pages} hrefFor={(p) => `?${tab === "waiting" ? "" : `tab=${tab}&`}page=${p}`} onNavigate={goTo} /></div>}
+          {pages > 1 && <div className="rt-pws-coh__pages"><CataloguePagination page={Math.min(query.data.page ?? page, pages)} totalPages={pages} hrefFor={(p) => `?${tab === "waiting" ? "" : `tab=${tab}&`}page=${p}`} onNavigate={goTo} /></div>}
         </div>
       )}
 
@@ -148,8 +148,8 @@ export default function ProviderRequests() {
   );
 }
 
-/** One request in a pop-up: its details, and for someone who may decide while it waits, the answer. A reference that isn't this
- * provider's (or isn't a learner's request) opens nothing. */
+/** One request in a pop-up: its details, and for someone who may decide while it waits, the answer. A request that can't be read
+ * (not this provider's, not a learner's request, or the connection failed) says so in the pop-up, never closing it unexplained (OR-13). */
 function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
   const utils = api.useUtils();
   const reference = target?.ref || null;
@@ -163,8 +163,6 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
   const closeRef = useRef(null);
   // a fresh form for each request opened
   useEffect(() => { setChoice(""); setAmount(""); setReply(""); setErrors({}); setRefused(""); }, [target]);
-  // a reference that isn't one of this provider's requests: nothing opens
-  useEffect(() => { if (reference && get.error) onClose(); }, [reference, get.error, onClose]);
   const decide = api.provider.refunds.decide.useMutation({
     onSuccess: (_, input) => {
       utils.provider.refunds.invalidate();
@@ -178,7 +176,7 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
     },
   });
   const r = get.data;
-  const show = Boolean(reference) && !get.error;
+  const show = Boolean(reference);
   const answering = Boolean(r && r.state === "requested" && mayDecide && r.money);
   const most = r?.money ? Math.min(r.money.askedPence, r.money.leftPence) : 0;
 
@@ -209,7 +207,20 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
 
   let body = null;
   if (show && get.isLoading) body = <Loading rows={2} />;
-  else if (r) {
+  else if (get.error) {
+    // the server's words for a request it can't show (not found); otherwise the read failed, with Try again
+    const code = get.error.data?.code;
+    const missing = ["NOT_FOUND", "BAD_REQUEST", "FORBIDDEN"].includes(code);
+    body = (
+      <>
+        <p className="rt-q__err" role="alert">{code === "BAD_REQUEST" ? copy.notFound : missing ? get.error.message : copy.readFailed}</p>
+        <div className="rt-acc__actions">
+          {!missing && <button type="button" className="button -md -purple-1 text-white" onClick={() => get.refetch()} disabled={get.isFetching} aria-busy={get.isFetching || undefined}>{copy.tryAgain}</button>}
+          <button type="button" ref={closeRef} className="button -md -outline-purple-1 text-purple-1" onClick={onClose}>{copy.close}</button>
+        </div>
+      </>
+    );
+  } else if (r) {
     body = (
       <>
         {refused && <p className="rt-acc__notice -critical" role="alert">{refused}</p>}

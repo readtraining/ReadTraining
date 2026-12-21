@@ -44,6 +44,13 @@ const fromAddress = () => {
 // who booked an order, as the list and the order page say it
 export const bookedByOf = (o) => (o.channel === "provider" ? o.bookedByName || copy.bookedBy.former : copy.bookedBy[o.channel]);
 export const pence = (n) => formatPrice((Number(n) || 0) / 100);
+// an order's status pill, as the list and the order page show it: a refund Stripe couldn't make reads "Refund in progress" instead of
+// Refunded or Part refunded until our team settles it (OR-9)
+const inProgress = (o) => o.failedRefund && (o.status === "refunded" || o.status === "part_refunded");
+export function OrderStatus({ order: o }) {
+  if (inProgress(o)) return <Pill tone={copy.inProgress.tone}>{copy.inProgress.label}</Pill>;
+  return <Pill tone={copy.tones[o.status]}>{copy.statuses[o.status]}</Pill>;
+}
 
 // what was typed, once the typing has paused (each search is a request)
 export function useSettled(value, ms = 300) {
@@ -205,9 +212,10 @@ export default function ProviderOrders({ courseId = null }) {
                   <td data-label="Booked by">{bookedByOf(o)}<small>{copy.methods[o.method] || ""}</small></td>
                   <td data-label="Price" className="rt-adm-num-cell"><span className="rt-pws-money__num">{pence(o.pricePence)}</span></td>
                   <td data-label="Status">
-                    <Pill tone={copy.tones[o.status]}>{copy.statuses[o.status]}</Pill>
-                    {o.openRefund && <small className="rt-pws-ord__flag">Refund asked for</small>}
-                    {o.openDispute && <small className="rt-pws-ord__flag">Payment disputed</small>}
+                    <OrderStatus order={o} />
+                    {/* the customer's own request is the provider's to answer; our team's own refund only says it is in progress (OR-15) */}
+                    {(o.openRefund === "learner" || (o.openRefund === "ours" && !inProgress(o))) && <small className="rt-pws-ord__flag">{o.openRefund === "learner" ? copy.flags.asked : copy.flags.ours}</small>}
+                    {o.openDispute && <small className="rt-pws-ord__flag">{copy.flags.disputed}</small>}
                   </td>
                   <td data-label="Actions">
                     <RowMenu label={`Actions for order ${o.ref}`} items={[

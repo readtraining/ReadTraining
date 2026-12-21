@@ -6,7 +6,8 @@ import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, dateUnchanged, learnerOnDate, placesBookedOn, type DateSeen, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { requireStripe, stripeMode } from '../../lib/stripe.mjs'
-import { createStripeRefund } from '../../lib/stripeRefund.mjs'
+import { createStripeRefund, outcomeOf } from '../../lib/stripeRefund.mjs'
+import { lateRefundFailed } from '../stripe/refunds.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { endBooking, giveWalletBack } from './holds.mjs'
 import { markPaid } from './start.mjs'
@@ -158,11 +159,15 @@ export async function paymentSucceeded(tx: Tx, event: Stripe.Event): Promise<voi
 // the ledger to undo; Stripe keeps its fee, Read Training's cost. Its orders end failed, its wallet credit (if any) is given back.
 async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, why: 'wrong_amount' | 'cancelled' | 'wallet_returned' | 'places_gone' | 'learner_booked' | 'date_changed') {
   const refund = await createStripeRefund(requireStripe(), { intentId: intent.id, key: `late-refund-${p.id}`, metadata: { payment_id: p.id, ref: p.ref, why } })
-  await tx.execute(sql`update public.payments set status = 'refunded', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
+  // Stripe refused it at once (OR-4): the payment is never marked refunded (no "we've refunded you" email); it ends failed, Important,
+  // and our team pays it back another way from Admin › Refunds › Failed (the payment then becomes refunded)
+  const failed = outcomeOf(refund).status === 'failed'
+  await tx.execute(sql`update public.payments set status = ${failed ? 'failed' : 'refunded'}, hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status in ('pending', 'failed')`)
   await giveWalletBack(tx, p.id, `Booking ${p.ref} refunded`)
   const action = why === 'wrong_amount' ? 'checkout.payment_mismatch' : 'checkout.late_refunded'
   await logActivity(tx, { ...SYSTEM, action, targetType: 'payment', targetId: p.ref, metadata: { pounds: pounds(intent.amount_received), ...(why === 'wrong_amount' ? { expected: pounds(p.amount_pence) } : {}), why, refund: refund.id } })
+  if (failed) await lateRefundFailed(tx, refund)
 }
 
 // Money taken through ANOTHER Stripe payment than the booking's own (only tampering or a fault could make one): given back in full at
@@ -170,6 +175,7 @@ async function refundBooking(tx: Tx, p: Paying, intent: Stripe.PaymentIntent, wh
 async function refundStray(tx: Tx, p: Paying, intent: Stripe.PaymentIntent) {
   const refund = await createStripeRefund(requireStripe(), { intentId: intent.id, key: `stray-refund-${intent.id}`, metadata: { payment_id: p.id, ref: p.ref, why: 'other_payment' } })
   await logActivity(tx, { ...SYSTEM, action: 'checkout.payment_mismatch', targetType: 'payment', targetId: p.ref, metadata: { intent: intent.id, pounds: pounds(intent.amount_received), why: 'other_payment', refund: refund.id } })
+  if (outcomeOf(refund).status === 'failed') await lateRefundFailed(tx, refund)
 }
 
 // ---- payment_intent.payment_failed (M4-29) ---------------------------------------------------------------------------------------

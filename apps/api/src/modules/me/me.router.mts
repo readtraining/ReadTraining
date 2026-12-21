@@ -8,7 +8,7 @@ import { adminPermissions, identitiesOf } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { renderEmail, wordsFor } from '../../emails/templates.mjs'
-import { closureBlockers } from '../../lib/closureBlockers.mjs'
+import { closureBlockers, closureWarnings } from '../../lib/closureBlockers.mjs'
 import { inviteExpired } from '../../lib/adminInvite.mjs'
 import { checkCurrentPassword } from '../../lib/credentials.mjs'
 import { learnerSkillSaver, loadSkillSaver } from '../../lib/skillSaver.mjs'
@@ -150,6 +150,8 @@ export const meRouter = createTRPCRouter({
       closure: closure ? { requestedAt: closure.requestedAt.toISOString() } : null,
       // what has to happen before the account can be closed (Account settings says what to do instead of offering the request)
       closureBlockers: closure ? [] : await closureBlockers(ctx.db, ctx.user.id),
+      // a warning in the Close pop-up (J3): wallet credit a refund still being decided would put back, which closes with the account
+      closureWarnings: await closureWarnings(ctx.db, ctx.user.id),
       profile: {
         firstName: profile.firstName,
         lastName: profile.lastName,

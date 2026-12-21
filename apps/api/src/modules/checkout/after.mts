@@ -26,13 +26,21 @@ export const REFUND_WHY_SQL = sql<string | null>`(select a.metadata->>'why' from
   and a.action in ('checkout.late_refunded', 'checkout.payment_mismatch') and coalesce(a.metadata->>'why', '') <> 'other_payment'
   order by a.id desc limit 1)`
 
-/** What the booking's state now calls for (pure: after.test.mts). */
-export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null }):
+/** A late or stray payment's refund that failed and that our team hasn't yet paid back another way (OR-4, Q1): the booking's page says
+ *  "Refund in progress" (booking.mts), and Admin › Refunds › Failed lists it. SQL for the payment `p`. */
+export const LATE_REFUND_OWED_SQL = sql<boolean>`exists (select 1 from public.activity_log f where f.action = 'checkout.late_refund_failed' and f.target_type = 'payment'
+  and f.target_id = p.ref and coalesce(f.metadata->>'why', '') <> 'other_payment'
+  and not exists (select 1 from public.activity_log s where s.action = 'admin.late_refund_paid_another_way' and s.metadata->>'stripe' = f.metadata->>'stripe'))`
+
+/** What the booking's state now calls for (pure: after.test.mts). `lateRefund`: its payment reached us late and we refunded it (or
+ *  tried: Q1-A), so it was charged: never "your card was declined, nothing was charged", even after an earlier refused card. */
+export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null; lateRefund?: boolean }):
   | { do: 'booked' }
   | { do: 'failed'; why: FailedWhy }
   | { do: 'nothing' } {
   if (b.status === 'paid') return { do: 'booked' }
   if (b.status === 'refunded') return { do: 'failed', why: refundWhy(b.refundWhy) }
+  if (b.lateRefund) return { do: 'nothing' }
   if (b.status === 'cancelled' && b.cancelledAfterDeclines) return { do: 'failed', why: 'too_many_declines' }
   if (b.status === 'failed' && b.declines > 0) return { do: 'failed', why: 'declined' }
   return { do: 'nothing' }
@@ -41,14 +49,15 @@ export function nextStep(b: { status: string; declines: number; cancelledAfterDe
 export async function afterPayment(db: typeof Db, paymentId: string): Promise<void> {
   try {
     await accountForBookingSoon(db, paymentId)
-    const [b] = await db.execute<{ status: string; declines: number; after_declines: boolean; refund_why: string | null }>(sql`
+    const [b] = await db.execute<{ status: string; declines: number; after_declines: boolean; refund_why: string | null; late_refund: boolean }>(sql`
       select p.status::text status,
              (select count(*)::int from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.payment_failed') declines,
              exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.cancelled_after_declines') after_declines,
-             ${REFUND_WHY_SQL} refund_why
+             ${REFUND_WHY_SQL} refund_why,
+             exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action in ('checkout.late_refunded', 'checkout.late_refund_failed')) late_refund
       from public.payments p where p.id = ${paymentId}::uuid`)
     if (!b) return
-    const step = nextStep({ status: b.status, declines: b.declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why })
+    const step = nextStep({ status: b.status, declines: b.declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why, lateRefund: b.late_refund })
     if (step.do === 'booked') {
       await notifyBooked(db, paymentId).catch((e) => console.error(`booking notices for ${paymentId}: ${(e as Error)?.message ?? 'error'}`))
       await sendBookingEmails(db, paymentId)

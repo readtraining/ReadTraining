@@ -81,16 +81,19 @@ export const providerRefundsRouter = createTRPCRouter({
     .input(z.object({ tab: z.enum(['waiting', 'accepted', 'rejected', 'done']).default('waiting'), page: z.number().int().min(1).max(10000).default(1) }))
     .query(async ({ ctx, input }) => {
       const mine = sql`o.provider_id = ${input.organisationId}::uuid and r.asked_by = 'learner'`
-      const [rows, [counts], holidays] = await Promise.all([
-        ctx.db.execute<Row>(sql`select ${FIELDS} from ${FROM} where ${mine} and ${TABS[input.tab as Tab]} order by ${input.tab === 'waiting' ? sql`r.created_at asc, r.id` : sql`r.created_at desc, r.id`} limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
+      const [[counts], holidays] = await Promise.all([
         ctx.db.execute<Record<Tab, number>>(sql`
           select count(*) filter (where ${TABS.waiting})::int waiting, count(*) filter (where ${TABS.accepted})::int accepted,
                  count(*) filter (where ${TABS.rejected})::int rejected, count(*) filter (where ${TABS.done})::int done
           from ${FROM} where ${mine}`),
         bankHolidays(),
       ])
+      // past the last page (an old address, or requests answered since): the last page, as the other lists do (OR-12), never
+      // "Nothing waiting" while requests wait
+      const page = Math.min(input.page, Math.max(1, Math.ceil(counts[input.tab as Tab] / PER_PAGE)))
+      const rows = await ctx.db.execute<Row>(sql`select ${FIELDS} from ${FROM} where ${mine} and ${TABS[input.tab as Tab]} order by ${input.tab === 'waiting' ? sql`r.created_at asc, r.id` : sql`r.created_at desc, r.id`} limit ${PER_PAGE} offset ${(page - 1) * PER_PAGE}`)
       const money = can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId })
-      return { requests: rows.map((r) => requestOf(r, money, holidays.days)), counts, perPage: PER_PAGE }
+      return { requests: rows.map((r) => requestOf(r, money, holidays.days)), counts, perPage: PER_PAGE, page }
     }),
 
   // One request, by its course's order reference (RT-): the order's latest learner request, or the one named by `id` (a row of the

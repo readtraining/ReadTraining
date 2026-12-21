@@ -34,6 +34,12 @@ const Rows = ({ rows }) => (
   </dl>
 );
 
+// a cell's second line: its parts that are there, joined; nothing when none is
+const Sub = ({ parts }) => {
+  const text = parts.filter(Boolean).join(" · ");
+  return text ? <small>{text}</small> : null;
+};
+
 // `keep`: the columns kept on one line (references, dates, amounts); the others wrap
 function Table({ head, rows, keep = [] }) {
   return (
@@ -148,6 +154,27 @@ export default function AdminLearnerData({ id }) {
             keep={[0, 1, 2, 3]} rows={data.payments.map((x) => [x.reference, shortDay(x.date), pounds(x.byCard), x.fromWallet ? pounds(x.fromWallet) : "", x.status])} />
         </Section>
 
+        <Section title={t.refunds.title} empty={!data.refunds.length}>
+          <Table head={[t.refunds.ref, t.refunds.asked, t.refunds.course, t.refunds.amount, t.refunds.status]}
+            keep={[0, 1, 3]} rows={data.refunds.map((r) => [
+              r.reference,
+              shortDay(r.requested),
+              <>{r.course}<Sub parts={[
+                r.kind,
+                r.yourReason && `${t.refunds.yourReason}: “${r.yourReason}”`,
+                r.providerReply && `${t.refunds.reply}: “${r.providerReply}”`,
+                r.ourReason && `${t.refunds.ourReason}: “${r.ourReason}”`,
+              ]} /></>,
+              <>{pounds(r.amount)}{r.asked !== r.amount ? <small>{t.refunds.askedFor(pounds(r.asked))}</small> : null}</>,
+              <>{r.status}<Sub parts={[
+                r.providerDecided && `${t.refunds.providerDecided} ${shortDay(r.providerDecided)}`,
+                r.decided && `${t.refunds.decided} ${shortDay(r.decided)}`,
+                r.refunded && `${t.refunds.refunded} ${shortDay(r.refunded)}`,
+                r.paidBack,
+              ]} /></>,
+            ])} />
+        </Section>
+
         <Section title={t.wallet.title} empty={!data.wallet.entries.length}>
           <Rows rows={[[t.wallet.balance, pounds(data.wallet.balance)]]} />
           <Table head={[t.wallet.date, t.wallet.amount, t.wallet.note]} keep={[0, 1]} rows={data.wallet.entries.map((w) => [shortDay(w.date), pounds(w.amount), w.note || ""])} />
@@ -155,6 +182,24 @@ export default function AdminLearnerData({ id }) {
 
         <Section title={t.basket.title} empty={!data.savedBasket.length}>
           <Table head={[t.basket.course, t.basket.date, t.basket.places]} keep={[1]} rows={data.savedBasket.map((b) => [b.course, b.date ? shortDay(b.date) : "", b.places])} />
+        </Section>
+
+        <Section title={t.enquiries.title} empty={!data.enquiries.length}>
+          <Table head={[t.enquiries.ref, t.enquiries.sent, t.enquiries.about, t.enquiries.sentTo, t.enquiries.status]}
+            keep={[0, 1]} rows={data.enquiries.map((e) => [
+              e.reference,
+              shortDay(e.sent),
+              <>{e.about}<Sub parts={[
+                e.kind,
+                [e.name, e.company, e.email, e.phone].filter(Boolean).join(", "),
+                e.people && t.enquiries.people(e.people),
+                e.location && `${t.enquiries.location}: ${e.location}`,
+                e.preferredDates && `${t.enquiries.dates}: ${e.preferredDates}`,
+                e.message && `${t.enquiries.message}: “${e.message}”`,
+              ]} /></>,
+              e.sentTo,
+              e.status,
+            ])} />
         </Section>
 
         <Section title={t.notifications.title} empty={!data.notifications.length}>

@@ -212,7 +212,8 @@ export const account = {
       recorded: "Refunded {amount}",
       rejected: "Not accepted by {provider}",
       declined: "Not accepted by ReadTraining",
-      failed: "Your refund is being sorted out by our team",
+      // Stripe couldn't make it; our team is sorting it out (OR-9: the booking's pill says the same)
+      failed: "Refund in progress",
       withdrawn: "Refund request withdrawn",
     },
     reply: "{provider}’s reply: “{text}”",
@@ -227,6 +228,9 @@ export const account = {
       none: "It is back in your ReadTraining wallet, ready to use on your next booking.",
       bank: "We have sent it to you by bank transfer.",
       another: "Our team has paid it back to you directly.",
+      dispute: "Your bank has already returned it to you, as it decided the dispute you raised with it in your favour.",
+      closed_none: "It was due back as ReadTraining wallet credit, which closed with your account, as closing it said.",
+      closed_mixed: "The share you paid with wallet credit closed with your account, as closing it said, and the rest goes back to the card or account you paid with, which can take 5 to 10 working days to show.",
     },
     approvedBy: {
       stripe: "Approved: {amount} goes back to the card or account you paid with within 5 to 10 working days",
@@ -234,7 +238,7 @@ export const account = {
     },
     disagree: "Contact us if you disagree",
     // why there's no button, where it helps to say (a request's own state says the rest; nothing left says nothing)
-    why: { ended: "This course has ended. Contact us about a refund.", disputed: "This payment is disputed with your bank, so the dispute decides it." },
+    why: { ended: "This course has ended. Contact us about a refund.", disputed: "This payment is disputed with your bank, so the dispute decides it.", open: "A refund is already in progress on this booking." },
     contact: "Contact us",
   },
 
@@ -390,6 +394,8 @@ export const account = {
         title: "Close your account",
         what: ["We close your account and delete your personal details within one month, and email you when it’s done.", "We keep the booking and payment records the law asks us to keep, without your login.", "Until then you can still sign in, and withdraw the request here."],
         wallet: "You have {amount} of wallet credit. It can't be paid out as cash, and it goes when your account is closed, so spend it on a booking first if you'd like to use it.",
+        // J3: a refund still being decided, part of which would come back as wallet credit (never a blocker)
+        refundWallet: "A refund is in progress: {amount} of it goes back as wallet credit, which closes with the account.",
         reason: "Why are you leaving? (optional)",
         password: "Current password",
         submit: "Send request",

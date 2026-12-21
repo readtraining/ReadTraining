@@ -140,6 +140,13 @@ export const checkout = {
         { label: "Contact us", href: "/contact-us" },
       ],
     },
+    // a late payment's refund Stripe failed (Q1-C): our team is paying it back; then refunded, paid back by our team
+    refundInProgress: {
+      title: "Refund in progress",
+      text: "Nothing was booked. Your refund didn’t go through at first, so our team is paying it back to you and will be in touch.",
+      actions: [{ label: "Contact us", href: "/contact-us", primary: true }],
+    },
+    refundedByHand: "Nothing was booked, and our team has paid the full amount back to you directly.",
     none: { title: "No booking to show", text: "Open the link from your booking, or sign in to the account you booked with.", cta: { label: "Find courses", href: CATALOGUE_HREF } },
     notFound: { title: "We can’t find this booking", text: "Check the link, or sign in to the account you booked with.", failed: "We couldn’t load your booking just now. Check your connection, then reload this page.", cta: { label: "Find courses", href: CATALOGUE_HREF } },
   },

@@ -71,6 +71,7 @@ export function sentSaid(res, kind, plain) {
   const s = res?.sent;
   if (!s || s.status === "skipped") return steps;
   if (s.status === "failed") return fill(c.sent.failed, { reason: reasonWords(s.reason) });
+  if (s.status === "approved" && s.reason === "dispute_open") return c.sent.dispute_open;
   if (s.status === "approved" && s.reason) return c.sent.later;
   return fill(s.status === "refunded" ? c.sent.refunded : c.sent.pending, { steps });
 }
@@ -91,8 +92,13 @@ export function RefundMoneyActions({ refund: r, onDone }) {
   const c = A.refunds;
   if (!me?.permissions?.includes("refunds")) return null;
   const bank = r.status === "approved" && r.saved?.via === "bank";
-  const canRetry = (r.status === "failed" && r.saved?.via === "stripe") || r.stuck;
-  const canAnother = r.status === "failed" && r.retried;
+  // P3F-1: the bank's dispute returned part of it, so Stripe can't send it (it would pay all of it): paid by hand only
+  const partial = r.failureReason === "dispute_partial";
+  const stripeWaiting = (r.status === "failed" && r.saved?.via === "stripe") || r.stuck;
+  // J1: both wait while a dispute is open on the booking (the server refuses them too)
+  if (r.disputeOpen && stripeWaiting && !bank) return <small className="rt-adm-refund__line">{c.disputeFirst}</small>;
+  const canRetry = stripeWaiting && !partial;
+  const canAnother = r.status === "failed" && (r.retried || partial);
   if (!bank && !canRetry && !canAnother) return null;
   const busy = retry.isPending || paid.isPending || another.isPending;
   const fail = (err) => { onDone(errorsFrom(err).general); refresh().catch(() => {}); };
@@ -100,7 +106,7 @@ export function RefundMoneyActions({ refund: r, onDone }) {
     try {
       const out = await retry.mutateAsync({ id: r.id });
       // worded from the answer, as sentSaid is: "approved" with a reason means Stripe wasn't reached (or had its own error), not processing
-      const said = out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
+      const said = out.status === "approved" && out.reason === "dispute_open" ? c.disputeFirst : out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
       onDone(fill(said, { reason: reasonWords(out.reason) }));
       refresh().catch(() => {});
     } catch (err) { fail(err); }
@@ -177,6 +183,7 @@ export function RefundLines({ refund: r, when = true }) {
       {r.may === "instead" && <small className="rt-adm-refund__line rt-adm-refund__flag">{fill(c.instead[r.why], { provider: r.provider, date: r.answerBy ? day(r.answerBy) : "" })}</small>}
       {r.saved && r.status === "approved" && <small className="rt-adm-refund__line">{fill(c.savedWay[r.saved.via], { amount: pounds(r.saved.outsidePence) })}</small>}
       {r.failureReason && <small className="rt-adm-refund__line">{fill(c.failedWhy, { reason: reasonWords(r.failureReason) })}</small>}
+      {r.walletLost !== null && r.walletLost !== undefined && <small className="rt-adm-refund__line">{fill(c.walletLost, { amount: formatPrice(r.walletLost) })}</small>}
       {r.decidedBy && <small className="rt-adm-refund__line">{fill(c.decidedBy, { status: c.statuses[r.state] || c.statuses[r.status], name: r.decidedBy })}{r.decisionNote ? `: ${r.decisionNote}` : ""}</small>}
     </>
   );
@@ -371,5 +378,56 @@ export function DisputeForm({ order, onDone }) {
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
       <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={open.isPending}>{c.openTitle}</button>
     </form>
+  );
+}
+
+/** A late or stray payment's refund Stripe failed (OR-4, Q1): shown first in Failed, with Paid back another way (a note), which asks
+ *  Stripe first on the server (Q1-B) and clears it. */
+export function LateRefund({ late: l, onDone }) {
+  const me = useAdminAccess();
+  const settle = api.admin.refunds.latePaidAnotherWay.useMutation();
+  const refresh = useMoneyRefresh();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [errors, setErrors] = useState({});
+  const ref = useRef(null);
+  const c = A.refunds;
+  const amount = formatPrice(l.amount);
+  const send = async (e) => {
+    e.preventDefault();
+    if (note.trim().length < 10) { setErrors({ note: "Say how it was paid back, in at least 10 characters." }); return focusFirstError(ref.current); }
+    try {
+      await settle.mutateAsync({ stripeRefundId: l.stripeRefundId, note: note.trim() });
+      setOpen(false);
+      onDone(c.late.done);
+      refresh().catch(() => {});
+    } catch (err) {
+      const { fields, general } = errorsFrom(err);
+      setErrors({ ...fields, form: general });
+      focusFirstError(ref.current);
+    }
+  };
+  return (
+    <li className="rt-acc__card rt-adm-item">
+      <div className="rt-adm-item__body">
+        <p className="rt-acc__note">{fill(l.stray ? c.late.stray : c.late.line, { amount, ref: l.ref, reason: reasonWords(l.reason) })}</p>
+        <small className="rt-adm-refund__line">{l.stripeRefundId}</small>
+      </div>
+      {me?.permissions?.includes("refunds") && (
+        <div className="rt-adm-item__actions">
+          <button type="button" className="button -sm -purple-1 text-white" onClick={() => { setNote(""); setErrors({}); setOpen(true); }}>{c.another}</button>
+        </div>
+      )}
+      <Sheet open={open} onClose={() => setOpen(false)} title={c.anotherTitle} closeLabel="Close" description={fill(c.late.lead, { amount })} busy={settle.isPending} unsaved={Boolean(note.trim())}>
+        <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={send}>
+          {field("rt-rf-late", <>{c.anotherLabel}<Req /></>, c.anotherHint, errors.note, <TextArea id="rt-rf-late" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={errors.note ? true : undefined} aria-describedby={describedBy("rt-rf-late", c.anotherHint, errors.note)} />)}
+          {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
+          <div className="rt-pws-set__actions">
+            <button type="submit" className="button -md -purple-1 text-white" disabled={settle.isPending}>{c.anotherTitle}</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setOpen(false)} disabled={settle.isPending}>Cancel</button>
+          </div>
+        </form>
+      </Sheet>
+    </li>
   );
 }

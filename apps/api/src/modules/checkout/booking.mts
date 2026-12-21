@@ -6,7 +6,7 @@ import { sql } from '@readtraining/db'
 import type { db as Db } from '../../lib/db.mjs'
 import { allowed } from '../../lib/rateLimit.mjs'
 import { offersPassword } from './account.mjs'
-import { REFUND_WHY_SQL, refundWhy } from './after.mjs'
+import { LATE_REFUND_OWED_SQL, REFUND_WHY_SQL, refundWhy } from './after.mjs'
 import { FAILED_REASONS } from './emails.mjs'
 import { GRACE_MINUTES } from './holds.mjs'
 import { endLapsed, type Lapsed } from './tidy.mjs'
@@ -29,7 +29,7 @@ export const bookingInput = z.object({
 })
 
 /** What the page shows: still confirming (paying, or Stripe's word not here yet), confirmed, not completed, or refunded (M15). */
-export type BookingState = 'confirming' | 'confirmed' | 'not_completed' | 'refunded'
+export type BookingState = 'confirming' | 'confirmed' | 'not_completed' | 'refunded' | 'refund_in_progress'
 /**
  * The page's state from the payment's status. Pending is always still confirming, even once its hold has ended: its payment can still
  * go through until Stripe's payment is cancelled, so the page never says "not completed" while it could still be booked (F5, 16 Dec
@@ -61,7 +61,7 @@ export type BookingLine = {
 // for it to be settled now (checkout.settle), rather than wait for the daily tidy-up
 // `refundReason`: why a refunded booking was refunded, in the words of its refund email
 // `klarna`: paid with Klarna (M4-52), so the page says so rather than "Paid by card"
-export type Booking = { ref: string; state: BookingState; lapsed: boolean; refundReason: string | null; yours: boolean; setPassword: boolean; klarna: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
+export type Booking = { ref: string; state: BookingState; lapsed: boolean; refundReason: string | null; refundedByHand: boolean; yours: boolean; setPassword: boolean; klarna: boolean; paidPence: number; walletPence: number; saverPence: number; lines: BookingLine[] }
 
 const NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: 'We can’t find this booking. Check the link in your email, or sign in to the account you booked with.' })
 
@@ -90,9 +90,10 @@ export async function bookingFor(db: Writer, input: z.infer<typeof bookingInput>
 }
 
 export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput>, userId: string | null): Promise<Booking> {
-  const [p] = await db.execute<{ id: string; ref: string; status: string; lapsed: boolean; refund_why: string | null; amount_pence: number; wallet_pence: number; mine: boolean; viewable: boolean }>(sql`
+  const [p] = await db.execute<{ id: string; ref: string; status: string; lapsed: boolean; refund_why: string | null; owed: boolean; by_hand: boolean; amount_pence: number; wallet_pence: number; mine: boolean; viewable: boolean }>(sql`
     select id, ref, status::text status, coalesce(hold_expires_at < now() - make_interval(mins => ${GRACE_MINUTES}), false) lapsed,
-           case when status = 'refunded' then ${REFUND_WHY_SQL} end refund_why, amount_pence, wallet_pence,
+           ${REFUND_WHY_SQL} refund_why, ${LATE_REFUND_OWED_SQL} owed, amount_pence, wallet_pence,
+           exists (select 1 from public.activity_log s where s.action = 'admin.late_refund_paid_another_way' and s.target_type = 'payment' and s.target_id = p.ref) by_hand,
            (buyer_user_id is not null and buyer_user_id = ${userId}::uuid) mine,
            (idempotency_key is not null and encode(sha256(convert_to('view:' || idempotency_key, 'UTF8')), 'hex') = ${input.view ?? null}) viewable
     from public.payments p where ref = ${input.ref}`)
@@ -114,9 +115,12 @@ export async function loadBooking(db: Writer, input: z.infer<typeof bookingInput
   }))
   return {
     ref: p.ref,
-    state: stateOf(p.status),
+    // a late payment's refund that Stripe failed, not yet paid back by our team (Q1-C): "Refund in progress", never a status of its own
+    state: p.owed ? 'refund_in_progress' : stateOf(p.status),
     lapsed: p.status === 'pending' && p.lapsed,
-    refundReason: p.status === 'refunded' ? FAILED_REASONS[refundWhy(p.refund_why)] : null,
+    refundReason: p.status === 'refunded' || p.owed ? FAILED_REASONS[refundWhy(p.refund_why)] : null,
+    // our team paid it back another way after Stripe couldn't (Q1-C): the page says so, never "to your card"
+    refundedByHand: p.status === 'refunded' && p.by_hand,
     yours: p.mine,
     klarna: rows.some((r) => r.pay_method === 'bnpl'),
     setPassword: !p.mine && p.status === 'paid' && (await offersPassword(db, p.id)),

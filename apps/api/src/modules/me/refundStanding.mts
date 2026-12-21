@@ -25,7 +25,7 @@ export type RefundFacts = {
   /** the course's last day as a UK day (yyyy-mm-dd), or null when no date is set yet */
   lastDay: string | null
   /** the buyer's latest own request on it, or null */
-  latest: { status: string; backVia: string | null; askedPence: number; amountPence: number; providerReply: string | null; requestedBy: string | null; decisionNote?: string | null; outsidePence?: number | null; failureReason?: string | null } | null
+  latest: { status: string; backVia: string | null; askedPence: number; amountPence: number; providerReply: string | null; requestedBy: string | null; decisionNote?: string | null; outsidePence?: number | null; failureReason?: string | null; byDispute?: boolean } | null
 }
 
 export type RefundWhy = 'nothing_left' | 'open' | 'disputed' | 'refused' | 'ended'
@@ -87,10 +87,11 @@ export function refundStanding(f: RefundFacts, today: string, userId: string | n
     canAsk: why === null,
     why,
     canWithdraw: r !== null && r.status === 'requested' && userId !== null && r.requestedBy === userId,
-    providerReply: r && (state === 'rejected' || (ACCEPTED_STATES.has(state) && partly)) ? r.providerReply : null,
+    // the provider's reply whenever it gave one (OR-10: the form says the customer sees it, a full accept included)
+    providerReply: r ? r.providerReply : null,
     ourNote: r?.decisionNote ?? null,
     via: r?.backVia ?? null,
-    done: r && r.status === 'refunded' ? doneKeyOf({ backVia: r.backVia, outsidePence: r.outsidePence ?? null, amountPence: r.amountPence, failureReason: r.failureReason ?? null }) : null,
+    done: r && r.status === 'refunded' ? doneKeyOf({ backVia: r.backVia, outsidePence: r.outsidePence ?? null, amountPence: r.amountPence, failureReason: r.failureReason ?? null, byDispute: r.byDispute ?? false }) : null,
     askedPence: r?.askedPence ?? null,
     amountPence: r?.amountPence ?? null,
     leftPence: left,

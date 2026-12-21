@@ -23,3 +23,11 @@ describe('nextStep: the emails a booking’s state calls for', () => {
     assert.deepEqual(nextStep(b({ status: 'cancelled' })), { do: 'nothing' })
   })
 })
+
+describe('nextStep: a late payment we refunded, or tried to (Q1-A, 21 Dec)', () => {
+  const late = (o: Partial<Parameters<typeof nextStep>[0]>) => ({ status: 'failed', declines: 0, cancelledAfterDeclines: false, refundWhy: null, lateRefund: true, ...o })
+  it('its refund failed at once, after an earlier refused card: never "your card was declined, nothing was charged"', () => assert.deepEqual(nextStep(late({ declines: 1 })), { do: 'nothing' }))
+  it('its refund failed at once, no refused card: nothing', () => assert.deepEqual(nextStep(late({})), { do: 'nothing' }))
+  it('refunded (at once, or paid back by our team later): the refund email, as before', () => assert.deepEqual(nextStep(late({ status: 'refunded', declines: 2, refundWhy: 'places_gone' })), { do: 'failed', why: 'places_gone' }))
+  it('no late refund: a refused card still gets its email', () => assert.deepEqual(nextStep(late({ lateRefund: false, declines: 1 })), { do: 'failed', why: 'declined' }))
+})

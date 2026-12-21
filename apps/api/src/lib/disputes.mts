@@ -13,6 +13,26 @@ export const stripeStepOf = (status: string | null) => (status === null ? -1 : S
 export const disputeFeeOf = (d: { balance_transactions?: { fee: number }[] | null }) => (d.balance_transactions ?? []).reduce((n, b) => n + (b.fee ?? 0), 0)
 // the reasons that are about the provider's course or its refund (split: the provider pays those)
 const PROVIDER_REASONS = new Set(['product_not_received', 'product_unacceptable', 'credit_not_processed'])
+/** `total` shared WHOLE across `weights` (M19-1, the Tester 21 Dec): unlike shareOut (coupons, the wallet, dispute amounts), never
+ *  capped at the weights' sum, so a £15 fee on a £10 dispute is all shared; weights adding up to 0 (an order already refunded in full)
+ *  share it equally. Largest remainder, so the shares add up to `total` exactly. */
+export function shareAll(total: number, weights: number[]): number[] {
+  if (!weights.length) return []
+  const w = weights.map((x) => Math.max(0, x))
+  const sum = w.reduce((a, b) => a + b, 0)
+  const ws = sum > 0 ? w : w.map(() => 1)
+  const s = sum > 0 ? sum : ws.length
+  const raw = ws.map((x) => (total * x) / s)
+  const base = raw.map(Math.floor)
+  let left = total - base.reduce((a, b) => a + b, 0)
+  for (const i of raw.map((r, i) => [r - Math.floor(r), i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i)) {
+    if (left <= 0) break
+    base[i]++
+    left--
+  }
+  return base
+}
+
 /** Who pays Stripe's dispute fee under the setting (C6). */
 export const disputeFeePayer = (setting: string, reason: string | null): 'provider' | 'us' =>
   setting === 'provider' || (setting === 'split' && reason !== null && PROVIDER_REASONS.has(reason)) ? 'provider' : 'us'

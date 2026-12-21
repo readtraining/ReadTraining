@@ -480,6 +480,17 @@ export const admin = {
       "stripe.refund_unknown": "A Stripe refund names a record we don’t have",
       "admin.refund_recorded": "Recorded a refund made in Stripe",
       "email.admin_refund_failed_sent": "Told the refunds team a refund failed",
+      // the Phase 3 fixes (21 Dec): paid twice, failed late refunds, disputes settling refunds, closed accounts, cancellations
+      "refund.paid_twice": "A customer was paid twice: Stripe refunded after it was paid another way",
+      "checkout.late_refund_failed": "A refund of a booking that couldn’t be made failed at Stripe",
+      "admin.late_refund_paid_another_way": "Marked a failed refund of a booking not made paid back another way",
+      "refund.settled_by_dispute": "A refund was settled by the customer’s bank (dispute lost)",
+      "refund.wallet_lost": "A refund’s wallet share went with a closed account",
+      "refund.overdue_skipped_again": "Refund reminders skipped again: no bank holiday list",
+      "email.admin_refund_paid_twice_sent": "Told the refunds team a customer was paid twice",
+      "email.admin_late_refund_failed_sent": "Told the refunds team a refund of a booking not made failed",
+      "email.booking_cancelled_sent": "Emailed a customer that their booking was cancelled",
+      "email.booking_place_cancelled_sent": "Emailed a learner that their place was cancelled",
       // the refund emails (M5-17)
       "email.refund_request_received_sent": "Emailed a customer that their refund request was received",
       "email.refund_requested_sent": "Emailed a provider a refund request",
@@ -900,7 +911,7 @@ export const admin = {
       openDispute: "Record a dispute",
       cancel: "Cancel booking",
       cancelTitle: "Cancel this booking?",
-      cancelText: "Everything not already given back is reversed in the ledger, and the booking shows as cancelled. No money moves here.",
+      cancelText: "Everything not already given back is reversed in the ledger, and the booking shows as cancelled.",
       cancelReason: "Why is it cancelled?",
       cancelled: "Booking cancelled",
       notFound: "This order was not found",
@@ -977,19 +988,33 @@ export const admin = {
       no_stripe_payment: "this booking has no Stripe payment to refund",
       charge_already_refunded: "the payment was already refunded at Stripe",
       charge_disputed: "the payment is disputed at Stripe",
+      dispute_partial: "the customer’s bank returned part of it through a dispute, so pay the rest by hand",
       unknown: "Stripe gave no reason",
+    },
+    // J1: Try again and Paid back another way wait while a dispute is open on the booking
+    disputeFirst: "A dispute is open on this booking. Decide the dispute first.",
+    // J3: the wallet's share that went with a closed account
+    walletLost: "Wallet share {amount} not returned: the customer’s account was closed.",
+    // a late or stray payment's refund Stripe failed (OR-4, Q1): no booking, no money back, until our team pays it back another way
+    late: {
+      heading: "Refunds of bookings that couldn’t be made",
+      line: "{amount} on {ref}: Stripe’s refund failed ({reason}). The customer has no booking and hasn’t been paid back.",
+      stray: "{amount}: a second payment taken for booking {ref}. Stripe’s refund failed ({reason}), so the customer has paid twice.",
+      lead: "For a refund Stripe couldn’t make. Say how {amount} reached the customer: it is kept in the activity log, and the booking then shows as refunded.",
+      done: "Marked as paid back. The customer’s booking page now says it was refunded.",
     },
     // after approving or cancelling: what Stripe said
     sent: {
       refunded: "{steps} Stripe has refunded it.",
       pending: "{steps} Stripe is processing it.",
       failed: "Approved, but Stripe didn’t take the refund ({reason}). It’s in the Failed tab: try again, or pay it back another way.",
-      later: "Approved. Stripe couldn’t be reached, so the refund will be sent again automatically.",
+      later: "Approved. Stripe couldn’t be reached: we’ll try again tonight, or use Try again.",
+      dispute_open: "Approved. A dispute is open on this booking, so nothing is sent until it is decided.",
     },
     // our team's buttons on the money (M5-15b)
     retry: "Try again",
     // what Try again says, from Stripe's answer (QA M15B-1): `later` when Stripe couldn't be reached or had its own error
-    retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", later: "Stripe couldn’t be reached, so it will be sent again automatically.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe." },
+    retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", later: "Stripe couldn’t be reached. Try again later.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe." },
     markPaid: "Mark paid by transfer",
     markPaidAsk: { title: "Mark this refund paid?", text: "Only once you have sent {amount} to {name} by bank transfer. The refund then shows as refunded to the customer and the provider." },
     markedPaid: "Refund marked paid by bank transfer",
@@ -1428,6 +1453,15 @@ export const admin = {
     bookings: { title: "Your bookings", ref: "Reference", booked: "Booked", course: "Course", starts: "Starts", places: "Places", paid: "Paid", by: "Paid by", status: "Status", billed: "Billed to" },
     learner: { title: "Courses you were booked on", ref: "Reference", course: "Course", starts: "Starts", as: "Booked as", firstAid: "First aid" },
     payments: { title: "Payments", ref: "Reference", date: "Date", card: "By card or Klarna", wallet: "From wallet", status: "Status" },
+    refunds: {
+      title: "Refunds and cancellations", ref: "Reference", asked: "Asked", course: "Course", amount: "Amount", status: "Status",
+      askedFor: (n) => `Asked for ${n}`, yourReason: "Your reason", reply: "The training provider’s reply", ourReason: "ReadTraining’s reason",
+      providerDecided: "Provider answered", decided: "ReadTraining decided", refunded: "Refunded",
+    },
+    enquiries: {
+      title: "Team training enquiries", ref: "Reference", sent: "Sent", about: "About", sentTo: "Sent to", status: "Status",
+      people: (n) => `${n} ${n === 1 ? "person" : "people"}`, location: "Location", dates: "Preferred dates", message: "Message",
+    },
     wallet: { title: "Wallet", balance: "Balance", date: "Date", amount: "Amount", note: "Note" },
     basket: { title: "Saved basket", course: "Course", date: "Date", places: "Places" },
     notifications: { title: "Notifications", date: "Date", what: "Notice", read: "Read" },
@@ -1549,6 +1583,8 @@ export const admin = {
     sheet: {
       title: "Close {name}'s account?",
       wallet: "They have {amount} of wallet credit. It goes with their account: wallet credit can't be paid out.",
+      // J3: a refund still being decided, part of which would come back as wallet credit (a warning, never a blocker)
+      refundWallet: "A refund is in progress: {amount} of it goes back as wallet credit, which closes with the account.",
       what: [
         "Their login is deleted, with their name, phone, address, photo and settings, and they're taken out of any provider or business account they belong to.",
         "Bookings and payments stay, as the law asks, without their login.",

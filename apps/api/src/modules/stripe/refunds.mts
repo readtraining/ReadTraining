@@ -4,10 +4,9 @@ import { sql } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
-import { notifyAdmins } from '../../lib/notify.mjs'
-import { FAILURE_WORDS, outcomeOf, refundKey } from '../../lib/stripeRefund.mjs'
+import { outcomeOf, refundKey } from '../../lib/stripeRefund.mjs'
 import { SERVER_LOG, saveStripeOutcome } from '../admin/refundSend.mjs'
-import { afterRefundChange } from '../admin/refundEmails.mjs'
+import { afterRefundChange, sendAdminAlerts } from '../admin/refundEmails.mjs'
 
 // Stripe's refund messages (M5-16): refund.created, refund.updated and refund.failed, one handler. A refund we made carries our
 // refund's id (metadata.refund_id, lib/stripeRefund.mts); one our team recorded from Stripe's dashboard (admin.refunds.record) is
@@ -70,12 +69,25 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
       if (saved) await log(out.status === 'failed' ? 'refund.failed' : 'refund.sent', { refund: row!.id, pounds: (row!.amount / 100).toFixed(2), ...(out.reason ? { reason: out.reason } : {}), ...(step === 'adopt' ? { adopted: true } : {}) })
       return
     }
+    // paid back another way, and now Stripe's refund went through too (OR-1): the customer has been paid twice. Never applied (the
+    // row is final), but Important and emailed to the refunds admins once per Stripe refund (refundEmails.mts sendAdminAlerts)
+    if (step === 'settled' && outcomeOf(refund).status === 'refunded') {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`paid-twice:${refund.id}`}))`)
+      const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'refund.paid_twice' and metadata->>'stripe' = ${refund.id} limit 1`)
+      if (!had) await log('refund.paid_twice', { refund: row!.id, pounds: (refund.amount / 100).toFixed(2) })
+      return
+    }
     // an older refund of the row, or one paid back another way: noted, nothing changed; a repeat or an older message: nothing at all
     if (step === 'other' || step === 'settled') await log('refund.event_ignored', { refund: row!.id, why: step })
     return
   }
-  // the checkout's own refund of a late or stray payment (checkout/paid.mts): already handled there
-  if (refund.metadata?.payment_id) return void (await log('refund.event_ignored', { why: 'late_payment' }, { type: 'stripe_refund', id: refund.id }))
+  // the checkout's own refund of a late or stray payment (checkout/paid.mts): handled there; one that then fails (OR-4) leaves the
+  // customer with no booking and no money: Important, emailed to the refunds admins, and listed in Admin › Refunds › Failed until our
+  // team pays it back another way (the payment's status is left as it is: the customer was told; paying it makes it true)
+  if (refund.metadata?.payment_id) {
+    if (outcomeOf(refund).status === 'failed') return void (await lateRefundFailed(tx, refund))
+    return void (await log('refund.event_ignored', { why: 'late_payment' }, { type: 'stripe_refund', id: refund.id }))
+  }
   const [p] = intent ? await tx.execute<{ id: string; ref: string }>(sql`select id, ref from public.payments where stripe_payment_intent_id = ${intent}`) : []
   if (!p) return void (await log('refund.event_ignored', { why: 'not_ours' }, { type: 'stripe_refund', id: refund.id }))
   // a refund made in Stripe's dashboard on one of our payments: our team records it on its booking (S3), once per Stripe refund,
@@ -96,28 +108,28 @@ export async function refundEvent(tx: Tx, event: Stripe.Event): Promise<void> {
   await log('stripe.refund_unrecorded', { payment: p.ref, pence: refund.amount, pounds: (refund.amount / 100).toFixed(2), created: refund.created }, { type: 'stripe_refund', id: refund.id, org: g?.provider_id ?? null })
 }
 
-/** After the commit (before the webhook answers; never throws): a refund that has just failed emails the admins who handle refunds,
- *  once per Stripe refund (admin-refund-failed), checked and sent under one lock so two messages at once send one email; and the
- *  customer's emails its state calls for (M5-17 afterRefundChange: refund-done once refunded). */
+/** A late or stray payment's refund that Stripe failed or cancelled (OR-4, Q1, the user 21 Dec): logged once per Stripe refund
+ *  (checkout.late_refund_failed, Important). The checkout's own failure at creation logs the same line (checkout/paid.mts). */
+export async function lateRefundFailed(tx: Tx, refund: Pick<Stripe.Refund, 'id' | 'status' | 'failure_reason' | 'amount' | 'metadata' | 'payment_intent'>): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`late-refund-failed:${refund.id}`}))`)
+  const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'checkout.late_refund_failed' and metadata->>'stripe' = ${refund.id} limit 1`)
+  if (had) return
+  const intent = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id ?? null
+  const [p] = await tx.execute<{ ref: string }>(sql`select ref from public.payments where id::text = ${refund.metadata?.payment_id ?? ''}`)
+  await logActivity(tx, { ...SYSTEM, action: 'checkout.late_refund_failed', targetType: 'payment', targetId: p?.ref ?? refund.metadata?.ref ?? refund.id,
+    metadata: { stripe: refund.id, intent, pounds: (refund.amount / 100).toFixed(2), reason: outcomeOf(refund).reason, why: refund.metadata?.why ?? null } })
+}
+
+/** After the commit (before the webhook answers; never throws): the emails the refund's state now calls for (M5-17 afterRefundChange:
+ *  the customer's refund-done, the refunds admins' admin-refund-failed, OR-8), and the admins' alerts kept by a log line (a refund paid
+ *  twice, a failed late refund: sendAdminAlerts). */
 export async function afterRefund(conn: typeof Db, refund: Stripe.Refund): Promise<void> {
   try {
     const ours = refund.metadata?.refund_id && UUID.test(refund.metadata.refund_id) ? refund.metadata.refund_id : null
-    const [r] = await conn.execute<{ id: string; status: string; stripe_refund_id: string | null; failure_reason: string | null; ref: string; provider_id: string; amount: number; provider: string }>(sql`
-      select r.id, r.status::text status, r.stripe_refund_id, r.failure_reason, o.ref, o.provider_id, coalesce(r.back_outside_pence, r.amount_pence) amount, g.name provider
-      from public.refunds r join public.orders o on o.id = r.order_id join public.organisations g on g.id = o.provider_id
-      where ${ours ? sql`r.id = ${ours}::uuid` : sql`r.stripe_refund_id = ${refund.id}`}`)
-    if (!r) return
-    // the emails the refund's state now calls for (M5-17: refunded, the learner's refund-done)
-    await afterRefundChange(conn, r.id)
-    if (r.status !== 'failed' || r.stripe_refund_id !== refund.id) return
-    await conn.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`refund-failed-email:${refund.id}`}))`)
-      const [sent] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_refund_failed_sent' and target_id = ${refund.id} limit 1`)
-      if (sent) return
-      await notifyAdmins(conn, 'refunds', 'admin-refund-failed', {
-        ref: r.ref, provider: r.provider, amount: `£${(r.amount / 100).toFixed(2)}`, reason: FAILURE_WORDS[r.failure_reason ?? 'unknown'] ?? r.failure_reason ?? FAILURE_WORDS.unknown,
-      }, { action: 'email.admin_refund_failed_sent', organisationId: r.provider_id, targetType: 'stripe_refund', targetId: refund.id }, null)
-    })
+    const [r] = await conn.execute<{ id: string }>(sql`
+      select r.id from public.refunds r where ${ours ? sql`r.id = ${ours}::uuid` : sql`r.stripe_refund_id = ${refund.id}`}`)
+    if (r) await afterRefundChange(conn, r.id)
+    await sendAdminAlerts(conn, { stripe: refund.id })
   } catch (error) {
     console.error(`after refund ${refund.id}:`, error instanceof Error ? error.message : error)
   }

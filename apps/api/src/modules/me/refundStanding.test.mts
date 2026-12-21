@@ -46,10 +46,13 @@ describe('refundStanding: where their latest request stands', () => {
   it('approved with no back_via (settled by hand before automatic refunds): recorded', () => assert.equal(refundStanding({ ...base, latest: latest({ status: 'approved', backVia: null }) }, TODAY, ME).state, 'recorded'))
   it('approved with a back_via: approved (being refunded)', () => assert.equal(refundStanding({ ...base, latest: latest({ status: 'approved', backVia: 'stripe' }) }, TODAY, ME).state, 'approved'))
   it('rejected: the provider’s reply shown', () => assert.equal(refundStanding({ ...base, latest: latest({ status: 'rejected', providerReply: 'Outside our terms' }) }, TODAY, ME).providerReply, 'Outside our terms'))
-  it('accepted in part: the reply shown; accepted in full: not', () => {
+  // OR-10 (21 Dec): the form says the customer sees the reply, so it shows on a full accept too
+  it('accepted in part or in full: the reply shown; none given: none', () => {
     assert.equal(refundStanding({ ...base, latest: latest({ status: 'accepted', amountPence: 5000, providerReply: 'Half, as our terms say' }) }, TODAY, ME).providerReply, 'Half, as our terms say')
-    assert.equal(refundStanding({ ...base, latest: latest({ status: 'accepted', providerReply: 'Fine' }) }, TODAY, ME).providerReply, null)
+    assert.equal(refundStanding({ ...base, latest: latest({ status: 'accepted', providerReply: 'Fine' }) }, TODAY, ME).providerReply, 'Fine')
+    assert.equal(refundStanding({ ...base, latest: latest({ status: 'accepted', providerReply: null }) }, TODAY, ME).providerReply, null)
   })
+  it('settled by a lost dispute: the dispute words (P3F-1)', () => assert.equal(refundStanding({ ...base, latest: latest({ status: 'refunded', backVia: 'stripe', byDispute: true }) }, TODAY, ME).done, 'dispute'))
   it('each status passes through as its state', () => {
     for (const status of ['requested', 'accepted', 'rejected', 'declined', 'refunded', 'failed', 'withdrawn']) assert.equal(refundStanding({ ...base, latest: latest({ status }) }, TODAY, ME).state, status)
   })

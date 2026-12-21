@@ -5,7 +5,7 @@ import Link from "next/link";
 import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
 import { formatDay, ukDay } from "@/lib/format";
-import { METHOD, PURCHASE_STATUS, pounds } from "@/lib/myBookings";
+import { METHOD, pounds, purchaseStatus } from "@/lib/myBookings";
 import { PrintIcon } from "@/components/businessAccount/BizCertificate";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { RefundDialog } from "./RefundRequest";
@@ -41,7 +41,7 @@ export default function AccountPurchases() {
         <thead><tr>{copy.columns.map((c) => <th key={c} scope="col">{c}</th>)}<th scope="col"><span className="rt-sr">Actions</span></th></tr></thead>
         <tbody>
           {purchases.map((o) => {
-            const [tone, words] = PURCHASE_STATUS[o.status] || PURCHASE_STATUS.paid;
+            const [tone, words] = purchaseStatus(o);
             return (
               <tr key={o.ref}>
                 <td data-label={copy.columns[0]}><Link href={`/account/bookings/${o.ref}`} className="rt-biz__name">{o.ref}</Link>{o.staff && <small>{copy.staff}</small>}</td>

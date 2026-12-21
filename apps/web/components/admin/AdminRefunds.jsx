@@ -10,7 +10,7 @@ import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
 import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, Req, formatWhen, usePaging, getQuery, setQuery } from "./adminParts";
-import { HowBackNote, OverdueTag, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
+import { HowBackNote, LateRefund, OverdueTag, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
 
@@ -38,6 +38,13 @@ export function AdminRefunds() {
         <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: key === "decide" && list.data?.counts?.overdue ? c.tabOverdue.replace("{label}", c.tabs.decide).replace("{n}", list.data.counts.overdue) : c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
       </div>
       {list.data && tab === "decide" && <p className="rt-acc__note">{limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}</p>}
+      {/* a late or stray payment's refund Stripe failed (OR-4, Q1): no refund row, listed first in Failed until paid back by hand */}
+      {list.data && tab === "failed" && list.data.late?.length > 0 && (
+        <>
+          <h2 className="rt-acc__h2">{c.late.heading}</h2>
+          <ul className="rt-adm-items">{list.data.late.map((l) => <LateRefund key={l.stripeRefundId} late={l} onDone={setSaid} />)}</ul>
+        </>
+      )}
       {list.error ? (
         <ErrorState onRetry={() => list.refetch()} />
       ) : list.isLoading || !paging.ready ? (
@@ -76,7 +83,7 @@ export function AdminRefunds() {
           </ul>
           <div className="rt-acc__card"><Pager paging={paging} total={list.data.total} label="refunds" /></div>
         </>
-      ) : (
+      ) : tab === "failed" && list.data.late?.length ? null : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}
     </div>

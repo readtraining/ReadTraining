@@ -41,10 +41,16 @@ export function courseDays(p) {
   return out;
 }
 
+// A refund Stripe couldn't make, still being sorted out by our team (API `failedRefund`, OR-9): the money is counted as given back,
+// but hasn't reached the buyer, so a refunded or part-refunded booking or course reads "Refund in progress" until it is settled
+const REFUND_IN_PROGRESS = ["requested", "Refund in progress"];
+export const refundInProgress = (x) => Boolean(x?.failedRefund) && (x.status === "refunded" || x.status === "part_refunded");
+
 // A place's status pill: [tone, words]. A course our team cancelled or refunded says so first, then its date cancelled by the
 // provider; a part refund says so.
 export function statusOf(p) {
   if (p.status === "cancelled") return ["cancelled", "Cancelled"];
+  if (refundInProgress(p)) return REFUND_IN_PROGRESS;
   if (p.status === "refunded") return ["cancelled", "Refunded"];
   if (p.status === "failed") return ["cancelled", "Not booked"]; // a late payment refunded in full (AR-7)
   if (p.dateCancelled) return ["cancelled", "Date cancelled"];
@@ -61,6 +67,8 @@ export const goingAhead = (p) => (p.status === "paid" || p.status === "part_refu
 // a purchase's status pill
 // late_refunded: paid after its hold ended with its places gone, refunded in full at once and never booked (plan M15, AR-7)
 export const PURCHASE_STATUS = { paid: ["completed", "Paid"], part_refunded: ["requested", "Part refunded"], refunded: ["cancelled", "Refunded"], cancelled: ["cancelled", "Cancelled"], late_refunded: ["cancelled", "Refunded, not booked"] };
+// a purchase's (or a booking page's) pill, from its status and any refund still in progress
+export const purchaseStatus = (o) => (refundInProgress(o) ? REFUND_IN_PROGRESS : PURCHASE_STATUS[o.status] || PURCHASE_STATUS.paid);
 export const METHOD = { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" };
 
 // The page a place opens: the buyer's whole booking (BK-…, or a staff booking's RT-…), a learner their own place (RT-…)

@@ -589,13 +589,15 @@ export async function sendPaymentFailedEmail(db: Writer, paymentId: string, why:
     if (!b || !b.buyer.email) return false
     if (key === 'payment-failed' ? !['pending', 'failed', 'cancelled'].includes(b.status) : b.status !== 'refunded') return false
     const w = await wordsOf(db, key)
+    // a late payment's refund Stripe failed, paid back by our team another way (Q1-C): said so, never "to the card you paid with"
+    const [byHand] = key === 'payment-refunded' ? await db.execute(sql`select 1 from public.activity_log where action = 'admin.late_refund_paid_another_way' and target_type = 'payment' and target_id = ${b.ref} limit 1`) : []
     const vars = {
       firstName: b.buyer.name.trim().split(/\s+/)[0] ?? '',
       reference: b.ref,
       course: courseSummary(b.lines.map((l) => l.title)),
       total: money(b.amountPence),
       reason: FAILED_REASONS[why],
-      refund: refundSentence(b.amountPence, b.walletPence),
+      refund: byHand ? `our team has paid back your payment of ${money(b.amountPence)} to you directly${b.walletPence ? `, and the ${money(b.walletPence)} of wallet credit you used is back in your wallet` : ''}.` : refundSentence(b.amountPence, b.walletPence),
       ...(b.view ? { view: b.view } : {}),
     }
     return await once(db, b.ref, key === 'payment-failed' ? 'email.payment_failed_sent' : 'email.payment_refunded_sent', null, null, () =>

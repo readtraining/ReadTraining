@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { account } from "@/data/account";
 import { topBar } from "@/data/home";
 import { api } from "@/lib/trpc/react";
 import { formatDay, formatWeekdayDate, ukDay } from "@/lib/format";
-import { METHOD, PURCHASE_STATUS, calendarFile, courseDays, directionsHref, goingAhead, pounds, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
+import { METHOD, calendarFile, courseDays, directionsHref, goingAhead, pounds, purchaseStatus, refundInProgress, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
 import { includedList } from "@/lib/packages";
@@ -27,11 +28,20 @@ export default function BookingDetail({ reference, from, refund = null }) {
   const [said, setSaid] = useState("");
   const booking = api.me.bookings.get.useQuery({ ref: reference }, { retry: (n, e) => e?.data?.code !== "NOT_FOUND" && e?.data?.code !== "BAD_REQUEST" && n < 1 });
   // ?refund= opens the pop-up once the booking has loaded, only for its buyer and one of its own courses ("all": the course choice);
-  // anyone else's or an unknown reference opens nothing
+  // anyone else's or an unknown reference opens nothing. It opens once: the address loses ?refund= (its other parts kept), so the
+  // states read again after sending never reopen it (OR-11)
+  const router = useRouter();
+  const opened = useRef(false);
   const ownRefunds = booking.data?.money?.refunds;
   useEffect(() => {
-    if (refund && ownRefunds && (refund === "all" || ownRefunds.some((r) => r.ref === refund))) setAsking(refund);
-  }, [refund, ownRefunds]);
+    if (opened.current || !refund || !ownRefunds || !(refund === "all" || ownRefunds.some((r) => r.ref === refund))) return;
+    opened.current = true;
+    setAsking(refund);
+    const params = new URLSearchParams(window.location.search);
+    params.delete("refund");
+    const rest = params.toString();
+    router.replace(`${window.location.pathname}${rest ? `?${rest}` : ""}`, { scroll: false });
+  }, [refund, ownRefunds, router]);
   if (booking.isLoading) return <p className="rt-acc__note" role="status">{copy.loading}</p>;
   const missing = booking.error && ["NOT_FOUND", "BAD_REQUEST"].includes(booking.error.data?.code);
   if (missing) return <EmptyState large icon="icon-calendar" headingLevel={2} title={copy.notFound.title} text={copy.notFound.text} action={{ href: copy.notFound.cta.href, label: copy.notFound.cta.label }} />;
@@ -47,7 +57,7 @@ export default function BookingDetail({ reference, from, refund = null }) {
   const back = from === "notifications" ? ["/account/notifications", copy.backNotifications] : from === "learning" || !money ? ["/account/learning", copy.backLearning] : ["/account/purchases", copy.back];
   const change = contactHref("booking", { reference: b.ref });
   const tel = topBar.phone.replace(/\s+/g, "");
-  const [tone, words] = money ? PURCHASE_STATUS[money.status] || PURCHASE_STATUS.paid : statusOf(b.places[0]);
+  const [tone, words] = money ? purchaseStatus(money) : statusOf(b.places[0]);
 
   return (
     <div className="rt-acc__stack">
@@ -103,10 +113,10 @@ function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
     <article className="rt-acc__line">
       <div className="rt-acc__linetop">
         <h3 className="rt-acc__h3">{p.href ? <Link href={p.href}>{p.title}</Link> : p.title}</h3>
-        {/* the buyer sees what they paid, and a cancelled or refunded course says so beside it */}
+        {/* the buyer sees what they paid, and a cancelled or refunded course (or one whose refund is still in progress) says so beside it */}
         {line ? (
           <span className="rt-acc__linestatus">
-            {tone === "cancelled" && <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>}
+            {(tone === "cancelled" || refundInProgress(p)) && <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>}
             <strong>{pounds(line.paidPence)}</strong>
           </span>
         ) : <span className={`rt-pill rt-acc__status -${tone}`}>{words}</span>}

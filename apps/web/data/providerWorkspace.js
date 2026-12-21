@@ -270,6 +270,11 @@ export const pw = {
   orders: {
     statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
     tones: { paid: "ok", part_refunded: "warn", refunded: "muted", cancelled: "muted" },
+    // a refund on the order that Stripe couldn't make (OR-9): our team is sorting it out, so the pill says so instead of Refunded or
+    // Part refunded (the ledger already counts it as given back); info, as the history's "failed" is: nothing for the provider to do
+    inProgress: { label: "Refund in progress", tone: "info" },
+    // the list's flags under the status: the customer's own request (theirs to answer), our team's refund, an open bank dispute
+    flags: { asked: "Refund asked for", ours: "Refund in progress", disputed: "Payment disputed" },
     // who booked it (orders.channel): online, ReadTraining (our team; never our staff member's name, P2-Q1), or the provider's own
     // member by name, "A former team member" once their account is closed
     bookedBy: { online: "Online", staff: "ReadTraining", former: "A former team member" },
@@ -322,7 +327,7 @@ export const pw = {
         approved: "Being refunded",
         declined: "Declined by ReadTraining",
         refunded: "Refunded",
-        failed: "Refund being sorted out by ReadTraining",
+        failed: "Refund in progress",
         recorded: "Refunded (recorded by ReadTraining)",
         withdrawn: "Withdrawn by the customer",
       },
@@ -340,6 +345,8 @@ export const pw = {
       answeredOn: "You answered {date}",
       decidedOn: "Decided by ReadTraining {date}",
       refundedOn: "Refunded {date}",
+      // how the money goes back, after its amount (refunds.back_via; wallet credit says nothing here)
+      via: { stripe: "to the card", bank: "by bank transfer" },
       openedOn: "Opened {date}",
       closedOn: "Closed {date}",
       // our team answers the bank, not the provider (the notice above the card says we will contact them)
@@ -380,6 +387,10 @@ export const pw = {
       done: "Nothing here yet.",
     },
     failed: "We couldn't load your refund requests.",
+    // one request that couldn't be read (the pop-up says so, OR-13)
+    readFailed: "We couldn't load this refund request. Check your connection, then try again.",
+    tryAgain: "Try again",
+    notFound: "This refund request was not found.",
     head: { request: "Request", learner: "Customer", course: "Course", amount: "Amount", reason: "Reason", answer: "Answer by", state: "Status" },
     paid: "Paid {amount}",
     asked: "Asked for {amount}",
@@ -434,7 +445,7 @@ export const pw = {
       answerBy: "Answer by {date}.",
       teamAnswers: "Waiting for your team to answer.",
       accepted: "You accepted this refund. ReadTraining is processing it.",
-      ours: "Our team is dealing with a refund on this order.",
+      ours: "ReadTraining is refunding this booking.",
       answer: "Answer request",
       view: "View request",
     },

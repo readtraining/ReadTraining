@@ -569,6 +569,7 @@ function CloseSection({ me }) {
           <form method="post" className="rt-q__form rt-biz__sheetform" onSubmit={submit} noValidate ref={formRef}>
             {c.sheet.what.map((w) => <p key={w} className="rt-acc__note">{w}</p>)}
             {credit > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.wallet.replace("{amount}", formatPrice(credit / 100))}</p>}
+            {me.closureWarnings?.refundWalletPence > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.refundWallet.replace("{amount}", formatPrice(me.closureWarnings.refundWalletPence / 100))}</p>}
             <div className="rt-field">
               <label htmlFor="rt-pf-close-reason">{c.sheet.reason}</label>
               {errors.reason && <p className="rt-q__err" id="rt-pf-close-reason-e"><span className="rt-sr">Error: </span>{errors.reason}</p>}

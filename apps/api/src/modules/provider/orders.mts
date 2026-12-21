@@ -93,7 +93,8 @@ type OrderRow = {
   starts_on: string | null
   quantity: number
   gross_pence: number
-  open_refund: boolean
+  open_refund: 'learner' | 'ours' | null
+  failed_refund: boolean
   open_dispute: boolean
   booked_by_name: string | null
 }
@@ -101,7 +102,11 @@ const ORDER = sql`
   o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.channel, o.method::text method,
   o.buyer_name, o.buyer_email, o.buyer_company, o.course_id, o.course_title, o.cohort_id, coalesce(k.starts_on, o.starts_on)::text starts_on,
   o.quantity, o.gross_pence,
-  exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) open_refund,
+  -- an open refund (the shared open rule): the customer's own request ('learner'), or one our team or the system started ('ours'),
+  -- which is never the provider's to answer (OR-15, P3F-3)
+  (select case when bool_or(r.asked_by = 'learner') then 'learner' when count(*) > 0 then 'ours' end from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')}) open_refund,
+  -- a refund Stripe couldn't make, still being sorted out by our team (OR-9): "Refund in progress", never Refunded
+  exists (select 1 from public.refunds fr where fr.order_id = o.id and fr.status = 'failed') failed_refund,
   exists (select 1 from public.disputes x where x.order_id = o.id and x.status = 'open') open_dispute,
   -- who booked it, only for the provider's own bookings (M5-47 channel 'provider'): its member's name. Never our staff's name or id on
   -- our team's bookings: the provider sees "Read Training" (the user, P2-Q1)
@@ -122,7 +127,9 @@ const orderOf = (r: OrderRow) => ({
   startsOn: r.starts_on,
   quantity: r.quantity,
   pricePence: r.gross_pence,
+  // 'learner': the customer asked for a refund (the provider answers it); 'ours': ReadTraining is refunding it; null: none open
   openRefund: r.open_refund,
+  failedRefund: r.failed_refund,
   openDispute: r.open_dispute,
 })
 
@@ -137,10 +144,13 @@ type Session = { date: string; end: string; from: string; to: string }
 // process. Amounts only for the roles that view finance. A refund approved before Milestone 5 (back_via null, settled by hand: R1)
 // reads as recorded, never as being refunded.
 type HistoryEvent =
-  | { kind: 'refund'; at: string; by: 'learner' | 'staff' | 'system'; state: string; reason: string | null; providerReply: string | null; ourNote: string | null; providerDecidedAt: string | null; decidedAt: string | null; refundedAt: string | null; firstAidRef: string | null; askedPence: number | null; amountPence: number | null }
+  | { kind: 'refund'; at: string; by: 'learner' | 'staff' | 'system'; state: string; backVia: 'stripe' | 'bank' | 'none' | null; reason: string | null; providerReply: string | null; ourNote: string | null; providerDecidedAt: string | null; decidedAt: string | null; refundedAt: string | null; firstAidRef: string | null; askedPence: number | null; amountPence: number | null }
   | { kind: 'cancel'; at: string; amountPence: number | null }
   | { kind: 'dispute'; at: string; state: string; stripeStatus: string | null; reason: string; evidenceDue: string | null; closedAt: string | null; amountPence: number | null }
-async function historyOf(db: Parameters<typeof extrasOf>[0], orderId: string, finance: boolean): Promise<HistoryEvent[]> {
+// `o`: the order's id, reference and status. A booking our team cancelled that held no money (a free place) has no ledger cancel line:
+// its cancellation comes from our own log line (admin.order_cancelled), so the history still says it was cancelled (M5-09).
+async function historyOf(db: Parameters<typeof extrasOf>[0], o: { id: string; ref: string; status: string }, finance: boolean): Promise<HistoryEvent[]> {
+  const orderId = o.id
   const iso = (v: string | null) => (v ? new Date(v).toISOString() : null)
   const money = (n: number) => (finance ? n : null)
   const [refundRows, cancelRows, disputeRows] = await Promise.all([
@@ -151,16 +161,26 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], orderId: string, fi
         and (r.asked_by <> 'staff' or r.status::text in ('approved', 'refunded', 'failed'))`),
     db.execute<{ at: string; given: number }>(sql`
       select l.at, -(l.gross_pence - l.discount_pence)::int given from public.ledger_entries l where l.order_id = ${orderId}::uuid and l.type = 'cancel'`),
-    db.execute<{ created_at: string; status: string; stripe_status: string | null; reason: string; evidence_due: string | null; closed_at: string | null; amount_pence: number }>(sql`
-      select created_at, status::text status, stripe_status, reason, to_char(evidence_due, 'YYYY-MM-DD') evidence_due, closed_at, amount_pence
-      from public.disputes where order_id = ${orderId}::uuid`),
+    // a dispute lost gives back what was left on the order, which can be less than the bank disputed: its ledger line's amount (gross
+    // less the discount undone, as the cancel line's), never disputes.amount_pence
+    db.execute<{ created_at: string; status: string; stripe_status: string | null; reason: string; evidence_due: string | null; closed_at: string | null; amount_pence: number; given: number }>(sql`
+      select d.created_at, d.status::text status, d.stripe_status, d.reason, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.closed_at, d.amount_pence,
+        (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from public.ledger_entries l where l.dispute_id = d.id and l.type = 'dispute')::int given
+      from public.disputes d where d.order_id = ${orderId}::uuid`),
   ])
+  // a cancelled booking with no ledger cancel line (nothing was held: a free place): the day our team cancelled it, from our log
+  const [freeCancel] = o.status === 'cancelled' && !cancelRows.length
+    ? await db.execute<{ at: string }>(sql`
+        select l.at from public.activity_log l where l.action = 'admin.order_cancelled' and l.target_type = 'order' and l.target_id = ${o.ref} order by l.at desc limit 1`)
+    : []
   const events: HistoryEvent[] = [
     ...refundRows.map((r) => ({
       kind: 'refund' as const,
       at: iso(r.asked_by === 'staff' ? (r.decided_at ?? r.created_at) : r.created_at)!,
       by: r.asked_by,
       state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status,
+      // how the money goes back, saved when it was approved: to the card (Stripe), by bank transfer, or to the wallet
+      backVia: (r.back_via as 'stripe' | 'bank' | 'none' | null) ?? null,
       // the learner's own words; never our team's
       reason: r.asked_by === 'learner' ? r.reason : null,
       providerReply: r.provider_reply,
@@ -174,7 +194,8 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], orderId: string, fi
       amountPence: money(r.amount_pence),
     })),
     ...cancelRows.map((c) => ({ kind: 'cancel' as const, at: iso(c.at)!, amountPence: money(c.given) })),
-    ...disputeRows.map((d) => ({ kind: 'dispute' as const, at: iso(d.created_at)!, state: d.status, stripeStatus: d.stripe_status, reason: d.reason, evidenceDue: d.evidence_due, closedAt: iso(d.closed_at), amountPence: money(d.amount_pence) })),
+    ...(freeCancel ? [{ kind: 'cancel' as const, at: iso(freeCancel.at)!, amountPence: money(0) }] : []),
+    ...disputeRows.map((d) => ({ kind: 'dispute' as const, at: iso(d.created_at)!, state: d.status, stripeStatus: d.stripe_status, reason: d.reason, evidenceDue: d.evidence_due, closedAt: iso(d.closed_at), amountPence: money(d.status === 'lost' ? d.given : d.amount_pence) })),
   ]
   return events.sort((a, b) => b.at.localeCompare(a.at))
 }
@@ -300,7 +321,7 @@ export const providerOrdersRouter = createTRPCRouter({
       const split = splitOf(o.gross_pence, o.fee_bps, o.commission_bps)
       // first aid bought for learners who needed it (decided 14 Dec 2026): the provider arranges each one's date
       const extras = (await extrasOf(ctx.db, [o.id])).get(o.id) ?? []
-      const history = await historyOf(ctx.db, o.id, finance)
+      const history = await historyOf(ctx.db, o, finance)
       return {
         ...orderOf(o),
         customer: { name: o.buyer_name, email: o.buyer_email, phone: o.buyer_phone, company: o.buyer_company, companyRole: o.company_role, companySize: o.company_size, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null },
@@ -354,7 +375,10 @@ export const providerLearnersRouter = createTRPCRouter({
         input.courseId ? sql`course_id = ${input.courseId}` : sql`true`,
         input.cohortId ? sql`cohort_id = ${input.cohortId}::uuid` : sql`true`,
       ]
-      const found = words(input.q).map((w) => sql`(g.name ilike ${like(w)} or g.email ilike ${like(w)} or coalesce(g.phone, '') ilike ${like(w)} or regexp_replace(coalesce(g.phone, ''), '[[:space:]]', '', 'g') ilike ${like(w)})`)
+      // by name, email or phone, or a course they booked with this provider (its title as booked; OR-16, the brief's step 3): from
+      // `seen`, so only the places this person may see (a tutor: their own dates), with the same statuses as the list
+      const found = words(input.q).map((w) => sql`(g.name ilike ${like(w)} or g.email ilike ${like(w)} or coalesce(g.phone, '') ilike ${like(w)} or regexp_replace(coalesce(g.phone, ''), '[[:space:]]', '', 'g') ilike ${like(w)}
+        or exists (select 1 from seen s where s.email = g.email and s.course_title ilike ${like(w)}))`)
       const dir = sql.raw(input.dir === 'desc' ? 'desc' : 'asc')
       const order = { name: sql`lower(g.name) ${dir}, g.email`, email: sql`g.email ${dir}`, bookings: sql`g.bookings ${dir}, lower(g.name)`, last: sql`g.last_at ${dir}, lower(g.name)` }[input.sort]
       // `seen`: every place this person may see (a tutor: the dates they teach, learnerScope); `mine`: those the course or date filter
@@ -367,7 +391,8 @@ export const providerLearnersRouter = createTRPCRouter({
           from places pl join public.orders o on o.id = pl.order_id left join public.cohorts k on k.id = o.cohort_id
           where ${scope}
         )`
-      const [rows, courseOptions] = await Promise.all([
+      // one page of the list (10 learners, with the total of all that match)
+      const pageOf = (page: number) =>
         ctx.db.execute<{ key: string; name: string; email: string; phone: string | null; bookings: number; last_at: string; total: number; courses: { id: number; title: string; live: boolean; cancelled: boolean }[] | null }>(sql`
           ${seenCte},
           mine as (select * from seen where ${sql.join(filter, sql` and `)}),
@@ -392,12 +417,23 @@ export const providerLearnersRouter = createTRPCRouter({
           from g
           where ${found.length ? sql.join(found, sql` and `) : sql`true`}
           order by ${order}
-          limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
+          limit ${PER_PAGE} offset ${(page - 1) * PER_PAGE}`)
+      const [first, courseOptions] = await Promise.all([
+        pageOf(input.page),
         // the courses the filter offers: the ones these learners booked (a tutor: on their own dates), A to Z by their latest title
         ctx.db.execute<{ id: number; title: string }>(sql`
           ${seenCte}
           select course_id id, (array_agg(course_title order by at desc))[1] title from seen group by course_id order by lower((array_agg(course_title order by at desc))[1])`),
       ])
+      // past the last page (an old address, or fewer learners match now): the last page, as the other lists do (OR-12), never an
+      // empty page while learners match
+      let rows = first
+      let at = input.page
+      if (!rows.length && input.page > 1) {
+        const head = await pageOf(1)
+        at = Math.max(1, Math.ceil((head[0]?.total ?? 0) / PER_PAGE))
+        rows = at === 1 ? head : await pageOf(at)
+      }
       return {
         learners: rows.map((r) => ({
           key: r.key,
@@ -411,6 +447,7 @@ export const providerLearnersRouter = createTRPCRouter({
         })),
         total: rows[0]?.total ?? 0,
         perPage: PER_PAGE,
+        page: at,
         filters: { courses: courseOptions.map((c) => ({ id: c.id, title: c.title })) },
       }
     }),

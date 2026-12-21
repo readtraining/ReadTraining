@@ -53,7 +53,7 @@ describe("refund done words", () => {
     const api = readFileSync(new URL("../../api/src/lib/refundDone.mts", import.meta.url), "utf8");
     const block = api.match(/export const DONE_WORDS: Record<string, string> = \{([^}]*)\}/)?.[1] ?? "";
     const words = Object.fromEntries([...block.matchAll(/(\w+): '([^']*)'/g)].map((m) => [m[1], m[2]]));
-    assert.ok(Object.keys(words).length === 5, "read the API's words");
+    assert.ok(Object.keys(words).length === 8, "read the API's words");
     assert.deepEqual(words, account.refund.doneBy);
   });
 });

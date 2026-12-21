@@ -5,7 +5,8 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { sendEmail } from '../../lib/email.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
-import { DONE_WORDS, doneKeyOf } from '../../lib/refundDone.mjs'
+import { DONE_FACTS, DONE_WORDS, doneKeyOf } from '../../lib/refundDone.mjs'
+import { FAILURE_WORDS } from '../../lib/stripeRefund.mjs'
 import { siteUrl } from '../../lib/supabase.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { answerByOf } from './refundDecision.mjs'
@@ -24,7 +25,10 @@ import { answerByOf } from './refundDecision.mjs'
 //   our team approved one instead of the provider → the learner: refund-decision (approved, with our reason); the provider: refund-update
 //   our team's own refund or a cancellation, approved → the provider: refund-update
 //   refunded, any way                     → the learner: refund-done, saying where the money went (the same words as their page)
-//   withdrawn, failed                     → nothing (the learner did it; our team sorts a failure out and they hear once it's paid)
+//   withdrawn                             → nothing (the learner did it)
+//   failed                                → our refund admins: admin-refund-failed, once per failure (its refund.failed log line: a Stripe
+//                                            message, a refusal at send time, a dispute covering part of it), so a second failure emails
+//                                            again (OR-8); the learner hears nothing until it is paid ("Refund in progress" on their page)
 // The provider is never sent an amount, nor our team's internal reason (H1); the learner's emails go to the order's buyer_email, so a
 // guest is told too.
 
@@ -34,6 +38,7 @@ type Fact = {
   provider_decided_at: string | null; decided_at: string | null; decision_note: string | null; back_via: string | null; back_outside_pence: number | null
   failure_reason: string | null; asked_day: string; asked_for: boolean; ref: string; buyer_email: string | null; buyer_name: string; course: string; starts_on: string | null
   provider_id: string; provider: string; provider_suspended: boolean; date_cancelled: boolean; refund_email: string | null; owner_email: string | null; owner_first: string | null
+  by_dispute: boolean; wallet_lost: boolean; failure_log: string | null; failure_meta: Record<string, unknown> | null
 }
 // the start of a corrected refund-done, when an earlier one told the customer it went to their card (D1)
 const CARD_DIDNT_GO = 'Your refund to your card didn’t go through, so we have paid you back another way.'
@@ -44,19 +49,20 @@ const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 's
 type Tx = Parameters<Parameters<Conn['transaction']>[0]>[0]
 /** One email of one refund, once: under a lock on the refund, the template and what it was for, skipped when already logged. `send`
  *  gets the transaction, so a bell that goes with the email (refundOverdue.mts) is kept only with it. */
-export async function once(db: Conn, f: Pick<Fact, 'id' | 'ref' | 'provider_id'>, template: string, what: string, to: string | null, send: (tx: Tx) => Promise<boolean>): Promise<boolean> {
+export async function once(db: Conn, f: Pick<Fact, 'id' | 'ref' | 'provider_id'>, template: string, what: string, to: string | null, send: (tx: Tx) => Promise<boolean>, target: 'refund' | 'order' = 'refund'): Promise<boolean> {
   if (!to) return false
   const action = `email.${template.replace(/-/g, '_')}_sent`
+  const targetId = target === 'refund' ? f.id : f.ref
   try {
     return await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${f.id}:${what}`}))`)
-      const [had] = await tx.execute(sql`select 1 from public.activity_log where target_type = 'refund' and target_id = ${f.id} and action = ${action} and metadata->>'what' = ${what} limit 1`)
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${targetId}:${what}`}))`)
+      const [had] = await tx.execute(sql`select 1 from public.activity_log where target_type = ${target} and target_id = ${targetId} and action = ${action} and metadata->>'what' = ${what} limit 1`)
       if (had) return false
       if (!(await send(tx))) {
         console.error(`refund emails: ${template} (${what}) for ${f.ref} could not be sent`)
         return false
       }
-      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: f.provider_id, action, targetType: 'refund', targetId: f.id, metadata: { what, order: f.ref }, ip: null })
+      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: f.provider_id, action, targetType: target, targetId, metadata: { what, order: f.ref }, ip: null })
       return true
     })
   } catch (e) {
@@ -77,7 +83,11 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
         o.ref, o.buyer_email, o.buyer_name, o.course_title course, coalesce(k.starts_on, o.starts_on)::text starts_on, o.provider_id, g.name provider,
         g.status = 'suspended' provider_suspended, k.cancelled_at is not null date_cancelled, g.refund_email,
         (select u.email from public.organisation_members m join auth.users u on u.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_email,
-        (select p.first_name from public.organisation_members m join public.profiles p on p.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_first
+        (select p.first_name from public.organisation_members m join public.profiles p on p.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_first,
+        ${sql.raw(DONE_FACTS('r'))},
+        -- the latest failure's log line (OR-8: one admin email per failure)
+        (select max(l.id)::text from public.activity_log l where l.action = 'refund.failed' and l.metadata->>'refund' = r.id::text) failure_log,
+        (select l.metadata from public.activity_log l where l.action = 'refund.failed' and l.metadata->>'refund' = r.id::text order by l.id desc limit 1) failure_meta
       from public.refunds r join public.orders o on o.id = r.order_id join public.organisations g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id
       where r.id = ${refundId}::uuid`)
     // a refund approved before refunds were automatic (back_via null: R1) was settled by hand and is never acted on again, so it sends
@@ -102,7 +112,7 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
     }
     if (providerAccepted && (f.status === 'accepted' || f.status === 'approved')) {
       const decision = `${f.provider} accepted your refund request (${pounds(f.amount_pence)}). ReadTraining is now processing it, and we will email you once it is on its way back.`
-      await once(db, f, 'refund-decision', 'accepted', f.buyer_email, mail(db, 'refund-decision', { ...learner, decision, message: f.amount_pence < f.asked_pence ? f.provider_reply ?? '' : '' }, f.buyer_email!))
+      await once(db, f, 'refund-decision', 'accepted', f.buyer_email, mail(db, 'refund-decision', { ...learner, decision, message: f.provider_reply ?? '' }, f.buyer_email!))
       // our refund admins, while it waits for our approval
       if (f.status === 'accepted') {
         await db.transaction(async (tx) => {
@@ -136,13 +146,29 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
       const update = f.kind === 'cancel' ? `ReadTraining cancelled booking ${f.ref} and is refunding the customer.` : `ReadTraining is refunding the customer for booking ${f.ref}.`
       await once(db, f, 'refund-update', 'ours', providerTo, mail(db, 'refund-update', { ...providerVars, update }, providerTo!))
     }
+    // a failure (OR-8): our refund admins, once per failure line, while it is still failed; notifyAdmins logs only when it sent, so the
+    // catch-up sends one the email service refused
+    if (f.status === 'failed' && f.failure_log) {
+      const what = `failed_${f.failure_log}`
+      const m = f.failure_meta ?? {}
+      const reason = f.failure_reason === 'dispute_partial' && m.covered
+        ? `the customer’s bank returned £${m.covered} of it through a dispute: pay the remaining £${m.remaining} by hand`
+        : FAILURE_WORDS[f.failure_reason ?? 'unknown'] ?? f.failure_reason ?? FAILURE_WORDS.unknown
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`email.admin_refund_failed_sent:${f.id}:${what}`}))`)
+        const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_refund_failed_sent' and target_type = 'refund' and target_id = ${f.id} and metadata->>'what' = ${what} limit 1`)
+        if (had) return
+        await notifyAdmins(db, 'refunds', 'admin-refund-failed', { ref: f.ref, provider: f.provider, amount: pounds(f.back_outside_pence ?? f.amount_pence), reason },
+          { action: 'email.admin_refund_failed_sent', organisationId: f.provider_id, targetType: 'refund', targetId: f.id, metadata: { what, order: f.ref } }, null)
+      })
+    }
     // the money is back: where it went, in the same words as the learner's page. Once per WAY it went (architecture review D1): a card
     // refund that succeeded, then failed, then was paid back another way, sends a second, corrected email; Try again succeeding after a
     // failure is the card again, so no second card email
     if (f.status === 'refunded') {
-      const key = doneKeyOf({ backVia: f.back_via, outsidePence: f.back_outside_pence, amountPence: f.amount_pence, failureReason: f.failure_reason })
-      const [toCard] = key === 'stripe' || key === 'mixed' ? [] : await db.execute(sql`select 1 from public.activity_log where action = 'email.refund_done_sent' and target_type = 'refund'
-        and target_id = ${f.id} and metadata->>'what' in ('done_stripe', 'done_mixed') limit 1`)
+      const key = doneKeyOf({ backVia: f.back_via, outsidePence: f.back_outside_pence, amountPence: f.amount_pence, failureReason: f.failure_reason, byDispute: f.by_dispute, walletLost: f.wallet_lost })
+      const [toCard] = key === 'stripe' || key === 'mixed' || key === 'closed_mixed' ? [] : await db.execute(sql`select 1 from public.activity_log where action = 'email.refund_done_sent' and target_type = 'refund'
+        and target_id = ${f.id} and metadata->>'what' in ('done_stripe', 'done_mixed', 'done_closed_mixed') limit 1`)
       const where = `${toCard ? `${CARD_DIDNT_GO} ` : ''}${DONE_WORDS[key]}`
       await once(db, f, 'refund-done', `done_${key}`, f.buyer_email, mail(db, 'refund-done', { firstName: learner.firstName, course: f.course, reference: f.ref, amount: pounds(f.amount_pence), where }, f.buyer_email!))
     }
@@ -151,12 +177,110 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
   }
 }
 
-/** The daily job's catch-up: every refund that changed in the last `days` days, its emails sent if any is missing (each goes once). */
+/** After Stripe's dispute close is committed (P3F-1): the emails of each refund the lost dispute settled or left partly owed. */
+export async function afterDisputeClosed(db: Conn, stripeDisputeId: string): Promise<void> {
+  try {
+    const rows = await db.execute<{ id: string }>(sql`select distinct l.metadata->>'refund' id from public.activity_log l
+      where l.action in ('refund.settled_by_dispute', 'refund.failed') and l.metadata->>'stripeDispute' = ${stripeDisputeId} and l.metadata->>'refund' is not null`)
+    for (const r of rows) await afterRefundChange(db, r.id)
+  } catch (e) {
+    console.error(`dispute close emails for ${stripeDisputeId}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
+
+// ---- our team's Cancel (OR-2, the user 21 Dec) ---------------------------------------------------------------------------------
+const dateOf = (startsOn: string | null, selfPaced: boolean) => (selfPaced ? 'self-paced' : startsOn ? dayWords(startsOn) : 'date to be arranged')
+/** The money words of a cancellation, by how it goes back (its refund's back_via; none for a free booking: no money line). */
+export function cancelMoneyWords(r: { via: string | null; amountPence: number; outsidePence: number; walletLost: boolean } | null): string {
+  if (!r || r.amountPence <= 0) return ''
+  const wallet = r.amountPence - r.outsidePence
+  if (r.via === 'bank') return `We will send your refund of ${pounds(r.amountPence)} by bank transfer, and email you when it is on its way.`
+  if (r.via === 'none') return r.walletLost ? `Your refund of ${pounds(r.amountPence)} was due back as ReadTraining wallet credit, which closed with your account.` : `Your refund of ${pounds(r.amountPence)} is back in your ReadTraining wallet, ready to use on your next booking.`
+  if (wallet > 0) return `${r.walletLost ? `The ${pounds(wallet)} you paid with wallet credit closed with your account, and` : `${pounds(wallet)} is back in your ReadTraining wallet now, and`} ${pounds(r.outsidePence)} goes back to the card or account you paid with, which can take 5 to 10 working days to show.`
+  return `Your refund of ${pounds(r.amountPence)} goes back to the card or account you paid with, and can take 5 to 10 working days to show.`
+}
+/** After our team cancels a booking (its commit): the buyer is told it is cancelled and how the money comes back, never our reason (H1);
+ *  each learner on it who isn't the buyer, that their place is cancelled, with no money (as the booking emails split). Each once,
+ *  logged on the order. Never throws. */
+export async function afterCancel(db: Conn, orderId: string): Promise<void> {
+  try {
+    const [o] = await db.execute<{ id: string; ref: string; status: string; buyer_email: string | null; buyer_name: string; course: string; starts_on: string | null; self_paced: boolean; provider_id: string
+      cancelled: boolean; via: string | null; amount_pence: number | null; outside_pence: number | null; wallet_lost: boolean }>(sql`
+      select o.id, o.ref, o.status::text status, o.buyer_email, o.buyer_name, o.course_title course, coalesce(k.starts_on, o.starts_on)::text starts_on, coalesce(o.self_paced, false) self_paced, o.provider_id,
+        exists (select 1 from public.activity_log l where l.action = 'admin.order_cancelled' and l.target_type = 'order' and l.target_id = o.ref) cancelled,
+        c.back_via via, c.amount_pence, c.back_outside_pence outside_pence,
+        exists (select 1 from public.activity_log s where s.action = 'refund.wallet_lost' and s.metadata->>'refund' = c.id::text) wallet_lost
+      from public.orders o left join public.cohorts k on k.id = o.cohort_id
+        left join lateral (select r.id, r.back_via, r.amount_pence, r.back_outside_pence from public.refunds r where r.order_id = o.id and r.kind = 'cancel' order by r.created_at desc limit 1) c on true
+      where o.id = ${orderId}::uuid`)
+    if (!o || o.status !== 'cancelled' || !o.cancelled) return
+    const date = dateOf(o.starts_on, o.self_paced)
+    const money = cancelMoneyWords(o.amount_pence ? { via: o.via, amountPence: o.amount_pence, outsidePence: o.outside_pence ?? 0, walletLost: o.wallet_lost } : null)
+    const f = { id: o.id, ref: o.ref, provider_id: o.provider_id }
+    await once(db, f, 'booking-cancelled', (o.buyer_email ?? '').toLowerCase(), o.buyer_email,
+      mail(db, 'booking-cancelled', { firstName: firstOf(o.buyer_name), course: o.course, date, reference: o.ref, money, message: '' }, o.buyer_email!), 'order')
+    const learners = await db.execute<{ email: string; first_name: string }>(sql`
+      select distinct on (lower(d.email)) d.email, d.first_name from public.order_delegates d
+      where d.order_id = ${o.id}::uuid and d.email is not null and lower(d.email) <> lower(coalesce(${o.buyer_email}, '')) order by lower(d.email), d.created_at`)
+    for (const l of learners)
+      await once(db, f, 'booking-place-cancelled', l.email.toLowerCase(), l.email,
+        mail(db, 'booking-place-cancelled', { firstName: l.first_name, course: o.course, date, reference: o.ref, buyer: o.buyer_name }, l.email), 'order')
+  } catch (e) {
+    console.error(`cancel emails for ${orderId}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
+
+// ---- the admins' alerts kept by an Important log line (OR-1, OR-4: the user 21 Dec) ----------------------------------------------
+// Each is sent once per Stripe refund (its log line's metadata.stripe), after the commit that logged it, and again by the daily
+// catch-up when the email service refused it (notifyAdmins logs only what it sent).
+const ALERTS = {
+  'refund.paid_twice': { template: 'admin-refund-paid-twice', sent: 'email.admin_refund_paid_twice_sent' },
+  'checkout.late_refund_failed': { template: 'admin-late-refund-failed', sent: 'email.admin_late_refund_failed_sent' },
+} as const
+export async function sendAdminAlerts(db: Conn, o: { stripe?: string; days?: number } = {}): Promise<number> {
+  let n = 0
+  try {
+    const lines = await db.execute<{ action: keyof typeof ALERTS; target_id: string; organisation_id: string | null; stripe: string; pounds: string | null; reason: string | null; why: string | null; provider: string | null }>(sql`
+      select l.action, l.target_id, l.organisation_id, l.metadata->>'stripe' stripe, l.metadata->>'pounds' pounds, l.metadata->>'reason' reason, l.metadata->>'why' why,
+        (select g.name from public.organisations g where g.id = l.organisation_id) provider
+      from public.activity_log l
+      where l.action in ('refund.paid_twice', 'checkout.late_refund_failed') and l.metadata->>'stripe' is not null
+        and ${o.stripe ? sql`l.metadata->>'stripe' = ${o.stripe}` : sql`l.at > now() - make_interval(days => ${o.days ?? 2})`}
+        and not exists (select 1 from public.activity_log e where e.action in ('email.admin_refund_paid_twice_sent', 'email.admin_late_refund_failed_sent')
+          and e.target_type = 'stripe_refund' and e.target_id = l.metadata->>'stripe')
+      order by l.id`)
+    for (const l of lines) {
+      const a = ALERTS[l.action]
+      const vars: Record<string, string> = l.action === 'refund.paid_twice'
+        ? { ref: l.target_id, provider: l.provider ?? 'its provider', amount: `£${l.pounds ?? '0.00'}` }
+        : { ref: l.target_id, amount: `£${l.pounds ?? '0.00'}`, reason: FAILURE_WORDS[l.reason ?? 'unknown'] ?? l.reason ?? FAILURE_WORDS.unknown,
+            what: l.why === 'other_payment' ? 'a second payment taken for a booking' : 'a booking that couldn’t be made' }
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${a.sent}:${l.stripe}`}))`)
+        const [had] = await tx.execute(sql`select 1 from public.activity_log where action = ${a.sent} and target_type = 'stripe_refund' and target_id = ${l.stripe} limit 1`)
+        if (!had && (await notifyAdmins(db, 'refunds', a.template, vars, { action: a.sent, organisationId: l.organisation_id, targetType: 'stripe_refund', targetId: l.stripe }, null))) n++
+      })
+    }
+  } catch (e) {
+    console.error(`admin alerts: ${(e as Error)?.message ?? 'error'}`)
+  }
+  return n
+}
+
+/** The daily job's catch-up: every refund that changed in the last `days` days, its emails sent if any is missing (each goes once).
+ *  "Changed" includes a Stripe outcome or a failure logged since (a refund that fails days after its approval: OR-8). Also our team's
+ *  cancellations (a free one has no refund) and the admins' alerts. */
 export async function catchUpRefundEmails(db: Conn, days = 2, limit = 300): Promise<number> {
   const rows = await db.execute<{ id: string }>(sql`
-    select id from public.refunds
-    where greatest(created_at, coalesce(provider_decided_at, created_at), coalesce(decided_at, created_at), coalesce(refunded_at, created_at)) > now() - make_interval(days => ${days})
-    order by created_at limit ${limit}`)
+    select r.id from public.refunds r
+    where greatest(r.created_at, coalesce(r.provider_decided_at, r.created_at), coalesce(r.decided_at, r.created_at), coalesce(r.refunded_at, r.created_at)) > now() - make_interval(days => ${days})
+      or exists (select 1 from public.activity_log l where l.action in ('refund.failed', 'refund.sent', 'refund.settled_by_dispute') and l.metadata->>'refund' = r.id::text and l.at > now() - make_interval(days => ${days}))
+    order by r.created_at limit ${limit}`)
   for (const r of rows) await afterRefundChange(db, r.id)
-  return rows.length
+  const cancelled = await db.execute<{ id: string }>(sql`
+    select o.id from public.activity_log l join public.orders o on o.ref = l.target_id
+    where l.action = 'admin.order_cancelled' and l.target_type = 'order' and l.at > now() - make_interval(days => ${days}) order by l.id limit ${limit}`)
+  for (const o of cancelled) await afterCancel(db, o.id)
+  await sendAdminAlerts(db, { days })
+  return rows.length + cancelled.length
 }

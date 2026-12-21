@@ -111,6 +111,7 @@ type PlaceRow = {
   bought: boolean
   attends: boolean
   learners: Learner[] | null
+  failed_refund: boolean
 }
 
 const PLACE = sql`
@@ -122,6 +123,9 @@ const PLACE = sql`
   o.self_paced, -- as booked, never the course's options as they are now (QA: a self-paced place read as "date to be arranged")
   coalesce(c.status = 'live' and org.status = 'active', false) course_public,
   w.bought, w.attends,
+  -- a refund on it that Stripe couldn't make (OR-9): its money is counted as given back in the ledger, but hasn't reached the buyer
+  -- yet, so the pages say "Refund in progress" rather than Refunded or Part refunded until our team settles it
+  exists (select 1 from public.refunds fr where fr.order_id = o.id and fr.status = 'failed') failed_refund,
   -- a booking's learners by name, as every page and email lists them: they are saved at the same moment, so the order they were
   -- typed in isn't kept (decided 15 Dec 2026, QA STF-3); the signed-in learner is put first on the page
   (select json_agg(json_build_object('firstName', d.first_name, 'lastName', d.last_name, 'email', d.email,
@@ -181,6 +185,8 @@ function placeOf(r: PlaceRow, today: string, email: string | null) {
     attends: r.attends,
     quantity: r.bought ? r.quantity : learners.filter((l) => l.me).length || 1,
     learners: r.bought ? learners : learners.filter((l) => l.me),
+    // a refund Stripe couldn't make, still being sorted out by our team (OR-9): "Refund in progress", never Refunded
+    failedRefund: r.failed_refund,
   }
 }
 
@@ -254,6 +260,8 @@ function purchaseOf(rows: MoneyRow[]) {
     walletPence: online ? (first.payment_wallet_pence ?? 0) : rows.reduce((n, r) => n + r.wallet_pence, 0),
     method: methodOf(rows),
     status: statusOf(rows),
+    // a refund on one of its courses that Stripe couldn't make (OR-9): its pill says "Refund in progress"
+    failedRefund: rows.some((r) => r.failed_refund),
     // a late payment refunded in full gave back all of it (no ledger line: nothing was booked)
     givenPence: lateRefunded(rows) ? paid : rows.reduce((n, r) => n + r.given_pence, 0),
     // an online booking, or one our team booked on a paid invoice (decided 15 Dec 2026); a free place has nothing paid, so no receipt
@@ -281,7 +289,7 @@ const refundRefused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', 
 type FactsRow = {
   id: string; ref: string; status: string; paid: number; given: number; open_refunds: number; open_disputes: number; has_open_refund: boolean; has_open_dispute: boolean
   refused: boolean; last_day: string | null; provider: string; provider_id: string; course_title: string
-  r_status: string | null; r_back_via: string | null; r_asked: number | null; r_amount: number | null; r_reply: string | null; r_by: string | null; r_note: string | null; r_outside: number | null; r_failure: string | null
+  r_status: string | null; r_back_via: string | null; r_asked: number | null; r_amount: number | null; r_reply: string | null; r_by: string | null; r_note: string | null; r_outside: number | null; r_failure: string | null; r_by_dispute: boolean | null
   t_policy: string | null; t_terms: string | null
 }
 async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> {
@@ -294,10 +302,11 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
       exists (select 1 from public.refunds r where r.order_id = o.id and r.asked_by = 'learner' and r.status::text in ('rejected', 'declined')) refused,
       (case when o.self_paced then ((o.created_at at time zone 'Europe/London')::date + 14) else coalesce(k.ends_on, o.starts_on) end)::text last_day,
       g.name provider, g.id provider_id, o.course_title,
-      lr.status r_status, lr.back_via r_back_via, lr.asked_pence r_asked, lr.amount_pence r_amount, lr.provider_reply r_reply, lr.requested_by r_by, lr.decision_note r_note, lr.back_outside_pence r_outside, lr.failure_reason r_failure,
+      lr.status r_status, lr.back_via r_back_via, lr.asked_pence r_asked, lr.amount_pence r_amount, lr.provider_reply r_reply, lr.requested_by r_by, lr.decision_note r_note, lr.back_outside_pence r_outside, lr.failure_reason r_failure, lr.by_dispute r_by_dispute,
       t.cancellation_policy t_policy, t.booking_terms t_terms
     from public.orders o join public.organisations g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id
-      left join lateral (select r.status::text status, r.back_via, r.asked_pence, r.amount_pence, r.provider_reply, r.requested_by, r.decision_note, r.back_outside_pence, r.failure_reason from public.refunds r
+      left join lateral (select r.status::text status, r.back_via, r.asked_pence, r.amount_pence, r.provider_reply, r.requested_by, r.decision_note, r.back_outside_pence, r.failure_reason,
+                           exists (select 1 from public.activity_log s where s.action = 'refund.settled_by_dispute' and s.metadata->>'refund' = r.id::text) by_dispute from public.refunds r
                          where r.order_id = o.id and r.asked_by = 'learner' order by r.created_at desc limit 1) lr on true
       left join public.provider_terms t on t.id = o.provider_terms_id
     where o.id in (${sql.join(orderIds.map((id) => sql`${id}::uuid`), sql`, `)})`)
@@ -305,7 +314,7 @@ async function refundFacts(db: Reader, orderIds: string[]): Promise<FactsRow[]> 
 const factsOf = (r: FactsRow): RefundFacts => ({
   status: r.status, paid: r.paid, given: r.given, openRefunds: r.open_refunds, openDisputes: r.open_disputes, hasOpenRefund: r.has_open_refund,
   hasOpenDispute: r.has_open_dispute, refusedBefore: r.refused, lastDay: r.last_day,
-  latest: r.r_status ? { status: r.r_status, backVia: r.r_back_via, askedPence: r.r_asked!, amountPence: r.r_amount!, providerReply: r.r_reply, requestedBy: r.r_by, decisionNote: r.r_note, outsidePence: r.r_outside, failureReason: r.r_failure } : null,
+  latest: r.r_status ? { status: r.r_status, backVia: r.r_back_via, askedPence: r.r_asked!, amountPence: r.r_amount!, providerReply: r.r_reply, requestedBy: r.r_by, decisionNote: r.r_note, outsidePence: r.r_outside, failureReason: r.r_failure, byDispute: r.r_by_dispute ?? false } : null,
 })
 /** One course's refund answer for its buyer's pages: the rules' answer, and with `terms` the terms they accepted (the pop-up's). */
 function refundOf(r: FactsRow, userId: string, { terms = false } = {}) {
@@ -421,6 +430,7 @@ export const bookingsRouter = createTRPCRouter({
         staff: first.channel === 'staff',
         receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows), // a late refund: nothing was booked; a free place: nothing paid
         status: statusOf(rows),
+        failedRefund: rows.some((r) => r.failed_refund),
         // a late payment refunded in full: why, in the words of its refund email
         refundReason: lateRefunded(rows) ? FAILED_REASONS[refundWhy(first.refund_why)] : null,
         paidAt: new Date(first.paid_at ?? first.created_at).toISOString(),
@@ -452,6 +462,7 @@ export const bookingsRouter = createTRPCRouter({
           // the full price for its records: QA AR-4)
           vatPence: r.seller_vat_number ? vatIn(r.gross_pence - r.discount_pence) : 0,
           status: r.status,
+          failedRefund: r.failed_refund,
           givenPence: r.given_pence,
           seller: { name: r.seller_name ?? r.provider, city: r.seller_city, vatNumber: r.seller_vat_number, ownTerms: r.terms_own, recorded: r.seller_name !== null },
         })),

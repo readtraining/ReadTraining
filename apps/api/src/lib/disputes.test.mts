@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
-import { disputeFeeOf, disputeFeePayer, stripeStepOf } from './disputes.mjs'
+import { disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from './disputes.mjs'
 
 describe('stripeStepOf: Stripe\'s dispute steps only move forward (M5-19)', () => {
   it('needs a response < under review < final', () => {
@@ -30,4 +30,12 @@ describe('disputeFeePayer: who pays Stripe\'s fee under the setting (C6)', () =>
   it('provider: the provider, whatever the reason', () => { for (const r of ['fraudulent', 'duplicate', null]) assert.equal(disputeFeePayer('provider', r), 'provider') })
   it('split: the provider for its course or refund', () => { for (const r of ['product_not_received', 'product_unacceptable', 'credit_not_processed']) assert.equal(disputeFeePayer('split', r), 'provider', r) })
   it('split: Read Training for fraud, unrecognised, a duplicate or anything else', () => { for (const r of ['fraudulent', 'unrecognized', 'duplicate', 'general', null]) assert.equal(disputeFeePayer('split', r), 'us', String(r)) })
+})
+
+describe('shareAll: the dispute fee shared whole (M19-1)', () => {
+  it('a £15 fee on a £10 dispute: all £15 shared, never capped at the amounts', () => assert.equal(shareAll(1500, [1000]).reduce((a, b) => a + b, 0), 1500))
+  it('two records: by amount, adding up exactly', () => { const s = shareAll(1500, [1000, 500]); assert.deepEqual(s, [1000, 500]) })
+  it('pennies: the remainder goes to the largest fractions', () => { const s = shareAll(100, [1, 1, 1]); assert.equal(s.reduce((a, b) => a + b, 0), 100); assert.deepEqual(s, [34, 33, 33]) })
+  it('amounts adding up to 0 (an order already refunded): equal shares, never nothing', () => assert.deepEqual(shareAll(1500, [0, 0]), [750, 750]))
+  it('no records: nothing', () => assert.deepEqual(shareAll(1500, []), []))
 })

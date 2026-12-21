@@ -1,5 +1,6 @@
 import { sql, walletEntries } from '@readtraining/db'
 
+import { logActivity } from './activity.mjs'
 import type { db as Db } from './db.mjs'
 
 // A learner's wallet (M4-44, plan W1–W6): credit Read Training gives (an admin's, with a note: W1), spent at checkout (Pay takes it
@@ -57,15 +58,21 @@ export function howBackOf(o: { online: boolean; charged: boolean; spent: boolean
   return { via, outside: outsidePence / 100, wallet: wallet / 100, outsidePence }
 }
 
-/** Puts the wallet's share of a refund or cancellation of `amount` (pence) on order `orderId` back in the buyer's wallet. */
-export async function returnWalletShare(tx: Tx, orderId: string, paidPence: number, givenPence: number, amount: number, note: string): Promise<number> {
-  const [o] = await tx.execute<{ wallet_pence: number; payment_id: string | null; user_id: string | null; returned: number }>(sql`
-    select o.wallet_pence, o.payment_id, s.user_id,
+/** Puts the wallet's share of a refund or cancellation of `amount` (pence) on order `orderId` back in the buyer's wallet. When the
+ *  buyer's account has been closed since (J3), nothing is written (a wallet nobody can open), the share is logged as lost
+ *  (refund.wallet_lost, Important), and it is never paid out another way (W4). `refundId` names the refund it belongs to. */
+export async function returnWalletShare(tx: Tx, orderId: string, paidPence: number, givenPence: number, amount: number, note: string, refundId: string | null = null): Promise<number> {
+  const [o] = await tx.execute<{ wallet_pence: number; payment_id: string | null; user_id: string | null; returned: number; ref: string; provider_id: string; alive: boolean }>(sql`
+    select o.wallet_pence, o.payment_id, s.user_id, o.ref, o.provider_id, exists (select 1 from auth.users u where u.id = s.user_id) alive,
            (select coalesce(sum(r.amount_pence), 0) from public.wallet_entries r where r.order_id = o.id and r.kind = 'return')::int returned
     from public.orders o left join public.wallet_entries s on s.payment_id = o.payment_id and s.kind = 'spend'
     where o.id = ${orderId}::uuid`)
   if (!o?.user_id || !o.payment_id || !o.wallet_pence) return 0
   const back = walletShareOf(o.wallet_pence, o.returned, paidPence, givenPence, amount)
+  if (back > 0 && !o.alive) {
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'refund.wallet_lost', targetType: 'order', targetId: o.ref, metadata: { pounds: (back / 100).toFixed(2), ...(refundId ? { refund: refundId } : {}) }, ip: null })
+    return 0
+  }
   if (back > 0) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`wallet:${o.user_id}`}))`)
     await tx.insert(walletEntries).values({ userId: o.user_id, amountPence: back, kind: 'return', orderId, paymentId: o.payment_id, note })
