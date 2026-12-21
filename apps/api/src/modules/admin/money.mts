@@ -739,9 +739,23 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
   // what no order shows, by why: a booking refunded or cancelled (or the whole payment refunded), or more than is left on one
   let recorded = 0
   let refunded = p.status === 'refunded' ? d.amount : 0
+  let alreadyLost = 0
   for (const [n, { id }] of ids.entries()) {
     const o = await lockOrder(tx, id)
     const m = await moneyOf(tx, o)
+    // a dispute our team recorded by hand and already marked LOST before Stripe's message (review of Phase 4, #4, the architect's simple
+    // version, 21 Dec): its loss is already in the ledger, so no new record and nothing attached; one Important line for our team to
+    // check Stripe's amount, counted neither as refunded nor as recorded (so no misleading "more than left" or "differs" line), and its
+    // share is left out of the close's comparison (stripeDisputeClosed reads this line)
+    const [lostHand] = await tx.execute<{ id: string; provider_share: number }>(sql`
+      select d.id, (select -coalesce(sum(l.provider_pence), 0) from ${ledgerEntries} l where l.dispute_id = d.id and l.type = 'dispute')::int provider_share
+      from ${disputes} d where d.order_id = ${o.id}::uuid and d.status = 'lost' and d.stripe_dispute_id is null order by d.closed_at desc nulls last limit 1`)
+    if (lostHand) {
+      alreadyLost += shares[n]
+      const [said] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.dispute_already_lost' and metadata->>'stripe' = ${d.id} and target_id = ${o.ref} limit 1`)
+      if (!said) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_already_lost', targetType: 'order', targetId: o.ref, metadata: { stripe: d.id, dispute: lostHand.id, share: shares[n], pounds: pounds(lostHand.provider_share), stripeAmount: pounds(d.amount), note: `Stripe reports dispute ${d.id} on ${o.ref}, which our team already marked lost (£${pounds(lostHand.provider_share)} reversed from the provider). Check the amounts in Stripe and adjust if they differ.` }, ip: null })
+      continue
+    }
     if (!tookMoney(o)) refunded += shares[n]
     // what the buyer paid and hasn't had back, less a dispute already open on it. An open refund request doesn't lower it: Stripe has
     // taken the money and won't refund a disputed payment, so that request is to be declined (decided 15 Dec 2026)
@@ -757,17 +771,6 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
       recorded += amount > 0 ? amount : hand.amount_pence
       continue
     }
-    // a dispute our team recorded by hand and already marked LOST (the bank's decision reached us before Stripe's message): it IS
-    // this one, so it takes Stripe's id, with no new record and no ledger change (its loss is already in the ledger); Stripe's close
-    // then finds it closed (review of Phase 4, #4)
-    const [lostHand] = await tx.execute<{ id: string; amount_pence: number }>(sql`
-      select id, amount_pence from ${disputes} where order_id = ${o.id}::uuid and status = 'lost' and stripe_dispute_id is null order by closed_at desc nulls last limit 1 for update`)
-    if (lostHand) {
-      await tx.execute(sql`update ${disputes} set stripe_dispute_id = ${d.id}, stripe_status = ${d.status}, stripe_reason = ${d.reason} where id = ${lostHand.id}::uuid`)
-      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_matched', targetType: 'order', targetId: o.ref, metadata: { stripe: d.id, stripeAmount: pounds(d.amount), pounds: pounds(lostHand.amount_pence), lost: true }, ip: null })
-      recorded += shares[n]
-      continue
-    }
     // recorded on every booking it covers, at £0 when nothing is left on it (J1-d, M19-b, the user 21 Dec 2026: migration 0087): a
     // booking already refunded, or one whose refund is still owed (approved and not yet sent, or failed). Then our team's money buttons
     // wait for it (J1), a lost one settles a refund still owed (P3F-1: its share less a record of £0), and Stripe's fee is shared over
@@ -778,7 +781,7 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
     recorded += amount
     if (m.openRefunds && !quiet) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_refund_open', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(m.openRefunds), note: 'Decline the open refund request: Stripe has taken the money for the dispute.' }, ip: null })
   }
-  const unrecorded = { refunded, more_than_left: d.amount - recorded - refunded }
+  const unrecorded = { refunded, more_than_left: d.amount - recorded - refunded - alreadyLost }
   if (!quiet) for (const why of ['refunded', 'more_than_left'] as const) if (unrecorded[why] > 0) await logUnrecorded(tx, d, p, unrecorded[why], why)
   // the fee, if Stripe has already taken it
   await applyStripeSide(tx, d)
@@ -881,11 +884,26 @@ async function holdForCheck(tx: Tx, o: { id: string; ref: string; provider_id: s
 
 export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<void> {
   // a closed dispute whose opening never reached us: recorded first, then closed
-  const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
-  if (!had) await stripeDisputeOpened(tx, d, { quiet: true })
+  const [opened] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
+  if (!opened) await stripeDisputeOpened(tx, d, { quiet: true })
   // its final fee (a countered fee comes back when won) and step (M5-19)
   else await applyStripeSide(tx, d)
+  // read again after the quiet opening (review of Phase 4, #4: a close that arrives first)
+  const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
   const lost = d.status === 'lost'
+  // the orders our team had already marked lost before Stripe reported it (stripe.dispute_already_lost, one per order): no record of
+  // Stripe's, so left out of the comparison below. Won: our ledger reversed money the bank gave back, so one Important line per order
+  // for our team to correct with an adjustment (the disputes admins emailed, afterStripeDispute), on every won close, never changed
+  // automatically (append-only ledger)
+  const already = await tx.execute<{ ref: string; organisation_id: string | null; dispute: string; share: number; pounds: string }>(sql`
+    select target_id ref, organisation_id, metadata->>'dispute' dispute, (metadata->>'share')::int share, metadata->>'pounds' pounds
+    from public.activity_log where action = 'stripe.dispute_already_lost' and metadata->>'stripe' = ${d.id} order by id`)
+  const alreadyLost = already.reduce((a, r) => a + r.share, 0)
+  if (d.status === 'won')
+    for (const r of already) {
+      const [said] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.dispute_won_after_lost' and metadata->>'dispute' = ${r.dispute} limit 1`)
+      if (!said) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: r.organisation_id, action: 'stripe.dispute_won_after_lost', targetType: 'order', targetId: r.ref, metadata: { stripe: d.id, dispute: r.dispute, pounds: r.pounds, note: `Stripe says the bank ruled for us on ${r.ref}; we reversed £${r.pounds} from the provider when our team marked it lost. Correct it with an adjustment.` }, ip: null })
+    }
   // in the orders' own order, as the opening locks them (two disputes on one payment at once can't lock them crosswise)
   const rows = await tx.execute<{ id: string; order_id: string; amount_pence: number }>(sql`
     select d.id, d.order_id, d.amount_pence from ${disputes} d join ${orders} o on o.id = d.order_id
@@ -893,15 +911,6 @@ export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<voi
   // already closed here (Stripe sent its close again, as another event): nothing to do and nothing to log (QA STR-1b, 16 Dec 2026). With
   // no record at all (nothing was left to record), its difference line says the close was handled
   if (!rows.length) {
-    if (had && d.status === 'won') {
-      const lostRows = await tx.execute<{ id: string; ref: string; provider_id: string; reversed: number }>(sql`
-        select d.id, o.ref, o.provider_id, (select -coalesce(sum(l.gross_pence - l.discount_pence), 0) from ${ledgerEntries} l where l.dispute_id = d.id and l.type = 'dispute')::int reversed
-        from ${disputes} d join ${orders} o on o.id = d.order_id where d.stripe_dispute_id = ${d.id} and d.status = 'lost'`)
-      for (const r of lostRows) {
-        const [said] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.dispute_won_after_lost' and metadata->>'dispute' = ${r.id} limit 1`)
-        if (!said) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: r.provider_id, action: 'stripe.dispute_won_after_lost', targetType: 'order', targetId: r.ref, metadata: { stripe: d.id, dispute: r.id, pounds: pounds(r.reversed) }, ip: null })
-      }
-    }
     if (had) return
     const [logged] = await tx.execute(sql`select 1 from public.activity_log where action = 'stripe.dispute_amount_differs' and metadata->>'stripe' = ${d.id} limit 1`)
     if (logged) return
@@ -932,7 +941,7 @@ export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<voi
   }
   // lost for an amount our orders don't show (Stripe's changed, part of it was never on an order, or more was given back since): Read
   // Training bears the difference, so our team sees it (decided 15 Dec 2026)
-  if (lost && reversed !== d.amount) {
+  if (lost && reversed !== d.amount - alreadyLost) {
     const [p] = await tx.execute<{ ref: string }>(sql`select ref from public.payments where stripe_payment_intent_id = ${intentOf(d)}`)
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'stripe.dispute_amount_differs', targetType: 'payment', targetId: p?.ref ?? d.id, metadata: { pounds: pounds(d.amount), recorded: pounds(reversed), stripe: d.id, note: `Stripe kept £${pounds(d.amount)}; our bookings show £${pounds(reversed)} given back. Check it in Stripe.` }, ip: null })
   }

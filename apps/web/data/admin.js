@@ -487,6 +487,7 @@ export const admin = {
       "email.admin_dispute_opened_sent": "Told the disputes team a Stripe dispute opened",
       "email.payout_sent_sent": "Emailed a provider that a payout was sent",
       "stripe.dispute_won_after_lost": "Stripe says we won a dispute we had marked lost: correct it with an adjustment",
+      "stripe.dispute_already_lost": "Stripe reported a dispute we had already marked lost: check the amounts in Stripe",
       "email.admin_dispute_won_after_lost_sent": "Told the disputes team a dispute marked lost was won",
       // the Phase 3 fixes (21 Dec): paid twice, failed late refunds, disputes settling refunds, closed accounts, cancellations
       "refund.paid_twice": "A customer was paid twice: Stripe refunded after it was paid another way",
