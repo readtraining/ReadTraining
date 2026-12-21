@@ -6,7 +6,7 @@ import { can } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { leftOf } from '../../lib/money.mjs'
-import { refundIsOpen } from '../../lib/refundOpen.mjs'
+import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { addNotice } from '../../lib/notifications.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { createTRPCRouter, orgProcedure } from '../../trpc/trpc.mjs'
@@ -43,11 +43,10 @@ const FIELDS = sql`
   r.provider_decided_at, r.created_at, (r.created_at at time zone 'Europe/London')::date::text asked_day, o.status::text order_status,
   (o.gross_pence - o.discount_pence)::int paid, ${moneySums('o')}, r.requested_by`
 const FROM = sql`public.refunds r join public.orders o on o.id = r.order_id left join public.cohorts k on k.id = o.cohort_id`
-const isOpen = (status: string) => status === 'requested' || status === 'accepted'
 
 /** What is left on the order not counting this request (what it can be accepted for, at most), from the shared rule. */
 const leftBesides = (r: Pick<Row, 'order_status' | 'paid' | 'given' | 'open_refunds' | 'open_disputes' | 'status' | 'amount_pence'>) =>
-  leftOf({ status: r.order_status, paid: r.paid, given: r.given, openRefunds: r.open_refunds - (isOpen(r.status) ? r.amount_pence : 0), openDisputes: r.open_disputes })
+  leftOf({ status: r.order_status, paid: r.paid, given: r.given, openRefunds: r.open_refunds - (isOpenRefund(r.status) ? r.amount_pence : 0), openDisputes: r.open_disputes })
 
 function requestOf(r: Row, money: boolean, holidays: Set<string>) {
   return {

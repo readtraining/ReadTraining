@@ -181,6 +181,8 @@ export function AdminDisputes() {
                 <p className="rt-adm-item__reason">{x.reason}</p>
                 {x.status === "lost" && <p className="rt-acc__note">{c.lostNote}</p>}
                 {x.status === "open" && x.stripe && <p className="rt-acc__note">{c.stripeNote}</p>}
+                {x.stripe && x.stripeStatus && <small className="rt-adm-refund__line">{c.stripeLine.replace("{step}", c.steps[x.stripeStatus] || x.stripeStatus.replace(/_/g, " ")).replace("{reason}", c.bankReasons[x.stripeReason] || (x.stripeReason || "").replace(/_/g, " "))}</small>}
+                {x.fee !== null && x.fee !== undefined && <small className="rt-adm-refund__line">{c.feeLine.replace("{fee}", formatPrice(x.fee)).replace("{charged}", x.chargedToProvider > 0 ? c.feeCharged.replace("{amount}", formatPrice(x.chargedToProvider)) : c.feeNotCharged)}</small>}
               </div>
               {canManage && x.status === "open" && !x.stripe && (
                 <div className="rt-adm-item__actions">

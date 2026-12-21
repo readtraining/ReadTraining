@@ -33,6 +33,8 @@ const ROUTINE = [
   'refund.event_ignored',
   // a refund made in Stripe's dashboard that then failed, so no longer one to record (M16-2)
   'stripe.refund_unrecorded_cleared',
+  // Stripe's dispute fee noted (M5-19): a match with a hand record and a fee charged to a provider stay Important
+  'stripe.dispute_fee',
   // the overdue step skipped a night with no bank holiday list (M5-18); it catches up the next
   'refund.overdue_skipped',
   // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)

@@ -28,6 +28,7 @@ import { takeOutOfPayouts } from './payouts.mjs'
 import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } from '../../lib/soleApprover.mjs'
 import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
+import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
 import { RETRY_AFTER_MINUTES, sendRefund } from './refundSend.mjs'
@@ -62,7 +63,7 @@ const STAFF_DATE_PROBLEM: Record<DateProblem, (method: string) => string> = {
 // ---- fees: the payment fee each method pays (platform setting `fees`; 3% card and 6% Klarna until changed) -----------
 // and whether checkout offers Klarna ("Pay in 3", M4-52, plan B12), from what amount (`bnplMinPence`, £70 until changed)
 export const FEES_KEY = 'fees'
-export const DEFAULT_FEES = { cardBps: 300, bnplBps: 600, payoutDay: 28, bnplOn: true, bnplMinPence: 7000 }
+export const DEFAULT_FEES = { cardBps: 300, bnplBps: 600, payoutDay: 28, bnplOn: true, bnplMinPence: 7000, disputeFee: 'off' as (typeof DISPUTE_FEE)[number] }
 export async function fees(db: Writer) {
   const [row] = await db.execute<{ value: typeof DEFAULT_FEES; updated_at: string }>(sql`select value, updated_at from ${platformSettings} where key = ${FEES_KEY}`)
   return { ...DEFAULT_FEES, ...(row?.value ?? {}), changedAt: row ? new Date(row.updated_at).toISOString() : null }
@@ -681,7 +682,8 @@ export const ordersRouter = createTRPCRouter({
 // comes out of any payout not sent yet, as a dispute our team opens does. Closed by Stripe: won (or an inquiry closed) changes nothing,
 // lost gives the amount back in the ledger, as our team's Lost does. Each once: a second delivery finds the records already there.
 // Called by the webhook inside its transaction (stripe/webhook.mts), logged as the system (Important).
-export type StripeDispute = { id: string; amount: number; reason: string; status: string; payment_intent: string | { id: string } | null; created: number; evidence_details?: { due_by: number | null } | null }
+export type StripeDispute = { id: string; amount: number; reason: string; status: string; payment_intent: string | { id: string } | null; created: number; evidence_details?: { due_by: number | null } | null; balance_transactions?: { fee: number }[] | null }
+
 const londonDay = (seconds: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(seconds * 1000))
 
 // A dispute still waiting for its payment to be recorded this long after Stripe opened it is logged instead of retried (Stripe stops
@@ -735,7 +737,18 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
     if (!tookMoney(o)) refunded += shares[n]
     // what the buyer paid and hasn't had back, less a dispute already open on it. An open refund request doesn't lower it: Stripe has
     // taken the money and won't refund a disputed payment, so that request is to be declined (decided 15 Dec 2026)
-    const amount = tookMoney(o) ? Math.max(0, Math.min(shares[n], m.paid - m.given - m.openDisputes)) : 0
+    // a dispute our team recorded by hand on this order, still open: it IS this one (M5-19), so it takes Stripe's id and details and
+    // Stripe's share, never a second record counted twice
+    const [hand] = tookMoney(o) ? await tx.execute<{ id: string; amount_pence: number }>(sql`
+      select id, amount_pence from ${disputes} where order_id = ${o.id}::uuid and status = 'open' and stripe_dispute_id is null order by created_at limit 1 for update`) : []
+    const amount = tookMoney(o) ? Math.max(0, Math.min(shares[n], m.paid - m.given - m.openDisputes + (hand?.amount_pence ?? 0))) : 0
+    if (hand) {
+      await tx.execute(sql`update ${disputes} set stripe_dispute_id = ${d.id}, stripe_status = ${d.status}, stripe_reason = ${d.reason}, evidence_due = ${due}::date,
+        amount_pence = ${amount > 0 ? amount : hand.amount_pence} where id = ${hand.id}::uuid`)
+      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_matched', targetType: 'order', targetId: o.ref, metadata: { stripe: d.id, pounds: pounds(amount > 0 ? amount : hand.amount_pence), was: pounds(hand.amount_pence) }, ip: null })
+      recorded += amount > 0 ? amount : hand.amount_pence
+      continue
+    }
     if (amount <= 0) continue
     await tx.insert(disputes).values({ orderId: o.id, amountPence: amount, reason: `Disputed with the card issuer (Stripe: ${d.reason.replace(/_/g, ' ')})`, evidenceDue: due, stripeDisputeId: d.id, stripeStatus: d.status, stripeReason: d.reason })
     await takeOutOfPayouts(tx, o, { userId: null, ip: null }, 'dispute')
@@ -745,12 +758,64 @@ export async function stripeDisputeOpened(tx: Tx, d: StripeDispute, { quiet = fa
   }
   const unrecorded = { refunded, more_than_left: d.amount - recorded - refunded }
   if (!quiet) for (const why of ['refunded', 'more_than_left'] as const) if (unrecorded[why] > 0) await logUnrecorded(tx, d, p, unrecorded[why], why)
+  // the fee, if Stripe has already taken it
+  await applyStripeSide(tx, d)
+}
+
+/** charge.dispute.updated, charge.dispute.funds_withdrawn, charge.dispute.funds_reinstated (M5-19): Stripe's step and evidence date,
+ *  and its fee. One that arrives before its opening records the dispute quietly first, as a close does. */
+export async function stripeDisputeUpdated(tx: Tx, d: StripeDispute): Promise<void> {
+  const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
+  if (!had) await stripeDisputeOpened(tx, d, { quiet: true })
+  else await applyStripeSide(tx, d)
+}
+
+/** Stripe's side of a dispute on its records: the step (forward only), the evidence date (while open), and the fee, shared across its
+ *  records by amount, from the dispute's full list of balance transactions (the list only grows, so a shorter one than already used is
+ *  an older message and is ignored: its length is kept in the stripe.dispute_fee log line). With the fee setting on (C6), the provider's
+ *  share is charged on its ledger, the difference only. */
+async function applyStripeSide(tx: Tx, d: StripeDispute): Promise<void> {
+  const rows = await tx.execute<{ id: string; order_id: string; ref: string; provider_id: string; amount_pence: number; status: string; stripe_status: string | null; stripe_reason: string | null; evidence_due: string; fee: number | null }>(sql`
+    select d.id, d.order_id, o.ref, o.provider_id, d.amount_pence, d.status::text status, d.stripe_status, d.stripe_reason, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.stripe_fee_pence fee
+    from ${disputes} d join ${orders} o on o.id = d.order_id where d.stripe_dispute_id = ${d.id} order by o.created_at, o.id, d.id for update of d`)
+  if (!rows.length) return
+  const due = d.evidence_details?.due_by ? londonDay(d.evidence_details.due_by) : null
+  for (const r of rows) {
+    const ahead = stripeStepOf(d.status) > stripeStepOf(r.stripe_status)
+    const newDue = r.status === 'open' && due && due !== r.evidence_due ? due : null
+    if (ahead || newDue) await tx.execute(sql`update ${disputes} set stripe_status = ${ahead ? d.status : r.stripe_status}, evidence_due = ${newDue ?? r.evidence_due}::date where id = ${r.id}::uuid`)
+  }
+  // the fee: only from a list at least as long as the one used before (the list only grows)
+  const list = d.balance_transactions ?? []
+  if (!list.length) return
+  const [last] = await tx.execute<{ n: number | null }>(sql`select max((metadata->>'count')::int) n from public.activity_log where action = 'stripe.dispute_fee' and target_id = ${d.id}`)
+  if (list.length < (last?.n ?? 0) || (list.length === (last?.n ?? 0))) return
+  const total = disputeFeeOf(d)
+  const shares = shareOut(Math.max(0, total), rows.map((r) => r.amount_pence))
+  for (const [n, r] of rows.entries()) if (r.fee !== shares[n]) await tx.execute(sql`update ${disputes} set stripe_fee_pence = ${shares[n]} where id = ${r.id}::uuid`)
+  // who pays it (C6, F4-1): fixed ONCE per dispute, at its first fee, under the setting of that day, and kept in that first
+  // stripe.dispute_fee line; every later fee message reads it from there. A change to the setting afterwards never charges a dispute
+  // whose fee came while it was off, nor credits back a charge made while it was on. Off by default, so nothing is charged until the
+  // client decides and it is in the provider terms.
+  const [first] = await tx.execute<{ payer: string | null }>(sql`select metadata->>'payer' payer from public.activity_log where action = 'stripe.dispute_fee' and target_id = ${d.id} order by id limit 1`)
+  const payer = first ? (first.payer === 'provider' ? 'provider' : 'readtraining') : disputeFeePayer((await fees(tx)).disputeFee, d.reason) === 'provider' ? 'provider' : 'readtraining'
+  await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'stripe.dispute_fee', targetType: 'stripe_dispute', targetId: d.id, metadata: { count: list.length, pounds: pounds(Math.max(0, total)), payer }, ip: null })
+  for (const [n, r] of rows.entries()) {
+    const owed = payer === 'provider' ? shares[n] : 0
+    const [c] = await tx.execute<{ charged: number }>(sql`select -coalesce(sum(provider_pence), 0)::int charged from ${ledgerEntries} where type = 'charge' and dispute_id = ${r.id}::uuid`)
+    const diff = owed - (c?.charged ?? 0)
+    if (!diff) continue
+    await tx.insert(ledgerEntries).values({ type: 'charge', providerId: r.provider_id, orderId: r.order_id, disputeId: r.id, providerPence: -diff, commissionPence: diff, note: `Stripe dispute fee (${d.id})` })
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: r.provider_id, action: 'stripe.dispute_fee_charged', targetType: 'order', targetId: r.ref, metadata: { pounds: pounds(diff), stripe: d.id, payer }, ip: null })
+  }
 }
 
 export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<void> {
   // a closed dispute whose opening never reached us: recorded first, then closed
   const [had] = await tx.execute(sql`select 1 from ${disputes} where stripe_dispute_id = ${d.id} limit 1`)
   if (!had) await stripeDisputeOpened(tx, d, { quiet: true })
+  // its final fee (a countered fee comes back when won) and step (M5-19)
+  else await applyStripeSide(tx, d)
   const lost = d.status === 'lost'
   // in the orders' own order, as the opening locks them (two disputes on one payment at once can't lock them crosswise)
   const rows = await tx.execute<{ id: string; order_id: string; amount_pence: number }>(sql`
@@ -1160,14 +1225,15 @@ export const disputesRouter = createTRPCRouter({
   list: adminProcedure('admin.orders.view')
     .input(z.object({ status: z.enum(DISPUTE_STATUS).optional() }))
     .query(async ({ ctx, input }) => {
-      const rows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; evidence_due: string; created_at: string; closed_at: string | null; ref: string; buyer_name: string; course_title: string; provider: string; stripe: boolean }>(sql`
-        select d.id, d.amount_pence, d.reason, d.status, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.created_at, d.closed_at, o.ref, o.buyer_name, o.course_title, g.name provider, d.stripe_dispute_id is not null stripe
+      const rows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; evidence_due: string; created_at: string; closed_at: string | null; ref: string; buyer_name: string; course_title: string; provider: string; stripe: boolean; stripe_status: string | null; stripe_reason: string | null; fee: number | null; charged: number }>(sql`
+        select d.id, d.amount_pence, d.reason, d.status, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.created_at, d.closed_at, o.ref, o.buyer_name, o.course_title, g.name provider, d.stripe_dispute_id is not null stripe,
+          d.stripe_status, d.stripe_reason, d.stripe_fee_pence fee, (select -coalesce(sum(l.provider_pence), 0)::int from ${ledgerEntries} l where l.type = 'charge' and l.dispute_id = d.id) charged
         from ${disputes} d join ${orders} o on o.id = d.order_id join ${organisations} g on g.id = o.provider_id
         ${input.status ? sql`where d.status = ${input.status}` : sql``}
         order by (d.status = 'open') desc, d.evidence_due, d.created_at desc limit 300`)
       const [counts] = await ctx.db.execute<Record<(typeof DISPUTE_STATUS)[number], number>>(sql`
         select count(*) filter (where status = 'open')::int open, count(*) filter (where status = 'won')::int won, count(*) filter (where status = 'lost')::int lost from ${disputes}`)
-      return { counts, disputes: rows.map((d) => ({ id: d.id, amount: d.amount_pence / 100, reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString(), order: { ref: d.ref, buyer: d.buyer_name, course: d.course_title }, provider: d.provider, stripe: d.stripe })) }
+      return { counts, disputes: rows.map((d) => ({ id: d.id, amount: d.amount_pence / 100, reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString(), order: { ref: d.ref, buyer: d.buyer_name, course: d.course_title }, provider: d.provider, stripe: d.stripe, stripeStatus: d.stripe_status, stripeReason: d.stripe_reason, fee: d.fee === null ? null : d.fee / 100, chargedToProvider: d.charged / 100 })) }
     }),
 
   // A card dispute (chargeback) on an order: the amount is held back from the provider's payout until it is won or lost.

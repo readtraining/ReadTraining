@@ -1064,6 +1064,13 @@ export const admin = {
     lostNote: "Lost: the amount comes off the provider’s balance.",
     // a chargeback Stripe told us of: Stripe's decision closes it (QA 15 Dec, decided 16 Dec 2026)
     stripeNote: "From Stripe: answer it in Stripe’s dashboard. It closes here by itself when Stripe decides it.",
+    // Stripe's side of a dispute (M5-19): its step, the bank's reason and Stripe's fee
+    stripeLine: "Stripe: {step} · the bank’s reason: {reason}",
+    feeLine: "Stripe’s dispute fee: {fee}{charged}",
+    feeCharged: " ({amount} charged to the provider)",
+    feeNotCharged: " (ReadTraining pays it)",
+    steps: { needs_response: "needs a response", warning_needs_response: "inquiry, needs a response", under_review: "under review", warning_under_review: "inquiry under review", won: "won", lost: "lost", warning_closed: "inquiry closed" },
+    bankReasons: { fraudulent: "fraud (the card holder didn’t make it)", unrecognized: "not recognised", duplicate: "charged twice", product_not_received: "course not received", product_unacceptable: "course not as described", credit_not_processed: "refund not given", subscription_canceled: "subscription cancelled", general: "other" },
   },
 
   payouts: {
@@ -1148,6 +1155,12 @@ export const admin = {
     payoutDay: { label: "Payout day of the month", hint: "1 to 28 (or the next working day)." },
     bnplMin: { label: "Klarna from (£)", hint: "The lowest booking total checkout offers Klarna on. Up to £8,000, Klarna’s own limit." },
     bnplOn: "Offer Klarna (pay in 3) at checkout",
+    // who pays Stripe's dispute fee (M5-19, C6): off until the client decides, and it must be in the provider terms before it is switched on
+    disputeFee: {
+      label: "Stripe’s dispute fee",
+      hint: "Who pays Stripe’s fee when a customer disputes a payment with their bank. Put it in the provider terms before charging providers.",
+      options: { off: "ReadTraining pays it (providers are not charged)", split: "The provider pays when it is about its course or refund; ReadTraining pays for fraud or a duplicate charge", provider: "The provider always pays it" },
+    },
     saved: "Fees saved",
   },
 

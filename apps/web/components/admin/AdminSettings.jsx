@@ -11,6 +11,7 @@ import { api } from "@/lib/trpc/react";
 import { errorsFrom } from "@/lib/useMe";
 import { formatWhen, Said, Req } from "./adminParts";
 import { RateForm, formatRate } from "./commissionParts";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 
 const copy = A.settings;
 const F = A.fees;
@@ -44,7 +45,7 @@ function FeesCard({ onSaved }) {
   const [errors, setErrors] = useState({});
   const ref = useRef(null);
   useEffect(() => {
-    if (current.data && !v) setV({ card: String(current.data.cardPercent), bnpl: String(current.data.bnplPercent), payoutDay: String(current.data.payoutDay), bnplMin: String(current.data.bnplMinPounds), bnplOn: current.data.bnplOn });
+    if (current.data && !v) setV({ card: String(current.data.cardPercent), bnpl: String(current.data.bnplPercent), payoutDay: String(current.data.payoutDay), bnplMin: String(current.data.bnplMinPounds), bnplOn: current.data.bnplOn, disputeFee: current.data.disputeFee ?? "off" });
   }, [current.data, v]);
   if (!v) return null;
   const err = (k) => errors[k] && <p className="rt-q__err" id={`rt-adm-${k}-e`}><span className="rt-sr">Error: </span>{errors[k]}</p>;
@@ -67,7 +68,7 @@ function FeesCard({ onSaved }) {
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     try {
-      await save.mutateAsync({ cardBps: Math.round(Number(v.card) * 100), bnplBps: Math.round(Number(v.bnpl) * 100), payoutDay: Number(v.payoutDay), bnplOn: v.bnplOn, bnplMinPence: Number(v.bnplMin) * 100 });
+      await save.mutateAsync({ cardBps: Math.round(Number(v.card) * 100), bnplBps: Math.round(Number(v.bnpl) * 100), payoutDay: Number(v.payoutDay), bnplOn: v.bnplOn, bnplMinPence: Number(v.bnplMin) * 100, disputeFee: v.disputeFee });
       markSaved();
       await utils.admin.fees.invalidate();
       utils.admin.activity.list.invalidate();
@@ -92,6 +93,13 @@ function FeesCard({ onSaved }) {
         <span>{F.bnplOn}</span>
       </label>
       <div className="rt-adm-fees__grid">{field("bnplMin")}</div>
+      {/* who pays Stripe's dispute fee (M5-19, C6): off until the client decides */}
+      <div className="rt-field">
+        <label htmlFor="rt-adm-disputeFee">{F.disputeFee.label}</label>
+        <small className="rt-field__hint" id="rt-adm-disputeFee-h">{F.disputeFee.hint}</small>
+        <FieldSelect id="rt-adm-disputeFee" label={F.disputeFee.label} value={v.disputeFee} disabled={!canEdit} onChange={(x) => setV((y) => ({ ...y, disputeFee: x }))}
+          options={Object.entries(F.disputeFee.options).map(([value, label]) => ({ value, label }))} describedBy="rt-adm-disputeFee-h" />
+      </div>
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
       {canEdit && <button type="submit" className="button -md -purple-1 text-white" disabled={save.isPending}>{A.content.save}</button>}
     </form>
