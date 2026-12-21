@@ -19,6 +19,7 @@ import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { includedList } from "@/lib/packages";
 import { isOpenRefund } from "@/lib/refunds";
+import PaymentLinkPanel from "@/components/providerWorkspace/PaymentLinkPanel";
 
 const copy = A.orders;
 const d = copy.detail;
@@ -28,6 +29,25 @@ const L = A.ledger;
 // rates of the day it was booked), what has been given back and what is left, then refunds and disputes with their decisions,
 // and the order's ledger. Start a refund, record a dispute (card payments) or cancel the booking from here; refunds and
 // cancellations are recorded only until a payment provider is connected, and the screen says so.
+// A payment link still waiting for its customer (M5-38): ours or a provider's, with Copy link, Resend and Cancel for whoever books for
+// customers. Cancelled, the order shows as ended (its booking failed, its places free).
+function WaitingLink({ payment, onChanged }) {
+  const input = { ref: payment.ref };
+  const link = api.admin.orders.linkOf.useQuery(input, { retry: false });
+  const resend = api.admin.orders.resendLink.useMutation();
+  const cancel = api.admin.orders.cancelLink.useMutation();
+  return (
+    <PaymentLinkPanel
+      waitingUntil={payment.holdUntil}
+      link={link}
+      act
+      busy={resend.isPending || cancel.isPending}
+      onResend={async (email) => { const r = await resend.mutateAsync({ ...input, ...(email ? { email } : {}) }); link.refetch(); onChanged(); return r; }}
+      onCancel={async () => { await cancel.mutateAsync(input); onChanged(); }}
+    />
+  );
+}
+
 export default function AdminOrder({ reference }) {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
@@ -78,6 +98,8 @@ export default function AdminOrder({ reference }) {
           </div>
         )}
       </section>
+
+      {o.method === "payment_link" && o.payment?.status === "pending" && o.payment.holdUntil && Date.parse(o.payment.holdUntil) > Date.now() && perms.includes("orders.book") && <WaitingLink payment={o.payment} onChanged={() => order.refetch()} />}
 
       <div className="rt-adm-grid2">
         <section className="rt-acc__card" aria-labelledby="rt-ord-split-h">

@@ -4,6 +4,7 @@ import { onlineBooking } from '../../lib/onlineBooking.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
 import { handOrderInput, handQuote, handQuoteInput, placeHandOrder } from '../checkout/handOrder.mjs'
 import { LINKS_OFF } from '../provider/newOrder.mjs'
+import { cancelLink, linkOf, linkRefInput, resendInput, resendLink } from '../checkout/payLink.mjs'
 
 // Our team's payment links (M5-37, M5-38; docs/phase-8-build-detail.md): Admin › Orders › Book for a customer's "Payment link",
 // through the same shared step as a provider's New order (checkout/handOrder.mts), channel 'staff'. The course's own price (Q2: one
@@ -22,4 +23,18 @@ export const adminLinksRouter = createTRPCRouter({
       if (!onlineBooking()) throw new TRPCError({ code: 'FORBIDDEN', message: LINKS_OFF })
       return placeHandOrder(ctx.db, { ...input, method: 'payment_link' }, { userId: ctx.user.id, channel: 'staff', organisationId: null, ip: ctx.ip })
     }),
+
+  // any payment link (ours, or a provider's): the link to copy, Resend and Cancel (M5-38)
+  linkOf: adminProcedure('admin.orders.book')
+    .input(linkRefInput)
+    .query(({ ctx, input }) => linkOf(ctx.db, input.ref, { userId: ctx.user.id, channel: 'staff', organisationId: null, ip: ctx.ip })),
+  resendLink: adminProcedure('admin.orders.book')
+    .input(resendInput)
+    .mutation(async ({ ctx, input }) => {
+      if (!onlineBooking()) throw new TRPCError({ code: 'FORBIDDEN', message: LINKS_OFF })
+      return resendLink(ctx.db, input, { userId: ctx.user.id, channel: 'staff', organisationId: null, ip: ctx.ip })
+    }),
+  cancelLink: adminProcedure('admin.orders.book')
+    .input(linkRefInput)
+    .mutation(({ ctx, input }) => cancelLink(ctx.db, input, { userId: ctx.user.id, channel: 'staff', organisationId: null, ip: ctx.ip })),
 })

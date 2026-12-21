@@ -3,7 +3,8 @@ import { sql } from '@readtraining/db'
 import type { db as Db } from '../../lib/db.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { accountForBookingSoon, accountForOrder } from './account.mjs'
-import { sendBookingEmails, sendPaymentFailedEmail, sendStaffBookingEmails, type FailedWhy } from './emails.mjs'
+import { sendBookingEmails, sendLinkEmail, sendLinkEnded, sendPaymentFailedEmail, sendStaffBookingEmails, type FailedWhy } from './emails.mjs'
+import { declinesSince, isLinkSql, resendsOf } from './linkRules.mjs'
 
 // What follows a change to a booking's payment, after the commit that made it (CLAUDE.md: emails go after the commit, and a failed
 // one never undoes a booking). Called by Stripe's webhook (paid, refunded, a card refused, a payment cancelled), a £0 booking at
@@ -27,14 +28,20 @@ export const REFUND_WHY_SQL = sql<string | null>`(select a.metadata->>'why' from
   order by a.id desc limit 1)`
 
 /** What the booking's state now calls for (pure: after.test.mts). `lateRefund`: its payment reached us late and we refunded it (or
- *  tried: Q1-A), so it was charged: never "your card was declined, nothing was charged", even after an earlier refused card. */
-export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null; lateRefund?: boolean }):
+ *  tried: Q1-A), so it was charged: never "your card was declined, nothing was charged", even after an earlier refused card. A payment
+ *  link (M5-38, `link`): ended unpaid at its deadline (failed) says the link ended, never "back to your basket" (there is none); one its
+ *  sender cancelled says nothing (they spoke to the customer); one still waiting gets its link email (sent when it was made, and again
+ *  by the catch-up if refused then). */
+export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null; lateRefund?: boolean; link?: boolean }):
   | { do: 'booked' }
   | { do: 'failed'; why: FailedWhy }
+  | { do: 'link_ended' }
+  | { do: 'link_waiting' }
   | { do: 'nothing' } {
   if (b.status === 'paid') return { do: 'booked' }
   if (b.status === 'refunded') return { do: 'failed', why: refundWhy(b.refundWhy) }
   if (b.lateRefund) return { do: 'nothing' }
+  if (b.link) return b.status === 'failed' ? { do: 'link_ended' } : b.status === 'pending' ? { do: 'link_waiting' } : { do: 'nothing' }
   if (b.status === 'cancelled' && b.cancelledAfterDeclines) return { do: 'failed', why: 'too_many_declines' }
   if (b.status === 'failed' && b.declines > 0) return { do: 'failed', why: 'declined' }
   return { do: 'nothing' }
@@ -43,15 +50,19 @@ export function nextStep(b: { status: string; declines: number; cancelledAfterDe
 export async function afterPayment(db: typeof Db, paymentId: string): Promise<void> {
   try {
     await accountForBookingSoon(db, paymentId)
-    const [b] = await db.execute<{ status: string; declines: number; after_declines: boolean; refund_why: string | null; late_refund: boolean }>(sql`
-      select p.status::text status,
-             (select count(*)::int from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.payment_failed') declines,
+    const [b] = await db.execute<{ ref: string; status: string; after_declines: boolean; refund_why: string | null; late_refund: boolean; link: boolean }>(sql`
+      select p.ref, p.status::text status,
              exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.cancelled_after_declines') after_declines,
              ${REFUND_WHY_SQL} refund_why,
-             exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action in ('checkout.late_refunded', 'checkout.late_refund_failed')) late_refund
+             exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action in ('checkout.late_refunded', 'checkout.late_refund_failed')) late_refund,
+             ${isLinkSql(sql`p.id`)} link
       from public.payments p where p.id = ${paymentId}::uuid`)
     if (!b) return
-    const step = nextStep({ status: b.status, declines: b.declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why, lateRefund: b.late_refund })
+    // refused cards counted one way everywhere (linkRules.mts: since the link was last resent)
+    const declines = await declinesSince(db, b.ref)
+    const step = nextStep({ status: b.status, declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why, lateRefund: b.late_refund, link: b.link })
+    if (step.do === 'link_waiting') await sendLinkEmail(db, paymentId, 'payment-link', await resendsOf(db, b.ref))
+    if (step.do === 'link_ended') await sendLinkEnded(db, paymentId)
     if (step.do === 'booked') {
       await notifyBooked(db, paymentId).catch((e) => console.error(`booking notices for ${paymentId}: ${(e as Error)?.message ?? 'error'}`))
       await sendBookingEmails(db, paymentId)
@@ -70,8 +81,11 @@ export async function afterPayment(db: typeof Db, paymentId: string): Promise<vo
  */
 export async function catchUpAfterPayment(db: typeof Db, days = 2, limit = 300): Promise<number> {
   const rows = await db.execute<{ id: string }>(sql`
-    select id from public.payments where updated_at > now() - make_interval(days => ${days})
-      and status::text in ('paid', 'refunded', 'failed', 'cancelled') order by updated_at limit ${limit}`)
+    select id from public.payments p where updated_at > now() - make_interval(days => ${days})
+      and (status::text in ('paid', 'refunded', 'failed', 'cancelled')
+        -- a payment link still waiting (M5-38): its link email, if the email service refused it when it was made or resent
+        or (status = 'pending' and hold_expires_at > now() and ${isLinkSql(sql`p.id`)}))
+      order by updated_at limit ${limit}`)
   for (const r of rows) await afterPayment(db, r.id)
   // bookings our team made in the same days (their emails, and the account for a new email, each once): our team's and paid outside
   // Stripe (M5-47, architecture review C1). A staff payment link has a payment, so it goes through afterPayment above, never here too

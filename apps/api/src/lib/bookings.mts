@@ -37,16 +37,18 @@ export async function placesBookedOn(db: Writer, cohortIds: string[]): Promise<M
 /** Places held on dates by checkouts still being paid (cohort id → { held, own }): `own` is what the asker's own attempt holds,
  *  named by the SHA-256 of its key (`ownKeyHash`; the key itself never leaves the browser: it can resume or replace the attempt),
  *  so a buyer whose card was just declined isn't shown their own hold as someone else's (M4-32). */
-export async function placesHeldOn(db: Writer, cohortIds: string[], ownKeyHash: string | null = null): Promise<Map<string, { held: number; own: number }>> {
+// `link`: how many of the held places wait on a payment link (M5-38), held until it is paid or ends rather than for 15 minutes
+export async function placesHeldOn(db: Writer, cohortIds: string[], ownKeyHash: string | null = null): Promise<Map<string, { held: number; own: number; link: number }>> {
   const ids = [...new Set(cohortIds)]
   if (!ids.length) return new Map()
-  const rows = await db.execute<{ id: string; held: number; own: number }>(sql`
+  const rows = await db.execute<{ id: string; held: number; own: number; link: number }>(sql`
     select o.cohort_id id, sum(o.quantity)::int held,
-           coalesce(sum(o.quantity) filter (where encode(sha256(convert_to(p.idempotency_key, 'UTF8')), 'hex') = ${ownKeyHash}), 0)::int own
+           coalesce(sum(o.quantity) filter (where encode(sha256(convert_to(p.idempotency_key, 'UTF8')), 'hex') = ${ownKeyHash}), 0)::int own,
+           coalesce(sum(o.quantity) filter (where o.method = 'payment_link'), 0)::int link
     from public.orders o join public.payments p on p.id = o.payment_id
     where o.cohort_id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) and o.status = 'pending' and p.hold_expires_at > now()
     group by o.cohort_id`)
-  return new Map(rows.map((r) => [r.id, { held: r.held, own: r.own }]))
+  return new Map(rows.map((r) => [r.id, { held: r.held, own: r.own, link: r.link }]))
 }
 
 // ---- whether a date can be sold: one set of rules for every way of booking -------------------------------------------------------

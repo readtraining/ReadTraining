@@ -50,6 +50,9 @@ const ROUTINE = [
   'account.card_added', 'account.card_removed', 'account.card_default',
   // a team training enquiry arriving (M5-28): everyday, it waits in its own list
   'enquiry.sent', 'admin.enquiry_updated',
+  // a payment link's customer filling in their learners, and its Stripe payment made at Pay (M5-38): everyday; making, resending,
+  // cancelling a link and its refused cards are important
+  'checkout.link_learners', 'checkout.link_intent',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [

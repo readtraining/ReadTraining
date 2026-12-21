@@ -130,6 +130,7 @@ export const account = {
     // the receipt page (Print there, where "Save as PDF" downloads it)
     receipt: "Receipt",
     staff: "Booked by our team",
+    bookedWith: "Booked with {name}", // the provider took it by phone (M5-37)
     loading: "Loading your purchases…",
     failed: "We couldn't load your purchases right now.",
     empty: { title: "No purchases yet", text: "Bookings you pay for show here with their receipts." },
@@ -344,6 +345,9 @@ export const account = {
     // after the server's reason (the same words as the refund email): the places gone, someone already on the date, the date changed…
     lateRefunded: "Nothing was booked, and we refunded your payment in full straight away.",
     staffBooking: "Our team made this booking for you, so it has no online receipt. Contact us if you need its paperwork.",
+    // a provider took it by phone (M5-37): a free place has nothing paid, so no receipt
+    providerBooking: "{name} took this booking for you by phone.",
+    providerFree: "{name} gave you this place free, so there is no receipt.",
     pay: { how: "How it was paid", subtotal: "Full price", saver: "Skill Saver", discount: "Discount", wallet: "From your wallet", card: "Paid by card", klarna: "Paid with Klarna", total: "Total paid" },
     help: { text: "Questions about this booking? Call us on", or: "or", message: "send us a message" },
     notFound: { title: "We could not find that booking", text: "Check the reference, or find it in your purchase history or My learning.", cta: { label: "Go to purchase history", href: "/account/purchases" } },

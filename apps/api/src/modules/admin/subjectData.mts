@@ -91,6 +91,10 @@ const ABOUT_BOOKING = [
   'admin.refund_paid_another_way', 'admin.refund_recorded', 'admin.refund_retried', 'refund.sent', 'refund.failed', 'refund.settled_by_dispute',
   'refund.wallet_lost', 'checkout.late_refund_failed', 'admin.late_refund_paid_another_way', 'email.refund_request_received_sent',
   'email.refund_decision_sent', 'email.refund_done_sent', 'email.booking_cancelled_sent', 'email.booking_place_cancelled_sent',
+  // an order taken by phone with a payment link (M5-37, M5-38): made, resent, cancelled, the learners filled in, cards refused, and
+  // the link emails that went to them
+  'provider.order_created', 'admin.order_link_sent', 'checkout.link_resent', 'checkout.link_learners', 'checkout.link_declined',
+  'provider.order_cancelled', 'admin.order_link_cancelled', 'email.payment_link_sent', 'email.payment_link_reminder_sent', 'email.payment_link_ended_sent',
 ]
 // Logged about a booking or a refund but not about the person: our team's alerts and working steps, money between us, Stripe and the
 // provider, and emails to other people. subjectData.test.mts fails on any booking or refund action that is in none of the lists, so a
@@ -244,6 +248,17 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'admin.dispute_lost':
     case 'stripe.dispute_lost': return `The dispute on booking${r} was closed in your favour, and the money given back`
     case 'email.booking_confirmation_sent': return `We emailed you the confirmation and receipt for booking${r}`
+    // an order taken by phone with a payment link (M5-37, M5-38)
+    case 'provider.order_created': return `The training provider took booking${r} for you by phone${amount(m) ? ` (${amount(m)})` : ''}`
+    case 'admin.order_link_sent': return `Our team took booking${r} for you and sent a payment link${amount(m) ? ` (${amount(m)})` : ''}`
+    case 'checkout.link_resent': return `The payment link for booking${r} was sent again`
+    case 'checkout.link_learners': return `The learners for booking${r} were filled in on its payment page`
+    case 'checkout.link_declined': return `A card payment for booking${r} was declined`
+    case 'provider.order_cancelled': return `The training provider cancelled the unpaid booking${r}`
+    case 'admin.order_link_cancelled': return `Our team cancelled the unpaid booking${r}`
+    case 'email.payment_link_sent': return `We emailed you the payment link for booking${r}`
+    case 'email.payment_link_reminder_sent': return `We reminded you to pay for booking${r}`
+    case 'email.payment_link_ended_sent': return `We emailed you that the payment link for booking${r} ended`
     case 'email.payment_failed_sent': return `We emailed you that booking${r} wasn’t completed`
     case 'email.payment_refunded_sent': return `We emailed you that the payment for booking${r} was refunded`
     case 'email.booking_set_password_sent': return 'We emailed you a link to set your password'

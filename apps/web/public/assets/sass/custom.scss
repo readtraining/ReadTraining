@@ -9178,3 +9178,36 @@ body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, b
 .rt-pws-drag { cursor: grab; touch-action: none; }
 .is-dragging .rt-pws-drag { cursor: grabbing; color: var(--rt-c-brand); }
 :is(.rt-adm-list, .rt-pws-course-list) > li.is-dragging { border-radius: var(--rt-radius-sm); background: var(--rt-c-surface); box-shadow: var(--rt-shadow-raised); }
+
+/* ============================================================================================================================
+   PAY PAGE (M5-38, components/checkout/PayLinkPage.jsx): a payment link's booking, who is going and the card. It uses the
+   confirmation page's cards (rt-ck__card, rt-ck__booked, rt-bk__total); these are only the learners' form and its spacing.
+   ============================================================================================================================ */
+.rt-pay__head .rt-ck__lead { margin: 4px 0 0; }
+.rt-pay__who { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
+.rt-pay__line { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
+.rt-pay__line > legend { float: none; width: auto; margin: 0 0 12px; padding: 0; font-size: 16px; line-height: 1.4; font-weight: 700; color: var(--color-dark-1); }
+.rt-pay__learner { padding: 16px; border: 1px solid var(--color-light-5); border-radius: 12px; }
+.rt-pay__learner + .rt-pay__learner { margin-top: 12px; }
+.rt-pay__n { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--color-dark-1); }
+.rt-pay__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.rt-pay__fields .rt-field { margin-bottom: 12px; }
+.rt-pay__go { min-width: 200px; }
+@media (max-width: 575px) {
+  .rt-pay__fields { grid-template-columns: 1fr; }
+  .rt-pay__learner { padding: 12px; }
+  .rt-pay__go { width: 100%; }
+}
+
+/* A payment link waiting for its customer (M5-38, components/providerWorkspace/PaymentLinkPanel.jsx), on the provider's and our
+   team's order pages: its end, then Copy link, Resend, Change email and Cancel in one row (wrapping on a phone). */
+.rt-pws-link .rt-acc__note { margin: 0 0 12px; }
+.rt-pws-link .rt-acc__notice { margin: 0 0 12px; }
+.rt-pws-link__email { max-width: 420px; margin: 0 0 12px; }
+.rt-pws-link__email .rt-field { margin: 0; }
+.rt-pws-link__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 575px) { .rt-pws-link__actions > .button { flex: 1 1 calc(50% - 8px); justify-content: center; } }
+/* the pay page's booking: its total's own line is the only rule under the last course; Pay waits for the learners */
+.rt-pay__booking .rt-ck__booked > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.rt-pay__go:disabled { opacity: .5; cursor: not-allowed; }
+.rt-pay__card .rt-acc__notice { margin: 0 0 16px; }

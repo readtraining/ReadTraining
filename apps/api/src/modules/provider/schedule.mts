@@ -11,6 +11,7 @@ import { createTRPCRouter, notBeforeApproval, notForStaff, orgProcedure, refuse 
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
 import { cheapest, siaFirstAidProblem, usablePlan } from './plans.mjs'
 import type { Tier } from './plans.mjs'
+import { deadlineText } from '../checkout/emails.mjs'
 
 // a date's prices (adding dates sets them) need the right to change prices: never ReadTraining staff, prices are the provider's own
 const PRICES_NEEDED = 'Adding dates or changing a date’s price needs access to prices. You can change the rest of these dates.'
@@ -794,13 +795,22 @@ export const providerCohortsRouter = createTRPCRouter({
         // Staff working on the provider's dates (the admin's Dates page) use this same call, so the rule is the same for them.
         const taken = await placesBooked(tx, cohort.id)
         if (taken > 0) {
-          const [{ paid }] = await tx.execute<{ paid: number }>(sql`
-            select coalesce(sum(quantity), 0)::int paid from public.orders where cohort_id = ${cohort.id}::uuid and status in ('paid', 'part_refunded')`)
+          const [{ paid, ours, theirs, until }] = await tx.execute<{ paid: number; ours: boolean; theirs: boolean; until: string | null }>(sql`
+            select coalesce(sum(o.quantity) filter (where o.status in ('paid', 'part_refunded')), 0)::int paid,
+                   coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'staff' and p.hold_expires_at > now()), false) ours,
+                   coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'provider' and p.hold_expires_at > now()), false) theirs,
+                   max(p.hold_expires_at) filter (where o.status = 'pending' and o.method = 'payment_link' and p.hold_expires_at > now()) until
+            from public.orders o left join public.payments p on p.id = o.payment_id where o.cohort_id = ${cohort.id}::uuid`)
           throw new TRPCError({
             code: 'CONFLICT',
             message: paid > 0
               ? 'Learners have booked places on these dates, so they can’t be cancelled. Contact us: we’ll arrange a move or a refund for each learner.'
-              : 'Someone is paying for a place on these dates right now. Try again in 15 minutes.',
+              // a payment link holds its places until it is paid or ends (M5-38): ours is ours to cancel, the provider's is its own
+              : ours
+                ? 'ReadTraining is waiting for a customer to pay for a place on these dates. Contact us to cancel it first.'
+                : theirs
+                  ? `A customer has a payment link for a place on these dates until ${deadlineText(until!)}. Cancel that order first (Orders, waiting for payment), or try again once the link ends.`
+                  : 'Someone is paying for a place on these dates right now. Try again in 15 minutes.',
           })
         }
         await tx.update(cohorts).set({ cancelledAt: new Date(), cancelReason: input.reason, bookable: false, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))

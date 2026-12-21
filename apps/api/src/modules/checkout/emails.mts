@@ -608,3 +608,69 @@ export async function sendPaymentFailedEmail(db: Writer, paymentId: string, why:
     return false
   }
 }
+
+// ---- payment links (M5-38, docs/phase-8-build-detail.md) --------------------------------------------------------------------------
+/** A link's deadline as the emails and pages write it, in UK time ("Tue 22 Dec 2026, 14:30"). */
+export const deadlineText = (at: string | Date) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(new Date(at))
+    .replace(/,(?= \d{1,2} )/, '')
+    .replace(' at ', ', ')
+
+type LinkFacts = { key: string; hold: string | null; status: string; sender: string }
+async function linkFacts(db: Writer, paymentId: string): Promise<LinkFacts | null> {
+  const [p] = await db.execute<{ key: string | null; hold: string | null; status: string; staff: boolean; seller: string | null }>(sql`
+    select p.idempotency_key key, p.hold_expires_at hold, p.status::text status,
+           bool_or(o.channel = 'staff') staff, min(coalesce(o.seller_name, g.name)) seller
+    from public.payments p join public.orders o on o.payment_id = p.id join public.organisations g on g.id = o.provider_id
+    where p.id = ${paymentId}::uuid and o.method = 'payment_link' group by p.id`)
+  if (!p?.key) return null
+  // who to call: the provider that took it, or ReadTraining for our team's link
+  return { key: p.key, hold: p.hold, status: p.status, sender: p.staff ? 'ReadTraining' : p.seller ?? 'ReadTraining' }
+}
+const payCodeOf = (key: string) => createHash('sha256').update(`pay:${key}`, 'utf8').digest('hex')
+
+/**
+ * The customer's payment link email (`payment-link`), or its reminder about 6 hours before the deadline (`payment-link-reminder`):
+ * once for each link sent (`round`: how many times it has been resent; a Resend sends a new one). Only while the booking is waiting
+ * for payment and its link is live. Never throws; true when sent by this call.
+ */
+export async function sendLinkEmail(db: Writer, paymentId: string, kind: 'payment-link' | 'payment-link-reminder', round: number): Promise<boolean> {
+  try {
+    const f = await linkFacts(db, paymentId)
+    if (!f || f.status !== 'pending' || !f.hold || new Date(f.hold) <= new Date()) return false
+    const b = await loadBooking(db, paymentId, ['pending'])
+    if (!b || !b.buyer.email || !b.lines.length) return false
+    const w = await wordsOf(db, kind)
+    const vars = {
+      firstName: b.buyer.name.trim().split(/\s+/)[0] ?? '',
+      reference: b.ref,
+      course: courseSummary(b.lines.map((l) => l.title)),
+      total: money(b.lines.reduce((n, l) => n + paidFor(l), 0)),
+      deadline: deadlineText(f.hold),
+      sender: f.sender,
+      courses: b.lines.map(receiptCourse).join('\n\n'),
+      code: payCodeOf(f.key),
+    }
+    return await once(db, b.ref, kind === 'payment-link' ? 'email.payment_link_sent' : 'email.payment_link_reminder_sent', `round-${round}`, null, () => sendEmail(renderEmail(kind, w, vars, siteUrl, b.buyer.email)))
+  } catch (e) {
+    console.error(`booking emails: ${kind} for payment ${paymentId}: ${(e as Error)?.message ?? 'error'}`)
+    return false
+  }
+}
+
+/** A link that ended unpaid (its deadline passed): the customer is told once that the places were released. Never throws. */
+export async function sendLinkEnded(db: Writer, paymentId: string): Promise<boolean> {
+  try {
+    const f = await linkFacts(db, paymentId)
+    if (!f || f.status !== 'failed' || !f.hold) return false
+    const b = await loadBooking(db, paymentId, ['failed'])
+    if (!b || !b.buyer.email || !b.lines.length) return false
+    const w = await wordsOf(db, 'payment-link-ended')
+    const vars = { firstName: b.buyer.name.trim().split(/\s+/)[0] ?? '', reference: b.ref, course: courseSummary(b.lines.map((l) => l.title)), deadline: deadlineText(f.hold), sender: f.sender }
+    return await once(db, b.ref, 'email.payment_link_ended_sent', null, null, () => sendEmail(renderEmail('payment-link-ended', w, vars, siteUrl, b.buyer.email)))
+  } catch (e) {
+    console.error(`booking emails: payment-link-ended for payment ${paymentId}: ${(e as Error)?.message ?? 'error'}`)
+    return false
+  }
+}

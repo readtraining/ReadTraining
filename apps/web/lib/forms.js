@@ -1,6 +1,7 @@
 import { topBar } from "@/data/home";
 import { startCheckout } from "@/lib/checkout";
 import { sendEnquiry } from "@/lib/enquiries";
+import { payLinkSend } from "@/lib/payLink";
 import { getHumanCheck } from "@/lib/humanCheck";
 
 // The website's public forms, and whether each one really sends yet. This is the ONE switch for each form:
@@ -17,6 +18,8 @@ export const FORMS = {
   // Pay (M4-26, API checkout.start): on where online booking is (development and Preview, then the live site at launch: M4-27,
   // NEXT_PUBLIC_ONLINE_BOOKING in next.config.ts); elsewhere the "coming soon" panel
   checkout: { send: process.env.NEXT_PUBLIC_ONLINE_BOOKING === "on" ? startCheckout : null, title: "Online booking is coming soon", text: "To book a place now, call us or email {email} and we’ll arrange it for you." },
+  // a payment link's pay page (M5-38, API checkout.payLink): with online booking (decision E), so off on the live site until launch
+  payLink: { send: process.env.NEXT_PUBLIC_ONLINE_BOOKING === "on" ? payLinkSend : null, title: "Paying by link is coming soon", text: "To pay for your booking now, call us or email {email} and we’ll arrange it for you." },
   contact: { send: null, title: "Our contact form is coming soon", text: "In the meantime, call us or email {email} and we’ll get back to you." },
   // the team training enquiry (M5-29): /quote, the course page's pop-up and the home page's band.
   quote: { send: sendEnquiry, title: "Online quotes are coming soon", text: "For a group or team quote now, call us or email {email} with the course, the number of people and where." },

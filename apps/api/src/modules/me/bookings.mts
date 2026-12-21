@@ -254,6 +254,8 @@ function purchaseOf(rows: MoneyRow[]) {
     online,
     // our team booked it (orders.channel, M5-47): the "Booked by our team" words; online above stays where the money is (a payment)
     staff: first.channel === 'staff',
+    // the provider took it by phone (M5-37): "Booked with {provider}"; a payment link our team sent stays "Booked by our team"
+    bookedWith: first.channel === 'provider' ? first.seller_name : null,
     at: new Date(first.paid_at ?? first.created_at).toISOString(),
     titles: rows.map((r) => r.course_title),
     paidPence: paid,
@@ -265,7 +267,8 @@ function purchaseOf(rows: MoneyRow[]) {
     // a late payment refunded in full gave back all of it (no ledger line: nothing was booked)
     givenPence: lateRefunded(rows) ? paid : rows.reduce((n, r) => n + r.given_pence, 0),
     // an online booking, or one our team booked on a paid invoice (decided 15 Dec 2026); a free place has nothing paid, so no receipt
-    receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows),
+    // (our team's, or a provider's given by phone, M5-37)
+    receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows) && !(first.channel === 'provider' && methodOf(rows) === 'free'),
   }
 }
 
@@ -428,7 +431,8 @@ export const bookingsRouter = createTRPCRouter({
         refunds,
         online,
         staff: first.channel === 'staff',
-        receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows), // a late refund: nothing was booked; a free place: nothing paid
+        bookedWith: first.channel === 'provider' ? first.seller_name : null, // taken by the provider by phone (M5-37)
+        receipt: (online || methodOf(rows) === 'invoice') && !lateRefunded(rows) && !(first.channel === 'provider' && methodOf(rows) === 'free'), // a late refund: nothing was booked; a free place: nothing paid
         status: statusOf(rows),
         failedRefund: rows.some((r) => r.failed_refund),
         // a late payment refunded in full: why, in the words of its refund email

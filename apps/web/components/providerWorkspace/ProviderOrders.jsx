@@ -48,6 +48,8 @@ export const pence = (n) => formatPrice((Number(n) || 0) / 100);
 // Refunded or Part refunded until our team settles it (OR-9)
 const inProgress = (o) => o.failedRefund && (o.status === "refunded" || o.status === "part_refunded");
 export function OrderStatus({ order: o }) {
+  // an order taken by phone with a payment link, still waiting for the customer (M5-38)
+  if (o.waitingUntil) return <Pill tone={copy.waitingTone}>{copy.waiting}</Pill>;
   if (inProgress(o)) return <Pill tone={copy.inProgress.tone}>{copy.inProgress.label}</Pill>;
   return <Pill tone={copy.tones[o.status]}>{copy.statuses[o.status]}</Pill>;
 }

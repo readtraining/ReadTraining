@@ -5,6 +5,7 @@ import { can } from '@readtraining/permissions'
 import { onlineBooking } from '../../lib/onlineBooking.mjs'
 import { orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { handOptions, handOrderInput, handQuote, handQuoteInput, placeHandOrder, type HandQuote } from '../checkout/handOrder.mjs'
+import { cancelLink, linkOf, linkRefInput, resendInput, resendLink } from '../checkout/payLink.mjs'
 
 /** Payment links follow the online-booking switch (decision E): off on the live site until launch, even from a direct call. */
 export const LINKS_OFF = 'Payment links are coming soon. Until then, give the place free or ask the customer to book on the website.'
@@ -43,4 +44,19 @@ export const newOrderProcedures = {
       if (input.method === 'payment_link' && !onlineBooking()) throw new TRPCError({ code: 'FORBIDDEN', message: LINKS_OFF })
       return placeHandOrder(ctx.db, input, { userId: ctx.user.id, channel: 'provider', organisationId: input.organisationId, ip: ctx.ip })
     }),
+
+  // a payment link the provider sent (M5-38): the link to copy, Resend (same or corrected email) and Cancel; never our team's link on
+  // one of its dates (ReadTraining's, which our team handles)
+  link: orgProcedure('provider.orders.create')
+    .input(linkRefInput)
+    .query(({ ctx, input }) => linkOf(ctx.db, input.ref, { userId: ctx.user.id, channel: 'provider', organisationId: input.organisationId, ip: ctx.ip })),
+  resendLink: orgProcedure('provider.orders.create')
+    .input(resendInput)
+    .mutation(async ({ ctx, input }) => {
+      if (!onlineBooking()) throw new TRPCError({ code: 'FORBIDDEN', message: LINKS_OFF })
+      return resendLink(ctx.db, input, { userId: ctx.user.id, channel: 'provider', organisationId: input.organisationId, ip: ctx.ip })
+    }),
+  cancelLink: orgProcedure('provider.orders.create')
+    .input(linkRefInput)
+    .mutation(({ ctx, input }) => cancelLink(ctx.db, input, { userId: ctx.user.id, channel: 'provider', organisationId: input.organisationId, ip: ctx.ip })),
 }

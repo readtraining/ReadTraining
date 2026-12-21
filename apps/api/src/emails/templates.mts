@@ -402,6 +402,58 @@ export const TEMPLATES: Record<string, Template> = {
       refund: 'we have refunded your payment of £183.90 in full to the card you paid with.',
     },
   },
+  // M5-38: an order taken by phone with a payment link (a provider's New order, or our team's Book for a customer). Sent when the link
+  // is made and each time it is resent; the button opens the pay page with its pay code. The booking box confirms the seller, the price
+  // and the deadline in writing (a distance sale: Consumer Contracts Regulations reg. 16); the booking-confirmed email follows payment.
+  'payment-link': {
+    required: ['courses', 'deadline'],
+    name: 'Payment link',
+    audience: 'Learner',
+    trigger: 'When a training provider or our team takes a booking by phone and sends a payment link, and again each time they resend it.',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'total', 'deadline', 'sender', 'courses'],
+    link: (s, v) => `${s}/pay/${encodeURIComponent(v.reference ?? '')}?k=${v.code ?? ''}`,
+    footer: 'You are receiving this because a booking was made for you on ReadTraining. If you didn’t ask for it, you can ignore this email: nothing is booked or charged unless you pay.',
+    words: {
+      subject: 'Pay for your booking {reference}',
+      heading: 'Your booking is waiting for payment',
+      body: 'Hi {firstName},\n\n{sender} has made a booking for you: {course}. To confirm it, pay {total} by {deadline}. Your places are held until then; after that the link ends and the places are released.\n\n{courses}\n\nYou pay on ReadTraining’s secure payment page, where you can read the provider’s terms and ours first. Your card details go straight to our payment provider, Stripe: nobody else sees them.',
+      button: 'Pay now',
+    },
+    sample: { firstName: 'Sam', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', total: '£183.90', deadline: 'Tue 10 Nov 2026, 14:30', sender: 'Harbour Training Group', code: '', courses: 'Emergency First Aid at Work\nMon 16 Nov 2026, 09:30 to 16:30\nManchester Training Centre, 1 Deansgate, Manchester, M1 1AE\n1 place: Sam Taylor\nSold by Harbour Training Group, Manchester\n£183.90' },
+  },
+  'payment-link-reminder': {
+    required: ['deadline'],
+    name: 'Payment link reminder',
+    audience: 'Learner',
+    trigger: 'About 6 hours before a payment link ends, while the booking is still waiting for payment (once for each link sent).',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'total', 'deadline', 'sender'],
+    link: (s, v) => `${s}/pay/${encodeURIComponent(v.reference ?? '')}?k=${v.code ?? ''}`,
+    footer: 'You are receiving this because a booking was made for you on ReadTraining. If you didn’t ask for it, you can ignore this email: nothing is booked or charged unless you pay.',
+    words: {
+      subject: 'Reminder: pay for {reference} by {deadline}',
+      heading: 'Your booking is still waiting for payment',
+      body: 'Hi {firstName},\n\nYour booking {reference} for {course} isn’t paid yet. Pay {total} by {deadline} to keep your places: after that the link ends and they are released.',
+      button: 'Pay now',
+    },
+    sample: { firstName: 'Sam', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', total: '£183.90', deadline: 'Tue 10 Nov 2026, 14:30', sender: 'Harbour Training Group', code: '' },
+  },
+  'payment-link-ended': {
+    name: 'Payment link ended',
+    audience: 'Learner',
+    trigger: 'When a payment link ends without being paid (once per booking).',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'deadline', 'sender'],
+    footer: 'You are receiving this because a booking was made for you on ReadTraining.',
+    words: {
+      subject: 'Your payment link for {reference} has ended',
+      heading: 'Your payment link has ended',
+      body: 'Hi {firstName},\n\nYour booking {reference} for {course} wasn’t paid by {deadline}, so the link has ended and the places have been released. Nothing has been charged.\n\nIf you’d still like to go, contact {sender} and they can send you a new link.',
+      button: '',
+    },
+    sample: { firstName: 'Sam', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', deadline: 'Tue 10 Nov 2026, 14:30', sender: 'Harbour Training Group' },
+  },
   'course-reminder': {
     name: 'Course reminder',
     audience: 'Learner',
@@ -1005,6 +1057,42 @@ export const TEMPLATES: Record<string, Template> = {
       button: 'Open the provider',
     },
     sample: { firstName: 'Alex', provider: 'Harbour Training Group', course: 'Emergency First Aid at Work', deletedBy: 'Sam Taylor (sam@harbourtraining.co.uk)', date: '16 November 2026 at 14:05', slug: 'harbour-training-group' },
+  },
+  // M5-38, decision G: a customer opened a payment link whose booking can no longer be made (the course paused, the provider suspended,
+  // the date cancelled or changed). Once per booking, to every admin who can book for customers.
+  'admin-link-blocked': {
+    name: 'A payment link can’t be paid',
+    audience: 'Admin',
+    trigger: 'When a customer opens a payment link whose booking can no longer be made: the course paused, the provider suspended, or the date cancelled or changed. Once per booking.',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'provider', 'reason', 'sender'],
+    link: (s, v) => `${s}/admin/orders?q=${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because you can book for customers on ReadTraining.',
+    words: {
+      subject: 'A payment link can’t be paid: {reference}',
+      heading: 'A customer can’t pay their payment link',
+      body: 'Hi {firstName},\n\nA customer opened the payment link for booking {reference} ({course} with {provider}), but it can’t be paid: {reason}\n\nThe customer was told to contact {sender}. Nothing has been charged, and the places are released when the link ends. Cancel the booking, or ask the provider to sort out the date.',
+      button: 'Open the booking',
+    },
+    sample: { firstName: 'Alex', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', provider: 'Harbour Training Group', reason: 'This date has been cancelled.', sender: 'Harbour Training Group' },
+  },
+  // M5-38, decision 3: our team's payment link stopped taking cards after five were refused (a provider's own link tells its team by the
+  // bell). Once per round of refusals, to every admin who can book for customers.
+  'admin-link-declined': {
+    name: 'A payment link stopped taking cards',
+    audience: 'Admin',
+    trigger: 'When five cards are refused on a payment link our team sent. The booking stays held until its link ends; resend it for the customer to try again.',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'deadline'],
+    link: (s, v) => `${s}/admin/orders?q=${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because you can book for customers on ReadTraining.',
+    words: {
+      subject: 'Payment link {reference} stopped taking cards',
+      heading: 'A payment link stopped taking cards',
+      body: 'Hi {firstName},\n\nFive cards were refused on the payment link for booking {reference} ({course}), so it has stopped taking cards. The places stay held until {deadline}.\n\nCheck with the customer, then resend the link for them to try again, or cancel the booking.',
+      button: 'Open the booking',
+    },
+    sample: { firstName: 'Alex', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', deadline: 'Tue 10 Nov 2026, 14:30' },
   },
   'admin-refund-failed': {
     name: 'Refund failed at Stripe',

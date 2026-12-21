@@ -93,6 +93,8 @@ export default function BookingDetail({ reference, from, refund = null }) {
         </div>
         {/* our team's booking with no receipt (a free place; an invoice booking has one, QA STF-2) */}
         {money && money.staff && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
+        {/* taken by the provider by phone (M5-37): who it was with, and why a free place has no receipt */}
+        {money?.bookedWith && <p className="rt-acc__note">{(money.receipt ? copy.providerBooking : copy.providerFree).replace("{name}", money.bookedWith)}</p>}
         <p className="rt-acc__note">
           {copy.help.text} <a href={`tel:${tel}`}>{topBar.phone}</a> {copy.help.or} <Link href={change}>{copy.help.message}</Link>.
         </p>

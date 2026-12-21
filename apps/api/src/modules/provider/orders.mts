@@ -26,6 +26,10 @@ import { newOrderProcedures } from './newOrder.mjs'
 
 const SHOWN = sql.raw(`('paid', 'part_refunded', 'refunded', 'cancelled')`)
 const STATUS = ['paid', 'part_refunded', 'refunded', 'cancelled'] as const
+// the orders a provider's order pages list (never its learners or places): every booked one, and an order taken by hand with a payment
+// link while its link is live ("Waiting for payment", M5-38), judged by its hold, never its status alone. One that ended unpaid goes.
+const LISTED = sql`(o.status in ${SHOWN} or (o.status = 'pending' and o.method = 'payment_link'
+  and exists (select 1 from public.payments wp where wp.id = o.payment_id and wp.hold_expires_at > now())))`
 const METHODS = ['card', 'bnpl', 'wallet', 'free', 'invoice', 'payment_link'] as const
 // a UK day (both ends of a range included, worked out in Europe/London, so right across the clock change: the activity log's rule)
 // a day that exists (2026-02-30 or 2026-13-45 fit the pattern but are no day: they are ignored like any odd value, QA F-1)
@@ -86,7 +90,8 @@ type OrderRow = {
   id: string
   ref: string
   at: string
-  status: (typeof STATUS)[number]
+  status: (typeof STATUS)[number] | 'pending'
+  hold: string | null
   channel: 'online' | 'staff' | 'provider'
   method: string
   buyer_name: string
@@ -104,7 +109,7 @@ type OrderRow = {
   booked_by_name: string | null
 }
 const ORDER = sql`
-  o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, o.channel, o.method::text method,
+  o.id, o.ref, coalesce(p.paid_at, o.created_at) at, o.status::text status, case when o.status = 'pending' then p.hold_expires_at end hold, o.channel, o.method::text method,
   o.buyer_name, o.buyer_email, o.buyer_company, o.course_id, o.course_title, o.cohort_id, coalesce(k.starts_on, o.starts_on)::text starts_on,
   o.quantity, o.gross_pence,
   -- an open refund (the shared open rule): the customer's own request ('learner'), or one our team or the system started ('ours'),
@@ -121,6 +126,8 @@ const orderOf = (r: OrderRow) => ({
   ref: r.ref,
   at: new Date(r.at).toISOString(),
   status: r.status,
+  // a payment link still waiting (M5-38): when it ends; its booking isn't made until it is paid
+  waitingUntil: r.status === 'pending' && r.hold ? new Date(r.hold).toISOString() : null,
   // who booked it (orders.channel, M5-47): online, on the website; staff, our team for the customer; provider, the provider's own
   channel: r.channel,
   // the provider's own booking: the member who booked it, by name or email (null: their account was closed, "A former team member")
@@ -247,7 +254,7 @@ export const providerOrdersRouter = createTRPCRouter({
       const when = sql`coalesce(p.paid_at, o.created_at)`
       const where = [
         sql`o.provider_id = ${input.organisationId}::uuid`,
-        sql`o.status in ${SHOWN}`,
+        LISTED,
         ...words(input.q).map((w) => sql`(o.ref ilike ${like(w)} or o.buyer_name ilike ${like(w)} or o.buyer_email ilike ${like(w)} or exists (select 1 from public.payments bp where bp.id = o.payment_id and bp.ref ilike ${like(w)}))`),
         input.status ? sql`o.status = ${input.status}::order_status` : sql`true`,
         booked,
@@ -262,12 +269,12 @@ export const providerOrdersRouter = createTRPCRouter({
       const cond = sql.join(where, sql` and `)
       // what the filters can offer: only what this provider's orders (for this course or date) have, so no choice can only ever show
       // "No orders". Members: the provider's own bookings' members (from the orders, so one who has left is still there)
-      const scope = sql`o.provider_id = ${input.organisationId}::uuid and o.status in ${SHOWN} and ${input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`} and ${input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`}`
+      const scope = sql`o.provider_id = ${input.organisationId}::uuid and ${LISTED} and ${input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`} and ${input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`}`
       const [rows, [{ total, any }], [offer], members] = await Promise.all([
         ctx.db.execute<OrderRow>(sql`select ${ORDER} from ${ORDER_FROM} where ${cond} order by coalesce(p.paid_at, o.created_at) desc, o.ref limit ${PER_PAGE} offset ${(input.page - 1) * PER_PAGE}`),
         ctx.db.execute<{ total: number; any: boolean }>(sql`
           select (select count(*) from ${ORDER_FROM} where ${cond})::int total,
-                 exists (select 1 from public.orders o where o.provider_id = ${input.organisationId}::uuid and o.status in ${SHOWN}
+                 exists (select 1 from public.orders o where o.provider_id = ${input.organisationId}::uuid and ${LISTED}
                    and ${input.courseId ? sql`o.course_id = ${input.courseId}` : sql`true`} and ${input.cohortId ? sql`o.cohort_id = ${input.cohortId}::uuid` : sql`true`}) any`),
         ctx.db.execute<{ channels: string[] | null; methods: string[] | null }>(sql`
           select array_agg(distinct o.channel) channels, array_agg(distinct o.method::text) methods from public.orders o where ${scope}`),
@@ -297,6 +304,7 @@ export const providerOrdersRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const [o] = await ctx.db.execute<
         OrderRow & {
+          payment_ref: string | null
           buyer_phone: string | null
           billing_line1: string | null
           billing_city: string | null
@@ -320,14 +328,14 @@ export const providerOrdersRouter = createTRPCRouter({
           venue_postcode: string | null
         }
       >(sql`
-        select ${ORDER}, o.buyer_phone, o.billing_line1, o.billing_city, o.billing_postcode, o.company_role, o.company_size, o.package_name, o.package_includes,
+        select ${ORDER}, p.ref payment_ref, o.buyer_phone, o.billing_line1, o.billing_city, o.billing_postcode, o.company_role, o.company_size, o.package_name, o.package_includes,
           o.unit_pence, o.discount_pence, o.fee_bps, o.commission_bps, k.method k_method, dm.name method_name, k.sessions,
           coalesce(k.ends_on, o.starts_on)::text ends_on, k.join_url, k.cancelled_at is not null date_cancelled,
           v.name venue_name, v.street venue_street, v.city venue_city, v.postcode venue_postcode
         from ${ORDER_FROM}
         left join public.delivery_methods dm on dm.slug = k.method
         left join public.venues v on v.id = k.venue_id
-        where o.ref = ${input.ref} and o.provider_id = ${input.organisationId}::uuid and o.status in ${SHOWN}`)
+        where o.ref = ${input.ref} and o.provider_id = ${input.organisationId}::uuid and ${LISTED}`)
       if (!o) throw new TRPCError({ code: 'NOT_FOUND', message: `Order ${input.ref} was not found.` })
       const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; key: string; first_aid: FirstAid }>(sql`
         select d.id key, d.first_name, d.last_name, d.email, d.phone, d.first_aid from public.order_delegates d where d.order_id = ${o.id}::uuid
@@ -343,6 +351,8 @@ export const providerOrdersRouter = createTRPCRouter({
       const history = await historyOf(ctx.db, o, finance)
       return {
         ...orderOf(o),
+        // the booking it belongs to (BK-…), which a payment link's steps name (M5-38)
+        paymentRef: o.payment_ref,
         customer: { name: o.buyer_name, email: o.buyer_email, phone: o.buyer_phone, company: o.buyer_company, companyRole: o.company_role, companySize: o.company_size, address: [o.billing_line1, o.billing_city, o.billing_postcode].filter(Boolean).join(', ') || null },
         packageName: o.package_name,
         packageIncludes: o.package_includes ?? null,

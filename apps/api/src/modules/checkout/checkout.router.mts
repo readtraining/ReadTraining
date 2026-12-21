@@ -2,11 +2,18 @@ import { TRPCError } from '@trpc/server'
 
 import { onlineBooking } from '../../lib/onlineBooking.mjs'
 import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.mjs'
-import { checkoutProcedure, createTRPCRouter, publicProcedure } from '../../trpc/trpc.mjs'
+import { checkoutProcedure, createTRPCRouter, payLinkProcedure, publicProcedure } from '../../trpc/trpc.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
 import { passwordLink } from './account.mjs'
 import { bookingFor, bookingInput, loadBooking, settleLapsed } from './booking.mjs'
 import { startCheckout, startInput } from './start.mjs'
+import { payLinkInput, payLinkLearnersInput, payLinkStart, payLinkView, saveLinkLearners } from './payLink.mjs'
+
+// payment links follow the online-booking switch (decision E): the pay page refuses while it is off
+const LINKS_OFF = 'Paying by link is coming soon. Contact whoever sent you the link to arrange your booking.'
+const linksOn = () => {
+  if (!onlineBooking()) throw new TRPCError({ code: 'FORBIDDEN', message: LINKS_OFF })
+}
 
 // Checkout (Milestone 4). `quote`: what the basket's lines cost now, with the coupon code typed, worked out on the server
 // (quote.mts). Anyone may ask, signed in or not (a basket needs no account); it reads prices (only a signed-in learner's Skill Saver
@@ -56,6 +63,23 @@ export const checkoutRouter = createTRPCRouter({
     const booking = await bookingFor(ctx.db, input, null)
     await settleLapsed(ctx.db, booking.id)
     return { ok: true }
+  }),
+
+  // A payment link's pay page (M5-38, payLink.mts): the booking for whoever holds its pay code (anyone else: not found); filling in the
+  // learners left for the customer, and Pay (Stripe's card payment), each with the bot check and its own limit. Never cached.
+  payLink: createTRPCRouter({
+    view: publicProcedure.input(payLinkInput).query(({ ctx, input }) => {
+      linksOn()
+      return payLinkView(ctx.db, input)
+    }),
+    learners: payLinkProcedure.input(payLinkLearnersInput).mutation(({ ctx, input }) => {
+      linksOn()
+      return saveLinkLearners(ctx.db, input)
+    }),
+    pay: payLinkProcedure.input(payLinkInput).mutation(({ ctx, input }) => {
+      linksOn()
+      return payLinkStart(ctx.db, input)
+    }),
   }),
 
   // "Set your password" on a booking made without signing in (M4-55, account.mts): a one-use sign-in link emailed to the booking's

@@ -34,8 +34,9 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY')
   // An answer to a signed-in request is that person's own (their Skill Saver price, their account), so it is never kept by a
   // browser or anything in between. Signed-out answers (the public catalogue the website's server reads) are left as they are.
-  // A booking's confirmation (checkout.booking) is personal even signed out (read with its view code), so it is never kept either.
-  if (req.headers.authorization || req.path.includes('checkout.booking')) res.setHeader('Cache-Control', 'private, no-store')
+  // A booking's confirmation (checkout.booking) is personal even signed out (read with its view code), so it is never kept either;
+  // nor is a payment link's pay page (checkout.payLink, read with its pay code: M5-38).
+  if (req.headers.authorization || req.path.includes('checkout.booking') || req.path.includes('checkout.payLink')) res.setHeader('Cache-Control', 'private, no-store')
   next()
 })
 

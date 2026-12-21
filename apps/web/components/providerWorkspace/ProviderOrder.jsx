@@ -15,6 +15,7 @@ import { isOpenRefund } from "@/lib/refunds";
 import { useFromLink } from "@/lib/backLink";
 import { includedList } from "@/lib/packages";
 import LearnersList from "./LearnersList";
+import PaymentLinkPanel from "./PaymentLinkPanel";
 
 const copy = pw.orders;
 const pct = (bps) => `${(bps / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}%`;
@@ -129,10 +130,35 @@ function RefundNotice({ order: o }) {
   );
 }
 
+// A payment link waiting for its customer (M5-38): the provider's own link with Copy link, Resend and Cancel for the roles that take
+// orders; our team's link on its date is read only. A cancelled one leaves the order pages, so the page goes back to the list.
+function WaitingLink({ order: o, onChanged, onCancelled }) {
+  const access = useProviderAccess();
+  const mine = o.channel === "provider" && access.can("provider.orders.create");
+  const input = { organisationId: access.organisationId, ref: o.paymentRef ?? "" };
+  const link = api.provider.orders.link.useQuery(input, { enabled: Boolean(mine && o.paymentRef), retry: false });
+  const resend = api.provider.orders.resendLink.useMutation();
+  const cancel = api.provider.orders.cancelLink.useMutation();
+  return (
+    <PaymentLinkPanel
+      waitingUntil={o.waitingUntil}
+      link={link}
+      act={mine}
+      notYours={o.channel === "staff" ? copy.link.ours : null}
+      busy={resend.isPending || cancel.isPending}
+      onResend={async (email) => { const r = await resend.mutateAsync({ ...input, ...(email ? { email } : {}) }); link.refetch(); onChanged(); return r; }}
+      onCancel={async () => { await cancel.mutateAsync(input); onCancelled(); }}
+    />
+  );
+}
+
 export default function ProviderOrder({ reference }) {
   const { organisationId } = useProviderAccess();
   const link = useFromLink();
-  const query = api.provider.orders.get.useQuery({ organisationId, ref: reference }, { enabled: Boolean(organisationId), retry: (n, e) => !["NOT_FOUND", "BAD_REQUEST"].includes(e?.data?.code) && n < 1 });
+  const [cancelled, setCancelled] = React.useState(false);
+  const query = api.provider.orders.get.useQuery({ organisationId, ref: reference }, { enabled: Boolean(organisationId) && !cancelled, retry: (n, e) => !["NOT_FOUND", "BAD_REQUEST"].includes(e?.data?.code) && n < 1 });
+  // a payment link cancelled here: its order leaves the order pages, so say what happened rather than "not found"
+  if (cancelled) return <Empty headingLevel={2} title={copy.link.cancelledTitle} text={copy.link.cancelledText} action={{ href: "/provider/orders", label: "Back to orders" }} />;
   if (query.isLoading) return <Loading detail />;
   if (query.error) {
     if (["NOT_FOUND", "BAD_REQUEST"].includes(query.error.data?.code)) return <Empty title={`Order ${reference} was not found.`} action={{ href: "/provider/orders", label: "Back to orders" }} />;
@@ -152,12 +178,14 @@ export default function ProviderOrder({ reference }) {
         <dl className="rt-adm-dl">
           <div><dt>Booked</dt><dd>{formatOrderDay(o.at)}</dd></div>
           <div><dt>Booked by</dt><dd>{bookedByOf(o)}</dd></div>
-          <div><dt>Paid by</dt><dd>{copy.methods[o.method] || o.method}</dd></div>
+          <div><dt>{o.waitingUntil ? "Paying by" : "Paid by"}</dt><dd>{copy.methods[o.method] || o.method}</dd></div>
           {o.refundedPence > 0 && <div><dt>{o.failedRefund ? pw.orders.beingRefunded : pw.orders.refundedToCustomer}</dt><dd>{pence(o.refundedPence)}</dd></div>}
         </dl>
         {o.openRefund && <RefundNotice order={o} />}
         {o.openDispute && <p className="rt-acc__notice -warn rt-adm-mt" role="status">The customer has disputed this payment with their bank. Our team will contact you about it.</p>}
       </section>
+
+      {o.waitingUntil && <WaitingLink order={o} onChanged={() => query.refetch()} onCancelled={() => setCancelled(true)} />}
 
       {o.history?.length > 0 && <OrderHistory events={o.history} />}
 
@@ -186,7 +214,7 @@ export default function ProviderOrder({ reference }) {
         {o.learners.length ? (
           <LearnersList learners={o.learners} link={link} />
         ) : (
-          <p className="rt-acc__note">{o.quantity} {o.quantity === 1 ? "place" : "places"}: our team booked them without the learners’ names. Contact us for them.</p>
+          <p className="rt-acc__note">{o.waitingUntil ? copy.link.learnersLater : `${o.quantity} ${o.quantity === 1 ? "place" : "places"}: our team booked them without the learners’ names. Contact us for them.`}</p>
         )}
       </section>
 

@@ -10,6 +10,7 @@ import { DATE_FROM, DATE_STATE, dateProblem, learnerOnDate, placesBookedSql, typ
 import type { db as Db } from '../../lib/db.mjs'
 import { splitOf } from '../../lib/money.mjs'
 import { formatPostcode } from '../../lib/postcode.mjs'
+import { afterAnswer } from '../../lib/notify.mjs'
 import { termsVersion } from '../../lib/sellers.mjs'
 import { defaultCommission } from '../admin/commission.mjs'
 import { feeFor, fees, newRef } from '../admin/money.mjs'
@@ -475,6 +476,9 @@ export async function placeHandOrder(db: typeof Db, input: HandOrderInput, by: H
     }
     throw e
   }
-  if (result.paid) await afterPayment(db, result.paymentId)
+  // after the answer (a large group's emails must not hold it up), never undoing the order: free, its account, bell and booking
+  // emails (by the two ticks); a link, the customer's payment link email
+  const paymentId = result.paymentId
+  afterAnswer(() => afterPayment(db, paymentId))
   return result
 }
