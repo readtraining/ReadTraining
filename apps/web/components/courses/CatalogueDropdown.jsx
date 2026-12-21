@@ -244,7 +244,8 @@ export default function CatalogueDropdown({
 // A form or toolbar dropdown in the site's look (as the licence form's), instead of the browser's own <select>. Same inputs as a
 // select: `options` are strings or { value, label }, `onChange` gets the chosen value (always a string, as a select's). The
 // <label> goes on the page with htmlFor={id}. `compact` is the 44px toolbar size; form fields are 52px.
-export function FieldSelect({ id, label, value, onChange, options, placeholder = "Select", invalid = false, describedBy, disabled = false, compact = false, float = false, inline = false, className = "" }) {
+// `prefix`: words before the chosen value on the button (a toolbar filter's name once something is chosen, "Booked by: Online").
+export function FieldSelect({ id, label, value, onChange, options, placeholder = "Select", invalid = false, describedBy, disabled = false, compact = false, float = false, inline = false, className = "", prefix }) {
   const opts = options.map((o) => (typeof o === "string" ? { value: o, label: o } : { ...o, value: String(o.value) }));
   return (
     <CatalogueDropdown
@@ -262,6 +263,7 @@ export function FieldSelect({ id, label, value, onChange, options, placeholder =
       disabled={disabled}
       float={float}
       inline={inline}
+      prefix={prefix}
     />
   );
 }
