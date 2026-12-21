@@ -230,8 +230,9 @@ export const ordersRouter = createTRPCRouter({
       // (three "is there one" checks, which stay instant however many orders there are)
       const [offer] = await ctx.db.execute<{ online: boolean; staff: boolean; provider: boolean }>(sql`
         select exists (select 1 from ${orders} where channel = 'online' and status not in ('pending', 'failed')) online,
-               exists (select 1 from ${orders} where channel = 'staff' and status not in ('pending', 'failed')) staff,
-               exists (select 1 from ${orders} where channel = 'provider' and status not in ('pending', 'failed')) provider`)
+               -- our team's and the providers' orders waiting on a payment link count too (M5-38), so the Pending tab can show them alone
+               exists (select 1 from ${orders} where channel = 'staff' and status <> 'failed') staff,
+               exists (select 1 from ${orders} where channel = 'provider' and status <> 'failed') provider`)
       return {
         counts,
         channels: (['online', 'staff', 'provider'] as const).filter((c) => offer?.[c]),

@@ -4,7 +4,9 @@ import type { db as Db } from '../../lib/db.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { accountForBookingSoon, accountForOrder } from './account.mjs'
 import { sendBookingEmails, sendLinkEmail, sendLinkEnded, sendPaymentFailedEmail, sendStaffBookingEmails, type FailedWhy } from './emails.mjs'
-import { declinesSince, isLinkSql, resendsOf } from './linkRules.mjs'
+import { declinesSince, isLinkSql, LINK_MAX_DECLINES, resendsOf } from './linkRules.mjs'
+import { notifyAdmins } from '../../lib/notify.mjs'
+import { courseSummary, deadlineText } from './emails.mjs'
 
 // What follows a change to a booking's payment, after the commit that made it (CLAUDE.md: emails go after the commit, and a failed
 // one never undoes a booking). Called by Stripe's webhook (paid, refunded, a card refused, a payment cancelled), a £0 booking at
@@ -61,7 +63,11 @@ export async function afterPayment(db: typeof Db, paymentId: string): Promise<vo
     // refused cards counted one way everywhere (linkRules.mts: since the link was last resent)
     const declines = await declinesSince(db, b.ref)
     const step = nextStep({ status: b.status, declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why, lateRefund: b.late_refund, link: b.link })
-    if (step.do === 'link_waiting') await sendLinkEmail(db, paymentId, 'payment-link', await resendsOf(db, b.ref))
+    if (step.do === 'link_waiting') {
+      await sendLinkEmail(db, paymentId, 'payment-link', await resendsOf(db, b.ref))
+      // our team's link that stopped taking cards (five declined, decision 3): the admins who book for customers, once per round
+      if (declines >= LINK_MAX_DECLINES) await tellLinkStopped(db, paymentId, b.ref, await resendsOf(db, b.ref))
+    }
     if (step.do === 'link_ended') await sendLinkEnded(db, paymentId)
     if (step.do === 'booked') {
       await notifyBooked(db, paymentId).catch((e) => console.error(`booking notices for ${paymentId}: ${(e as Error)?.message ?? 'error'}`))
@@ -162,4 +168,21 @@ export async function ringBooked(tx: Parameters<Parameters<typeof Db.transaction
       })
     }
   }
+}
+
+// Our team's payment link stopped taking cards (M5-38, decision 3): the admins who book for customers are emailed once for each round
+// of refusals (a Resend starts a new one); a provider's own link tells its team by the bell instead (paid.mts). After the commit.
+async function tellLinkStopped(db: typeof Db, paymentId: string, ref: string, round: number) {
+  const action = 'email.admin_link_declined_sent'
+  await db.transaction(async (tx) => {
+    const [o] = await tx.execute<{ staff: boolean; titles: string[]; hold: string | null }>(sql`
+      select bool_or(o.channel = 'staff') staff, array_agg(o.course_title order by o.created_at) titles, min(p.hold_expires_at) hold
+      from public.orders o join public.payments p on p.id = o.payment_id where o.payment_id = ${paymentId}::uuid`)
+    if (!o?.staff) return
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${action}:${ref}:${round}`}))`)
+    // one line a round (notifyAdmins writes it once sent): round n is told when there are fewer than n + 1
+    const [told] = await tx.execute<{ n: number }>(sql`select count(*)::int n from public.activity_log where action = ${action} and target_type = 'payment' and target_id = ${ref}`)
+    if ((told?.n ?? 0) > round) return
+    await notifyAdmins(db, 'orders.book', 'admin-link-declined', { reference: ref, course: courseSummary(o.titles), deadline: o.hold ? deadlineText(o.hold) : '' }, { action, targetType: 'payment', targetId: ref }, null)
+  }).catch((e) => console.error(`link stopped ${ref}: could not tell our team: ${(e as Error)?.message ?? 'error'}`))
 }

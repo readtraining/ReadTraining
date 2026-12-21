@@ -18,6 +18,7 @@ import { existingAccount } from './account.mjs'
 import { afterPayment } from './after.mjs'
 import { couponHoldsSql, couponState, releasableHolders } from './couponUses.mjs'
 import { giveWalletBack } from './holds.mjs'
+import { isLinkSql } from './linkRules.mjs'
 import { klarnaFits, payLaterOf } from './payLater.mjs'
 import { COUPON_WORDS, couponCode, FIRST_AID_NAME, loadQuote, MAX_LINES, priceQuote, quoteInput, shareOut, type QuoteLine } from './quote.mjs'
 import { endLapsed, endOwnLapsed } from './tidy.mjs'
@@ -312,7 +313,11 @@ export async function startCheckout(db: typeof Db, input: StartInput, who: { use
         // the buyer's own booking (another tab or window): what it is and its reference; someone else's: nothing about it, not
         // even that it exists (QA FT-6: typing a person's email must not tell a stranger where they are booked)
         if (!mine) throw refused(`${name} can’t be booked on this date. Check their email address, or choose another date.`)
-        throw refused(taken.held
+        // held by a payment link (M5-38): until it is paid or ends, which can be a day, not 15 minutes
+        const [byLink] = taken.held ? await tx.execute<{ link: boolean }>(sql`select ${isLinkSql(sql`p.id`)} link from public.payments p where p.ref = ${taken.ref}`) : []
+        throw refused(taken.held && byLink?.link
+          ? `${name} already has a place on this date waiting for payment by payment link (booking ${taken.ref}). Pay it from the link in your email, or ask whoever sent it to cancel it.`
+          : taken.held
           ? `${name} already has a place on this date that is being paid for (booking ${taken.ref}). If that was you in another tab or window, check your email for its confirmation; otherwise try again in 15 minutes.`
           : `${name} is already booked on this date (booking ${taken.ref}). Each person can be booked once on a date: choose another learner or date.`)
       }

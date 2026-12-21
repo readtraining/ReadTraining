@@ -5,11 +5,13 @@ import { sql } from '@readtraining/db'
 import { logActivity } from '../../lib/activity.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, dateUnchanged, learnerOnDate, placesBookedOn, type DateSeen, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { requireStripe, stripeMode } from '../../lib/stripe.mjs'
 import { createStripeRefund, outcomeOf } from '../../lib/stripeRefund.mjs'
 import { lateRefundFailed } from '../stripe/refunds.mjs'
 import { ukToday } from '../provider/courses.mjs'
 import { endBooking, giveWalletBack } from './holds.mjs'
+import { declinesSince, isLink } from './linkRules.mjs'
 import { markPaid } from './start.mjs'
 
 // What Stripe tells us about a booking's payment, handled in the webhook's own transaction (modules/stripe/webhook.mts records each
@@ -187,16 +189,32 @@ export async function paymentFailed(tx: Tx, event: Stripe.Event): Promise<void> 
   const error = intent.last_payment_error
   // Stripe's reason, for our team ("card_declined: insufficient_funds"); never the card's details
   const reason = [error?.code, error?.decline_code].filter(Boolean).join(': ') || 'failed'
-  await logActivity(tx, { ...SYSTEM, action: 'checkout.payment_failed', targetType: 'payment', targetId: p.ref, metadata: { reason, ...(error?.message ? { message: error.message.slice(0, 200) } : {}) } })
-  const [n] = await tx.execute<{ declines: number }>(sql`select count(*)::int declines from public.activity_log where action = 'checkout.payment_failed' and target_type = 'payment' and target_id = ${p.ref}`)
-  if (onDeclined(n.declines) === 'retry') return
-  // too many refused cards on one booking: cancelled, its places free now, its Stripe payment cancelled (inside the transaction: if
-  // Stripe can't be reached nothing changes and Stripe sends the event again)
-  await requireStripe().paymentIntents.cancel(intent.id, { cancellation_reason: 'abandoned' }, { idempotencyKey: `declines-cancel-${p.id}` })
+  // a payment link's refused card is Important (M5-38: someone the sender spoke to is trying to pay); a checkout's is routine
+  const link = await isLink(tx, p.id)
+  await logActivity(tx, { ...SYSTEM, action: link ? 'checkout.link_declined' : 'checkout.payment_failed', targetType: 'payment', targetId: p.ref, metadata: { reason, intent: intent.id, ...(error?.message ? { message: error.message.slice(0, 200) } : {}) } })
+  // counted one way everywhere (linkRules.mts): since the link was last resent, which starts the count again
+  const declines = await declinesSince(tx, p.ref)
+  if (onDeclined(declines) === 'retry') return
+  // too many refused cards: Stripe's payment cancelled (inside the transaction: if Stripe can't be reached nothing changes and Stripe
+  // sends the event again), with a key for this Stripe payment, so a second round on a resent link's new payment isn't refused
+  await requireStripe().paymentIntents.cancel(intent.id, { cancellation_reason: 'abandoned' }, { idempotencyKey: `declines-cancel-${intent.id}` })
+  if (link) {
+    // a payment link isn't cancelled (decision 3, 17 Dec 2026): it stops taking cards, its places stay held until its deadline, and
+    // its sender is told (the provider's order roles by the bell; our team by email, after the commit: after.mts); a Resend opens a
+    // fresh payment
+    await logActivity(tx, { ...SYSTEM, action: 'checkout.link_stopped', targetType: 'payment', targetId: p.ref, metadata: { declines } })
+    const [o] = await tx.execute<{ ref: string; provider_id: string; provider: string; channel: string }>(sql`
+      select o.ref, o.provider_id, g.name provider, o.channel from public.orders o join public.organisations g on g.id = o.provider_id
+      where o.payment_id = ${p.id}::uuid order by o.created_at limit 1`)
+    if (o?.channel === 'provider') {
+      await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.create'), { kind: 'provider.booking', title: `${o.provider}: the payment link for ${o.ref} stopped taking cards after ${declines} were declined. Check with the customer, then resend it.`, link: `/provider/orders/${o.ref}` })
+    }
+    return
+  }
   await tx.execute(sql`update public.payments set status = 'cancelled', hold_expires_at = null, updated_at = now() where id = ${p.id}::uuid`)
   await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${p.id}::uuid and status = 'pending'`)
   await giveWalletBack(tx, p.id, `Booking ${p.ref} cancelled`)
-  await logActivity(tx, { ...SYSTEM, action: 'checkout.cancelled_after_declines', targetType: 'payment', targetId: p.ref, metadata: { declines: n.declines } })
+  await logActivity(tx, { ...SYSTEM, action: 'checkout.cancelled_after_declines', targetType: 'payment', targetId: p.ref, metadata: { declines } })
 }
 
 // ---- payment_intent.canceled (M4-31) -----------------------------------------------------------------------------------------------
@@ -205,5 +223,8 @@ export async function paymentCanceled(tx: Tx, event: Stripe.Event): Promise<void
   const p = await lockPaying(tx, intent)
   // only a booking still being paid, and only through its own Stripe payment
   if (!p || p.status !== 'pending' || (p.intent && p.intent !== intent.id)) return
+  // a payment link within its hold isn't ended by its Stripe payment being cancelled (M5-38): we cancel it ourselves after five
+  // refused cards and on Resend; only its deadline, or its sender's Cancel, ends it
+  if (p.held && (await isLink(tx, p.id))) return
   await endBooking(tx, p.id, p.held ? 'stripe_cancelled' : 'hold_ended')
 }

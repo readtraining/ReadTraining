@@ -16,7 +16,7 @@ import { ukToday } from '../provider/courses.mjs'
 import { existingAccount } from './account.mjs'
 import { courseSummary, deadlineText, sendLinkEmail, viewCode } from './emails.mjs'
 import { handLearner, payCode } from './handOrder.mjs'
-import { blockedReason, declinesSince, linkState, resendsOf, type LinkState } from './linkRules.mjs'
+import { blockedReason, declinesSince, LINK_MAX_DECLINES, linkState, resendsOf, type LinkState } from './linkRules.mjs'
 
 // A payment link after it is made (M5-38, docs/phase-8-build-detail.md):
 //   - the pay page (/pay/<BK-ref>?k=<pay code>), public: who holds the code may see the booking, fill in its missing learners and pay
@@ -338,3 +338,26 @@ export async function cancelLink(db: typeof Db, input: z.infer<typeof linkRefInp
   return { ok: true }
 }
 
+
+// ---- the reminder about 6 hours before a link ends (M5-38, decision 4) ---------------------------------------------------------------
+// A step of the daily job (modules/jobs/daily.mts): run once a day on Vercel's free plan, it catches the links ending in its next six
+// hours; once the job runs every 15 minutes (decision D: Vercel Pro, or a Vercel Schedule) every link gets its reminder on time. Never
+// for a 30-minute link (it is paid during the call) or one that has stopped taking cards; one reminder for each link sent.
+export const REMIND_HOURS = 6
+export const linksToRemind = (conn: Writer, limit = 200) => conn.execute<{ id: string; ref: string; hold: string }>(sql`
+  select p.id, p.ref, p.hold_expires_at hold from public.payments p
+  where p.status = 'pending' and p.hold_expires_at > now() and p.hold_expires_at <= now() + make_interval(hours => ${REMIND_HOURS})
+    and p.hold_expires_at - p.created_at > make_interval(hours => ${REMIND_HOURS})
+    and exists (select 1 from public.orders o where o.payment_id = p.id and o.method = 'payment_link')
+  order by p.hold_expires_at limit ${limit}`)
+
+/** Sends each link ending soon its reminder (each once per link sent). Returns how many were looked at and sent. */
+export async function remindLinks(conn: typeof Db): Promise<{ checked: number; sent: number }> {
+  let sent = 0
+  const due = await linksToRemind(conn)
+  for (const p of due) {
+    if ((await declinesSince(conn, p.ref)) >= LINK_MAX_DECLINES) continue
+    if (await sendLinkEmail(conn, p.id, 'payment-link-reminder', await resendsOf(conn, p.ref))) sent++
+  }
+  return { checked: due.length, sent }
+}

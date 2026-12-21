@@ -6,6 +6,7 @@ import { db } from '../../lib/db.mjs'
 import { logActivity } from '../../lib/activity.mjs'
 import { kv, kvPrefix } from '../../lib/rateLimit.mjs'
 import { catchUpAfterPayment } from '../checkout/after.mjs'
+import { linksToRemind, remindLinks } from '../checkout/payLink.mjs'
 import { cronAllowed, lapsedBookings, tidyHolds } from '../checkout/tidy.mjs'
 import { refundsToRetry, retryRefunds } from '../admin/refundSend.mjs'
 import { catchUpRefundEmails } from '../admin/refundEmails.mjs'
@@ -80,6 +81,15 @@ export const DAILY_STEPS: DailyStep[] = [
     label: 'Draft the month’s payout run on the payout day',
     run: async (conn, until) => ({ ...(await scheduledPayoutRun(conn, until)) }),
     preview: (conn) => scheduledPayoutPreview(conn),
+    liveOnly: true,
+  },
+  {
+    // payment links ending in the next six hours (M5-38): the customer's reminder, once for each link sent. It sends real emails, so
+    // the live cron only. Once a day until the job can run every 15 minutes (decision D)
+    name: 'linkReminders',
+    label: 'Remind customers of payment links ending soon',
+    run: async (conn) => ({ ...(await remindLinks(conn)) }),
+    preview: async (conn) => (await linksToRemind(conn, 10_000)).map((p) => `${p.ref}  ends ${new Date(p.hold).toISOString()}`),
     liveOnly: true,
   },
   {
