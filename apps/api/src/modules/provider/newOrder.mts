@@ -1,0 +1,31 @@
+import { can } from '@readtraining/permissions'
+
+import { orgProcedure } from '../../trpc/trpc.mjs'
+import { handOptions, handQuote, handQuoteInput, type HandQuote } from '../checkout/handOrder.mjs'
+
+// The provider's New order (M5-36 to M5-39, docs/phase-8-build-detail.md): an order taken by phone, through the shared step in
+// checkout/handOrder.mts. Only the roles that create orders (owner, admin, support, sales); never ReadTraining staff working in the
+// provider's pages (orders.create isn't a staff action) or a provider our team hasn't approved yet (it isn't a view action).
+// The money that comes off the provider's share (card fee, commission) and what it receives are shown only to the roles that see the
+// provider's money (provider.finance.view), as everywhere else; the others see what the customer pays.
+
+/** The quote as this member may see it: without the fees and earning unless they see the provider's money. */
+export const quoteFor = (q: HandQuote, seesMoney: boolean): HandQuote =>
+  seesMoney ? q : { ...q, feePence: 0, commissionPence: 0, earningPence: 0, lines: q.lines.map((l) => ({ ...l, feePence: 0, commissionPence: 0, earningPence: 0 })) }
+
+export const newOrderProcedures = {
+  // what the New order form offers: the provider's live courses, their dates that can be sold now or are under way, and their
+  // self-paced option, each with its places left, price and packages
+  options: orgProcedure('provider.orders.create').query(async ({ ctx, input }) => {
+    return { courses: await handOptions(ctx.db, input.organisationId), mayFree: can(ctx.actor, 'provider.orders.free', { organisationId: input.organisationId }) }
+  }),
+
+  // the order's price, from the database alone (M5-36): what the customer pays and, for the roles that see money, what comes off the
+  // provider's share and what it receives (B2). Each course must be the provider's own and live.
+  quote: orgProcedure('provider.orders.create')
+    .input(handQuoteInput)
+    .query(async ({ ctx, input }) => {
+      const q = await handQuote(ctx.db, input, input.organisationId)
+      return { ...quoteFor(q, can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId })), seesMoney: can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId }) }
+    }),
+}

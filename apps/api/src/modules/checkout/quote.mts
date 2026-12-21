@@ -295,8 +295,10 @@ export function shareOut(amount: number, totals: number[]): number[] {
   return parts.map((p) => Number(p.share))
 }
 
-/** The quote for these lines, from what loadQuote read; `code` is the coupon code typed (couponCode), or null. */
-export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
+/** The quote for these lines, from what loadQuote read; `code` is the coupon code typed (couponCode), or null.
+ *  `startedOk`: a date already under way can be sold (an order taken by hand, M5-36: the provider or our team decides who joins
+ *  late, with a 30-minute payment link); the public quote and the checkout never pass it, so learners can't book one. */
+export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null, { startedOk = false } = {}): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
     const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, firstAid: false, firstAidPence: null, firstAidNeed: 0, extrasPence: 0, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
@@ -308,7 +310,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       if (!d) return { ...base, problem: 'This date is no longer available.' }
       if (!d.course_open) return { ...base, problem: DATE_WORDS.course_closed('') }
       const known = { ...base, courseId: d.course_id, title: d.title, provider: d.provider, providerSlug: d.providerSlug, method: d.method, startsOn: d.starts_on, endsOn: d.ends_on, sessions: d.sessions ?? null, venue: d.venue ?? null, skillSaver: data.saverOn && d.skillSaver, placesLeft: Math.max(0, d.capacity - d.booked) }
-      const problem = dateProblem(d, data.today)
+      const problem = dateProblem(d, data.today, { startedOk })
       if (problem) return { ...known, problem: DATE_WORDS[problem](d.method_name ?? d.method) }
       const price = priceOf(d.tiers, d, l.package, data.included)
       if ('problem' in price) return { ...known, problem: price.problem }

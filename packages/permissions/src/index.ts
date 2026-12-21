@@ -89,6 +89,8 @@ const PROVIDER_RULES = {
   'provider.learners.edit': { roles: ['owner', 'admin', 'support', 'sales'] },
   'provider.orders.view': { roles: ['owner', 'admin', 'support', 'sales', 'accounts', 'assistant'] },
   'provider.orders.create': { roles: ['owner', 'admin', 'support', 'sales'] }, // new orders and payment links
+  // a free place given by the provider (M5-37, T3): the provider gives up the whole price, so only the owner and admins
+  'provider.orders.free': { roles: ['owner', 'admin'] },
   // a learner's refund request (M5-13): deciding it is a money decision, so the roles that see money (the user, 18 Dec: "money
   // decisions are not for the support"); support reads the requests, without their amounts, to talk with the customer
   // the assistant reads them too (M5-21, decided 21 Dec), never decides

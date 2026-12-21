@@ -12,6 +12,7 @@ import { bankReasonWords } from '../../lib/disputeMoney.mjs'
 import { bankHolidays, subtractWorkingDays } from '../../lib/workingDays.mjs'
 import { DISPUTE_FACTS, DISPUTE_FROM, moneyOfRow } from '../admin/disputeEmails.mjs'
 import { checkDayRange } from '../../lib/providerMoney.mjs'
+import { newOrderProcedures } from './newOrder.mjs'
 
 // A provider's real orders and learners (M4-35, plan A9): what learners booked with it online (the checkout, M4-26) and what our
 // team booked for it (staff bookings). Read only: every figure is what was saved on the order; refunds, cancellations and lost
@@ -216,6 +217,9 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], o: { id: string; re
 }
 
 export const providerOrdersRouter = createTRPCRouter({
+  // an order taken by phone (M5-36 to M5-39): the New order form's courses, its price, placing it, and a payment link's steps
+  ...newOrderProcedures,
+
   // Orders: the provider's own, newest first, 10 a page; found by order number, the customer's booking reference (BK-…, the one
   // on their confirmation and in the provider's new-booking email: QA 35-1), customer name or email; by status and channel;
   // for one course (the course overview's Orders tab) or one date
