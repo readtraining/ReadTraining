@@ -11,6 +11,7 @@ import { extrasOf } from '../../lib/extras.mjs'
 import { bankReasonWords } from '../../lib/disputeMoney.mjs'
 import { bankHolidays, subtractWorkingDays } from '../../lib/workingDays.mjs'
 import { DISPUTE_FACTS, DISPUTE_FROM, moneyOfRow } from '../admin/disputeEmails.mjs'
+import { checkDayRange } from '../../lib/providerMoney.mjs'
 
 // A provider's real orders and learners (M4-35, plan A9): what learners booked with it online (the checkout, M4-26) and what our
 // team booked for it (staff bookings). Read only: every figure is what was saved on the order; refunds, cancellations and lost
@@ -237,7 +238,7 @@ export const providerOrdersRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       if (input.minPence != null && input.maxPence != null && input.minPence > input.maxPence)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'The lowest price can’t be more than the highest. Change one of them.' })
-      if (input.from && input.to && input.from > input.to) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The first day can’t be after the last day. Change one of them.' })
+      checkDayRange(input.from, input.to)
       const booked = !input.bookedBy ? sql`true` : ['online', 'staff', 'provider'].includes(input.bookedBy) ? sql`o.channel = ${input.bookedBy}` : sql`(o.channel = 'provider' and o.booked_by = ${input.bookedBy}::uuid)`
       const when = sql`coalesce(p.paid_at, o.created_at)`
       const where = [

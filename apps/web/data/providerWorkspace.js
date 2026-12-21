@@ -147,7 +147,12 @@ export const pw = {
     ] },
     { key: "venues", label: "Venues", href: "/provider/venues", can: "provider.venues.view" },
     { key: "learners", label: "Learners", icon: "icon-person-2", href: "/provider/learners", can: "provider.learners.view" },
-    { key: "orders", label: "Orders", icon: "icon-basket", href: "/provider/orders", can: "provider.orders.view" },
+    // the money pages with the bookings (Phase 5, Q1 decided 21 Dec): each by its own permission, the group for anyone with one of them
+    { key: "orders", label: "Orders", icon: "icon-basket", can: ["provider.orders.view", "provider.refunds.view", "provider.finance.view"], items: [
+      { label: "All orders", href: "/provider/orders", can: "provider.orders.view" },
+      { label: "Refunds and disputes", href: "/provider/requests", can: ["provider.refunds.view", "provider.finance.view"] },
+      { label: "Transactions", href: "/provider/transactions", can: "provider.finance.view" },
+    ] },
     { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", badge: "reviews", can: "provider.performance.view" },
     // the provider's team and own account, then help, last
     { key: "team", label: "Team", href: "/provider/team", navIcon: "team", can: "provider.team.view" },
@@ -158,8 +163,6 @@ export const pw = {
   // identities on this login, added by ProviderShell from the API) and log out
   accountMenu: [
     { label: "Account settings", href: "/account/settings" },
-    // refund requests and payment disputes, one page (M5-21): it opens for either section's role
-    { label: "Refunds and disputes", href: "/provider/requests", need: ["provider.refunds.view", "provider.finance.view"] },
     { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
 
@@ -196,6 +199,7 @@ export const pw = {
     settings: { title: "Settings" },
     venues: { title: "Venues" },
     profile: { title: "Public profile", lead: "What learners see about you on ReadTraining." },
+    transactions: { title: "Transactions", lead: "Every sale, refund, fee and payout on your account." },
     requests: { title: "Refunds and disputes", lead: "Your learners' refund requests and the payments disputed with their bank, in one place." },
     team: { title: "Team", lead: "People who can use this workspace, and what each of them can do." },
     help: { title: "Help", lead: "Guides, help articles and a person to talk to when you need one." },
@@ -376,6 +380,18 @@ export const pw = {
   // Refund requests (M5-14; API provider.refunds, M5-13): a learner's own requests only. The owner, admin and accounts roles answer
   // them (a money decision, the user, 18 Dec); support reads them without amounts. Each request's state is worded by
   // orders.history.states (one map, guarded by lib/refundWords.test.mjs). 3 working days to answer (D2).
+  // All transactions (M5-23; API provider.money.transactions): the brief's nine columns
+  transactions: {
+    lead: "Sales are shown at the full price: a ReadTraining discount (a coupon or Skill Saver) never lowers your earning. The card fee isn't given back on a refund.",
+    typeLabel: "Type",
+    types: { all: "All types", purchase: "Sales", refund: "Refunds", cancel: "Cancellations", dispute: "Disputes lost", charge: "Charges", adjust: "Adjustments", payout: "Payouts" },
+    typesOne: { purchase: "Sale", refund: "Refund", cancel: "Cancellation", dispute: "Dispute lost", charge: "Charge", adjust: "Adjustment", payout: "Payout" },
+    head: { type: "Type", gross: "Gross", fee: "Card fee", net: "Net", marketplace: "Marketplace fee", earning: "Your earning", description: "Description", reference: "Reference", date: "Date" },
+    totals: "Total ({n})",
+    none: "No transactions yet. Sales, refunds and payouts appear here.",
+    noneFiltered: "Nothing matches these filters.",
+    failed: "We couldn't load your transactions.",
+  },
   // All refunds (M5-22; API provider.money.refunds): every refund, cancellation and lost dispute, from the ledger, for the finance roles
   allRefunds: {
     lead: "Every refund, cancellation and lost dispute on your bookings. Amounts given back are at the full price; the card fee isn't given back on a refund, so your earning goes down by a little more than your share.",

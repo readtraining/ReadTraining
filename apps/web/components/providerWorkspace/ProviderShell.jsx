@@ -38,8 +38,7 @@ const initials = (name) => name.split(" ").filter(Boolean).map((w) => w[0]).join
 // "Demo data" tag beside the title was removed at the owner's request, 2 Dec 2026); the made-up records themselves show on the
 // development and test copies only (lib/demo.js).
 // the pages outside the menu and what opens them (the menu's pages carry their own `can`)
-// Refunds and disputes (M5-21): either section's role opens it; each section checks its own
-const PAGE_NEEDS = { requests: ["provider.refunds.view", "provider.finance.view"], profile: "provider.settings.view" };
+const PAGE_NEEDS = { profile: "provider.settings.view" };
 
 export default function ProviderShell({ current, need = null, title, actions = null, back = null, demo = false, children }) {
   const rootRef = useRef(null);

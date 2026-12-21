@@ -11,8 +11,9 @@ const p = pw.pages.requests;
 export const metadata = pageMetadata({ title: `${p.title} | ${pw.title}`, description: p.lead, path: "/provider/requests", noindex: true });
 
 export default function Page() {
+  // in the Orders group (Phase 5, Q1); either section's role opens it, each section checks its own
   return (
-    <ProviderShell current="requests" title={p.title}>
+    <ProviderShell current="orders" need={["provider.refunds.view", "provider.finance.view"]} title={p.title}>
       <ProviderRefundsDisputes />
     </ProviderShell>
   );
