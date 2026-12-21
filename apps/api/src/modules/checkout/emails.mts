@@ -53,6 +53,12 @@ export type Line = {
   learners: Learner[]
   // first aid bought for learners who needed it (decided 14 Dec 2026): its reference, price and learner (the delegate's id)
   extras?: { ref: string; pricePence: number; delegateId: string | null; learner: string | null }[]
+  // the order's two ticks (M5-40, orders.send_receipt / send_joining: an order taken by hand may leave either off), who took it
+  // (orders.channel) and how it was paid; a booking made before them reads as both on, online
+  sendReceipt?: boolean
+  sendJoining?: boolean
+  channel?: string
+  method?: string
 }
 export type PaidBooking = {
   id: string
@@ -177,6 +183,8 @@ export function receiptPayment(b: PaidBooking): string {
     ...(b.walletPence ? [`Paid from your wallet credit: ${money(b.walletPence)}`] : []),
     ...(b.amountPence ? [`${b.klarna ? 'Paid with Klarna' : 'Paid by card'}: ${money(b.amountPence)}`] : []),
     ...(b.staff === 'invoice' ? [`Paid by invoice: ${money(gross - saver - other)}`] : b.staff === 'free' ? ['No charge: a free place booked by our team'] : []),
+    // a free place the provider gave by phone (M5-37)
+    ...(!b.staff && b.amountPence === 0 && b.lines.length && b.lines.every((l) => l.method === 'free' && l.channel === 'provider') ? [`No charge: a free place from ${listOf([...new Set(b.lines.map((l) => l.seller.name))])}`] : []),
     ...(vat ? [`Includes ${money(vat)} VAT`] : []),
     `Billed to ${[b.buyer.name, b.buyer.company, b.buyer.address].filter(Boolean).join(', ')}`,
   ].join('\n')
@@ -335,6 +343,7 @@ type OrderRow = {
   id: string; ref: string; provider_id: string; course_title: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; method: string; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; coupon_code: string | null
   seller_name: string; seller_city: string | null; seller_vat_number: string | null; buyer_name: string; buyer_email: string; buyer_company: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null
   delivery: string; sessions: Session[] | null; starts_on: string | null; join_url: string | null; details: string | null; venue_name: string | null; street: string | null; venue_city: string | null; postcode: string | null
+  send_receipt: boolean; send_joining: boolean; channel: string
 }
 
 // the orders' columns every booking email reads (an online payment's orders, or one staff order)
@@ -342,7 +351,7 @@ const ORDER_COLS = sql`o.id, o.ref, o.provider_id, o.course_title, o.package_nam
            coalesce(o.seller_name, org.name) seller_name, o.seller_city, o.seller_vat_number, o.buyer_name, o.buyer_email, o.buyer_company,
            o.billing_line1, o.billing_city, o.billing_postcode,
            case when o.cohort_id is not null then k.method when o.self_paced then 'self-paced' else 'arranged' end delivery, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
-           k.join_url, k.details, v.name venue_name, v.street, v.city venue_city, v.postcode`
+           k.join_url, k.details, v.name venue_name, v.street, v.city venue_city, v.postcode, o.send_receipt, o.send_joining, o.channel`
 const ORDER_FROM = sql`public.orders o join public.organisations org on org.id = o.provider_id
     left join public.cohorts k on k.id = o.cohort_id left join public.venues v on v.id = k.venue_id`
 
@@ -375,6 +384,10 @@ async function linesOf(db: Writer, rows: OrderRow[]): Promise<Line[]> {
     details: r.details,
     learners: learners.filter((x) => x.order_id === r.id).map((x) => ({ id: x.id, firstName: x.first_name, lastName: x.last_name, email: x.email, firstAid: x.first_aid })),
     extras: (extras.get(r.id) ?? []).map((x) => ({ ref: x.ref, pricePence: x.pricePence, delegateId: x.delegateId, learner: x.learner })),
+    sendReceipt: r.send_receipt,
+    sendJoining: r.send_joining,
+    channel: r.channel,
+    method: r.method,
   }))
 }
 
@@ -500,6 +513,8 @@ async function sendJoining(db: Writer, booking: PaidBooking, targetType: 'paymen
     const w = await wordsOf(db, 'joining-instructions')
     for (const l of booking.lines) {
       if (l.delivery === 'arranged') continue
+      // the order's tick (M5-40): left off, no joining instructions for it, now or later
+      if (l.sendJoining === false) continue
       for (const who of l.learners) {
         const ok = await once(db, booking.ref, 'email.joining_instructions_sent', who.id, null, () =>
           sendEmail(renderEmail('joining-instructions', w, joiningVars(booking, l, who), siteUrl, who.email)),
@@ -530,8 +545,9 @@ export async function sendStaffJoining(db: Writer, orderId: string): Promise<num
 async function sendPaid(db: Writer, booking: PaidBooking, setPasswordOf: () => Promise<boolean>, targetType: 'payment' | 'order'): Promise<BookingEmailsSent> {
   const sent: BookingEmailsSent = { buyer: false, learners: 0, providers: 0 }
 
-  // M4-37: the buyer's confirmation and receipt
-  if (booking.buyer.email) {
+  // M4-37: the buyer's confirmation and receipt; left off on every order (M5-40, a provider's or our team's order taken by hand):
+  // none, now or later
+  if (booking.buyer.email && booking.lines.some((l) => l.sendReceipt !== false)) {
     try {
       const setPassword = await setPasswordOf()
       const w = await wordsOf(db, 'booking-confirmed')
@@ -548,8 +564,10 @@ async function sendPaid(db: Writer, booking: PaidBooking, setPasswordOf: () => P
 
   // M4-39: each provider's notice, to its order notice address (or its owner's until it saves one)
   try {
-    const groups = byProvider(booking.lines)
+    // no notice for an order the provider took itself (M5-40): it knows, and its bell already rang
+    const groups = byProvider(booking.lines.filter((l) => l.channel !== 'provider'))
     const ids = [...groups.keys()]
+    if (!ids.length) return sent
     const to = await db.execute<{ id: string; name: string; order_email: string | null; owner_email: string | null; owner_first: string | null }>(sql`
       select o.id, o.name, o.order_email, u.email owner_email, pr.first_name owner_first from public.organisations o
       left join public.organisation_members m on m.organisation_id = o.id and m.role = 'owner'

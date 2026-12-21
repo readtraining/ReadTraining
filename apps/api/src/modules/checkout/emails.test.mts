@@ -286,3 +286,12 @@ describe('includesLines: what a package also includes, for each reader (M4-51)',
     assert.match(providerVars(booking([inc(true)]), [inc(true)], 'Harbour Training Group').bookings, /contact each learner to arrange its date/)
   })
 })
+
+describe('an order taken by hand (M5-37, M5-40): the receipt of a provider’s free place', () => {
+  it('says no charge, from the provider', () => {
+    const box = receiptPayment(booking([line({ grossPence: 0, method: 'free', channel: 'provider' })], { amountPence: 0 }))
+    assert.match(box, /No charge: a free place from /)
+  })
+  it('a checkout booked free by a 100% code says nothing of the kind', () =>
+    assert.doesNotMatch(receiptPayment(booking([line({ grossPence: 0, method: 'free', channel: 'online' })], { amountPence: 0 })), /free place from/))
+})
