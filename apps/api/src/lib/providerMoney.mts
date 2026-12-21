@@ -88,3 +88,40 @@ export async function providerLedger(db: Pick<typeof Db, 'execute'>, providerId:
     transactions: rows.map(transactionOf),
   }
 }
+
+// ---- Bookings over a range of UK days (Phase 7, M5-34 Performance) ------------------------------------------------------------
+// A provider's bookings and what they came to, from the ledger (Milestone 5, architecture review A2: ONE query shape for "this
+// provider's ledger lines", for Performance (M5-34) and the provider's money pages). Nothing is worked out again here: a booking's
+// purchase line holds its full price and the provider's share as they were split that day (lib/money.mts splitOf), and each refund,
+// cancellation or lost dispute is a line of its own with what it took back (reversalOf). So their sum is what the Orders page shows
+// for the booking: its price less what was given back, and "Your earning". A discount Read Training paid is never taken off either.
+// The card fee isn't given back (plan M13), so a booking refunded in full leaves the provider's share a little below zero.
+
+/** The ledger lines that belong to a booking; adjustments, charges and payouts are not about one. */
+export const BOOKING_LINES = ['purchase', 'refund', 'cancel', 'dispute'] as const
+
+/** The bookings a provider's pages show: money was taken at some point. Never one still being paid, or whose payment failed. */
+export const SHOWN_BOOKINGS = ['paid', 'part_refunded', 'refunded', 'cancelled'] as const
+
+const list = (values: readonly string[]) => sql.raw(`(${values.map((v) => `'${v}'`).join(', ')})`)
+
+/** When a booking counts, as the Orders page lists and filters it: when it was paid, or made (a staff booking has no payment). */
+export const BOOKED_AT = sql.raw('coalesce(p.paid_at, o.created_at)')
+
+/** A moment on or after the UK day `from` and before the end of the UK day `to`, right across the clock changes. */
+export const onUkDays = (at: SQL, from: string, to: string) =>
+  sql`${at} >= (${from}::date)::timestamp at time zone 'Europe/London' and ${at} < (${to}::date + 1)::timestamp at time zone 'Europe/London'`
+
+/**
+ * A provider's bookings on these UK days, one row each: `status`, `quantity`, `at`, and the sums of its ledger lines (`gross_pence`: its
+ * full price less what was given back; `provider_pence`: the provider's share of that). For a `with … as (…)`. A refund made later comes
+ * off the booking it belongs to, whenever it was made.
+ */
+export const providerBookings = (organisationId: string, from: string, to: string) => sql`
+  select o.id, o.status::text status, o.quantity, ${BOOKED_AT} at, coalesce(l.gross_pence, 0) gross_pence, coalesce(l.provider_pence, 0) provider_pence
+  from public.orders o left join public.payments p on p.id = o.payment_id
+  left join lateral (
+    select sum(e.gross_pence) gross_pence, sum(e.provider_pence) provider_pence
+    from public.ledger_entries e where e.order_id = o.id and e.type::text in ${list(BOOKING_LINES)}
+  ) l on true
+  where o.provider_id = ${organisationId}::uuid and o.status::text in ${list(SHOWN_BOOKINGS)} and ${onUkDays(BOOKED_AT, from, to)}`

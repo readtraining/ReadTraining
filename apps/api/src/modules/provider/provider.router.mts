@@ -4,6 +4,7 @@ import { providerEnquiriesRouter } from './enquiries.mjs'
 import { providerFaqsRouter } from './faqs.mjs'
 import { providerLearnersRouter, providerOrdersRouter } from './orders.mjs'
 import { providerRefundsRouter } from './refunds.mjs'
+import { providerPerformance } from './performance.mjs'
 import { providerPayoutsRouter } from './payouts.mjs'
 import { providerPlansRouter } from './plans.mjs'
 import { providerProfileRouter } from './profile.mjs'
@@ -31,6 +32,8 @@ export const providerRouter = createTRPCRouter({
   learners: providerLearnersRouter,
   // team training enquiries (M5-30)
   enquiries: providerEnquiriesRouter,
+  // the totals for revenue, enrolments and enquiries over a range of days (M5-34)
+  performance: providerPerformance,
   // the payout account: Stripe Connect onboarding (M4-46)
   payouts: providerPayoutsRouter,
   // the invited person's side (/provider/join): signed in, not a member yet
