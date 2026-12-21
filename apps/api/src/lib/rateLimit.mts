@@ -14,6 +14,8 @@ export const LIMITS = {
   refundRequest: { requests: 10, window: '1 h', message: 'Too many refund requests in a short time. Please wait and try again later.' },
   api: { requests: 300, window: '1 m', message: 'Too many requests. Please wait a minute and try again.' },
   publicForm: { requests: 5, window: '10 m', message: 'Too many messages from this connection. Please wait a few minutes and try again.' },
+  // the "we have your enquiry" email, per address it goes to (M5-31): the form takes any address, so nobody's inbox can be flooded
+  enquiryEmail: { requests: 5, window: '1 d', message: 'Too many enquiries from this email address today.' },
   providerApply: { requests: 5, window: '1 h', message: 'Too many applications in a short time. Please wait and try again later.' },
   businessCreate: { requests: 5, window: '1 h', message: 'Too many business accounts in a short time. Please wait and try again later.' },
   adminInvite: { requests: 20, window: '1 h', message: 'Too many invites in a short time. Please wait and try again later.' },

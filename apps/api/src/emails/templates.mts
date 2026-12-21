@@ -638,6 +638,72 @@ export const TEMPLATES: Record<string, Template> = {
   },
   // M4-39: one per provider per booking, to its order notice address (Settings › Emails; the owner's until one is saved).
   // {bookings} is made in code: each course with its date, places and learners' names (never the buyer's payment details).
+  // team training enquiries (M5-31, modules/enquiries/emails.mts). None carries the person's name, contact details or message, and the two
+  // sent to the person say nothing they typed: the form takes any address
+  'enquiry-received': {
+    name: 'Enquiry received',
+    audience: 'Everyone',
+    trigger: 'When someone sends a team training enquiry. Sent once, to the address they gave.',
+    status: 'live',
+    placeholders: ['reference', 'about', 'reply'],
+    required: ['reply'],
+    footer: 'You are receiving this because this address was given on an enquiry on ReadTraining. If it wasn’t you, you can ignore it.',
+    words: {
+      subject: 'We have your enquiry {reference}',
+      heading: 'We have your enquiry',
+      body: 'Hello,\n\nWe have received your enquiry {reference} about {about}.\n\n{reply}',
+      button: '',
+    },
+    sample: { reference: 'EQ-2026-074306', about: 'Emergency First Aid at Work', reply: 'Harbour Training Group will reply to you by email or phone.' },
+  },
+  'enquiry-passed': {
+    name: 'Enquiry passed to a provider',
+    audience: 'Everyone',
+    trigger: 'When our team passes a team training enquiry to a provider. Sent once, to the person who asked.',
+    status: 'live',
+    placeholders: ['reference', 'about', 'provider', 'reply'],
+    required: ['reply'],
+    footer: 'You are receiving this because this address was given on an enquiry on ReadTraining. If it wasn’t you, you can ignore it.',
+    words: {
+      subject: 'Your enquiry {reference} is with {provider}',
+      heading: 'We have found you a provider',
+      body: 'Hello,\n\nWe have passed your enquiry {reference} about {about} to {provider}.\n\n{reply}',
+      button: '',
+    },
+    sample: { reference: 'EQ-2026-074306', about: 'Emergency First Aid at Work', provider: 'Harbour Training Group', reply: 'Harbour Training Group will reply to you by email or phone.' },
+  },
+  'new-enquiry': {
+    name: 'New enquiry (provider)',
+    audience: 'Provider',
+    trigger: 'When someone asks about team training on one of the provider’s courses, or our team passes them an enquiry. Sent once, to the provider’s order address (or the owner’s).',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'reference', 'course', 'kind', 'people'],
+    link: (s, v) => `${s}/provider/enquiries/${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because this address gets {provider}’s booking notices on ReadTraining.',
+    words: {
+      subject: 'New enquiry: {course}',
+      heading: 'You have a new enquiry',
+      body: 'Hi {firstName},\n\nSomeone has asked {provider} about team training.\n\n- Course: {course}\n- They need: {kind}\n- People: {people}\n- Reference: {reference}\n\nTheir contact details and message are in your workspace. They are expecting a reply by email or phone.',
+      button: 'Open the enquiry',
+    },
+    sample: { ...PROVIDER, reference: 'EQ-2026-074306', course: 'Emergency First Aid at Work', kind: 'Training at their workplace', people: '12' },
+  },
+  'admin-new-enquiry': {
+    name: 'New enquiry for ReadTraining',
+    audience: 'Admin',
+    trigger: 'When someone sends an enquiry from a shared course page, the home page or the team quote page. Sent once, to every admin who can book for customers.',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'kind', 'people'],
+    link: (s, v) => `${s}/admin/enquiries/${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because you can book for customers on ReadTraining.',
+    words: {
+      subject: 'New enquiry {reference}: {course}',
+      heading: 'A new enquiry is waiting',
+      body: 'Hi {firstName},\n\nSomeone has asked about team training. They have been told ReadTraining replies within one working day.\n\n- About: {course}\n- They need: {kind}\n- People: {people}\n- Reference: {reference}\n\nReply to them, or pass it to a provider.',
+      button: 'Open the enquiry',
+    },
+    sample: { firstName: 'Alex', reference: 'EQ-2026-074306', course: 'SIA Door Supervisor', kind: 'Training at their workplace', people: '12' },
+  },
   'provider-new-booking': {
     required: ['bookings'], // the boxes made in code (BLOCKS): the receipt and details can't be deleted (QA review)
     name: 'New booking (provider)',

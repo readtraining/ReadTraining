@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 
 // Sending an enquiry (M5-28, brief step 8): team training on a provider's dates (`group`) or at the customer's workplace
 // (`onsite`), from a course page, /quote, the basket or the home page. Anyone may send one, signed in or not (enquiries.send, on
@@ -82,6 +83,12 @@ export function routeOf(course: CourseFacts | null, subject: string | null): Rou
 // ---- saving it ---------------------------------------------------------------------------------------------------------------
 const newRef = () => `EQ-${new Date().getUTCFullYear()}-${randomInt(100_000, 1_000_000)}`
 
+/** The provider's bell: its members who read enquiries, inside the change that gave the enquiry to it. Never the person's name. */
+export async function ringProvider(tx: Pick<typeof Db, 'execute'>, provider: { id: string; name: string }, e: { ref: string; about: string; people: number | null }) {
+  const people = e.people ? `, ${e.people} ${e.people === 1 ? 'person' : 'people'}` : ''
+  await addNotice(tx, await providerRecipients(tx, provider.id, 'provider.leads.view'), { kind: 'provider.enquiry', title: `${provider.name}: new team training enquiry ${e.ref} for ${e.about}${people}`, link: `/provider/enquiries/${e.ref}` })
+}
+
 /** Saves an enquiry with its reference. `by`: the signed-in sender, or null. Emails and bells go after the commit (M5-31). */
 export async function sendEnquiry(db: typeof Db, input: EnquiryInput, by: string | null, ip: string | null) {
   return db.transaction(async (tx) => {
@@ -117,6 +124,7 @@ export async function sendEnquiry(db: typeof Db, input: EnquiryInput, by: string
       actorUserId: by, actorIdentity: by ? 'student' : 'system', organisationId: route.provider?.id ?? null, action: 'enquiry.sent', targetType: 'enquiry', targetId: saved.ref,
       metadata: { enquiry: input.kind, to: route.provider ? 'provider' : 'us', ...(route.courseId ? { courseId: route.courseId } : {}) }, ip,
     })
+    if (route.provider) await ringProvider(tx, route.provider, { ref: saved.ref, about: route.about, people: input.people })
     return { id: saved.id, ref: saved.ref, provider: route.provider?.name ?? null }
   })
 }
