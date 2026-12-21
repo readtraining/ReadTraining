@@ -376,10 +376,34 @@ export const pw = {
   // Refund requests (M5-14; API provider.refunds, M5-13): a learner's own requests only. The owner, admin and accounts roles answer
   // them (a money decision, the user, 18 Dec); support reads them without amounts. Each request's state is worded by
   // orders.history.states (one map, guarded by lib/refundWords.test.mjs). 3 working days to answer (D2).
+  // All refunds (M5-22; API provider.money.refunds): every refund, cancellation and lost dispute, from the ledger, for the finance roles
+  allRefunds: {
+    lead: "Every refund, cancellation and lost dispute on your bookings. Amounts given back are at the full price; the card fee isn't given back on a refund, so your earning goes down by a little more than your share.",
+    kindLabel: "Kind",
+    kinds: { all: "All kinds", refund: "Refunds", cancel: "Cancellations", dispute: "Disputes lost" },
+    kindsOne: { refund: "Refund", cancel: "Cancellation", dispute: "Dispute lost" },
+    by: { customer: "The customer asked", readtraining: "By ReadTraining", bank: "The customer’s bank" },
+    statusLabel: "Status",
+    statusFilter: { all: "Any status", in_progress: "In progress", done: "Done" },
+    statuses: { in_progress: "Refund in progress", done: "Refunded", lost: "Lost" },
+    tones: { in_progress: "late", done: "muted", lost: "muted" },
+    head: { day: "Date", order: "Booking", kind: "Kind", back: "Given back", off: "Off your earning", status: "Status" },
+    totals: "{n} shown · {back} given back · {off} off your earnings",
+    none: "Nothing refunded yet.",
+    noneFiltered: "Nothing matches these filters.",
+    failed: "We couldn't load your refunds.",
+    days: {
+      label: "Date", any: "Any date", anyOption: "Any time",
+      presets: { today: "Today", week: "Last 7 days", month: "This month", lastMonth: "Last month" },
+      presetsShown: { today: "Today", week: "Last 7 days", month: "This month", lastMonth: "Last month" },
+      between: "{from} – {to}", since: "From {day}", until: "Up to {day}",
+      custom: "Or choose the days", from: "From", to: "To", anyDay: "Any day", apply: "Apply",
+    },
+  },
   // Disputes (M5-21; API provider.disputes.list): the finance roles' list. The bank's reasons and Stripe's steps are the same words as the
   // dispute emails' and the admin's (apps/api lib/disputeMoney.mts; lib/disputeWords.test.mjs keeps them alike)
   disputes: {
-    sections: { requests: "Refund requests", disputes: "Disputes" },
+    sections: { requests: "Refund requests", disputes: "Disputes", refunds: "All refunds" },
     sectionsLabel: "Refunds and disputes",
     statuses: { all: "All", open: "Open", won: "Won", lost: "Lost" },
     statusesLabel: "Disputes by status",
