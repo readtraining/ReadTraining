@@ -7668,6 +7668,7 @@ button.rt-perf-kpi:focus-visible { outline: 3px solid var(--rt-c-brand); outline
 .rt-hp-ways__icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: var(--rt-radius-control); background: var(--rt-c-brand); color: var(--rt-c-surface); }
 .rt-hp-ways__title { margin: 0 0 2px; font-size: var(--rt-text); font-weight: 700; color: var(--rt-c-text); }
 .rt-hp-ways .rt-acc__note { margin: 0 0 2px; }
+.rt-hp-ways__call { margin-left: 20px; }
 @media (max-width: 575px) { .rt-hp-search { padding: 20px; } }
 @media (prefers-reduced-motion: reduce) { .rt-hp-guides a { transition: none; } }
 /* settings › integrations: Zoom */
