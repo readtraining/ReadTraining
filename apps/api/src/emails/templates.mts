@@ -664,21 +664,24 @@ export const TEMPLATES: Record<string, Template> = {
       bookings: 'Emergency First Aid at Work (Course + first aid)\nMon 9 Nov 2026, 09:30 to 16:30\nManchester Training Centre, Manchester\n2 places: Sam Taylor, Alex Morgan\nPrice: £367.80 for 2 places\nOrder RT-2026-000123',
     },
   },
+  // M5-27 (the user's Q2, 21 Dec: the owner and the finance roles): {how} is worded in code by how it was sent (a Stripe transfer to
+  // the provider's Stripe account, or our bank transfer), with the day; sent once per person, after the payout is marked sent
   'payout-sent': {
     name: 'Payout sent',
     audience: 'Provider',
-    trigger: 'When a monthly payout is sent to the provider’s bank account.',
-    status: 'later',
-    placeholders: ['firstName', 'provider', 'total', 'reference'],
-    link: (s) => `${s}/provider/orders`,
-    footer: 'You are receiving this because you manage {provider} on ReadTraining.',
+    trigger: 'When a payout is sent to the provider (a Stripe transfer, or our bank transfer marked sent), to the owner and the members who see money (once each).',
+    status: 'live',
+    placeholders: ['firstName', 'provider', 'total', 'reference', 'how'],
+    required: ['how'],
+    link: (s, v) => `${s}/provider/payouts/${encodeURIComponent(v.reference ?? '')}`,
+    footer: 'You are receiving this because you see the money of {provider} on ReadTraining.',
     words: {
-      subject: 'Your payout of {total} is on its way',
+      subject: 'Payout {reference}: {total} sent',
       heading: 'Your payout is on its way',
-      body: 'Hi {firstName},\n\nWe have sent {total} to the bank account on file for {provider} (payout {reference}). It usually arrives within 2 working days.\n\nThe statement in your workspace shows every booking this payout covers.',
-      button: 'View the statement',
+      body: 'Hi {firstName},\n\n{how}\n\nThe payout’s page shows every booking it covers.',
+      button: 'View the payout',
     },
-    sample: { ...PROVIDER, total: '£4,812.40', reference: 'PO-2026-11' },
+    sample: { ...PROVIDER, total: '£4,812.40', reference: 'PO-2026-11', how: 'We sent £4,812.40 to your Stripe account on Tuesday 29 December (payout PO-2026-11). Stripe pays it into your bank on your Stripe payout schedule.' },
   },
   'provider-team-invite': {
     name: 'Provider team invite',

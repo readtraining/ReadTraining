@@ -49,7 +49,7 @@ const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 's
 type Tx = Parameters<Parameters<Conn['transaction']>[0]>[0]
 /** One email of one refund, once: under a lock on the refund, the template and what it was for, skipped when already logged. `send`
  *  gets the transaction, so a bell that goes with the email (refundOverdue.mts) is kept only with it. */
-export async function once(db: Conn, f: Pick<Fact, 'id' | 'ref' | 'provider_id'>, template: string, what: string, to: string | null, send: (tx: Tx) => Promise<boolean>, target: 'refund' | 'order' | 'dispute' = 'refund'): Promise<boolean> {
+export async function once(db: Conn, f: Pick<Fact, 'id' | 'ref' | 'provider_id'>, template: string, what: string, to: string | null, send: (tx: Tx) => Promise<boolean>, target: 'refund' | 'order' | 'dispute' | 'payout' = 'refund'): Promise<boolean> {
   if (!to) return false
   const action = `email.${template.replace(/-/g, '_')}_sent`
   const targetId = target === 'order' ? f.ref : f.id
@@ -288,5 +288,8 @@ export async function catchUpRefundEmails(db: Conn, days = 2, limit = 300): Prom
   // the dispute emails (M5-20): imported here, at call time, so neither module loads the other mid-way
   const { catchUpDisputeEmails } = await import('./disputeEmails.mjs')
   const disputed = await catchUpDisputeEmails(db, days, limit)
-  return rows.length + cancelled.length + disputed
+  // payouts sent (M5-27), the same way
+  const { catchUpPayoutEmails } = await import('./payoutEmails.mjs')
+  const paid = await catchUpPayoutEmails(db, days)
+  return rows.length + cancelled.length + disputed + paid
 }

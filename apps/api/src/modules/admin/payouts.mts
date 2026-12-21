@@ -16,6 +16,7 @@ import { refreshPayoutAccounts, syncStripeAccount } from '../provider/payouts.mj
 import { ukToday } from '../provider/courses.mjs'
 import { latestDuePeriod, nextPayoutDay, payoutDayOf, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
+import { afterPayoutSent, payoutSentBell } from './payoutEmails.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { unrecordedOn } from '../../lib/unrecordedRefund.mjs'
@@ -428,7 +429,12 @@ export const payoutsRouter = createTRPCRouter({
         await tx.execute(sql`update ${payouts} set status = 'sent', sent_by = ${ctx.user.id}::uuid, sent_at = now() where id = ${w.id}::uuid`)
         await tx.insert(ledgerEntries).values({ type: 'payout', providerId: w.provider_id, payoutId: w.id, providerPence: -w.amount_pence, note: `Payout ${w.ref}`, createdBy: ctx.user.id })
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_sent', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2) }, ip: ctx.ip })
+        // the provider's money roles: the bell with the change (M5-27); the email after the commit
+        await payoutSentBell(tx, w)
         return { ok: true }
+      }).then(async (out) => {
+        await afterPayoutSent(ctx.db, input.id)
+        return out
       })
     }),
 
@@ -501,7 +507,12 @@ export const payoutsRouter = createTRPCRouter({
         await tx.execute(sql`update ${payouts} set status = 'sent', sending_at = null, stripe_transfer_id = ${transfer.id}, hold_reason = null, sent_by = ${ctx.user.id}::uuid, sent_at = now() where id = ${w.id}::uuid`)
         await tx.insert(ledgerEntries).values({ type: 'payout', providerId: w.provider_id, payoutId: w.id, providerPence: -w.amount_pence, note: `Payout ${w.ref} (Stripe ${transfer.id})`, createdBy: ctx.user.id })
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_sent', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2), transfer: transfer.id, ...(now.status !== 'approved' ? { was: now.status } : {}) }, ip: ctx.ip })
+        // the provider's money roles: the bell with the change (M5-27); the email after the commit
+        await payoutSentBell(tx, w)
         return { ok: true, transfer: transfer.id }
+      }).then(async (out) => {
+        if (!('already' in out)) await afterPayoutSent(ctx.db, w.id)
+        return out
       })
     }),
 })
