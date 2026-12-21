@@ -91,8 +91,7 @@ export default function ProviderShell({ current, need = null, title, actions = n
   // a menu link; one to this same page with another ?tab= or ?mode= loads the page again, so it opens on that view
   const pageLink = (href, props, inner) =>
     href.split("?")[0] === path && href !== `${path}${search}` ? <a href={href} {...props}>{inner}</a> : <Link href={href} {...props}>{inner}</Link>;
-  // the bell's unread number: the person's real provider notices (M4-45, me.notifications); and the menu's new enquiries (M5-30). The reviews are
-  // still DEMO records (lib/providerWorkspace.js), so they have no badge until they are real: a made-up "3" must not look like news
+  // the bell's unread number: the person's real provider notices (M4-45, me.notifications); and the menu's new enquiries (M5-30).
   const workspace = useWorkspace();
   const enquiries = api.provider.enquiries.newCount.useQuery({ organisationId: workspace?.id }, { enabled: Boolean(workspace?.id && access.can("provider.leads.view")), refetchInterval: 60_000, retry: false });
   const counts = { unread: useNoticeCount("provider"), enquiries: enquiries.data ?? 0 };

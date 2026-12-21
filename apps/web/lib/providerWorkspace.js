@@ -3,7 +3,7 @@ import { pw, seedProvider } from "@/data/providerWorkspace";
 import { formatPrice } from "@/lib/format";
 import { SHOW_DEMO } from "@/lib/demo";
 
-// The provider workspace's DEMO records: orders, learners, bookings, refunds, reviews, questions, price plans, the sample
+// The provider workspace's DEMO records: orders, learners, bookings, refunds, questions, price plans, the sample
 // cohorts they link to, and the settings that have no API yet (VAT, emails, integrations). Courses, real dates, venues, the profile,
 // logo and terms are the API's (provider.*). These records start from seedProvider() and every change is kept in this browser
 // (localStorage `rt-provider`), with an event so every open page reads again. Swap read/update for API calls as each part becomes
@@ -28,7 +28,7 @@ const emptyProvider = (now) => {
     org: { ...Object.fromEntries(Object.keys(s.org).map((k) => [k, ""])) },
     me,
     team: own ? [{ ...own, name: "", email: "" }] : [],
-    courses: [], cohorts: [], venues: [], faqs: [], packages: [], learners: [], orders: [], enrolments: [], reviews: [], refunds: [], qa: [], notifications: [],
+    courses: [], cohorts: [], venues: [], faqs: [], packages: [], learners: [], orders: [], enrolments: [], refunds: [], qa: [], notifications: [],
   };
 };
 
@@ -172,7 +172,6 @@ function derive(s) {
     byId: { course, learner, venue, member, pack, cohort },
     cohorts, orders, enrolments,
     counts: {
-      reviews: s.reviews.filter((r) => !r.reply).length,
       unread: s.notifications.filter((n) => !n.read).length,
     },
   };
@@ -450,12 +449,7 @@ export const decideRefund = (id, approve, note) => {
   if (approve && req) refundOrder(req.orderRef, req.amount, note || "Refund request approved", req.learnerId);
 };
 
-// ---- reviews, questions -----------------------------------------------------------------------------------------
-
-export const replyReview = (id, reply) => updateProvider((s) => {
-  const r = s.reviews.find((x) => x.id === id);
-  if (r) r.reply = reply;
-});
+// ---- questions -----------------------------------------------------------------------------------------
 
 export const answerQuestion = (id, answer) => updateProvider((s) => {
   const q = s.qa.find((x) => x.id === id);

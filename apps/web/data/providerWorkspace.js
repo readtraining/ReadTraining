@@ -133,8 +133,7 @@ export const pw = {
   },
 
   // the sidebar: our dashboard, then the sections in order. Courses and Cohorts open to show their pages (the group heading
-  // is a button, not a link); Orders and Performance are plain links because their pages already offer Create order and the
-  // Overview / Reviews tabs. Team, Settings and Help come last; Public profile is in the account menu
+  // is a button, not a link); Orders and Performance are plain links. Team, Settings and Help come last; Public profile is in the account menu
   nav: [
     { key: "dashboard", label: "Dashboard", icon: "icon-bar-chart", href: "/provider" },
     { key: "courses", label: "Courses", icon: "icon-book", can: "provider.courses.view", items: [
@@ -155,7 +154,7 @@ export const pw = {
       { label: "Payouts", href: "/provider/payouts", can: "provider.finance.view" },
     ] },
     { key: "enquiries", label: "Enquiries", href: "/provider/enquiries", navIcon: "requests", badge: "enquiries", can: "provider.leads.view" },
-    { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", badge: "reviews", can: "provider.performance.view" },
+    { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", can: "provider.performance.view" },
     // the provider's team and own account, then help, last
     { key: "team", label: "Team", href: "/provider/team", navIcon: "team", can: "provider.team.view" },
     { key: "settings", label: "Settings", href: "/provider/settings", navIcon: "gear", can: ["provider.settings.view", "provider.vat.view", "provider.emails.view"] },
@@ -168,6 +167,24 @@ export const pw = {
     { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
 
+  // Performance (M5-35): the totals, the days and how each compares with the days just before
+  performance: {
+    days: "Quick choices of days",
+    pick: "Choose the days",
+    quick: { month: "This month", lastMonth: "Last month", week: "Last 7 days" },
+    from: "From",
+    to: "To",
+    long: "Choose up to a year. Move the first or last day closer.",
+    totals: { revenue: "Revenue", earning: "Your earning", enrolments: "Enrolments", enquiries: "Enquiries" },
+    won: (n) => (n ? `${n.toLocaleString("en-GB")} won` : "None won yet"),
+    change: { up: "Up", down: "Down", new: "New", same: "No change", none: "No comparison" },
+    was: "was {v}",
+    compared: "Compared with {v}, the same number of days just before.",
+    refunds: "Revenue is your full prices. A refund comes off the day its booking was made.",
+    none: "No bookings or enquiries on these days.",
+    shown: "Showing",
+    failed: "We couldn't load your figures",
+  },
   // team training enquiries (M5-30); the list's and page's own words are data/enquiries.js
   enquiries: { none: { title: "No enquiries yet", text: "When a company or group asks for a quote on one of your course pages, it appears here." } },
 
@@ -178,7 +195,6 @@ export const pw = {
     partly: { label: "Some demo data", note: "Some records on this page are made up for now. They become real when bookings and payments are connected." },
     orders: "These orders, customers and amounts are made up, to show how this page works. Your real orders show here once learners can book and pay.",
     learners: "These learners and their details are made up, to show how this page works. Your real learners show here once they book.",
-    performance: "These figures and reviews are made up, to show how this page works. Your real ones show here once learners book and review.",
     notifications: "These notifications are made up, to show how this page works. Real ones show here once booking goes live.",
     cohort: "This is a sample cohort with made-up learners, to show how the register and results work. Your real cohorts are in the Cohort list.",
   },
@@ -186,7 +202,7 @@ export const pw = {
   pages: {
     dashboard: { title: "Dashboard", lead: "What needs you today, what is with our team and what is coming up." },
     review: { title: "Account review", lead: "Where your provider account stands, what our team needs from you, and what has happened so far." },
-    performance: { title: "Performance", lead: "Revenue and enrolments over time, and what learners say about your courses." },
+    performance: { title: "Performance", lead: "Your revenue, enrolments and enquiries over any days you choose." },
     courses: { title: "Courses", lead: "Every course you run. New courses, and changes to a live course's wording, are reviewed before they go live." },
     packages: { title: "Price plans" },
     course: { title: "Edit course" },
@@ -620,13 +636,6 @@ export const pw = {
   ],
 
 
-  // Performance date ranges
-  ranges: [
-    { key: "7", label: "Last 7 days", days: 7 },
-    { key: "30", label: "Last 30 days", days: 30 },
-    { key: "12m", label: "Last 12 months", days: 365 },
-    { key: "all", label: "All time" },
-  ],
   fee: { commission: 30, card: 3 },
 };
 
@@ -858,14 +867,6 @@ export function seedProvider(now = Date.now()) {
   done("K2", true);
   done("K3", false);
 
-  const reviews = [
-    { id: "R1", courseId: "C1", name: "Aisha R.", rating: 5, text: "Mark made it really practical. I feel confident I could help someone now.", at: at(-31), reply: "Thank you Aisha, we'll pass this on to Mark." },
-    { id: "R2", courseId: "C1", name: "Tom W.", rating: 4, text: "Good course. The room was a bit cold in the morning.", at: at(-30), reply: "" },
-    { id: "R3", courseId: "C3", name: "Daniel H.", rating: 5, text: "Samira was brilliant, passed all my exams first time.", at: at(-8), reply: "" },
-    { id: "R4", courseId: "C3", name: "Priya N.", rating: 3, text: "Content was good but the days were long and the breaks short.", at: at(-7), reply: "" },
-    { id: "R5", courseId: "C4", name: "Ellie B.", rating: 5, text: "", at: at(-1), reply: "" },
-  ];
-
   const refunds = [
     { id: "RR1", orderRef: "NF-24842", learnerId: "L104", at: at(-24), amount: 349, reason: "Can't attend: started a new job that week.", status: "approved", note: "Full refund, more than 10 days before.", decided: at(-23) },
     { id: "RR2", orderRef: "NF-24870", learnerId: "L112", at: at(-10), amount: 235, reason: "Staff member has left the company.", status: "approved", note: "One of three places refunded.", decided: at(-9) },
@@ -885,16 +886,14 @@ export function seedProvider(now = Date.now()) {
 
   const notifications = [
     { id: "N1", at: at(-1, 15), text: "Priya Nair submitted a refund request for Emergency First Aid at Work", href: "/provider/orders/NF-24892", read: false },
-    { id: "N2", at: at(-1, 9), text: "Ellie B. left a 5 star review on Fire Marshal", href: "/provider/performance?tab=reviews", read: false },
     { id: "N3", at: at(-2), text: "Working at Height was sent for review", href: "/provider/courses/C6", read: true },
     { id: "N4", at: at(-6), text: "Order NF-24883 is in dispute. Send your evidence within 7 days.", href: "/provider/orders/NF-24883", read: false },
     { id: "N5", at: at(-9), text: "New order NF-24879 from Marek Nowak for SIA Door Supervisor", href: "/provider/orders/NF-24879", read: true },
   ];
-  // older ones, as the list keeps them: a note for each website or ReadTraining order and each review
+  // older ones, as the list keeps them: a note for each website or ReadTraining order
   const titleOf = (id) => courses.find((c) => c.id === id)?.title || "a course";
   notifications.push(
     ...orders.filter((o) => o.channel !== "manual" && o.at < at(-10)).map((o, i) => ({ id: `N${20 + i}`, at: o.at, text: `New order ${o.ref} from ${o.customer.first} ${o.customer.last} for ${titleOf(o.lines[0].courseId)}`, href: `/provider/orders/${o.ref}`, read: true })),
-    ...reviews.filter((r) => r.at < at(-10)).map((r, i) => ({ id: `N${60 + i}`, at: r.at + 3600000, text: `You got a ${r.rating} star review on ${titleOf(r.courseId)} by ${r.name}`, href: "/provider/performance?tab=reviews", read: true })),
   );
 
   return {
@@ -909,6 +908,6 @@ export function seedProvider(now = Date.now()) {
       terms: "Bookings are confirmed when paid. Learners must bring photo ID. Certificates are issued once every assessment is passed. We may move a course to another date or venue if numbers are too low, and offer a full refund if the new date does not suit.",
     },
     me: { id: "T1", name: "Joanne Fielding", email: "joanne@northfieldsafety.co.uk", role: "Account owner" },
-    courses, cohorts, venues, faqs, packages, team, learners, orders, enrolments, reviews, refunds, qa, notifications,
+    courses, cohorts, venues, faqs, packages, team, learners, orders, enrolments, refunds, qa, notifications,
   };
 }
