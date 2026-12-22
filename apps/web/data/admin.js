@@ -508,6 +508,8 @@ export const admin = {
       "email.payment_link_ended_date_sent": "Told a customer their payment link ended because the date was cancelled",
       "email.booking_moved_sent": "Told a customer their booking moved to another date",
       "email.cohort_changed_sent": "Told a learner their course's joining link or notes changed",
+      "email.course_reminder_sent": "Reminded a learner their course starts in two days",
+      "enquiry.details_wiped": "Removed the details of enquiries over 24 months old",
       "stripe.dispute_won_after_lost": "Stripe says we won a dispute we had marked lost: correct it with an adjustment",
       "stripe.dispute_already_lost": "Stripe reported a dispute we had already marked lost: check the amounts in Stripe",
       "email.admin_dispute_won_after_lost_sent": "Told the disputes team a dispute marked lost was won",

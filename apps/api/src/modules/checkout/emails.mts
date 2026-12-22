@@ -61,6 +61,8 @@ export type Line = {
   dateCancelled?: boolean
   /** moved to another date (M5-42): its joining instructions are sent again for that date, keyed on it */
   movedTo?: string | null
+  /** the date it is for (null: self-paced, or a date still to be arranged) */
+  cohortId?: string | null
   channel?: string
   method?: string
 }
@@ -237,6 +239,32 @@ export function joiningVars(b: PaidBooking, l: Line, who: Learner): Record<strin
   return { firstName: who.firstName, course: titleOf(l), provider: l.seller.name, reference: b.ref, sessions: items.map((i) => i.join('\n')).join('\n\n') }
 }
 
+// ---- the course reminder (M5-44, D6) ------------------------------------------------------------------------------------------------
+/**
+ * Each learner on the booking's lines for one date, about two days before it starts (the daily step: checkout/reminders.mts), with the
+ * joining email's details again (the days and times, the venue or joining link, the provider's notes). Once per learner and date; never
+ * for an order whose joining tick was left off (M5-40, I-L4) or a cancelled date. Never throws; returns how many this call sent.
+ */
+export async function sendCourseReminder(db: Writer, o: { order_id: string; payment_id: string | null; cohort_id: string }): Promise<number> {
+  let n = 0
+  try {
+    const b = o.payment_id ? await loadBooking(db, o.payment_id, ['paid', 'part_refunded']) : await loadStaffBooking(db, o.order_id, ['paid', 'part_refunded'])
+    if (!b) return 0
+    const w = await wordsOf(db, 'course-reminder')
+    for (const l of b.lines) {
+      if (l.cohortId !== o.cohort_id || l.sendJoining === false || l.dateCancelled) continue
+      for (const who of l.learners) {
+        const ok = await once(db, b.ref, 'email.course_reminder_sent', `${who.id}:${o.cohort_id}`, null, () =>
+          sendEmail(renderEmail('course-reminder', w, joiningVars(b, l, who), siteUrl, who.email)), o.payment_id ? 'payment' : 'order')
+        if (ok) n++
+      }
+    }
+  } catch (e) {
+    console.error(`booking emails: course reminder for order ${o.order_id}: ${(e as Error)?.message ?? 'error'}`)
+  }
+  return n
+}
+
 /** The bookings for each provider, in the order they were booked. */
 export function byProvider(lines: Line[]): Map<string, Line[]> {
   const out = new Map<string, Line[]>()
@@ -393,6 +421,7 @@ async function linesOf(db: Writer, rows: OrderRow[]): Promise<Line[]> {
     sendJoining: r.send_joining,
     dateCancelled: Boolean(r.date_cancelled),
     movedTo: r.moved ? r.cohort_id : null,
+    cohortId: r.cohort_id,
     channel: r.channel,
     method: r.method,
   }))

@@ -13,6 +13,8 @@ import { catchUpRefundEmails } from '../admin/refundEmails.mjs'
 import { overdueToday, refundsOverdue } from '../admin/refundOverdue.mjs'
 import { scheduledPayoutPreview, scheduledPayoutRun } from '../admin/payouts.mjs'
 import { lapsedChoices, refundLapsedChoices } from '../checkout/dateChoice.mjs'
+import { courseReminders, remindersDue } from '../checkout/reminders.mjs'
+import { catchUpEnquiryEmails, enquiriesToWipe, wipeOldEnquiries } from '../enquiries/retention.mjs'
 
 // The daily job (M5-48): Vercel Cron calls GET /api/cron/tidy-holds once a day at 03:00 UTC (vercel.json; Production only, with the
 // CRON_SECRET). It runs DAILY_STEPS in order, each on its own: one that fails never stops the others, and the whole run keeps inside
@@ -100,6 +102,31 @@ export const DAILY_STEPS: DailyStep[] = [
     label: 'Remind customers of payment links ending soon',
     run: async (conn) => ({ ...(await remindLinks(conn)) }),
     preview: async (conn) => (await linksToRemind(conn, 10_000)).map((p) => `${p.ref}  ends ${new Date(p.hold).toISOString()}`),
+    liveOnly: true,
+  },
+  {
+    // the course reminder (M5-44, D6): each learner on a date starting within two days, once per learner and date. Real emails, so
+    // the live cron only
+    name: 'courseReminders',
+    label: 'Remind learners of courses starting in two days',
+    run: async (conn, until) => ({ ...(await courseReminders(conn, until)) }),
+    preview: async (conn) => (await remindersDue(conn, 10_000)).map((o) => `${o.ref}  starts ${o.starts_on}`),
+    liveOnly: true,
+  },
+  {
+    // team training enquiries made or passed on in the last two days: their emails again, only what the email service refused
+    // (Phase 6 Q3, built with M5-44). The live cron only
+    name: 'enquiryEmails',
+    label: 'Send enquiry emails that didn’t go',
+    run: async (conn) => ({ looked: await catchUpEnquiryEmails(conn) }),
+    liveOnly: true,
+  },
+  {
+    // enquiries untouched for 24 months: the person's details wiped, the counts kept (Phase 6 Q2, built with M5-44). The live cron only
+    name: 'enquiryRetention',
+    label: 'Remove the details of enquiries over 24 months old',
+    run: async (conn, until) => ({ ...(await wipeOldEnquiries(conn, until)) }),
+    preview: async (conn) => (await enquiriesToWipe(conn, 10_000)).map((e) => e.ref),
     liveOnly: true,
   },
   {

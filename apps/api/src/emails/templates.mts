@@ -537,18 +537,20 @@ export const TEMPLATES: Record<string, Template> = {
   'course-reminder': {
     name: 'Course reminder',
     audience: 'Learner',
-    trigger: 'Two days before a course starts.',
-    status: 'later',
-    placeholders: ['firstName', 'course', 'date', 'place', 'reference'],
-    link: (s) => `${s}/account/learning`,
-    footer: 'You are receiving this because you booked a course on ReadTraining.',
+    // M5-44 (D6): sent by the daily job to each learner on a date starting within two days, once per learner and date, with the joining
+    // email's details again (the days and times, the venue or joining link, the provider's notes); never when the order's joining tick is off
+    trigger: 'About two days before a course date starts, to each learner on it (once per learner and date).',
+    status: 'live',
+    placeholders: ['firstName', 'course', 'provider', 'reference', 'sessions'],
+    required: ['sessions'], // the boxes made in code (BLOCKS): the details can't be deleted
+    footer: 'You are receiving this because a place was booked for you on ReadTraining.',
     words: {
       subject: 'Reminder: {course} starts soon',
       heading: 'Your course starts soon',
-      body: 'Hi {firstName},\n\n{course} starts on {date} at {place}.\n\nBring photo ID and arrive 15 minutes early. If you can’t make it, ask for another date from your account as soon as you can.',
-      button: 'View your booking',
+      body: 'Hi {firstName},\n\n{course} with {provider} starts soon. Here are the details again.\n\n{sessions}\n\nIf you can’t make it, contact {provider} as soon as you can.',
+      button: '',
     },
-    sample: BOOKING,
+    sample: { firstName: 'Sam', course: 'Emergency First Aid at Work', provider: 'Harbour Training Group', reference: 'BK-2026-074306', sessions: 'When\nSaturday 10 January 2027, 9:00am to 4:30pm\n\nWhere\nHarbour Training Centre\n12 Dock Street, Leith, EH6 6RE' },
   },
   // Our team's Cancel (OR-2, the user 21 Dec), to the buyer: {money} is worded in code by how the money comes back (nothing for a free
   // booking), never our team's reason (H1). {message}: a provider's words about a cancelled date (M5-43), empty until then.

@@ -140,6 +140,8 @@ export const NOT_ABOUT_PERSON: Record<string, string> = {
   'provider.enquiry_updated': 'the training provider’s private follow-up on an enquiry (its status and note); not shared',
   'email.payout_sent_sent': 'emailed to the training provider',
   'email.date_cancelled_learner_sent': 'emailed to a learner on the booking, not the person who booked it',
+  'email.course_reminder_sent': 'emailed to a learner on the booking (the course reminder), not the person who booked it',
+  'enquiry.details_wiped': 'a count of old enquiries whose details were removed after 24 months; names nobody',
   'email.cohort_changed_sent': 'emailed to a learner on the booking, not the person who booked it',
   'email.admin_dispute_won_after_lost_sent': 'emailed to our team',
   'stripe.dispute_won_after_lost': 'an alert for our team: Stripe ruled differently from what we recorded',
