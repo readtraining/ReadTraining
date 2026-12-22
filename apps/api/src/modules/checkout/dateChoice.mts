@@ -265,6 +265,9 @@ export async function moveCancelledDate(db: typeof Db, orderId: string, toCohort
   // joining instructions for the new date, each learner once (a moved order's key carries its date: emails.mts sendJoining)
   if (out.paymentId) await sendBookingEmails(db, out.paymentId)
   else await sendStaffJoining(db, orderId)
+  // the buyer's "your booking has moved" email (M5-43), once per move
+  const { afterOrderMoved } = await import('./dateEmails.mjs')
+  await afterOrderMoved(db, orderId)
   return { refundId: out.refundId, startsOn: out.startsOn }
 }
 

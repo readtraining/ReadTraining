@@ -74,6 +74,20 @@ export const mail = (db: Conn, template: string, vars: Record<string, string>, t
   sendEmail(renderEmail(template, await wordsFor(db, template), vars, siteUrl, to))
 
 /** Sends what a refund's state calls for, each email once. Never throws. */
+// Why a refund the rules made was made (M5-41/42), from its log line: a move's difference (the new date), or a cancelled date's full
+// refund chosen by the customer or our team, or made after the 14 days (the last day to choose)
+async function ruleOf(db: Conn, refundId: string): Promise<{ moved?: string; lapsed?: string } | null> {
+  const [m] = await db.execute<{ on: string | null }>(sql`select metadata->>'startsOn' "on" from public.activity_log where action = 'order.moved' and metadata->>'refund' = ${refundId} limit 1`)
+  const dayOf = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso.slice(0, 10)}T12:00:00Z`))
+  if (m) return { moved: m.on ? dayOf(m.on) : 'another date' }
+  const [c] = await db.execute<{ by: string | null; deadline: string | null }>(sql`
+    select l.metadata->>'chosenBy' "by", ((k.cancelled_at at time zone 'Europe/London')::date + 14)::text deadline
+    from public.activity_log l join public.refunds r on r.id::text = l.metadata->>'refund' join public.orders o on o.id = r.order_id left join public.cohorts k on k.id = o.cohort_id
+    where l.action = 'refund.date_cancelled' and l.metadata->>'refund' = ${refundId} limit 1`)
+  if (!c) return null
+  return c.by === 'system' ? { lapsed: c.deadline ? dayOf(c.deadline) : 'the last day' } : {}
+}
+
 export async function afterRefundChange(db: Conn, refundId: string): Promise<void> {
   try {
     const [f] = await db.execute<Fact>(sql`
@@ -142,9 +156,12 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
     if (providerAccepted && f.status === 'declined') {
       await once(db, f, 'refund-update', 'declined', providerTo, mail(db, 'refund-update', { ...providerVars, update: `ReadTraining didn’t approve the refund you accepted on ${f.ref}, so the customer won’t be refunded.` }, providerTo!))
     }
+    // a refund the rules made (M5-41/42): why, from its own log line: chosen, after 14 days, or a move's difference
+    const rule = f.asked_by === 'system' ? await ruleOf(db, f.id) : null
     if (!learnerAsked && weDecided && ['approved', 'refunded', 'failed'].includes(f.status)) {
       const update = f.kind === 'cancel' ? `ReadTraining cancelled booking ${f.ref} and is refunding the customer.`
-        // a refund the rule made (M5-41): the provider cancelled the date
+        // the provider cancelled the date: refunded in full, or the difference on a cheaper date it moved to (review of M5-42, #4)
+        : rule?.moved ? `Booking ${f.ref} moved to ${rule.moved} after you cancelled its date; ${pounds(f.amount_pence)} of the difference in price is refunded to the customer.`
         : f.asked_by === 'system' ? `Booking ${f.ref} is refunded in full because you cancelled its date.`
         : `ReadTraining is refunding the customer for booking ${f.ref}.`
       await once(db, f, 'refund-update', 'ours', providerTo, mail(db, 'refund-update', { ...providerVars, update }, providerTo!))
@@ -175,7 +192,10 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
       const key = doneKeyOf({ backVia: f.back_via, outsidePence: f.back_outside_pence, amountPence: f.amount_pence, failureReason: f.failure_reason, byDispute: f.by_dispute, walletLost: f.wallet_lost })
       const [toCard] = key === 'stripe' || key === 'mixed' || key === 'closed_mixed' ? [] : await db.execute(sql`select 1 from public.activity_log where action = 'email.refund_done_sent' and target_type = 'refund'
         and target_id = ${f.id} and metadata->>'what' in ('done_stripe', 'done_mixed', 'done_closed_mixed') limit 1`)
-      const where = `${toCard ? `${CARD_DIDNT_GO} ` : ''}${DONE_WORDS[key]}`
+      // a refund the rules made says why first (M5-43): the customer chose it, 14 days passed, or their booking moved to a cheaper date
+      const why = !rule ? '' : rule.moved ? 'Your booking moved to a cheaper date, so we refunded the difference. '
+        : rule.lapsed ? `The provider cancelled the date, and as you didn’t choose by ${rule.lapsed}, we refunded you in full. ` : 'The provider cancelled the date, and you chose a full refund. '
+      const where = `${why}${toCard ? `${CARD_DIDNT_GO} ` : ''}${DONE_WORDS[key]}`
       await once(db, f, 'refund-done', `done_${key}`, f.buyer_email, mail(db, 'refund-done', { firstName: learner.firstName, course: f.course, reference: f.ref, amount: pounds(f.amount_pence), where }, f.buyer_email!))
     }
   } catch (e) {
@@ -294,5 +314,8 @@ export async function catchUpRefundEmails(db: Conn, days = 2, limit = 300): Prom
   // payouts sent (M5-27), the same way
   const { catchUpPayoutEmails } = await import('./payoutEmails.mjs')
   const paid = await catchUpPayoutEmails(db, days)
-  return rows.length + cancelled.length + disputed + paid
+  // a cancelled date's, a move's and a changed date's emails (M5-43)
+  const { catchUpDateEmails } = await import('../checkout/dateEmails.mjs')
+  const dated = await catchUpDateEmails(db, days)
+  return rows.length + cancelled.length + disputed + paid + dated
 }

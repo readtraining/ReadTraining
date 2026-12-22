@@ -15,6 +15,7 @@ import { deadlineText } from '../checkout/emails.mjs'
 import { endLinkForDate, linksOnDate, stopLinkForDate } from '../checkout/payLink.mjs'
 import { fees } from '../admin/money.mjs'
 import { waitingOn } from '../../lib/cancelledDate.mjs'
+import { afterDateCancelled, afterDateChanged } from '../checkout/dateEmails.mjs'
 
 // a date's prices (adding dates sets them) need the right to change prices: never ReadTraining staff, prices are the provider's own
 const PRICES_NEEDED = 'Adding dates or changing a date’s price needs access to prices. You can change the rest of these dates.'
@@ -769,7 +770,16 @@ export const providerCohortsRouter = createTRPCRouter({
         // asked again only when the venue or the times change (an unrelated edit isn't stopped by a question already answered)
         if (values.venueId && !input.sharedVenue && values.endsOn >= today() && (retimed || values.venueId !== cohort.venueId)) await askSharedVenue(tx, course.id, values.venueId, values.sessions, cohort.id)
         await tx.update(cohorts).set({ ...values, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))
-        await log(tx, ctx, input.organisationId, 'cohort.updated', 'cohort', cohort.id, { courseId: course.id })
+        // the joining link or the provider's notes changed on a date with places taken: its learners are told (M5-43), and the log line
+        // names what changed, so the daily catch-up can send one the email service refused
+        const changed: ('joinUrl' | 'details')[] = taken ? [
+          ...((values.joinUrl ?? null) !== (now.joinUrl ?? null) ? ['joinUrl' as const] : []),
+          ...((values.details ?? null) !== (cohort.details ?? null) ? ['details' as const] : []),
+        ] : []
+        await log(tx, ctx, input.organisationId, 'cohort.updated', 'cohort', cohort.id, { courseId: course.id, ...(changed.length ? { changed } : {}) })
+        return changed
+      }).then(async (changed) => {
+        if (changed.length) await afterDateChanged(ctx.db, cohort.id, changed)
       })
       if (values.venueId) await recheckVenues(ctx.db, input.organisationId, values.venueId).catch(() => {})
       return { ok: true }
@@ -875,6 +885,10 @@ export const providerCohortsRouter = createTRPCRouter({
           })
         } else await log(tx, ctx, input.organisationId, 'cohort.cancelled', 'cohort', cohort.id, { courseId: course.id, reason: input.reason })
         return { ok: true, bookings: booked.length, links: waiting.length }
+      }).then(async (out) => {
+        // the buyers' choice emails, the learners' and the ended links' (M5-43), after the commit
+        if (out.bookings || out.links) await afterDateCancelled(ctx.db, cohort.id)
+        return out
       })
     }),
 })
