@@ -18,6 +18,7 @@ export const enquiryWords = {
     status: "Status",
     note: "Private note",
     noteHint: "Only your team can see this. It’s never sent to the person who asked.",
+    noNote: "No note yet.",
     save: "Save changes",
     saved: "Enquiry saved",
     reply: "Reply by email",

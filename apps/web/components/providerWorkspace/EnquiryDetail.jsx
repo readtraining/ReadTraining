@@ -53,7 +53,14 @@ export default function EnquiryDetail({ enquiry: e, save, reload, canChange, loc
 
       {children}
 
-      {locked ? null : canChange ? <FollowUp key={e.ref} enquiry={e} save={save} reload={reload} /> : <p className="rt-acc__note">{d.readOnly}</p>}
+      {locked ? null : canChange ? <FollowUp key={e.ref} enquiry={e} save={save} reload={reload} /> : e.note != null ? (
+        // a note this person may read but not change now (their provider is suspended): shown as it is
+        <section className="rt-acc__card" aria-labelledby="rt-eqd-note-h2">
+          <h2 className="rt-acc__h2" id="rt-eqd-note-h2">{d.note}</h2>
+          <p className="rt-acc__note">{d.noteHint}</p>
+          <p className="rt-eqd__message">{e.note || d.noNote}</p>
+        </section>
+      ) : <p className="rt-acc__note">{d.readOnly}</p>}
     </div>
   );
 }

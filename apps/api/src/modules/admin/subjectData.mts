@@ -96,6 +96,9 @@ const ABOUT_BOOKING = [
   'provider.order_created', 'admin.order_link_sent', 'checkout.link_resent', 'checkout.link_learners', 'checkout.link_declined', 'checkout.link_stopped',
   'provider.order_cancelled', 'admin.order_link_cancelled', 'email.payment_link_sent', 'email.payment_link_reminder_sent', 'email.payment_link_ended_sent',
 ]
+// Their team training enquiries (M5-28 to M5-32; stream 2 review #2): sent, the emails that went to them, and passed to a provider.
+// Logged against the enquiry (target_type 'enquiry', its reference); never our team's or the provider's private follow-up
+const ABOUT_ENQUIRY = ['enquiry.sent', 'admin.enquiry_passed', 'email.enquiry_received_sent', 'email.enquiry_passed_sent']
 // Logged about a booking or a refund but not about the person: our team's alerts and working steps, money between us, Stripe and the
 // provider, and emails to other people. subjectData.test.mts fails on any booking or refund action that is in none of the lists, so a
 // new one is decided here, never missed.
@@ -127,6 +130,10 @@ export const NOT_ABOUT_PERSON: Record<string, string> = {
   'email.admin_refund_check_sent': 'emailed to our team',
   'email.admin_payout_run_ready_sent': 'emailed to our team',
   'email.admin_dispute_opened_sent': 'emailed to our team',
+  'email.new_enquiry_sent': 'emailed to the training provider',
+  'email.admin_new_enquiry_sent': 'emailed to our team',
+  'admin.enquiry_updated': 'our team’s private follow-up on an enquiry (its status and note); not shared',
+  'provider.enquiry_updated': 'the training provider’s private follow-up on an enquiry (its status and note); not shared',
   'email.payout_sent_sent': 'emailed to the training provider',
   'email.admin_dispute_won_after_lost_sent': 'emailed to our team',
   'stripe.dispute_won_after_lost': 'an alert for our team: Stripe ruled differently from what we recorded',
@@ -138,7 +145,7 @@ export const NOT_ABOUT_PERSON: Record<string, string> = {
   'email.admin_late_refund_failed_sent': 'emailed to our team',
   'email.joining_instructions_sent': 'emailed to each learner named on the booking, often other people (the person’s own places are under Courses you were booked on)',
 }
-export const ACTIVITY_ACTIONS = { own: OWN, aboutAccount: ABOUT_ACCOUNT, aboutBooking: ABOUT_BOOKING }
+export const ACTIVITY_ACTIONS = { own: OWN, aboutAccount: ABOUT_ACCOUNT, aboutBooking: ABOUT_BOOKING, aboutEnquiry: ABOUT_ENQUIRY }
 
 type Meta = Record<string, unknown>
 const str = (m: Meta, k: string) => (typeof m[k] === 'string' && (m[k] as string).trim() ? (m[k] as string).trim() : null)
@@ -269,6 +276,10 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'email.refund_done_sent': return `We emailed you that the refund on booking${r} was paid back`
     case 'email.booking_cancelled_sent': return `We emailed you that booking${r} was cancelled`
     case 'email.booking_place_cancelled_sent': return `We emailed you that a place on booking${r} was cancelled`
+    case 'enquiry.sent': return `You sent team training enquiry${r}`
+    case 'admin.enquiry_passed': return `Our team passed enquiry${r} to ${str(m, 'provider') ?? 'a training provider'}, who will reply to you`
+    case 'email.enquiry_received_sent': return `We emailed you that we received enquiry${r}`
+    case 'email.enquiry_passed_sent': return `We emailed you that enquiry${r} was passed to a training provider`
   }
   return identity ? `${by(identity)} made a change about your account` : null
 }
@@ -340,6 +351,8 @@ export async function subjectData(db: Writer, userId: string) {
             (l.target_type = 'order' and l.target_id in (select ref from public.orders where buyer_user_id = ${userId}::uuid))
          or (l.target_type = 'payment' and l.target_id in (select ref from public.payments where buyer_user_id = ${userId}::uuid))
          or (l.target_type = 'refund' and l.target_id in (select r.id::text from public.refunds r join public.orders o on o.id = r.order_id where o.buyer_user_id = ${userId}::uuid))))
+       or (${email !== ''} and l.action in (${sql.join(ABOUT_ENQUIRY.map((a) => sql`${a}`), sql`, `)}) and l.target_type = 'enquiry'
+           and l.target_id in (select e.ref from public.enquiries e where lower(e.email) = ${email} and not ${beforeClosure(email, sql`e.created_at`)}))
     order by l.id`)
   const blocks = lines.filter((l) => l.action === 'admin.account_blocked').map((l) => Date.parse(l.at))
   // pages and actions their account couldn't open: one summary line, not hundreds
@@ -424,7 +437,7 @@ export async function subjectData(db: Writer, userId: string) {
     skillSaver: skillSaver[0] ? { level: skillSaver[0].level, reached: iso(skillSaver[0].reached_at) } : null,
     activity: [
       ...lines.flatMap((l) => {
-        const ref = l.target_type === 'order' || l.target_type === 'payment' ? l.target_id : l.target_type === 'refund' ? l.refund_ref : null
+        const ref = l.target_type === 'order' || l.target_type === 'payment' || l.target_type === 'enquiry' ? l.target_id : l.target_type === 'refund' ? l.refund_ref : null
         // a sign-out within a minute of our team blocking the account is the block ending their sessions (it is logged a moment
         // before the block's own line)
         const byBlock = l.action === 'auth.logout' && blocks.some((at) => Math.abs(at - Date.parse(l.at)) <= 60_000)

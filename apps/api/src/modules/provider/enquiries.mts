@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { sql } from '@readtraining/db'
-import { can } from '@readtraining/permissions'
+import { can, roleMay } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
 import { createTRPCRouter, orgProcedure } from '../../trpc/trpc.mjs'
@@ -13,13 +13,20 @@ import { countNew, enquiryChange, enquiryList, enquiryRef, getEnquiry, listEnqui
 // never read these (leads aren't in STAFF_VIEWS); a suspended provider reads only (the shared permission table).
 const mine = (organisationId: string) => sql`e.provider_id = ${organisationId}::uuid`
 
+// the private note is for the roles that may work on enquiries, by the member's role, so a suspended provider still reads its own
+// (stream 2 review #3); never our staff
+const seesNote = (actor: Parameters<typeof can>[0], organisationId: string) => {
+  const m = actor?.memberships.find((x) => x.organisationId === organisationId && x.status === 'active' && !x.staff)
+  return Boolean(m && roleMay(m.role, 'provider.leads.manage'))
+}
+
 export const providerEnquiriesRouter = createTRPCRouter({
   list: orgProcedure('provider.leads.view').input(enquiryList).query(({ ctx, input }) => listEnquiries(ctx.db, mine(input.organisationId), input)),
   // the menu's number
   newCount: orgProcedure('provider.leads.view').query(({ ctx, input }) => countNew(ctx.db, mine(input.organisationId))),
   get: orgProcedure('provider.leads.view')
     .input(z.object({ ref: enquiryRef }))
-    .query(({ ctx, input }) => getEnquiry(ctx.db, mine(input.organisationId), input.ref, can(ctx.actor, 'provider.leads.manage', { organisationId: input.organisationId }))),
+    .query(({ ctx, input }) => getEnquiry(ctx.db, mine(input.organisationId), input.ref, seesNote(ctx.actor, input.organisationId))),
   update: orgProcedure('provider.leads.manage')
     .input(enquiryChange)
     .mutation(async ({ ctx, input }) => {

@@ -5,8 +5,8 @@ import { describe, it } from 'node:test'
 import { enquiryInput, GENERAL_ENQUIRY, routeOf, type CourseFacts } from './send.mjs'
 
 const provider = { id: 'p1', name: 'Skyline Training', status: 'active' }
-const own: CourseFacts = { id: 2001, kind: 'provider', title: 'Forklift Training', status: 'live', published: true, provider, parent: null }
-const shared: CourseFacts = { id: 1001, kind: 'shared', title: 'SIA Door Supervisor', status: 'live', published: true, provider: null, parent: null }
+const own: CourseFacts = { id: 2001, kind: 'provider', title: 'Forklift Training', status: 'live', published: true, provider, parent: null, isPublic: true, listed: true }
+const shared: CourseFacts = { id: 1001, kind: 'shared', title: 'SIA Door Supervisor', status: 'live', published: true, provider: null, parent: null, isPublic: true, listed: true }
 const onShared: CourseFacts = { ...own, id: 2002, parent: { id: 1001, title: 'SIA Door Supervisor', status: 'live' } }
 
 describe('routeOf: who an enquiry goes to', () => {
@@ -17,7 +17,14 @@ describe('routeOf: who an enquiry goes to', () => {
     for (const status of ['paused', 'changes', 'pending', 'draft']) assert.deepEqual(routeOf({ ...own, status }, null), { courseId: null, about: 'Forklift Training', provider: null })
     for (const status of ['suspended', 'pending', 'rejected']) assert.deepEqual(routeOf({ ...own, provider: { ...provider, status } }, null), { courseId: null, about: 'Forklift Training', provider: null })
     assert.equal(routeOf({ ...shared, status: 'paused' }, null).courseId, null)
-    assert.deepEqual(routeOf({ ...onShared, parent: { ...onShared.parent!, status: 'paused' } }, null), { courseId: null, about: 'Forklift Training', provider: null })
+  })
+  it('a course on a shared page that keeps its own page (private, unlisted, or the shared page not live): its provider', () => {
+    const toProvider = { courseId: 2002, about: 'Forklift Training', provider: { id: 'p1', name: 'Skyline Training' } }
+    assert.deepEqual(routeOf({ ...onShared, isPublic: false }, null), toProvider)
+    assert.deepEqual(routeOf({ ...onShared, listed: false }, null), toProvider)
+    assert.deepEqual(routeOf({ ...onShared, parent: { ...onShared.parent!, status: 'paused' } }, null), toProvider)
+    // and by the own-page rule: not on sale itself, Read Training by its title
+    assert.deepEqual(routeOf({ ...onShared, isPublic: false, status: 'paused' }, null), { courseId: null, about: 'Forklift Training', provider: null })
   })
   it('a course never public: treated as no course, its title told to nobody', () => {
     for (const c of [{ ...own, status: 'draft', published: false }, { ...onShared, status: 'pending', published: false }]) assert.deepEqual(routeOf(c, null), { courseId: null, about: GENERAL_ENQUIRY, provider: null })

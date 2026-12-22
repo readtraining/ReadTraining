@@ -71,7 +71,7 @@ describe('subject access report: every booking and refund action is decided', ()
     e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.mts') && !e.name.endsWith('.test.mts') ? [join(dir, e.name)] : [])
   const code = files(src).map((f) => ({ f, text: readFileSync(f, 'utf8') }))
   // an action string literal with one of the prefixes about bookings, refunds, payments and disputes
-  const LITERAL = /['"`]((?:refund|checkout)\.[a-z_]+|email\.(?:refund|booking|payment|joining|provider_booking|admin_refund)[a-z_]*|(?:admin|provider)\.refund_[a-z_]+|stripe\.(?:dispute|refund)[a-z_]*)['"`]/g
+  const LITERAL = /['"`]((?:refund|checkout|enquiry)\.[a-z_]+|email\.(?:refund|booking|payment|joining|provider_booking|admin_refund|enquiry|new_enquiry|admin_new_enquiry)[a-z_]*|(?:admin|provider)\.(?:refund|enquiry)_[a-z_]+|stripe\.(?:dispute|refund)[a-z_]*)['"`]/g
   // the same prefixes' strings that are not activity actions
   const NOT_ACTIONS: Record<string, string> = {
     'refund.created': 'a Stripe event type (stripe/webhook.mts)',
@@ -85,20 +85,24 @@ describe('subject access report: every booking and refund action is decided', ()
 
   const found = new Map<string, string>()
   for (const { f, text } of code) for (const m of text.matchAll(LITERAL)) if (!found.has(m[1])) found.set(m[1], f)
+  // the enquiry emails' actions are built from their template's name the same way (enquiries/emails.mts once: email.<template>_sent)
+  for (const { f, text } of code.filter(({ f }) => /enquiries[\\/]emails\.mts$/.test(f))) {
+    for (const m of text.matchAll(/'([a-z]+(?:-[a-z]+)+)'/g)) if (templates.has(m[1])) found.set(`email.${m[1].replace(/-/g, '_')}_sent`, f)
+  }
   for (const { f, text } of viaOnce) {
     for (const m of text.matchAll(/'([a-z]+(?:-[a-z]+)+)'/g)) if (templates.has(m[1])) found.set(`email.${m[1].replace(/-/g, '_')}_sent`, f)
   }
 
   it('finds the actions (the scan works)', () => {
-    for (const a of ['refund.requested', 'checkout.paid', 'email.refund_done_sent', 'email.refund_due_soon_sent', 'stripe.dispute_opened']) assert.ok(found.has(a), a)
+    for (const a of ['refund.requested', 'checkout.paid', 'email.refund_done_sent', 'email.refund_due_soon_sent', 'stripe.dispute_opened', 'enquiry.sent', 'email.enquiry_received_sent', 'admin.enquiry_passed']) assert.ok(found.has(a), a)
   })
   it('each is listed for the person or marked not about them', () => {
-    const decided = new Set([...ACTIVITY_ACTIONS.own, ...ACTIVITY_ACTIONS.aboutAccount, ...ACTIVITY_ACTIONS.aboutBooking, ...Object.keys(NOT_ABOUT_PERSON), ...Object.keys(NOT_ACTIONS)])
+    const decided = new Set([...ACTIVITY_ACTIONS.own, ...ACTIVITY_ACTIONS.aboutAccount, ...ACTIVITY_ACTIONS.aboutBooking, ...ACTIVITY_ACTIONS.aboutEnquiry, ...Object.keys(NOT_ABOUT_PERSON), ...Object.keys(NOT_ACTIONS)])
     const missing = [...found].filter(([a]) => !decided.has(a)).map(([a, f]) => `${a} (${f.slice(src.length)})`)
     assert.deepEqual(missing, [], `decide each in subjectData.mts (a list, or NOT_ABOUT_PERSON with its reason): ${missing.join(', ')}`)
   })
   it('an action is never both shown and marked not about the person, and each mark has a reason', () => {
-    for (const a of [...ACTIVITY_ACTIONS.own, ...ACTIVITY_ACTIONS.aboutAccount, ...ACTIVITY_ACTIONS.aboutBooking]) assert.ok(!(a in NOT_ABOUT_PERSON), a)
+    for (const a of [...ACTIVITY_ACTIONS.own, ...ACTIVITY_ACTIONS.aboutAccount, ...ACTIVITY_ACTIONS.aboutBooking, ...ACTIVITY_ACTIONS.aboutEnquiry]) assert.ok(!(a in NOT_ABOUT_PERSON), a)
     for (const [a, why] of Object.entries(NOT_ABOUT_PERSON)) assert.ok(why.length > 10, a)
   })
 })

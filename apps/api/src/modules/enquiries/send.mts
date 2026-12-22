@@ -64,6 +64,9 @@ export type CourseFacts = {
   published: boolean
   provider: { id: string; name: string; status: string } | null
   parent: { id: number; title: string; status: string } | null
+  /** shown in the catalogue and search (a private or unlisted course is opened from its address only) */
+  isPublic: boolean
+  listed: boolean
 }
 export type Route = { courseId: number | null; about: string; provider: { id: string; name: string } | null }
 
@@ -74,8 +77,10 @@ export function routeOf(course: CourseFacts | null, subject: string | null): Rou
   // a course never public is treated as no course at all: its title is told to nobody
   if (!course.published) return none
   if (course.kind === 'shared') return course.status === 'live' ? { courseId: course.id, about: course.title, provider: null } : { ...none, about: course.title }
-  // a provider's course on a shared page: the enquiry is about that page, whichever provider runs it
-  if (course.parent) return course.parent.status === 'live' ? { courseId: course.parent.id, about: course.parent.title, provider: null } : { ...none, about: course.title }
+  // a provider's course on a live shared page: the enquiry is about that page, whichever provider runs it. As the course page decides
+  // it (onSharedPage, apps/web/app/course/[slug]/page.jsx): a private or unlisted course, or one whose shared page isn't live, keeps
+  // its own one-provider page, so its enquiries go to that provider by the own-page rule below (stream 2 review #1, 22 Dec)
+  if (course.parent && course.parent.status === 'live' && course.isPublic && course.listed) return { courseId: course.parent.id, about: course.parent.title, provider: null }
   if (course.status === 'live' && course.provider?.status === 'active') return { courseId: course.id, about: course.title, provider: { id: course.provider.id, name: course.provider.name } }
   return { ...none, about: course.title }
 }
@@ -94,8 +99,8 @@ export async function sendEnquiry(db: typeof Db, input: EnquiryInput, by: string
   return db.transaction(async (tx) => {
     // the course is held for the save (for share), so one deleted or paused at this moment is decided one way or the other
     const [c] = input.courseId
-      ? await tx.execute<{ id: number; kind: 'shared' | 'provider'; title: string; status: string; published: boolean; provider_id: string | null; provider: string | null; provider_status: string | null; parent_id: number | null; parent_title: string | null; parent_status: string | null }>(sql`
-          select c.id, c.kind, c.title, c.status::text status, c.published_at is not null published, o.id provider_id, o.name provider, o.status::text provider_status,
+      ? await tx.execute<{ id: number; kind: 'shared' | 'provider'; title: string; status: string; published: boolean; is_public: boolean; listed: boolean; provider_id: string | null; provider: string | null; provider_status: string | null; parent_id: number | null; parent_title: string | null; parent_status: string | null }>(sql`
+          select c.id, c.kind, c.title, c.status::text status, c.published_at is not null published, c.is_public, c.listed, o.id provider_id, o.name provider, o.status::text provider_status,
             p.id parent_id, p.title parent_title, p.status::text parent_status
           from public.courses c left join public.organisations o on o.id = c.organisation_id left join public.courses p on p.id = c.parent_id
           where c.id = ${input.courseId} for share of c`)
@@ -107,6 +112,7 @@ export async function sendEnquiry(db: typeof Db, input: EnquiryInput, by: string
             id: c.id, kind: c.kind, title: c.title, status: c.status, published: c.published,
             provider: c.provider_id ? { id: c.provider_id, name: c.provider ?? '', status: c.provider_status ?? '' } : null,
             parent: c.parent_id ? { id: c.parent_id, title: c.parent_title ?? '', status: c.parent_status ?? '' } : null,
+            isPublic: c.is_public, listed: c.listed,
           }
         : null,
       subject?.name ?? null,
