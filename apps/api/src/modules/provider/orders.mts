@@ -11,7 +11,7 @@ import { extrasOf } from '../../lib/extras.mjs'
 import { bankReasonWords } from '../../lib/disputeMoney.mjs'
 import { bankHolidays, subtractWorkingDays } from '../../lib/workingDays.mjs'
 import { DISPUTE_FACTS, DISPUTE_FROM, moneyOfRow } from '../admin/disputeEmails.mjs'
-import { checkDayRange } from '../../lib/providerMoney.mjs'
+import { checkDayRange, givenBackLine } from '../../lib/providerMoney.mjs'
 import { newOrderProcedures } from './newOrder.mjs'
 
 // A provider's real orders and learners (M4-35, plan A9): what learners booked with it online (the checkout, M4-26) and what our
@@ -343,7 +343,7 @@ export const providerOrdersRouter = createTRPCRouter({
       // what was given back (refunds, a cancellation, a lost dispute): to the buyer, and off the provider's share
       const [back] = await ctx.db.execute<{ gross: number; discount: number; provider: number }>(sql`
         select coalesce(sum(gross_pence), 0)::int gross, coalesce(sum(discount_pence), 0)::int discount, coalesce(sum(provider_pence), 0)::int provider
-        from public.ledger_entries where order_id = ${o.id}::uuid and type in ('refund', 'cancel', 'dispute')`)
+        from public.ledger_entries where order_id = ${o.id}::uuid and ${givenBackLine()}`)
       const finance = can(ctx.actor, 'provider.finance.view', { organisationId: input.organisationId })
       const split = splitOf(o.gross_pence, o.fee_bps, o.commission_bps)
       // first aid bought for learners who needed it (decided 14 Dec 2026): the provider arranges each one's date

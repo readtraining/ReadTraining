@@ -33,6 +33,7 @@ import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
 import { recordedPart, recordedPartText } from '../../lib/recordedParts.mjs'
 import { CANCELLED_DATE_FEE } from '../../lib/cancelledDateFee.mjs'
 import { choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
+import { givenBackLine } from '../../lib/providerMoney.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
@@ -117,7 +118,7 @@ export async function moneyOf(db: Writer, o: OrderRow) {
   const [r] = await db.execute<{ gross: number; discount: number; fee: number; commission: number; provider: number }>(sql`
     select coalesce(sum(gross_pence), 0)::int gross, coalesce(sum(discount_pence), 0)::int discount, coalesce(sum(fee_pence), 0)::int fee,
            coalesce(sum(commission_pence), 0)::int commission, coalesce(sum(provider_pence), 0)::int provider
-    from ${ledgerEntries} where order_id = ${o.id}::uuid and type in ('refund', 'cancel', 'dispute')`)
+    from ${ledgerEntries} where order_id = ${o.id}::uuid and ${givenBackLine()}`)
   const [sums] = await db.execute<{ given: number; open_refunds: number; open_disputes: number }>(sql`select ${moneySums('o')} from ${orders} o where o.id = ${o.id}::uuid`)
   const purchase: Money = { ...splitOf(o.gross_pence, o.fee_bps, o.commission_bps), discountPence: o.discount_pence }
   const back: Money = { grossPence: r.gross, discountPence: r.discount, feePence: r.fee, commissionPence: r.commission, providerPence: r.provider }
@@ -128,6 +129,14 @@ export async function moneyOf(db: Writer, o: OrderRow) {
   const left = leftOf({ status: o.status, paid: paidOf(o), given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes })
   return { purchase, back, given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes, paid: paidOf(o), left }
 }
+/** A booking on a date the provider cancelled, waiting for its customer's choice (M5-41): our team's own Cancel, Start a refund and
+ *  approve are refused (review of M5-41, #2), so the money goes through "Refund in full for the customer" (refundCancelledDate), which
+ *  gives the card fee credit when its cancellation's setting says so. Inside the caller's transaction, with the order locked. */
+export async function refuseWhileChoosing(db: Writer, orderId: string) {
+  const [w] = await db.execute<{ waiting: boolean }>(sql`select ${waitingOn('o')} waiting from ${orders} o where o.id = ${orderId}::uuid`)
+  if (w?.waiting) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The provider cancelled this date, so the customer is choosing a full refund or another date. Use “Refund in full for the customer” on this booking instead.' })
+}
+
 /** A Stripe chargeback open on the order: Stripe has taken the money and won't refund a disputed payment (decided 15 Dec 2026), so no
  *  refund can go ahead until the dispute is decided. ONE check: our team's approve, the provider's accept (M5-13) and Cancel (M5-15). */
 export async function chargebackOpen(db: Writer, orderId: string): Promise<boolean> {
@@ -696,6 +705,7 @@ export const ordersRouter = createTRPCRouter({
     .mutation(async ({ ctx, input, path }) => {
       const out = await ctx.db.transaction(async (tx) => {
         const o = await lockOrder(tx, input.orderId)
+        await refuseWhileChoosing(tx, o.id)
         if (!tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so there is nothing to cancel.' : 'This booking has nothing left to cancel.' })
         const m = await moneyOf(tx, o)
         if (m.openRefunds || m.openDisputes) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Decide the open refund request or dispute first.' })
@@ -1197,6 +1207,7 @@ export const refundsRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       return ctx.db.transaction(async (tx) => {
         const o = await lockOrder(tx, input.orderId)
+        await refuseWhileChoosing(tx, o.id)
         if (!tookMoney(o) || o.method === 'free') throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so there is nothing to refund.' : 'This booking has nothing to refund.' })
         const m = await moneyOf(tx, o)
         if (input.amountPence > m.left) throw fieldError('amountPence', m.left > 0 ? `Enter £${(m.left / 100).toFixed(2)} or less: that is what is left on this order.` : 'Nothing is left to refund on this order.')
@@ -1280,6 +1291,7 @@ export const refundsRouter = createTRPCRouter({
         if (own && !ownReasonOk(input.ownReason)) throw fieldError('ownReason', OWN_REASON_ERROR)
         let back: HowBack | null = null
         if (input.decision === 'approve') {
+          await refuseWhileChoosing(tx, o.id)
           // never paid, or already refunded, cancelled or lost to a dispute (STR-1: a request left over after a lost chargeback)
           if (!tookMoney(o)) throw refuseWith(o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so it can’t be refunded. Decline the request.' : 'Nothing is left to refund on this order. Decline the request.')
           // a chargeback open at Stripe: Stripe has taken the money and won't refund a disputed payment (decided 15 Dec 2026)

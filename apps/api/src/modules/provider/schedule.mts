@@ -859,6 +859,9 @@ export const providerCohortsRouter = createTRPCRouter({
           select id, ref, (gross_pence - discount_pence) <= 0 free from public.orders where cohort_id = ${cohort.id}::uuid and status in ('paid', 'part_refunded') order by created_at, id`)
         let replaced = 0
         for (const o of booked) {
+          // lock order: a booking's open refund requests, then the booking, as refunds.decide takes them (refund → order; review of
+          // M5-41 #4b), so the cancel and a decision at the same moment can't lock them crosswise
+          await tx.execute(sql`select id from public.refunds where order_id = ${o.id}::uuid and status::text in ('requested', 'accepted') order by id for update`)
           await tx.execute(sql`select 1 from public.orders where id = ${o.id}::uuid for update`)
           const closed = await tx.execute<{ id: string }>(sql`update public.refunds set status = 'withdrawn', decision_note = 'Replaced: the provider cancelled the date, so you’re offered a full refund or another date.'
             where order_id = ${o.id}::uuid and status::text in ('requested', 'accepted') returning id`)

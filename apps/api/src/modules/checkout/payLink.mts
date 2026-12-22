@@ -333,11 +333,14 @@ export async function resendLink(db: typeof Db, input: z.infer<typeof resendInpu
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t reach the card payment service to resend the link. Try again in a moment.' })
   }
   await db.transaction(async (tx) => {
+    // lock order: the link's dates, then its payment, as a date's cancel takes them (date → payment, endLinkForDate; review of M5-41
+    // #4a), so a corrected-email resend and a cancel at the same moment can't lock them crosswise. The dates are locked even with no
+    // change of email (the cost is small), so the order is always the same
+    await lockLinkDates(tx, p.id)
     const [now] = await tx.execute<{ status: string; held: boolean }>(sql`select status::text status, coalesce(hold_expires_at > now(), false) held from public.payments where id = ${p.id}::uuid for update`)
     if (now?.status !== 'pending' || !now.held) throw refused('This link has just ended or been paid. Refresh the page.')
     if (changed) {
-      // its dates locked, as the pay page's learners step takes them, so a learner added there at this moment is counted
-      await lockLinkDates(tx, p.id)
+      // read under the dates' locks, as the pay page's learners step takes them, so a learner added there at this moment is counted
       await refuseLearnerTwice(tx, p.id, p.buyer_email, input.email!)
       await tx.execute(sql`update public.payments set buyer_email = ${email}, buyer_user_id = ${owner ?? null}, updated_at = now() where id = ${p.id}::uuid`)
       await tx.execute(sql`update public.orders set buyer_email = ${email}, buyer_user_id = ${owner ?? null}, updated_at = now() where payment_id = ${p.id}::uuid`)
@@ -394,7 +397,7 @@ export async function stopLinkForDate(l: DateLink): Promise<void> {
     const s = requireStripe()
     const intent = await s.paymentIntents.retrieve(l.intent)
     if (['succeeded', 'processing', 'requires_capture'].includes(intent.status)) throw new TRPCError({ code: 'CONFLICT', message: 'A customer is paying a link for these dates right now. Try again in a few minutes.' })
-    if (intent.status !== 'canceled') await s.paymentIntents.cancel(l.intent, { cancellation_reason: 'requested_by_customer' }, { idempotencyKey: `date-cancel-${l.id}` })
+    if (intent.status !== 'canceled') await s.paymentIntents.cancel(l.intent, { cancellation_reason: 'requested_by_customer' }, { idempotencyKey: `date-cancel-${l.intent}` })
   } catch (e) {
     if (e instanceof TRPCError) throw e
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t reach the card payment service to end the payment links on these dates. Try again in a moment.' })

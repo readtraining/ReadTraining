@@ -99,8 +99,25 @@ export async function providerLedger(db: Pick<typeof Db, 'execute'>, providerId:
 // for the booking: its price less what was given back, and "Your earning". A discount Read Training paid is never taken off either.
 // The card fee isn't given back (plan M13), so a booking refunded in full leaves the provider's share a little below zero.
 
-/** The ledger lines that belong to a booking; adjustments, charges and payouts are not about one. */
+/** The ledger lines that belong to a booking; adjustments, charges and payouts are not about one, except the card fee credit below. */
 export const BOOKING_LINES = ['purchase', 'refund', 'cancel', 'dispute'] as const
+
+/**
+ * SQL: a ledger line (of `alias`, or the bare table) given back on a booking: its refunds, cancellation and lost dispute, and the card
+ * fee credit on a refund for a date the provider cancelled (an adjustment carrying its refund: M5-41, plan §3.4, I-M8), which adds back
+ * to the provider's share only (its price, discount, fee and commission are £0). ONE expression for every earning that reads a booking's
+ * lines: the admin's moneyOf, the provider's order page and Performance (bookingLine), so none shows the fee taken that the ledger and
+ * the payout gave back.
+ */
+export const givenBackLine = (alias?: string) => {
+  const a = alias ? `${alias}.` : ''
+  return sql.raw(`(${a}type::text in ('refund', 'cancel', 'dispute') or (${a}type = 'adjust' and ${a}refund_id is not null))`)
+}
+/** SQL: a ledger line that belongs to a booking: its purchase, and what was given back on it (givenBackLine). */
+export const bookingLine = (alias?: string) => {
+  const a = alias ? `${alias}.` : ''
+  return sql.raw(`(${a}type::text in ${`(${BOOKING_LINES.map((t) => `'${t}'`).join(', ')})`} or (${a}type = 'adjust' and ${a}refund_id is not null))`)
+}
 
 /** The bookings a provider's pages show: money was taken at some point. Never one still being paid, or whose payment failed. */
 export const SHOWN_BOOKINGS = ['paid', 'part_refunded', 'refunded', 'cancelled'] as const
@@ -124,6 +141,6 @@ export const providerBookings = (organisationId: string, from: string, to: strin
   from public.orders o left join public.payments p on p.id = o.payment_id
   left join lateral (
     select sum(e.gross_pence) gross_pence, sum(e.provider_pence) provider_pence
-    from public.ledger_entries e where e.order_id = o.id and e.type::text in ${list(BOOKING_LINES)}
+    from public.ledger_entries e where e.order_id = o.id and ${bookingLine('e')}
   ) l on true
   where o.provider_id = ${organisationId}::uuid and o.status::text in ${list(SHOWN_BOOKINGS)} and ${onUkDays(BOOKED_AT, from, to)}`
