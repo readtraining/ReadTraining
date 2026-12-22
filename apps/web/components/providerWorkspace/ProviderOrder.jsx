@@ -216,7 +216,7 @@ export default function ProviderOrder({ reference }) {
             return <div><dt>First aid</dt><dd>{live.length ? `${live.length} × Emergency First Aid at Work${live[0].pricePence != null ? ` · ${pence(live.reduce((n, x) => n + x.pricePence, 0))}` : ""}` : "Refunded"}</dd></div>;
           })()}
         </dl>
-        {o.date?.cancelled && <p className="rt-acc__notice -warn rt-adm-mt" role="status">These dates were cancelled. Our team will contact you about the learners booked on them.</p>}
+        {o.date?.cancelled && <p className="rt-acc__notice -warn rt-adm-mt" role="status">{["paid", "part_refunded"].includes(o.status) ? "These dates were cancelled. The customer is choosing a full refund or another date; if they don’t choose within 14 days, they’re refunded in full." : "These dates were cancelled."}</p>}
         {o.date && <p className="rt-adm-mt"><Link href={link(`/provider/cohorts/${o.date.id}`)} className="rt-cd__link">View cohort</Link></p>}
       </section>
 

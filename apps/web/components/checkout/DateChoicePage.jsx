@@ -72,13 +72,15 @@ export default function DateChoicePage({ refParam }) {
       setBusy(false);
     }
   };
-  const when = (d) => (d.startsOn === d.endsOn ? formatDate(d.startsOn) : `${formatDate(d.startsOn)} to ${formatDate(d.endsOn)}`);
+  // with the first session's start time, so two dates on one day can be told apart (outside review #5)
+  const startAt = (d) => (Array.isArray(d.sessions) && d.sessions[0]?.from ? `, from ${d.sessions[0].from}` : "");
+  const when = (d) => `${d.startsOn === d.endsOn ? formatDate(d.startsOn) : `${formatDate(d.startsOn)} to ${formatDate(d.endsOn)}`}${startAt(d)}`;
   return (
     <Section>
       <Head title={w.title}>
         <p>{fill(w.intro, { provider: v.provider, course: v.course, date: v.startsOn ? formatDate(v.startsOn) : "" })}</p>
         {v.reason && <p>{fill(w.reason, { reason: v.reason })}</p>}
-        {!v.disputed && v.deadline && <p>{fill(w.choose, { deadline: formatDate(v.deadline) })}</p>}
+        {!v.disputed && v.deadline && <p>{fill(v.free ? w.chooseFree : w.choose, { deadline: formatDate(v.deadline) })}</p>}
       </Head>
       {v.disputed ? (
         <div className="rt-ck__card"><p>{w.disputed} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p></div>

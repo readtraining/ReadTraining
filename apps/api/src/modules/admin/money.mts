@@ -203,6 +203,17 @@ export async function approveRefund(tx: Tx, o: OrderRow, r: { id: string; extraI
   return back
 }
 
+/** A dispute lost on a booking waiting for its choice (outside review #3): the bank has returned the customer's money (in part or in
+ *  full), so the booking is closed, with nothing more given back by us, and logged (the customer is told after the commit:
+ *  dateEmails afterChoiceClosed). One already refunded in full by the loss is no longer waiting, so nothing happens to it. */
+export async function closeWaitingAfterLostDispute(tx: Tx, o: OrderRow) {
+  const [w] = await tx.execute<{ waiting: boolean }>(sql`select ${waitingOn('o')} waiting from ${orders} o where o.id = ${o.id}::uuid`)
+  if (!w?.waiting) return
+  const [now] = await tx.execute<OrderRow>(sql`select id, ref, provider_id, gross_pence, discount_pence, method, status, fee_bps, commission_bps, buyer_name, course_title from ${orders} where id = ${o.id}::uuid`)
+  await cancelFreeOrder(tx, now, 'The bank decided the dispute for the customer after the provider cancelled the date')
+  await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: { why: 'dispute_lost' }, ip: null })
+}
+
 /** A £0 booking ended with nothing to give back (our team's Cancel, and a cancelled date whose buyer chose nothing: M5-41, I-H4): its
  *  purchase line's provider share reversed when it has one, so it is never left "not delivered" for ever. */
 export async function cancelFreeOrder(tx: Tx, o: OrderRow, note: string | null, by: string | null = null) {
@@ -1040,6 +1051,7 @@ export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<voi
     const m = lost ? await moneyOf(tx, o) : null
     const amount = m ? Math.min(kept[n], Math.max(0, m.paid - m.given)) : 0
     if (amount > 0) await giveBack(tx, o, 'dispute', amount, { disputeId: r.id }, 'Dispute lost (Stripe)', null)
+    if (lost) await closeWaitingAfterLostDispute(tx, o)
     reversed += amount
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: lost ? 'stripe.dispute_lost' : 'stripe.dispute_won', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(lost ? amount : r.amount_pence), stripe: d.status }, ip: null })
   }
@@ -1517,6 +1529,7 @@ export const disputesRouter = createTRPCRouter({
         const o = await lockOrder(tx, d.order_id)
         await tx.execute(sql`update ${disputes} set status = ${input.outcome}, closed_by = ${ctx.user.id}::uuid, closed_at = now() where id = ${d.id}::uuid`)
         if (input.outcome === 'lost') await giveBack(tx, o, 'dispute', d.amount_pence, { disputeId: d.id }, 'Dispute lost', ctx.user.id)
+        if (input.outcome === 'lost') await closeWaitingAfterLostDispute(tx, o)
         // a hand dispute lost (the user 21 Dec): its record can't show whether the bank's claim also covered a refund waiting on this
         // booking (its amount was capped at what was left, the waiting refund left out), so each one is held for our team to check
         if (input.outcome === 'lost') held = await holdForCheck(tx, o, d.id)

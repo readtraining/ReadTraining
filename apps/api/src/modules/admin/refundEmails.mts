@@ -1,4 +1,5 @@
 import { sql } from '@readtraining/db'
+import { choiceDeadline } from '../../lib/cancelledDate.mjs'
 
 import { renderEmail, wordsFor } from '../../emails/templates.mjs'
 import { logActivity } from '../../lib/activity.mjs'
@@ -81,7 +82,7 @@ async function ruleOf(db: Conn, refundId: string): Promise<{ moved?: string; lap
   const dayOf = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso.slice(0, 10)}T12:00:00Z`))
   if (m) return { moved: m.on ? dayOf(m.on) : 'another date' }
   const [c] = await db.execute<{ by: string | null; deadline: string | null }>(sql`
-    select l.metadata->>'chosenBy' "by", ((k.cancelled_at at time zone 'Europe/London')::date + 14)::text deadline
+    select l.metadata->>'chosenBy' "by", ${choiceDeadline('o')}::text deadline
     from public.activity_log l join public.refunds r on r.id::text = l.metadata->>'refund' join public.orders o on o.id = r.order_id left join public.cohorts k on k.id = o.cohort_id
     where l.action = 'refund.date_cancelled' and l.metadata->>'refund' = ${refundId} limit 1`)
   if (!c) return null

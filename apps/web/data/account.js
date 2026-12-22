@@ -106,7 +106,7 @@ export const account = {
     failed: "We couldn't load your courses right now.",
     // shown while the account's email isn't confirmed: bookings made for this email by someone else, or before signing in, show once it is
     confirmEmail: "Confirm your email address to see courses booked for you by someone else. We sent you a link when you signed up.",
-    dateCancelled: "The training provider cancelled this date. We will contact you about moving to another date or a refund.",
+    dateCancelled: "The training provider cancelled this date. Whoever booked it can choose a full refund or another date.",
     join: { text: "This course runs live online.", link: "Join the session" },
     selfPaced: "{provider} emails your log-in for the online course.",
     empty: {

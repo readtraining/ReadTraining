@@ -8,6 +8,7 @@ export const dateChoice = {
     intro: "{provider} cancelled {course} on {date}.",
     reason: "Their reason: {reason}",
     choose: "Choose a full refund or another date by {deadline}. If you don’t choose by then, we refund you in full.",
+    chooseFree: "Choose another date by {deadline}. If you don’t, your place is cancelled.",
     refund: "Refund {amount} in full",
     refundNote: "It goes back the way you paid. We’ll email you when it’s on its way.",
     or: "Or move to another date",

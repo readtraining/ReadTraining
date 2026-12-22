@@ -6,6 +6,7 @@ import { disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { moneySums } from '../admin/money.mjs'
 import { mail, once } from '../admin/refundEmails.mjs'
 import { choicePath } from './dateChoice.mjs'
+import { choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 
 // The emails of a date the provider cancelled or changed (M5-43, plan §5; I-M1, I-M3). Each after the commit of its change, once per
 // person (logged on the booking, `email.<template>_sent`, so our team's later Cancel email has its own key: I-M1), never throwing; the
@@ -24,7 +25,7 @@ const gbp = (pence: number) => `£${(pence / 100).toLocaleString('en-GB', { mini
 const first = (name: string | null) => (name ?? '').trim().split(/\s+/)[0] ?? ''
 
 /** After a date's cancel with bookings: the buyers, the other learners and the ended links' customers, each once. Never throws. */
-export async function afterDateCancelled(db: Conn, cohortId: string): Promise<void> {
+export async function afterDateCancelled(db: Conn, cohortId: string, again?: { orderId: string; disputeId: string }): Promise<void> {
   try {
     const [k] = await db.execute<{ starts_on: string; reason: string | null; course: string; provider: string }>(sql`
       select k.starts_on::text starts_on, k.cancel_reason reason, c.title course, g.name provider
@@ -39,9 +40,9 @@ export async function afterDateCancelled(db: Conn, cohortId: string): Promise<vo
     const orders = await db.execute<{ id: string; ref: string; provider_id: string; buyer_name: string | null; buyer_email: string | null; status: string; paid: number; given: number; open_refunds: number; open_disputes: number; disputed: boolean; send_joining: boolean; deadline: string }>(sql`
       select o.id, o.ref, o.provider_id, o.buyer_name, o.buyer_email, o.status::text status, (o.gross_pence - o.discount_pence)::int paid, ${moneySums('o')},
         ${disputeOpenOn('o.id')} disputed, o.send_joining,
-        ((k.cancelled_at at time zone 'Europe/London')::date + 14)::text deadline
+        ${choiceDeadline('o')}::text deadline
       from public.orders o join public.cohorts k on k.id = o.cohort_id
-      where o.cohort_id = ${cohortId}::uuid and o.status in ('paid', 'part_refunded') order by o.created_at, o.id`)
+      where o.cohort_id = ${cohortId}::uuid and o.status in ('paid', 'part_refunded') ${again ? sql`and o.id = ${again.orderId}::uuid` : sql``} order by o.created_at, o.id`)
     for (const o of orders) {
       const f = { id: o.id, ref: o.ref, provider_id: o.provider_id }
       // under a bank's dispute (J1: the choice, the move and the 14-day refund all wait for it): no promise, no amount, no button
@@ -50,22 +51,27 @@ export async function afterDateCancelled(db: Conn, cohortId: string): Promise<vo
       const left = Math.max(0, leftOf({ status: o.status, paid: o.paid, given: o.given, openRefunds: o.open_refunds, openDisputes: o.open_disputes }))
       const by = day(o.deadline)
       const choose = o.disputed ? 'Your bank’s dispute on this payment decides its money, so there’s nothing to choose here for now. We’ll be in touch.'
-        : o.paid <= 0 ? `${choice ? 'Choose' : 'Contact us to choose'} another date by ${by}.`
+        // a free booking is closed if no date is chosen (outside review #2): said here, and its own email when it happens
+        : o.paid <= 0 ? `${choice ? 'Choose' : 'Contact us to choose'} another date by ${by}. If you don’t, your place is cancelled.`
         : `${choice ? 'Choose' : 'Contact us to choose'} a full refund of ${gbp(left)} or another date by ${by}. If you don’t choose by then, we refund you in full.`
       const action = o.disputed ? '' : !choice ? 'Contact us' : o.paid <= 0 ? 'Choose another date' : 'Choose a refund or another date'
       if (o.buyer_email) {
-        await once(db, f, 'date-cancelled', o.buyer_email.toLowerCase(), o.buyer_email,
+        // keyed on the date (outside review #1: a booking moved to another date that is cancelled too is told again), and on the dispute
+        // when sent again after a dispute closed in our favour, with its new last day (#3)
+        await once(db, f, 'date-cancelled', `${o.buyer_email.toLowerCase()}:${cohortId}${again ? `:won:${again.disputeId}` : ''}`, o.buyer_email,
           mail(db, 'date-cancelled', { firstName: first(o.buyer_name), course: k.course, date, provider: k.provider, reason, reference: o.ref, choose, action, ...(choice ? { choice } : {}) }, o.buyer_email), 'order')
       }
-      // the order's joining tick (M5-40): left off, its learners aren't emailed (review of M5-43, #5)
-      const learners = !o.send_joining ? [] : await db.execute<{ email: string; first_name: string }>(sql`
+      // the order's joining tick (M5-40): left off, its learners aren't emailed (review of M5-43, #5); told once per date, never again
+      // after a dispute
+      const learners = !o.send_joining || again ? [] : await db.execute<{ email: string; first_name: string }>(sql`
         select distinct on (lower(d.email)) d.email, d.first_name from public.order_delegates d where d.order_id = ${o.id}::uuid
           and lower(d.email) <> lower(coalesce(${o.buyer_email}, '')) order by lower(d.email)`)
       for (const l of learners) {
-        await once(db, f, 'date-cancelled-learner', l.email.toLowerCase(), l.email,
+        await once(db, f, 'date-cancelled-learner', `${l.email.toLowerCase()}:${cohortId}`, l.email,
           mail(db, 'date-cancelled-learner', { firstName: l.first_name, course: k.course, date, provider: k.provider, buyer: o.buyer_name || 'The person who booked it' }, l.email), 'order')
       }
     }
+    if (again) return
     // the payment links this cancel ended (checkout.link_ended_by_date names the date): their customers, nothing charged
     const links = await db.execute<{ id: string; ref: string; pay_ref: string; provider_id: string; buyer_name: string | null; buyer_email: string | null; sender: string }>(sql`
       select distinct on (p.id) o.id, o.ref, p.ref pay_ref, o.provider_id, o.buyer_name, coalesce(p.buyer_email, o.buyer_email) buyer_email, case when o.channel = 'staff' then 'ReadTraining' else coalesce(o.seller_name, g.name) end sender
@@ -78,6 +84,36 @@ export async function afterDateCancelled(db: Conn, cohortId: string): Promise<vo
     }
   } catch (e) {
     console.error(`date cancelled emails for ${cohortId}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
+
+/** After a booking on a cancelled date was closed with nothing more given back (order.cancelled_date_closed: a free booking with no
+ *  date chosen in time, or the bank's dispute decided for the customer), the person who booked it, once. Never throws. */
+export async function afterChoiceClosed(db: Conn, orderId: string): Promise<void> {
+  try {
+    const [o] = await db.execute<{ id: string; ref: string; provider_id: string; buyer_name: string | null; buyer_email: string | null; course: string; why: string | null }>(sql`
+      select o.id, o.ref, o.provider_id, o.buyer_name, o.buyer_email, o.course_title course,
+        (select l.metadata->>'why' from public.activity_log l where l.action = 'order.cancelled_date_closed' and l.target_id = o.ref order by l.id desc limit 1) why
+      from public.orders o where o.id = ${orderId}::uuid and o.status = 'cancelled'
+        and exists (select 1 from public.activity_log l where l.action = 'order.cancelled_date_closed' and l.target_id = o.ref)`)
+    if (!o?.buyer_email) return
+    const why = o.why === 'dispute_lost'
+      ? 'The provider cancelled the date, and your bank has returned your payment through your dispute, so the booking is closed.'
+      : 'The provider cancelled the date, and no other date was chosen in time, so your free place is cancelled.'
+    await once(db, { id: o.id, ref: o.ref, provider_id: o.provider_id }, 'booking-closed-date', 'closed', o.buyer_email,
+      mail(db, 'booking-closed-date', { firstName: first(o.buyer_name), course: o.course, reference: o.ref, why }, o.buyer_email), 'order')
+  } catch (e) {
+    console.error(`booking closed email for ${orderId}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
+
+/** After a bank dispute on a booking waiting for its choice closed in our favour (#3): the choice email again, with its new last day. */
+export async function afterDisputeWonOnWaiting(db: Conn, orderId: string, disputeId: string): Promise<void> {
+  try {
+    const [o] = await db.execute<{ cohort_id: string | null; waiting: boolean }>(sql`select o.cohort_id, ${waitingOn('o')} waiting from public.orders o where o.id = ${orderId}::uuid`)
+    if (o?.waiting && o.cohort_id) await afterDateCancelled(db, o.cohort_id, { orderId, disputeId })
+  } catch (e) {
+    console.error(`choice email after a dispute for ${orderId}: ${(e as Error)?.message ?? 'error'}`)
   }
 }
 

@@ -89,12 +89,12 @@ export default function AdminOrder({ reference }) {
         </div>
         {open && o.tookMoney && (
           <div className="rt-adm-hero__actions">
-            {o.left > 0 && o.method !== "free" && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
+            {o.left > 0 && o.method !== "free" && !o.choice && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
             {/* a customer who contacted us: their provider decides it, as one asked from their account (M5-15, Q2) */}
             {o.left > 0 && o.method !== "free" && !openCase && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("ask")}>{A.refunds.ask}</button>}
             {o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
             {/* cancelling waits while a refund request or dispute is open (the API refuses it: QA AR-2) */}
-            {perms.includes("refunds") && !openCase && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
+            {perms.includes("refunds") && !openCase && !o.choice && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
           </div>
         )}
         {/* a paid booking whose date is still to be arranged: its provider is paid once it has a date that has passed (decided 10 Dec) */}
@@ -118,7 +118,7 @@ export default function AdminOrder({ reference }) {
             {perms.includes("orders.book") && (moveQ.data?.length ? (
               <div className="rt-adm-arrange">
                 <FieldSelect id="rt-ord-move" label={d.moveTo} value={moveTo} onChange={setMoveTo} compact
-                  options={[{ value: "", label: d.moveTo }, ...moveQ.data.map((m) => ({ value: m.cohortId, label: `${formatDate(m.startsOn)}${m.venue?.city ? `, ${m.venue.city}` : ""}${m.refundPence > 0 ? ` (refund ${formatPrice(m.refundPence / 100)})` : ""}` }))]} />
+                  options={[{ value: "", label: d.moveTo }, ...moveQ.data.map((m) => ({ value: m.cohortId, label: `${formatDate(m.startsOn)}${Array.isArray(m.sessions) && m.sessions[0]?.from ? ` ${m.sessions[0].from}` : ""}${m.venue?.city ? `, ${m.venue.city}` : ""}${m.refundPence > 0 ? ` (refund ${formatPrice(m.refundPence / 100)})` : ""}` }))]} />
                 <button type="button" className="button -sm -outline-purple-1 text-purple-1" disabled={!moveTo || chooseMove.isPending} aria-busy={chooseMove.isPending || undefined}
                   onClick={async () => { setChoiceError(null); try { await chooseMove.mutateAsync({ orderId: o.id, cohortId: moveTo }); setMoveTo(""); order.refetch(); } catch (e) { setChoiceError(e?.message || d.choiceFailed); } }}>
                   {chooseMove.isPending ? d.moveBusy : d.move}

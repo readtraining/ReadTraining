@@ -102,7 +102,7 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
     if (m.paid <= 0) {
       if (by.kind !== 'system') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was free, so there is nothing to refund. Choose another date instead.' })
       await cancelFreeOrder(tx, o, 'The provider cancelled the date and no other date was chosen')
-      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: {}, ip: null })
+      await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: { why: 'lapsed' }, ip: null })
       return { refundId: null, cancelled: true }
     }
     if (m.left <= 0) throw new TRPCError({ code: 'CONFLICT', message: 'Nothing is left to refund on this booking.' })
@@ -121,7 +121,14 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
     })
     return { refundId: r.id, back }
   })
-  if (!out.refundId) return out
+  if (!out.refundId) {
+    // a free booking closed: the person who booked it is told (outside review #2)
+    if (out.cancelled) {
+      const { afterChoiceClosed } = await import('./dateEmails.mjs')
+      await afterChoiceClosed(db, orderId)
+    }
+    return out
+  }
   // the card's part to Stripe after the commit (the nightly retry sends one that couldn't go now), then the emails its state calls for
   if (out.back?.via === 'stripe' && out.back.outsidePence > 0) await sendRefund(db, out.refundId, { wait: by.kind !== 'system' })
   await afterRefundChange(db, out.refundId)

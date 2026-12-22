@@ -98,7 +98,7 @@ const ABOUT_BOOKING = [
   // a date the provider cancelled (M5-41): the refund the rule made, a request it replaced, a waiting link it ended, a £0 booking it closed
   'refund.date_cancelled', 'refund.replaced_by_date_cancel', 'checkout.link_ended_by_date', 'order.cancelled_date_closed', 'order.moved',
   // the emails about it to the person who booked (M5-43)
-  'email.date_cancelled_sent', 'email.payment_link_ended_date_sent', 'email.booking_moved_sent',
+  'email.date_cancelled_sent', 'email.payment_link_ended_date_sent', 'email.booking_moved_sent', 'email.booking_closed_date_sent',
 ]
 // Their team training enquiries (M5-28 to M5-32; stream 2 review #2): sent, the emails that went to them, and passed to a provider.
 // Logged against the enquiry (target_type 'enquiry', its reference); never our team's or the provider's private follow-up
@@ -291,8 +291,9 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'order.moved': return `Booking${r} was moved to another date${str(m, 'startsOn') ? ` (${ukDay(str(m, 'startsOn')!)})` : ''} after the provider cancelled its date`
     case 'email.date_cancelled_sent': return `We emailed you that the date of booking${r} was cancelled, with your choice of a refund or another date`
     case 'email.payment_link_ended_date_sent': return `We emailed you that the payment link for booking${r} ended because the date was cancelled`
+    case 'email.booking_closed_date_sent': return `We emailed you that booking${r} was closed after the provider cancelled its date`
     case 'email.booking_moved_sent': return `We emailed you that booking${r} moved to another date`
-    case 'order.cancelled_date_closed': return `Booking${r} was closed because the provider cancelled its date and no other date was chosen`
+    case 'order.cancelled_date_closed': return str(m, 'why') === 'dispute_lost' ? `Booking${r} was closed: the provider cancelled its date, and your bank returned the payment through your dispute` : `Booking${r} was closed because the provider cancelled its date and no other date was chosen`
     case 'admin.enquiry_passed': return `Our team passed enquiry${r} to ${str(m, 'passedTo') ?? str(m, 'provider') ?? 'a training provider'}, who will reply to you`
     case 'email.enquiry_received_sent': return `We emailed you that we received enquiry${r}`
     case 'email.enquiry_passed_sent': return `We emailed you that enquiry${r} was passed to a training provider`

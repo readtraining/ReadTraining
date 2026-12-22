@@ -507,6 +507,7 @@ export const admin = {
       "email.date_cancelled_learner_sent": "Told a learner their date was cancelled",
       "email.payment_link_ended_date_sent": "Told a customer their payment link ended because the date was cancelled",
       "email.booking_moved_sent": "Told a customer their booking moved to another date",
+      "email.booking_closed_date_sent": "Told a customer their booking on a cancelled date was closed",
       "email.cohort_changed_sent": "Told a learner their course's joining link or notes changed",
       "email.course_reminder_sent": "Reminded a learner their course starts in two days",
       "enquiry.details_wiped": "Removed the details of enquiries over 24 months old",

@@ -25,7 +25,7 @@ import { mail, once } from './refundEmails.mjs'
 
 type Conn = typeof Db
 type Row = {
-  id: string; status: string; amount_pence: number; stripe_dispute_id: string | null; stripe_reason: string | null; evidence_due: string
+  id: string; order_id: string; status: string; amount_pence: number; stripe_dispute_id: string | null; stripe_reason: string | null; evidence_due: string
   ref: string; course: string; provider_id: string; provider: string; dispute_email: string | null; owner_email: string | null; owner_first: string | null
   paid_out: boolean; refund_on_hold: boolean; gross: number | null; discount: number | null; commission: number | null; lost_pence: number
   payment_ref: string | null; stripe_amount: number | null
@@ -35,7 +35,7 @@ const dayWords = (ymd: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'l
 
 /** One dispute row's facts, as the emails, the list and the history read them (provider/disputes.mts reads the same SQL). */
 export const DISPUTE_FACTS = sql`
-  d.id, d.status::text status, d.amount_pence, d.stripe_dispute_id, d.stripe_reason, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due,
+  d.id, d.order_id, d.status::text status, d.amount_pence, d.stripe_dispute_id, d.stripe_reason, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due,
   o.ref, o.course_title course, o.provider_id, g.name provider, g.dispute_email,
   (select u.email from public.organisation_members m join auth.users u on u.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_email,
   (select p.first_name from public.organisation_members m join public.profiles p on p.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_first,
@@ -109,6 +109,11 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
         })
       }
     } else if (r.status === 'won' || r.status === 'lost') {
+      // a booking waiting for its choice after the provider cancelled the date (outside review #3): won, the customer's choice email
+      // again with a fresh 14 days; lost, the booking closed and the customer told
+      const { afterChoiceClosed, afterDisputeWonOnWaiting } = await import('../checkout/dateEmails.mjs')
+      if (r.status === 'won') await afterDisputeWonOnWaiting(db, r.order_id, r.id)
+      else await afterChoiceClosed(db, r.order_id)
       const won = r.status === 'won'
       await once(db, f, 'dispute-closed', `closed_${r.status}`, to, async (tx) => {
         const sent = await mail(db, 'dispute-closed', { ...base, outcome: won ? 'the bank decided in your favour' : 'the bank decided for the customer' }, to!)()

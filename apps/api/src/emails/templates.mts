@@ -489,6 +489,24 @@ export const TEMPLATES: Record<string, Template> = {
     },
     sample: { firstName: 'Sam', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', date: 'Saturday 10 January 2027', sender: 'Harbour Training Group' },
   },
+  // a booking on a cancelled date closed with nothing more given back: a free booking with no date chosen, or the bank's dispute lost
+  // (outside review #2, #3), to the person who booked it, once
+  'booking-closed-date': {
+    name: 'Booking closed after a cancelled date',
+    audience: 'Learner',
+    trigger: 'When a booking on a date the provider cancelled is closed with nothing more to pay back: a free booking with no other date chosen in time, or the bank decided a dispute for the customer (sent once).',
+    status: 'live',
+    placeholders: ['firstName', 'course', 'reference', 'why'],
+    required: ['why'],
+    footer: 'You are receiving this because you booked a course on ReadTraining.',
+    words: {
+      subject: 'Your booking is closed: {course}',
+      heading: 'Your booking is closed',
+      body: 'Hi {firstName},\n\nBooking {reference} for {course}: {why}\n\nIf you have any questions, contact us.',
+      button: '',
+    },
+    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', reference: 'RT-2026-123456', why: 'The provider cancelled the date, and no other date was chosen in time, so your free place is cancelled.' },
+  },
   'booking-moved': {
     name: 'Booking moved to another date',
     audience: 'Learner',

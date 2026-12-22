@@ -147,7 +147,7 @@ function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
       {/* the buyer's refund request for this course (M5-12): the button while the server says they can ask, and the request's state */}
       {refund && <RefundState refund={refund} reference={p.ref} onWithdraw={onWithdraw} />}
       {refund?.canAsk && <p className="rt-acc__note"><button type="button" className="fb-textlink rt-acc__refundbtn" onClick={onAsk}>{account.refund.button}<span className="rt-sr"> for {p.title}</span></button></p>}
-      {p.dateCancelled && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
+      {p.dateCancelled && !refund?.choicePath && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
       {/* the terms this course was booked under: the provider's own (their profile's terms), or ours */}
       {line?.seller && (
         <p className="rt-acc__note">{rcopy.termsLink.before}{" "}
