@@ -491,9 +491,18 @@ export const ordersRouter = createTRPCRouter({
     }),
   chooseMove: adminProcedure('admin.orders.book')
     .input(z.object({ orderId: z.string().uuid(), cohortId: z.string().uuid('Choose a date.') }))
-    .mutation(async ({ ctx, input }) => {
-      const { moveCancelledDate } = await import('../checkout/dateChoice.mjs')
-      return moveCancelledDate(ctx.db, input.orderId, input.cohortId, { kind: 'staff', userId: ctx.user.id, ip: ctx.ip })
+    .mutation(async ({ ctx, input, path }) => {
+      const { moveCancelledDate, moveOptions } = await import('../checkout/dateChoice.mjs')
+      // a cheaper date refunds the difference: that needs the refunds switch with a limit covering it (review of M5-42, #3), as any refund
+      const mayRefund = (pence: number) => can(ctx.actor, 'admin.refunds.decide', { amountPence: pence })
+      const opt = (await moveOptions(ctx.db, input.orderId)).find((x) => x.cohortId === input.cohortId)
+      if (opt && opt.refundPence > 0 && !mayRefund(opt.refundPence)) {
+        const [o] = await ctx.db.execute<{ provider_id: string }>(sql`select provider_id from ${orders} where id = ${input.orderId}::uuid`)
+        await refuse(ctx, 'admin.refunds.decide', o?.provider_id ?? null, path).catch(() => {
+          throw new TRPCError({ code: 'FORBIDDEN', message: `Moving it to this date refunds £${(opt.refundPence / 100).toFixed(2)}, which needs the refunds switch with a limit that covers it.` })
+        })
+      }
+      return moveCancelledDate(ctx.db, input.orderId, input.cohortId, { kind: 'staff', userId: ctx.user.id, ip: ctx.ip, mayRefund })
     }),
 
   setDate: adminProcedure('admin.orders.book')

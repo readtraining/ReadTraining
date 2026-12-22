@@ -12,7 +12,7 @@ import { approveRefund, lockOrder, moneyOf, cancelFreeOrder, creditCardFee } fro
 import { learnerOnDate } from '../../lib/bookings.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { sendBookingEmails, sendStaffJoining } from './emails.mjs'
-import { loadQuote, priceQuote } from './quote.mjs'
+import { loadQuote, priceOf, priceQuote } from './quote.mjs'
 import { sendRefund } from '../admin/refundSend.mjs'
 import { afterRefundChange } from '../admin/refundEmails.mjs'
 import { ukToday } from '../provider/courses.mjs'
@@ -82,7 +82,7 @@ async function lockFree(db: Writer, id: string) {
   return o
 }
 
-export type Chooser = { kind: 'buyer' } | { kind: 'system' } | { kind: 'staff'; userId: string; ip: string | null }
+export type Chooser = { kind: 'buyer' } | { kind: 'system' } | { kind: 'staff'; userId: string; ip: string | null; mayRefund?: (pence: number) => boolean }
 
 /**
  * A full refund of what is left on a booking waiting for its buyer's choice (the buyer's choice page, our team on their behalf, or
@@ -137,20 +137,45 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
 
 type MoveOrder = {
   id: string; ref: string; provider_id: string; course_id: number; course_title: string; quantity: number; unit_pence: number; discount_pence: number
+  gross_pence: number; method: string; status: string; fee_bps: number; commission_bps: number; buyer_name: string
   package_name: string | null; package_includes: { id: number }[] | null; cohort_id: string | null; payment_id: string | null; buyer_user_id: string | null; first_aid: boolean
 }
 const MOVE_ORDER = sql`o.id, o.ref, o.provider_id, o.course_id, o.course_title, o.quantity, o.unit_pence, o.discount_pence, o.package_name, o.package_includes,
+  o.gross_pence, o.method::text method, o.status::text status, o.fee_bps, o.commission_bps, o.buyer_name,
   o.cohort_id, o.payment_id, o.buyer_user_id,
   (exists (select 1 from public.order_delegates d where d.order_id = o.id and d.first_aid is not null) or exists (select 1 from public.order_extras x where x.order_id = o.id)) first_aid`
 const idsOf = (inc: { id: number }[] | null) => (inc ?? []).map((x) => x.id).sort((a, b) => a - b).join(',')
 
 export type MoveOption = { cohortId: string; startsOn: string; endsOn: string; method: string; sessions: unknown; venue: { name: string; city: string | null } | null; unitPence: number; refundPence: number }
 
-/** The buyer's share of the full-price difference (pence): what they paid for the course part, never the discount Read Training funded. */
-const shareOf = (o: MoveOrder, newUnit: number) => {
-  const full = o.unit_pence * o.quantity
-  const diff = (o.unit_pence - newUnit) * o.quantity
-  return full > 0 && diff > 0 ? Math.round((diff * Math.max(0, full - o.discount_pence)) / full) : 0
+// What a move compares and refunds (review of M5-42, #1 and #2): never the order's original price alone, which ignores what was given
+// back since (a second cancelled date, a part refund) and is £0 for a free place taken by hand.
+//   - which dates: the new date's LIST price for its package against the list price, now, of the date the booking is on (the one just
+//     cancelled), so a booking already moved once is compared with where it is, and a free booking has dates to move to;
+//   - the refund for a cheaper one: the least of what is left on it, what the buyer still holds (paid less given back) less the new
+//     date's cost to them (its places and the order's first aid, in the share they paid), and the list difference in that share. So a
+//     free booking gets £0, a part-refunded one nothing extra, and a price our team typed above the list never refunds the gap.
+type MoveMoney = { stillPaid: number; left: number; ratio: number; extras: number; listUnit: number }
+async function moveMoney(db: Writer, o: MoveOrder): Promise<MoveMoney> {
+  const m = await moneyOf(db, o)
+  const ratio = o.gross_pence > 0 ? Math.max(0, o.gross_pence - o.discount_pence) / o.gross_pence : 0
+  const [x] = await db.execute<{ pence: number }>(sql`select coalesce(sum(price_pence), 0)::int pence from public.order_extras where order_id = ${o.id}::uuid and refunded_at is null`)
+  // the list price, now, of the date it is on, by its package (the order's own price when that can't be read)
+  let listUnit = o.unit_pence
+  if (o.cohort_id) {
+    const data = await loadQuote(db, [{ cohortId: o.cohort_id, quantity: o.quantity, ...(o.package_name ? { package: o.package_name } : {}) }])
+    const d = data.dates.get(o.cohort_id)
+    if (d) {
+      const price = priceOf(d.tiers, { pricePence: d.pricePence, wasPricePence: d.wasPricePence, sia: (d as { sia?: boolean }).sia }, o.package_name ?? undefined, data.included)
+      if ('unitPence' in price) listUnit = price.unitPence
+    }
+  }
+  return { stillPaid: Math.max(0, m.paid - m.given), left: Math.max(0, m.left), ratio, extras: x?.pence ?? 0, listUnit }
+}
+const refundOf = (o: MoveOrder, mm: MoveMoney, newUnit: number) => {
+  const cost = Math.round((newUnit * o.quantity + mm.extras) * mm.ratio)
+  const gap = Math.round((mm.listUnit - newUnit) * o.quantity * mm.ratio)
+  return Math.max(0, Math.min(mm.left, mm.stillPaid - cost, gap))
 }
 
 /** The dates this booking can move to, each with its price and what would be refunded. `only`: just that date (the move checks it again). */
@@ -164,13 +189,14 @@ async function optionsFor(db: Writer, o: MoveOrder, only?: string): Promise<Move
   const lines = fits.map((d) => ({ cohortId: d.id, quantity: o.quantity, ...(o.package_name ? { package: o.package_name } : {}) }))
   // each date priced on its own (one quote per date: a quote counts places across its lines, and these are alternatives)
   const learners = await db.execute<{ email: string }>(sql`select lower(email) email from public.order_delegates where order_id = ${o.id}::uuid`)
+  const mm = await moveMoney(db, o)
   const out: MoveOption[] = []
   for (const l of lines) {
     const q = priceQuote([l], await loadQuote(db, [l]), null).lines[0]
-    if (!q || q.problem || q.unitPence == null || q.unitPence > o.unit_pence) continue
+    if (!q || q.problem || q.unitPence == null || q.unitPence > mm.listUnit) continue
     if (idsOf(q.includes) !== idsOf(o.package_includes)) continue
     if (learners.length && (await learnerOnDate(db, learners.map((x) => ({ cohort: l.cohortId, email: x.email }))))) continue
-    out.push({ cohortId: l.cohortId, startsOn: q.startsOn!, endsOn: q.endsOn!, method: q.method!, sessions: q.sessions, venue: q.venue ? { name: (q.venue as { name: string }).name, city: (q.venue as { city?: string | null }).city ?? null } : null, unitPence: q.unitPence, refundPence: shareOf(o, q.unitPence) })
+    out.push({ cohortId: l.cohortId, startsOn: q.startsOn!, endsOn: q.endsOn!, method: q.method!, sessions: q.sessions, venue: q.venue ? { name: (q.venue as { name: string }).name, city: (q.venue as { city?: string | null }).city ?? null } : null, unitPence: q.unitPence, refundPence: refundOf(o, mm, q.unitPence) })
   }
   return out
 }
@@ -207,8 +233,11 @@ export async function moveCancelledDate(db: typeof Db, orderId: string, toCohort
       date_seen = ${JSON.stringify({ sessions: k.sessions, venueId: k.venue_id })}::jsonb, updated_at = now() where id = ${o.id}::uuid`)
     let refundId: string | null = null
     let back: Awaited<ReturnType<typeof approveRefund>> | null = null
-    const m = await moneyOf(tx, locked)
-    const amount = Math.min(opt.refundPence, Math.max(0, m.left))
+    const amount = opt.refundPence
+    // a move that refunds money needs our team's refund rights, as any refund does (review of M5-42, #3): checked with the real amount
+    if (amount > 0 && by.kind === 'staff' && by.mayRefund && !by.mayRefund(amount)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: `Moving it to this date refunds £${(amount / 100).toFixed(2)}, which needs the refunds switch with a limit that covers it.` })
+    }
     if (amount > 0) {
       const [c] = await tx.execute<{ fee: string | null }>(sql`
         select metadata->>'fee' fee from public.activity_log where action = 'cohort.cancelled_with_bookings' and target_id = ${from} order by id limit 1`)
