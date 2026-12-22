@@ -185,7 +185,9 @@ const day = (ymd) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "
  *  money goes back once approved, and the decision. Everything from the server's answer (admin.refunds.list / orders.get). */
 export function RefundLines({ refund: r, when = true }) {
   const c = A.refunds;
-  const asker = r.askedBy === "learner" ? (r.recordedBy ? fill(c.byCustomerFor, { name: r.recordedBy }) : c.byCustomer) : fill(c.by, { name: r.requestedBy || "an admin" });
+  // a refund the rules made (M5-41/42: the provider cancelled the date, and the customer chose it, our team chose it for them, or 14 days
+  // passed; or the difference on a cheaper date) is asked by the rules, never "an admin"
+  const asker = r.askedBy === "learner" ? (r.recordedBy ? fill(c.byCustomerFor, { name: r.recordedBy }) : c.byCustomer) : r.askedBy === "system" ? c.byRules : fill(c.by, { name: r.requestedBy || "an admin" });
   const pounds = (p) => formatPrice(p / 100);
   return (
     <>

@@ -225,9 +225,12 @@ export async function payLinkStart(db: typeof Db, input: z.infer<typeof payLinkI
     if (intent && ['succeeded', 'processing', 'requires_capture'].includes(intent.status)) return { clientSecret: null, amountPence: p.amount_pence, paid: true }
     if (!intent || intent.status === 'canceled') {
       const round = await resendsOf(db, p.ref)
+      // a Stripe payment cancelled while the link is still live (a date's cancel that was then refused, Stripe's dashboard, …: QA
+      // M541-1) gets a fresh payment, never Stripe's replay of the cancelled one under the same key: the key carries the cancelled one.
+      // (A link stopped after five refused cards never gets here: mustBeOpen refuses it until it is resent.)
       const made = await s.paymentIntents.create(
         { amount: p.amount_pence, currency: 'gbp', allowed_payment_method_types: ['card'], description: `ReadTraining booking ${p.ref}`, metadata: { payment_id: p.id, ref: p.ref } },
-        { idempotencyKey: `checkout-${p.id}-${round}` },
+        { idempotencyKey: intent?.status === 'canceled' ? `checkout-${p.id}-${round}-after-${intent.id}` : `checkout-${p.id}-${round}` },
       )
       // moved from the cancelled one (or set the first time); another Pay at the same moment that moved it first wins, and its intent is used
       const moved = await db.execute(sql`update public.payments set stripe_payment_intent_id = ${made.id}, livemode = ${made.livemode}, updated_at = now()

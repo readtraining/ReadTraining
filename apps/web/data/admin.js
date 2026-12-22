@@ -1049,6 +1049,7 @@ export const admin = {
     // who asked
     by: "Started by {name}",
     byCustomer: "Asked by the customer",
+    byRules: "Asked by the rules: the provider cancelled the date",
     byCustomerFor: "Asked by {name} for the customer",
     // where a customer's request stands with its provider
     providerAccepted: "{provider} accepted {amount} of {asked}",
