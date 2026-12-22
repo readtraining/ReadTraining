@@ -9,7 +9,7 @@ export default function robots() {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/account", "/business", "/provider/", "/provider$", "/admin", "/basket", "/checkout", "/pay", "/login", "/signup", "/reset-password"],
+        disallow: ["/account", "/business", "/provider/", "/provider$", "/admin", "/basket", "/checkout", "/pay", "/booking", "/login", "/signup", "/reset-password"],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,

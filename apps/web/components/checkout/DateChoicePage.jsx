@@ -1,0 +1,99 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { dateChoice as copy } from "@/data/dateChoice";
+import { formatDate, formatPrice } from "@/lib/format";
+import { contactHref, sendForm } from "@/lib/forms";
+import { choiceAddress } from "@/lib/dateChoice";
+import { api } from "@/lib/trpc/react";
+import FormGate from "@/components/forms/FormGate";
+
+// A cancelled date's choice page (M5-41, plan §3.3): the booking its code opens (only that booking, never its learners or payment),
+// the provider's reason (never our team's), and the full refund. Everything comes from the server (checkout.dateChoice), which checks
+// the code, the state and the money again when the refund is chosen. Another date comes with M5-42; until then, contact us.
+const fill = (t, v) => t.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
+
+function Section({ children }) {
+  return (
+    <section className="rt-bk layout-pt-md layout-pb-lg">
+      <div className="container"><div className="rt-ck__done">{children}</div></div>
+    </section>
+  );
+}
+
+function Head({ title, children, tone = "waiting" }) {
+  const head = useRef(null);
+  useEffect(() => head.current?.focus(), [title]);
+  return (
+    <div className="rt-ck__card rt-ck__donehead" role="status">
+      <title>{`${title} | ReadTraining`}</title>
+      <span className={`rt-ck__tick${tone === "done" ? "" : ` -${tone}`}`} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          {tone === "done" ? <path d="M5 12l5 5L20 7" /> : <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l2.5 2" /></>}
+        </svg>
+      </span>
+      <h1 className="rt-bk__h1" tabIndex={-1} ref={head}>{title}</h1>
+      {children}
+    </div>
+  );
+}
+
+export default function DateChoicePage({ refParam }) {
+  const [addr, setAddr] = useState(null);
+  useEffect(() => setAddr(choiceAddress(refParam, window.location.search)), [refParam]);
+  const ready = Boolean(addr?.ref && addr?.code);
+  const view = api.checkout.dateChoice.view.useQuery({ ref: addr?.ref ?? "", code: addr?.code ?? "" }, { enabled: ready, retry: (n, e) => e?.data?.code !== "NOT_FOUND" && n < 2, refetchOnWindowFocus: false });
+  const [after, setAfter] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  if (addr && !ready) return <Section><Head title={copy.notFound.title} tone="failed"><p>{copy.notFound.text}</p></Head></Section>;
+  if (!addr || view.isLoading) return <section className="rt-bk layout-pt-lg layout-pb-lg" aria-busy="true"><div className="container"><h1 className="rt-bk__h1">{copy.checking}</h1></div></section>;
+  if (view.error) return <Section><Head title={copy.notFound.title} tone="failed"><p>{view.error.data?.code === "NOT_FOUND" ? copy.notFound.text : view.error.message}</p></Head></Section>;
+
+  const v = after ?? view.data;
+  const contact = contactHref("booking", { reference: v.ref });
+  if (v.state === "refunded") return <Section><Head title={copy.refunded.title} tone="done"><p>{fill(copy.refunded.text, v)}</p></Head></Section>;
+  if (v.state === "moved") return <Section><Head title={copy.moved.title} tone="done"><p>{fill(copy.moved.text, v)}</p></Head></Section>;
+  if (v.state !== "waiting") return <Section><Head title={copy.closed.title}><p>{fill(copy.closed.text, v)} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p></Head></Section>;
+
+  const w = copy.waiting;
+  const refund = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setAfter(await sendForm("dateChoice", { ref: addr.ref, code: addr.code }));
+    } catch (e) {
+      setError(e?.message || copy.failed);
+      view.refetch();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section>
+      <Head title={w.title}>
+        <p>{fill(w.intro, { provider: v.provider, course: v.course, date: v.startsOn ? formatDate(v.startsOn) : "" })}</p>
+        {v.reason && <p>{fill(w.reason, { reason: v.reason })}</p>}
+        {!v.free && !v.disputed && v.deadline && <p>{fill(w.choose, { deadline: formatDate(v.deadline) })}</p>}
+      </Head>
+      <div className="rt-ck__card">
+        {v.disputed ? <p>{w.disputed} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p>
+          : v.free ? <p>{w.free} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p>
+          : (
+            <FormGate form="dateChoice">
+              {error && <p className="rt-acc__notice -critical" role="alert">{error}</p>}
+              <p className="rt-acc__note">{w.refundNote}</p>
+              <div className="rt-acc__actions">
+                <button type="button" className="button -md -purple-1 text-white" onClick={refund} disabled={busy} aria-busy={busy || undefined}>
+                  {busy ? copy.busy : fill(w.refund, { amount: formatPrice(v.leftPence / 100) })}
+                </button>
+              </div>
+              <p className="rt-acc__note">{w.other} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p>
+            </FormGate>
+          )}
+      </div>
+    </Section>
+  );
+}

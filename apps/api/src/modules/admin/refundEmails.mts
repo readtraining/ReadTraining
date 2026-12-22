@@ -143,7 +143,10 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
       await once(db, f, 'refund-update', 'declined', providerTo, mail(db, 'refund-update', { ...providerVars, update: `ReadTraining didn’t approve the refund you accepted on ${f.ref}, so the customer won’t be refunded.` }, providerTo!))
     }
     if (!learnerAsked && weDecided && ['approved', 'refunded', 'failed'].includes(f.status)) {
-      const update = f.kind === 'cancel' ? `ReadTraining cancelled booking ${f.ref} and is refunding the customer.` : `ReadTraining is refunding the customer for booking ${f.ref}.`
+      const update = f.kind === 'cancel' ? `ReadTraining cancelled booking ${f.ref} and is refunding the customer.`
+        // a refund the rule made (M5-41): the provider cancelled the date
+        : f.asked_by === 'system' ? `Booking ${f.ref} is refunded in full because you cancelled its date.`
+        : `ReadTraining is refunding the customer for booking ${f.ref}.`
       await once(db, f, 'refund-update', 'ours', providerTo, mail(db, 'refund-update', { ...providerVars, update }, providerTo!))
     }
     // a failure (OR-8): our refund admins, once per failure line, while it is still failed; notifyAdmins logs only when it sent, so the

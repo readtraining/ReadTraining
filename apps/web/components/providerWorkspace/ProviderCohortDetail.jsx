@@ -125,7 +125,7 @@ export default function ProviderCohortDetail({ cohortId }) {
             </div>
           )}
         </div>
-        {cancelled && <p className="rt-acc__notice -warn" role="status">This cohort is cancelled{k.cancelReason ? `: ${k.cancelReason}` : "."}</p>}
+        {cancelled && <p className="rt-acc__notice -warn" role="status">This cohort is cancelled{k.cancelReason ? `: ${k.cancelReason}` : "."}{k.waiting > 0 ? ` ${k.waiting} ${k.waiting === 1 ? "booking is" : "bookings are"} waiting for the customer’s choice: a full refund or another date.` : ""}</p>}
         {/* its learning option isn't taking bookings on the course: these dates can't be booked until it takes them again */}
         {!cancelled && k.optionClosed && (
           <p className="rt-acc__notice -warn" role="status">{methodName(k.method)} isn’t taking new bookings on this course, so nobody can book these dates.{can("provider.courses.edit") && <> <Link href={link(`/provider/courses/${k.courseId}?tab=mode`)} className="rt-cd__link">Take bookings again in Learning options</Link></>}</p>

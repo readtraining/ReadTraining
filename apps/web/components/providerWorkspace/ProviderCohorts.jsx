@@ -503,13 +503,15 @@ export function Seats({ booked, max, long = false }) {
   );
 }
 
-// Cancel dates that haven't finished, with the reason. Dates with places taken (booked, or being paid for right now) can't be
-// cancelled (M4-54, plan A13; the API refuses it too, provider.cohorts.cancel): the pop-up says why instead, and how their learners'
-// moves or refunds are arranged: the provider contacts us; our staff working on the provider's dates refund or move each booking
-// first (Admin › Orders), after which the dates can be cancelled.
+// Cancel dates that haven't finished, with the reason (M5-41). With places taken, the pop-up reads the date's `held` from the API
+// (provider.cohorts.get: the same words the server refuses with, heldWords): what is in the way and the next step, or, when nothing is,
+// what cancelling does: each customer is offered a full refund or another date for 14 days, and the payment links waiting are ended.
 export function CancelSheet({ cohort, onClose, onDone }) {
   const { organisationId, staff } = useProviderAccess();
   const cancel = api.provider.cohorts.cancel.useMutation();
+  const booked = Boolean(cohort && cohort.taken > 0);
+  const got = api.provider.cohorts.get.useQuery({ organisationId, cohortId: cohort?.id ?? "" }, { enabled: Boolean(booked && organisationId), refetchOnWindowFocus: false });
+  const held = booked ? got.data?.held ?? null : null;
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -526,28 +528,34 @@ export function CancelSheet({ cohort, onClose, onDone }) {
     }
     cancel.mutate({ organisationId, cohortId: cohort.id, reason: reason.trim() }, { onSuccess: () => onDone(reason.trim()), onError: (er) => setError(errorText(er)) });
   };
+  const blocked = held?.cancel ?? null;
   return (
-    <Sheet open={Boolean(cohort)} onClose={onClose} title={cohort?.taken > 0 ? "This cohort can’t be cancelled yet" : "Cancel this cohort?"} closeLabel="Close" noClose busy={cancel.isPending}>
-      {cohort && cohort.taken > 0 && (
+    <Sheet open={Boolean(cohort)} onClose={onClose} title={blocked ? "This cohort can’t be cancelled yet" : "Cancel this cohort?"} closeLabel="Close" noClose busy={cancel.isPending}>
+      {booked && !held && <p className="rt-acc__note" aria-busy="true">{got.error ? errorText(got.error) : "Checking the bookings on this cohort…"}</p>}
+      {blocked && (
         <div className="rt-q__form">
           <p className="rt-acc__note">{cohort.courseTitle}, {dayRange(cohort.startsOn, cohort.endsOn)}.</p>
-          <p className="rt-acc__notice -warn" role="status">
-            {cohort.taken} {cohort.taken === 1 ? "place is" : "places are"} booked on this cohort (or being paid for), so it can&apos;t be cancelled.{" "}
-            {staff ? "Move or refund each booking first (Admin › Orders), then cancel it." : "Contact us: we’ll arrange a move or a refund for each learner, then cancel it."}
-          </p>
+          <p className="rt-acc__notice -warn" role="status">{blocked}</p>
           <div className="rt-pws-set__actions">
-            {!staff && <Link href={contactHref("booking")} className="button -md -purple-1 text-white">Contact us</Link>}
+            {!staff && blocked.includes("Contact us") && <Link href={contactHref("booking")} className="button -md -purple-1 text-white">Contact us</Link>}
             <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={onClose}>Keep cohort</button>
           </div>
         </div>
       )}
-      {cohort && !(cohort.taken > 0) && (
+      {cohort && !blocked && (!booked || held) && (
         <form className="rt-q__form" onSubmit={submit} noValidate>
           <p className="rt-acc__note">{cohort.courseTitle}, {dayRange(cohort.startsOn, cohort.endsOn)}. Learners can&apos;t book it after this, and it can&apos;t be undone.</p>
+          {held && held.paid > 0 && (
+            <p className="rt-acc__notice -warn" role="status">
+              {held.paid} {held.paid === 1 ? "place is" : "places are"} booked on this cohort. Each customer is offered a full refund or another date, and has 14 days to choose; after that, we refund them in full.{held.links ? " The payment links waiting for these dates are ended." : ""}
+            </p>
+          )}
+          {held && !(held.paid > 0) && held.links && <p className="rt-acc__notice -warn" role="status">The payment links waiting for these dates are ended, and their customers told.</p>}
           <div className="rt-field">
             <label htmlFor="rt-coh-cancel-why">Reason<Req /></label>
+            {held && held.paid > 0 && <small className="rt-field__hint" id="rt-coh-cancel-why-h">The customers read it in the email that offers them the choice.</small>}
             {error && <p className="rt-q__err" id="rt-coh-cancel-why-e"><span className="rt-sr">Error: </span>{error}</p>}
-            <TextArea id="rt-coh-cancel-why" rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? "rt-coh-cancel-why-e" : undefined} autoComplete="off" />
+            <TextArea id="rt-coh-cancel-why" rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={[held && held.paid > 0 ? "rt-coh-cancel-why-h" : null, error ? "rt-coh-cancel-why-e" : null].filter(Boolean).join(" ") || undefined} autoComplete="off" />
           </div>
           <div className="rt-pws-set__actions">
             <button type="submit" className="button -md -outline-red-3 text-red-3" disabled={cancel.isPending} aria-busy={cancel.isPending || undefined}>{cancel.isPending ? "Cancelling…" : "Cancel cohort"}</button>
@@ -746,6 +754,10 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
   const method = cohort ? cohort.method : studyMode;
   // places learners have booked on the date being edited (the list's and the cohort page's count): its days, times and venue are fixed
   const booked = cohort?.taken || 0;
+  // what holds them and the next step, in the server's own words (provider.cohorts.get `held`, heldWords): the cohort page passes it,
+  // the list doesn't, so it is read here then (M5-41)
+  const heldQ = api.provider.cohorts.get.useQuery({ organisationId, cohortId: cohort?.id ?? "" }, { enabled: Boolean(open && booked && !cohort?.held && organisationId), refetchOnWindowFocus: false });
+  const held = cohort?.held ?? heldQ.data?.held ?? null;
   const today = todayIso();
   // a running cohort's sessions already started: they can stay (or be taken off), but no other day before today can be picked
   const heldPast = cohort ? cohort.sessions.map((s) => s.date).filter((d) => d < today) : [];
@@ -951,7 +963,7 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
           {booked > 0 ? (
             <section className="rt-pws-coh__booked" aria-labelledby="rt-cf-slots-h">
               <h3 className="rt-pws-coh__h3" id="rt-cf-slots-h">Dates</h3>
-              <p className="rt-acc__notice" role="status">{booked} {booked === 1 ? "place is" : "places are"} booked, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are. To run it at another time{method === "classroom" ? " or place" : ""}, {staff ? "move or refund each booking first (Admin › Orders), then cancel it." : "contact us: we’ll arrange a move or a refund for each learner."}</p>
+              <p className="rt-acc__notice" role="status">{booked} {booked === 1 ? "place is" : "places are"} {held && !(held.paid > 0) ? "held" : "booked"}, so the days, times{method === "classroom" ? " and venue" : ""} stay as they are.{held?.edit ? ` ${held.edit}` : ""}</p>
               <ol className="rt-pws-coh__bookedlist">
                 {ordered.map(({ s }) => <li key={s.date}><b>{daySpan(s)}</b> {s.from} to {s.to}</li>)}
               </ol>

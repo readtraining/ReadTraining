@@ -145,3 +145,23 @@ export async function learnerOnDate(db: Writer, pairs: { cohort: string; email: 
     limit 1`)
   return taken ? { email: taken.email, ref: taken.ref, held: taken.held, buyerEmail: taken.buyer_email, buyerUserId: taken.buyer_user_id } : null
 }
+
+/**
+ * What holds the places on a date (M5-41, plan §3.1, item 11): the paid places, a payment link of our team's or the provider's
+ * waiting to be paid (with when the last one ends), a checkout being paid right now (when its hold ends), and whether a waiting link
+ * also covers other dates (a date's cancel can't end such a link without failing its other lines, I-H2). Read under the date's lock,
+ * which every booking takes. schedule.mts heldWords turns it into the reason and the next step for each reader.
+ */
+export type Held = { paid: number; ours: boolean; theirs: boolean; until: string | null; payingUntil: string | null; spanning: boolean }
+export async function heldOn(db: Writer, cohortId: string): Promise<Held> {
+  const [h] = await db.execute<{ paid: number; ours: boolean; theirs: boolean; until: string | null; paying_until: string | null; spanning: boolean }>(sql`
+    select coalesce(sum(o.quantity) filter (where o.status in ('paid', 'part_refunded')), 0)::int paid,
+      coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'staff' and p.hold_expires_at > now()), false) ours,
+      coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'provider' and p.hold_expires_at > now()), false) theirs,
+      max(p.hold_expires_at) filter (where o.status = 'pending' and o.method = 'payment_link' and p.hold_expires_at > now()) until,
+      max(p.hold_expires_at) filter (where o.status = 'pending' and o.method <> 'payment_link' and p.hold_expires_at > now()) paying_until,
+      coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and p.hold_expires_at > now()
+        and exists (select 1 from public.orders x where x.payment_id = o.payment_id and x.cohort_id is distinct from o.cohort_id)), false) spanning
+    from public.orders o left join public.payments p on p.id = o.payment_id where o.cohort_id = ${cohortId}::uuid`)
+  return { paid: h.paid, ours: h.ours, theirs: h.theirs, until: h.until, payingUntil: h.paying_until, spanning: h.spanning }
+}

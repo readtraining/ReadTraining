@@ -12,6 +12,7 @@ import { refundsToRetry, retryRefunds } from '../admin/refundSend.mjs'
 import { catchUpRefundEmails } from '../admin/refundEmails.mjs'
 import { overdueToday, refundsOverdue } from '../admin/refundOverdue.mjs'
 import { scheduledPayoutPreview, scheduledPayoutRun } from '../admin/payouts.mjs'
+import { lapsedChoices, refundLapsedChoices } from '../checkout/dateChoice.mjs'
 
 // The daily job (M5-48): Vercel Cron calls GET /api/cron/tidy-holds once a day at 03:00 UTC (vercel.json; Production only, with the
 // CRON_SECRET). It runs DAILY_STEPS in order, each on its own: one that fails never stops the others, and the whole run keeps inside
@@ -72,6 +73,15 @@ export const DAILY_STEPS: DailyStep[] = [
       if (!t.known) return ['no bank holiday list: nothing would be sent tonight']
       return [...t.remind.map((w) => `remind ${w.ref} (answer by ${w.answerBy})`), ...t.late.map((w) => `overdue ${w.ref} (was due ${w.answerBy})`), ...(t.overdue.length ? [`summary: ${t.overdue.length} overdue, the oldest ${t.overdue[0].ref}`] : [])]
     },
+    liveOnly: true,
+  },
+  {
+    // a date the provider cancelled (M5-41, T7): each booking unchosen after 14 days is refunded in full by the rule (a £0 one is
+    // cancelled), once; a missed night catches up; one with a dispute open waits for it. Money moves and emails go, so the live cron only
+    name: 'cancelledDateRefunds',
+    label: 'Refund bookings on cancelled dates after 14 days',
+    run: async (conn, until) => ({ ...(await refundLapsedChoices(conn, until)) }),
+    preview: async (conn) => (await lapsedChoices(conn, 10_000)).map((o) => `${o.ref}  chose nothing by ${o.deadline}`),
     liveOnly: true,
   },
   {

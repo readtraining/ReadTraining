@@ -5,13 +5,16 @@ import { and, asc, cohorts, courses, eq, gte, inArray, isNull, lte, ne, organisa
 import { awaitingApproval, can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { hasOrders, placesBooked, placesBookedSql, sameSessions, unlinkDeadOrders } from '../../lib/bookings.mjs'
+import { hasOrders, heldOn, placesBooked, placesBookedSql, sameSessions, unlinkDeadOrders, type Held } from '../../lib/bookings.mjs'
 import { formatPostcode, lookupDown, placeVenue, POSTCODE, townName } from '../../lib/postcode.mjs'
 import { createTRPCRouter, notBeforeApproval, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
 import { cheapest, siaFirstAidProblem, usablePlan } from './plans.mjs'
 import type { Tier } from './plans.mjs'
 import { deadlineText } from '../checkout/emails.mjs'
+import { endLinkForDate, linksOnDate, stopLinkForDate } from '../checkout/payLink.mjs'
+import { fees } from '../admin/money.mjs'
+import { waitingOn } from '../../lib/cancelledDate.mjs'
 
 // a date's prices (adding dates sets them) need the right to change prices: never ReadTraining staff, prices are the provider's own
 const PRICES_NEEDED = 'Adding dates or changing a date’s price needs access to prices. You can change the rest of these dates.'
@@ -71,27 +74,35 @@ async function ownVenue(db: Parameters<typeof ownCourse>[0], organisationId: str
 // lock, so of two at the same moment (a double click, or two people) one acts and the other is told it has been done.
 type Tx = Parameters<Parameters<Parameters<typeof ownCourse>[0]['transaction']>[0]>[0]
 
-// What holds the places on a date and what to do next (QA P8-2, interim of 22 Dec: M5-41 replaces it with the shared heldOn / heldWords,
-// with words for our staff and the paid case's new action). Read under the date's lock, which every booking takes. Paid places first,
-// then our team's payment link, then the provider's own link, then a checkout still being paid.
-async function heldStep(tx: Tx, cohortId: string): Promise<{ paid: boolean; next: string }> {
-  const [{ paid, ours, theirs, until }] = await tx.execute<{ paid: number; ours: boolean; theirs: boolean; until: string | null }>(sql`
-    select coalesce(sum(o.quantity) filter (where o.status in ('paid', 'part_refunded')), 0)::int paid,
-           coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'staff' and p.hold_expires_at > now()), false) ours,
-           coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'provider' and p.hold_expires_at > now()), false) theirs,
-           max(p.hold_expires_at) filter (where o.status = 'pending' and o.method = 'payment_link' and p.hold_expires_at > now()) until
-    from public.orders o left join public.payments p on p.id = o.payment_id where o.cohort_id = ${cohortId}::uuid`)
-  if (paid > 0) return { paid: true, next: 'Contact us: we’ll arrange a move or a refund for each learner.' }
-  // a payment link holds its places until it is paid or ends (M5-38): ours is ours to cancel, the provider's is its own
-  return {
-    paid: false,
-    next: ours
-      ? 'ReadTraining is waiting for a customer to pay for a place on these dates. Contact us to cancel it first.'
-      : theirs
-        ? `A customer has a payment link for a place on these dates until ${deadlineText(until!)}. Cancel that order first (Orders, waiting for payment), or try again once the link ends.`
-        : 'Someone is paying for a place on these dates right now. Try again in 15 minutes.',
-  }
+// What holds a date's places, in words for whoever reads them (M5-41, plan §3.1, item 11): ONE function for the date edit, the cancel,
+// the delete, and the date's page (cohorts.get `held`, read by the date form and the Cancel pop-up), so they never disagree. Our staff
+// (working on the provider's dates from the admin) get our own pages' steps; the provider gets Contact us or its own Orders.
+export type HeldAction = 'edit' | 'cancel' | 'delete'
+const minutesTo = (iso: string) => Math.max(1, Math.ceil((Date.parse(iso) - Date.now()) / 60_000))
+function linkStep(h: Held, staff: boolean): string | null {
+  if (h.ours) return staff ? 'Our team’s payment link for a place on these dates is waiting to be paid. Cancel it in Admin › Orders first, or wait until it ends.' : 'ReadTraining is waiting for a customer to pay for a place on these dates. Contact us to cancel it first.'
+  if (h.theirs) return staff ? `The provider has a payment link for a place on these dates until ${deadlineText(h.until!)}. The provider cancels that order, or try again once the link ends.` : `A customer has a payment link for a place on these dates until ${deadlineText(h.until!)}. Cancel that order first (Orders, waiting for payment), or try again once the link ends.`
+  return null
 }
+const payingStep = (h: Held) => `Someone is paying for a place on these dates right now. Try again in ${minutesTo(h.payingUntil!)} ${minutesTo(h.payingUntil!) === 1 ? 'minute' : 'minutes'}.`
+/** Why the cancel is refused, or null when it can go ahead (paid places and links on this date only are handled by the cancel). */
+function cancelRefusal(h: Held, staff: boolean, started: boolean): string | null {
+  if (h.payingUntil) return payingStep(h)
+  if (h.spanning) return h.ours ? (staff ? 'Our team’s payment link covers these dates and others. Cancel that order first in Admin › Orders.' : 'ReadTraining’s payment link covers these dates and others. Contact us to cancel it first.')
+    : staff ? 'The provider’s payment link covers these dates and others. The provider cancels that order first.' : 'A payment link covers these dates and others. Cancel that order first (Orders, waiting for payment).'
+  // a date under way (Q4, I-L2): a full refund for training partly given isn't fair, and a part refund needs a person
+  if (started && (h.paid > 0 || h.ours || h.theirs)) return staff ? 'These dates have started. Refund or move each booking first (Admin › Orders), then cancel them.' : 'These dates have started, so they can’t be cancelled with bookings on them. Contact us: we’ll arrange each booking with you.'
+  return null
+}
+export function heldWords(h: Held, o: { staff: boolean; action: HeldAction; started: boolean; cancelled?: boolean }): string | null {
+  if (o.action === 'cancel') return cancelRefusal(h, o.staff, o.started)
+  if (o.action === 'delete') return cancelRefusal(h, o.staff, o.started) ?? (o.cancelled ? null : 'Cancel them instead.')
+  // the edit's next step: paid places → the cancel (each customer is offered a full refund or another date); a hold → its own step
+  if (h.paid > 0) return cancelRefusal(h, o.staff, o.started) ?? 'To run it at another time or place, cancel it: each customer is offered a full refund or another date.'
+  return linkStep(h, o.staff) ?? (h.payingUntil ? payingStep(h) : null)
+}
+// our staff working on the provider's dates from the admin (lib/actor.mts asStaff): their membership is the staff one
+const staffHere = (actor: Parameters<typeof can>[0], organisationId: string) => Boolean(actor?.memberships.find((m) => m.organisationId === organisationId && m.status === 'active')?.staff)
 async function lockVenue(tx: Tx, venueId: string) {
   const [v] = await tx.select({ active: venues.active }).from(venues).where(eq(venues.id, venueId)).for('update')
   return v ?? null
@@ -589,7 +600,13 @@ export const providerCohortsRouter = createTRPCRouter({
         // places taken, as the list counts them
         placesBooked(ctx.db, cohort.id),
       ])
-      return { ...cohort, taken, courseTitle: c.title, courseStatus: c.status, optionClosed: c.optionClosed, venue: venue ?? null, tutorName: tutor ? `${tutor.firstName} ${tutor.lastName}`.trim() || 'Team member' : null }
+      const h = taken > 0 ? await heldOn(ctx.db, cohort.id) : null
+      const said = { staff: staffHere(ctx.actor, input.organisationId), started: cohort.startsOn <= today(), cancelled: Boolean(cohort.cancelledAt) }
+      // `held`: the paid places and links, and each action's words for this reader (null: nothing in the way)
+      const held = h ? { paid: h.paid, links: h.ours || h.theirs, edit: heldWords(h, { ...said, action: 'edit' }), cancel: heldWords(h, { ...said, action: 'cancel' }) } : null
+      // a date cancelled with bookings (M5-41): how many still wait for their customer's choice (a full refund or another date)
+      const [w] = cohort.cancelledAt ? await ctx.db.execute<{ n: number }>(sql`select count(*)::int n from public.orders o where o.cohort_id = ${cohort.id}::uuid and ${waitingOn('o')}`) : [{ n: 0 }]
+      return { ...cohort, taken, held, waiting: w.n, courseTitle: c.title, courseStatus: c.status, optionClosed: c.optionClosed, venue: venue ?? null, tutorName: tutor ? `${tutor.firstName} ${tutor.lastName}`.trim() || 'Team member' : null }
     }),
 
   // The team members who can be a date's tutor (everyone who has joined and can see the dates: canTutor), A to Z.
@@ -652,7 +669,11 @@ export const providerCohortsRouter = createTRPCRouter({
       return ctx.db.transaction(async (tx) => {
         const { date: now } = await lockDate(tx, course.id, cohort.id)
         if (now.endsOn < today()) throw new TRPCError({ code: 'CONFLICT', message: 'These dates have run, so they are kept as a record and can’t be deleted.' })
-        if (await hasOrders(tx, cohort.id)) throw new TRPCError({ code: 'CONFLICT', message: `Learners have booked these dates, so they can’t be deleted.${now.cancelledAt ? '' : ' Cancel them instead.'}` })
+        if (await hasOrders(tx, cohort.id)) {
+          // the next step is the cancel's own answer (the Tester's note of 22 Dec: "Cancel them instead" while a link held a place)
+          const next = heldWords(await heldOn(tx, cohort.id), { staff: false, action: 'delete', started: cohort.startsOn <= today(), cancelled: Boolean(now.cancelledAt) })
+          throw new TRPCError({ code: 'CONFLICT', message: `Learners have booked these dates, so they can’t be deleted.${next ? ` ${next}` : ''}` })
+        }
         await unlinkDeadOrders(tx, cohort.id)
         await tx.delete(cohorts).where(eq(cohorts.id, cohort.id))
         await log(tx, ctx, input.organisationId, 'cohort.deleted', 'cohort', cohort.id, { courseId: course.id, startsOn: cohort.startsOn })
@@ -732,9 +753,10 @@ export const providerCohortsRouter = createTRPCRouter({
         // what learners booked stays as they booked it: the days, the times and the venue. Telling them of a change comes with the
         // booking emails (Milestone 4); until then such a date is cancelled and new dates made instead.
         if (taken && (retimed || (values.venueId ?? null) !== (now.venueId ?? null))) {
-          // what to do next is what the cancel would say, never "cancel it" while the cancel is refused (QA P8-2)
-          const h = await heldStep(tx, cohort.id)
-          throw bad(`${taken} ${taken === 1 ? 'place is' : 'places are'} ${h.paid ? 'booked' : 'held'} on this cohort, so its days, times and venue stay as they are. ${h.next}`, retimed ? 'sessions' : 'venueId')
+          // the next step is the cancel's own answer, never "cancel it" while the cancel is refused (QA P8-2, heldWords)
+          const h = await heldOn(tx, cohort.id)
+          const next = heldWords(h, { staff: staffHere(ctx.actor, input.organisationId), action: 'edit', started: cohort.startsOn <= today() })
+          throw bad(`${taken} ${taken === 1 ? 'place is' : 'places are'} ${h.paid ? 'booked' : 'held'} on this cohort, so its days, times and venue stay as they are.${next ? ` ${next}` : ''}`, retimed ? 'sessions' : 'venueId')
         }
         // a run under way keeps the sessions it has had as they ran (or drops one), and no day before today is added to it
         const before = new Map((now.sessions as Session[]).map((s) => [s.date, `${s.end}|${s.from}|${s.to}`]))
@@ -803,28 +825,53 @@ export const providerCohortsRouter = createTRPCRouter({
       })
     }),
 
-  // Cancel dates that haven't finished (learners are told when bookings exist, Milestone 3), with the reason.
+  // Cancel dates that haven't finished, with the reason (M5-41, plan §3.2). With bookings on them: refused first, before anything changes,
+  // while a checkout is being paid, a link covering other dates waits, a link is being paid at Stripe, or the dates have started;
+  // otherwise the payment links waiting on them are ended (Stripe first), any open refund request on a booking is replaced, and the
+  // dates are cancelled with one Important line carrying the card fee setting of the moment. Each paid booking then waits for its
+  // buyer's choice, a full refund or another date, for 14 days (checkout/dateChoice.mts). Our staff on the provider's dates use this too.
   cancel: orgProcedure('provider.cohorts.edit')
     .input(z.object({ cohortId: z.string().uuid(), reason: z.string().trim().min(3, 'Say why the dates are cancelled.').max(300) }))
     .mutation(async ({ ctx, input }) => {
       const { cohort, course } = await ownCohort(ctx.db, input.organisationId, input.cohortId)
       if (cohort.cancelledAt) throw new TRPCError({ code: 'CONFLICT', message: 'These dates are already cancelled.' })
       if (cohort.endsOn < today()) throw new TRPCError({ code: 'CONFLICT', message: 'These dates have already finished.' })
+      const staff = staffHere(ctx.actor, input.organisationId)
+      const started = cohort.startsOn <= today()
+      const no = heldWords(await heldOn(ctx.db, cohort.id), { staff, action: 'cancel', started })
+      if (no) throw new TRPCError({ code: 'CONFLICT', message: no })
+      // Stripe first, outside the transaction: each link waiting on these dates (paid or being paid at Stripe: refused)
+      const links = await linksOnDate(ctx.db, cohort.id)
+      for (const l of links) await stopLinkForDate(l)
+      const fee = (await fees(ctx.db)).cancelledDateFee
       return ctx.db.transaction(async (tx) => {
         const { date: now } = await lockDate(tx, course.id, cohort.id)
         if (now.cancelledAt) throw new TRPCError({ code: 'CONFLICT', message: 'These dates are already cancelled.' })
-        // M4-54 (plan A13): a date with places taken is never cancelled here. Its learners' moves or refunds are arranged by our
-        // team first (learners choosing for themselves is Milestone 5); a place being paid for right now (its hold still running)
-        // counts too, so nobody pays for a date that was just cancelled. Read under the date's lock, which every booking takes.
-        // Staff working on the provider's dates (the admin's Dates page) use this same call, so the rule is the same for them.
-        const taken = await placesBooked(tx, cohort.id)
-        if (taken > 0) {
-          const h = await heldStep(tx, cohort.id)
-          throw new TRPCError({ code: 'CONFLICT', message: h.paid ? `Learners have booked places on these dates, so they can’t be cancelled. ${h.next}` : h.next })
+        // read again under the lock, which every booking takes
+        const again = heldWords(await heldOn(tx, cohort.id), { staff, action: 'cancel', started })
+        if (again) throw new TRPCError({ code: 'CONFLICT', message: again })
+        const waiting = await linksOnDate(tx, cohort.id)
+        if (waiting.some((l) => !links.some((x) => x.id === l.id))) throw new TRPCError({ code: 'CONFLICT', message: 'A payment link for these dates was just sent. Try again.' })
+        for (const l of waiting) await endLinkForDate(tx, l, cohort.id)
+        // the paid bookings, each locked (after the date, as a staff booking takes them); an open refund request on one is replaced by
+        // the offer of a full refund or another date (I-H3), so our team never decides the old request instead
+        const booked = await tx.execute<{ id: string; ref: string; free: boolean }>(sql`
+          select id, ref, (gross_pence - discount_pence) <= 0 free from public.orders where cohort_id = ${cohort.id}::uuid and status in ('paid', 'part_refunded') order by created_at, id`)
+        let replaced = 0
+        for (const o of booked) {
+          await tx.execute(sql`select 1 from public.orders where id = ${o.id}::uuid for update`)
+          const closed = await tx.execute<{ id: string }>(sql`update public.refunds set status = 'withdrawn', decision_note = 'Replaced: the provider cancelled the date, so you’re offered a full refund or another date.'
+            where order_id = ${o.id}::uuid and status::text in ('requested', 'accepted') returning id`)
+          for (const r of closed) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: input.organisationId, action: 'refund.replaced_by_date_cancel', targetType: 'order', targetId: o.ref, metadata: { refund: r.id }, ip: null })
+          replaced += closed.length
         }
         await tx.update(cohorts).set({ cancelledAt: new Date(), cancelReason: input.reason, bookable: false, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))
-        await log(tx, ctx, input.organisationId, 'cohort.cancelled', 'cohort', cohort.id, { courseId: course.id, reason: input.reason })
-        return { ok: true }
+        if (booked.length || waiting.length) {
+          await log(tx, ctx, input.organisationId, 'cohort.cancelled_with_bookings', 'cohort', cohort.id, {
+            courseId: course.id, reason: input.reason, bookings: booked.length, free: booked.filter((o) => o.free).length, links: waiting.length, requestsReplaced: replaced, fee,
+          })
+        } else await log(tx, ctx, input.organisationId, 'cohort.cancelled', 'cohort', cohort.id, { courseId: course.id, reason: input.reason })
+        return { ok: true, bookings: booked.length, links: waiting.length }
       })
     }),
 })

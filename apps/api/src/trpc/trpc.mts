@@ -104,6 +104,16 @@ export const payLinkProcedure = base
     return next()
   })
 
+// A cancelled date's choice (checkout.dateChoice.refund, M5-41): a public form (Turnstile's one-use token, so it MUST stay on this
+// check), counted against its own limit (dateChoice).
+export const choiceProcedure = base
+  .input(z.object({ humanCheck: z.string().min(1).max(2048) }))
+  .use(async ({ ctx, input, next }) => {
+    await limit(ctx, 'dateChoice', 'ip')
+    if (!(await isHuman(input.humanCheck, ctx.ip))) throw new TRPCError({ code: 'FORBIDDEN', message: 'We couldn’t confirm you are a person. Please try again.' })
+    return next()
+  })
+
 /**
  * Signed in with a live session (not signed out, banned or deleted since the token was issued), and `ctx.actor` loaded
  * (memberships and admin switches, read fresh).

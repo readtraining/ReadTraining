@@ -31,6 +31,8 @@ import { bankHolidays } from '../../lib/workingDays.mjs'
 import { LATE_OWED } from '../../lib/lateRefund.mjs'
 import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
 import { recordedPart, recordedPartText } from '../../lib/recordedParts.mjs'
+import { CANCELLED_DATE_FEE } from '../../lib/cancelledDateFee.mjs'
+import { choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
@@ -67,7 +69,7 @@ const STAFF_DATE_PROBLEM: Record<DateProblem, (method: string) => string> = {
 // ---- fees: the payment fee each method pays (platform setting `fees`; 3% card and 6% Klarna until changed) -----------
 // and whether checkout offers Klarna ("Pay in 3", M4-52, plan B12), from what amount (`bnplMinPence`, £70 until changed)
 export const FEES_KEY = 'fees'
-export const DEFAULT_FEES = { cardBps: 300, bnplBps: 600, payoutDay: 28, bnplOn: true, bnplMinPence: 7000, disputeFee: 'off' as (typeof DISPUTE_FEE)[number] }
+export const DEFAULT_FEES = { cardBps: 300, bnplBps: 600, payoutDay: 28, bnplOn: true, bnplMinPence: 7000, disputeFee: 'off' as (typeof DISPUTE_FEE)[number], cancelledDateFee: 'provider' as (typeof CANCELLED_DATE_FEE)[number] }
 export async function fees(db: Writer) {
   const [row] = await db.execute<{ value: typeof DEFAULT_FEES; updated_at: string }>(sql`select value, updated_at from ${platformSettings} where key = ${FEES_KEY}`)
   return { ...DEFAULT_FEES, ...(row?.value ?? {}), changedAt: row ? new Date(row.updated_at).toISOString() : null }
@@ -173,6 +175,46 @@ async function giveBack(tx: Tx, o: OrderRow, type: 'refund' | 'cancel' | 'disput
   return r
 }
 
+/**
+ * Approving a refund (M5-41, plan §3.3, I-M9): how the money reaches the buyer, read before it is given back and saved once (M5-15);
+ * the ledger reversal and the wallet's share (giveBack); the refund's row approved, or refunded at once when it all went to the wallet
+ * or nothing was charged. Inside the caller's transaction, with the order and the refund locked. Our team's decision checks its
+ * limits and own-request rule before calling it; the rule's refund (a date the provider cancelled: T7) calls it with `by: null`.
+ */
+export async function approveRefund(tx: Tx, o: OrderRow, r: { id: string; extraId: string | null }, amount: number, opts: { by: string | null; note: string | null }): Promise<HowBack> {
+  const back = await howBack(tx, o.id, amount)
+  await giveBack(tx, o, 'refund', amount, { refundId: r.id }, opts.note, opts.by, Boolean(r.extraId))
+  // one learner's first aid refunded on its own: that extra shows refunded wherever the order is shown
+  if (r.extraId) await tx.execute(sql`update public.order_extras set refunded_at = now() where id = ${r.extraId}::uuid`)
+  // all of it to the wallet, or nothing was charged: it is back already
+  const done = back.via === 'none'
+  await tx.execute(sql`update ${refunds} set status = ${done ? 'refunded' : 'approved'}, amount_pence = ${amount}, decided_by = ${opts.by}::uuid, decided_at = now(),
+    decision_note = ${opts.note}, back_via = ${back.via}, back_outside_pence = ${back.outsidePence}, refunded_at = ${done ? sql`now()` : sql`null`} where id = ${r.id}::uuid`)
+  return back
+}
+
+/** A £0 booking ended with nothing to give back (our team's Cancel, and a cancelled date whose buyer chose nothing: M5-41, I-H4): its
+ *  purchase line's provider share reversed when it has one, so it is never left "not delivered" for ever. */
+export async function cancelFreeOrder(tx: Tx, o: OrderRow, note: string | null, by: string | null = null) {
+  const m = await moneyOf(tx, o)
+  if (m.purchase.grossPence + m.back.grossPence > 0) await giveBack(tx, o, 'cancel', 0, {}, note, by)
+  else await tx.execute(sql`update ${orders} set status = 'cancelled', updated_at = now() where id = ${o.id}::uuid`)
+}
+
+/**
+ * The card fee on a refund for a date the provider cancelled, when that cancellation's setting was "Read Training pays" (C4, plan
+ * §3.4): a refund never gives the fee back (plan M13), so it would come off the provider's share; this credits the provider that share
+ * as one adjustment carrying the refund and its order, once per refund (checked under the refund's lock, which the caller holds).
+ */
+export async function creditCardFee(tx: Tx, o: OrderRow, refundId: string, amount: number) {
+  const [had] = await tx.execute(sql`select 1 from ${ledgerEntries} where type = 'adjust' and refund_id = ${refundId}::uuid limit 1`)
+  if (had) return
+  const m = await moneyOf(tx, o)
+  const share = m.paid > 0 ? Math.round((m.purchase.feePence * amount) / m.paid) : 0
+  if (share <= 0) return
+  await tx.insert(ledgerEntries).values({ type: 'adjust', providerId: o.provider_id, orderId: o.id, refundId, providerPence: share, note: 'Card fee on a refund for a date you cancelled: paid by ReadTraining', createdBy: null })
+}
+
 // pending (a checkout still being paid) and failed have their own tabs; "All" (no status) is every order that was paid at some point
 const ORDER_STATUS = ['paid', 'part_refunded', 'refunded', 'cancelled', 'pending', 'failed'] as const
 const ORDER_SORT = { booked: sql`o.created_at`, ref: sql`o.ref`, buyer: sql`lower(o.buyer_name)`, total: sql`(o.gross_pence - o.discount_pence)`, status: sql`o.status::text` }
@@ -265,9 +307,10 @@ export const ordersRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const [o] = await ctx.db.execute<OrderRow & { channel: string; vat_pence: number; coupon_code: string | null; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; buyer_email: string; buyer_company: string | null; buyer_user_id: string | null; course_id: number; starts_on: string | null; quantity: number; unit_pence: number; note: string | null; created_at: string; provider: string; provider_slug: string; booked_by: string | null; course_found: boolean
         payment_id: string | null; saver_pence: number; wallet_pence: number; buyer_phone: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null; company_role: string | null; company_size: string | null
-        seller_name: string | null; seller_vat_number: string | null; seller_city: string | null; provider_terms_id: string | null; cohort_id: string | null; self_paced: boolean }>(sql`
+        seller_name: string | null; seller_vat_number: string | null; seller_city: string | null; provider_terms_id: string | null; cohort_id: string | null; self_paced: boolean; choosing: boolean; choice_by: string | null }>(sql`
         select o.*, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, g.name provider, g.slug provider_slug, ${bookerOf} booked_by,
-               exists (select 1 from public.courses c where c.id = o.course_id) course_found
+               exists (select 1 from public.courses c where c.id = o.course_id) course_found,
+               ${waitingOn('o')} choosing, ${choiceDeadline('o')}::text choice_by
         from ${orders} o join ${organisations} g on g.id = o.provider_id where o.ref = ${input.ref}`)
       if (!o) throw notFound('order')
       const m = await moneyOf(ctx.db, o)
@@ -299,6 +342,8 @@ export const ordersRouter = createTRPCRouter({
         id: o.id,
         ref: o.ref,
         status: o.status,
+        // its date was cancelled by the provider (M5-41): waiting for the customer's choice until this UK day; our team may choose for them
+        choice: o.choosing ? { by: o.choice_by } : null,
         // tookMoney: it still holds money (paid, or part refunded), so it can be refunded, disputed or cancelled; unpaid: a checkout
         // still being paid, or one that failed, which never took money (no split or history to show). A refunded or cancelled order
         // is neither: it was paid, and its history stays.
@@ -417,6 +462,16 @@ export const ordersRouter = createTRPCRouter({
   // A "date to be arranged" booking given its date (decided 10 Dec): one of its course's dates that can be sold to staff, with room
   // for its places, checked under the same locks as a staff booking (the course, then the date). The order then belongs to that
   // date: its places count against it, and its provider is paid once its last day has passed. Logged; nothing else changes.
+  // A booking on a date the provider cancelled (M5-41): our team chooses the full refund for the customer (the rule's refund, outside
+  // the admins' limits: T7), logged as the admin. Another date comes with M5-42.
+  chooseRefund: adminProcedure('admin.refunds.decide')
+    .input(z.object({ orderId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const { refundCancelledDate } = await import('../checkout/dateChoice.mjs')
+      await refundCancelledDate(ctx.db, input.orderId, { kind: 'staff', userId: ctx.user.id, ip: ctx.ip })
+      return { ok: true }
+    }),
+
   setDate: adminProcedure('admin.orders.book')
     .input(z.object({ orderId: z.string().uuid(), cohortId: z.string().uuid('Choose a date.') }))
     .mutation(async ({ ctx, input }) => {
@@ -661,8 +716,8 @@ export const ordersRouter = createTRPCRouter({
           }).returning({ id: refunds.id })
           refundId = row.id
         }
-        if (m.purchase.grossPence + m.back.grossPence > 0) await giveBack(tx, o, 'cancel', amount, refundId ? { refundId } : {}, input.reason, ctx.user.id)
-        else await tx.execute(sql`update ${orders} set status = 'cancelled', updated_at = now() where id = ${o.id}::uuid`)
+        if (amount > 0) await giveBack(tx, o, 'cancel', amount, refundId ? { refundId } : {}, input.reason, ctx.user.id)
+        else await cancelFreeOrder(tx, o, input.reason, ctx.user.id)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.order_cancelled', targetType: 'order', targetId: o.ref, metadata: { pounds: (amount / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
         // the buyer's bell (OR-2): their booking is cancelled (the email says how the money comes back)
         const [buyer] = await tx.execute<{ id: string | null }>(sql`select buyer_user_id id from ${orders} where id = ${o.id}::uuid`)
@@ -1232,14 +1287,7 @@ export const refundsRouter = createTRPCRouter({
           // more than is left (a lost dispute or another refund gave it back since): a refusal in words, never a failed save
           if (amount > left) throw refuseWith(`Only £${pounds(Math.max(0, left))} is left on this order, so this refund can’t be approved. Decline the request.`)
           // how the money reaches the buyer, read before it is given back, and saved once (M5-15): never worked out again
-          back = await howBack(tx, o.id, amount)
-          await giveBack(tx, o, 'refund', amount, { refundId: r.id }, note || null, ctx.user.id, Boolean(r.extra_id))
-          // one learner's first aid refunded on its own: that extra shows refunded wherever the order is shown
-          if (r.extra_id) await tx.execute(sql`update public.order_extras set refunded_at = now() where id = ${r.extra_id}::uuid`)
-          // all of it to the wallet, or nothing was charged: it is back already
-          const done = back.via === 'none'
-          await tx.execute(sql`update ${refunds} set status = ${done ? 'refunded' : 'approved'}, amount_pence = ${amount}, decided_by = ${ctx.user.id}::uuid, decided_at = now(),
-            decision_note = ${note || null}, back_via = ${back.via}, back_outside_pence = ${back.outsidePence}, refunded_at = ${done ? sql`now()` : sql`null`} where id = ${r.id}::uuid`)
+          back = await approveRefund(tx, o, { id: r.id, extraId: r.extra_id }, amount, { by: ctx.user.id, note: note || null })
         } else {
           await tx.execute(sql`update ${refunds} set status = 'declined', decided_by = ${ctx.user.id}::uuid, decided_at = now(), decision_note = ${note} where id = ${r.id}::uuid`)
         }

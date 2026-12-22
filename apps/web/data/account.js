@@ -242,8 +242,9 @@ export const account = {
     },
     disagree: "Contact us if you disagree",
     // why there's no button, where it helps to say (a request's own state says the rest; nothing left says nothing)
-    why: { ended: "This course has ended. Contact us about a refund.", disputed: "This payment is disputed with your bank, so the dispute decides it.", open: "A refund is already in progress on this booking." },
+    why: { choosing: "The provider cancelled this date.", ended: "This course has ended. Contact us about a refund.", disputed: "This payment is disputed with your bank, so the dispute decides it.", open: "A refund is already in progress on this booking." },
     contact: "Contact us",
+    choose: "Choose a full refund or another date",
   },
 
   payments: {

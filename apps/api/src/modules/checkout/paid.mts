@@ -103,7 +103,12 @@ export async function paymentSucceeded(tx: Tx, event: Stripe.Event): Promise<voi
   const chargeId = typeof intent.latest_charge === 'string' ? intent.latest_charge : intent.latest_charge?.id ?? null
 
   if (verdict.do === 'nothing') return
-  if (verdict.do === 'pay') return void (await markPaid(tx, p.id, { chargeId }))
+  if (verdict.do === 'pay') {
+    // a date cancelled since Pay (M5-41: a cancel refuses while a checkout is held, so this is a safety net): refunded in full, never booked
+    const [gone] = await tx.execute(sql`select 1 from public.orders o join public.cohorts k on k.id = o.cohort_id where o.payment_id = ${p.id}::uuid and k.cancelled_at is not null limit 1`)
+    if (gone) return refundBooking(tx, p, intent, 'places_gone')
+    return void (await markPaid(tx, p.id, { chargeId }))
+  }
   if (verdict.do === 'refund') {
     // another Stripe payment claiming the booking: that money is given back; the booking itself is left as it is
     if (verdict.why === 'other_payment') return refundStray(tx, p, intent)

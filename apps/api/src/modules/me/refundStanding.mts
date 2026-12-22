@@ -22,13 +22,15 @@ export type RefundFacts = {
   hasOpenRefund: boolean
   hasOpenDispute: boolean
   refusedBefore: boolean
+  /** its date was cancelled by the provider and it waits for the buyer's choice, a full refund or another date (M5-41) */
+  choosing?: boolean
   /** the course's last day as a UK day (yyyy-mm-dd), or null when no date is set yet */
   lastDay: string | null
   /** the buyer's latest own request on it, or null */
   latest: { status: string; backVia: string | null; askedPence: number; amountPence: number; providerReply: string | null; requestedBy: string | null; decisionNote?: string | null; outsidePence?: number | null; failureReason?: string | null; byDispute?: boolean } | null
 }
 
-export type RefundWhy = 'nothing_left' | 'open' | 'disputed' | 'refused' | 'ended'
+export type RefundWhy = 'nothing_left' | 'open' | 'disputed' | 'refused' | 'ended' | 'choosing'
 export type RefundState = 'none' | 'requested' | 'accepted' | 'rejected' | 'approved' | 'declined' | 'refunded' | 'recorded' | 'failed' | 'withdrawn'
 export type RefundStanding = {
   state: RefundState
@@ -56,6 +58,7 @@ export const REFUND_REFUSED: Record<RefundWhy, string> = {
   disputed: 'This payment is disputed with your bank, so the dispute decides it. Contact us if you need help.',
   refused: 'A refund for this booking was already refused. Contact us if you disagree.',
   ended: 'This course has ended, so a refund can’t be asked for here. Contact us and we’ll help.',
+  choosing: 'The provider cancelled this date. Choose a full refund or another date on your booking’s page.',
 }
 
 const HOLDS_MONEY = new Set<string>(PAID)
@@ -67,7 +70,9 @@ export function refundStanding(f: RefundFacts, today: string, userId: string | n
   // in the same order requestRefund has always checked them, so its message is the same as before
   const why: RefundWhy | null = !HOLDS_MONEY.has(f.status)
     ? 'nothing_left'
-    : f.hasOpenRefund
+    : f.choosing
+      ? 'choosing'
+      : f.hasOpenRefund
       ? 'open'
       : f.hasOpenDispute
         ? 'disputed'

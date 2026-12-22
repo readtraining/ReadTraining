@@ -45,7 +45,7 @@ function FeesCard({ onSaved }) {
   const [errors, setErrors] = useState({});
   const ref = useRef(null);
   useEffect(() => {
-    if (current.data && !v) setV({ card: String(current.data.cardPercent), bnpl: String(current.data.bnplPercent), payoutDay: String(current.data.payoutDay), bnplMin: String(current.data.bnplMinPounds), bnplOn: current.data.bnplOn, disputeFee: current.data.disputeFee ?? "off" });
+    if (current.data && !v) setV({ card: String(current.data.cardPercent), bnpl: String(current.data.bnplPercent), payoutDay: String(current.data.payoutDay), bnplMin: String(current.data.bnplMinPounds), bnplOn: current.data.bnplOn, disputeFee: current.data.disputeFee ?? "off", cancelledDateFee: current.data.cancelledDateFee ?? "provider" });
   }, [current.data, v]);
   if (!v) return null;
   const err = (k) => errors[k] && <p className="rt-q__err" id={`rt-adm-${k}-e`}><span className="rt-sr">Error: </span>{errors[k]}</p>;
@@ -68,7 +68,7 @@ function FeesCard({ onSaved }) {
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     try {
-      await save.mutateAsync({ cardBps: Math.round(Number(v.card) * 100), bnplBps: Math.round(Number(v.bnpl) * 100), payoutDay: Number(v.payoutDay), bnplOn: v.bnplOn, bnplMinPence: Number(v.bnplMin) * 100, disputeFee: v.disputeFee });
+      await save.mutateAsync({ cardBps: Math.round(Number(v.card) * 100), bnplBps: Math.round(Number(v.bnpl) * 100), payoutDay: Number(v.payoutDay), bnplOn: v.bnplOn, bnplMinPence: Number(v.bnplMin) * 100, disputeFee: v.disputeFee, cancelledDateFee: v.cancelledDateFee });
       markSaved();
       await utils.admin.fees.invalidate();
       utils.admin.activity.list.invalidate();
@@ -99,6 +99,14 @@ function FeesCard({ onSaved }) {
         <small className="rt-field__hint" id="rt-adm-disputeFee-h">{F.disputeFee.hint}</small>
         <FieldSelect id="rt-adm-disputeFee" label={F.disputeFee.label} value={v.disputeFee} disabled={!canEdit} onChange={(x) => setV((y) => ({ ...y, disputeFee: x }))}
           options={Object.entries(F.disputeFee.options).map(([value, label]) => ({ value, label }))} describedBy="rt-adm-disputeFee-h" />
+      </div>
+      {/* who pays the card fee on refunds for a date the provider cancelled (M5-41, C4): the provider until the client decides; each
+          cancellation keeps the setting it was made under */}
+      <div className="rt-field">
+        <label htmlFor="rt-adm-cancelledDateFee">{F.cancelledDateFee.label}</label>
+        <small className="rt-field__hint" id="rt-adm-cancelledDateFee-h">{F.cancelledDateFee.hint}</small>
+        <FieldSelect id="rt-adm-cancelledDateFee" label={F.cancelledDateFee.label} value={v.cancelledDateFee} disabled={!canEdit} onChange={(x) => setV((y) => ({ ...y, cancelledDateFee: x }))}
+          options={Object.entries(F.cancelledDateFee.options).map(([value, label]) => ({ value, label }))} describedBy="rt-adm-cancelledDateFee-h" />
       </div>
       {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
       {canEdit && <button type="submit" className="button -md -purple-1 text-white" disabled={save.isPending}>{A.content.save}</button>}

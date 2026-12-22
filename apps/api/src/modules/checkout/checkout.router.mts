@@ -2,7 +2,8 @@ import { TRPCError } from '@trpc/server'
 
 import { onlineBooking } from '../../lib/onlineBooking.mjs'
 import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.mjs'
-import { checkoutProcedure, createTRPCRouter, payLinkProcedure, publicProcedure } from '../../trpc/trpc.mjs'
+import { checkoutProcedure, choiceProcedure, createTRPCRouter, payLinkProcedure, publicProcedure } from '../../trpc/trpc.mjs'
+import { choiceInput, choiceOrder, choiceView, refundCancelledDate } from './dateChoice.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
 import { passwordLink } from './account.mjs'
 import { bookingFor, bookingInput, loadBooking, settleLapsed } from './booking.mjs'
@@ -67,6 +68,20 @@ export const checkoutRouter = createTRPCRouter({
 
   // A payment link's pay page (M5-38, payLink.mts): the booking for whoever holds its pay code (anyone else: not found); filling in the
   // learners left for the customer, and Pay (Stripe's card payment), each with the bot check and its own limit. Never cached.
+  // A cancelled date's choice page (M5-41, dateChoice.mts): the booking for whoever holds its choice code (an HMAC of the order with a
+  // server-only secret; anyone else: not found), and the full refund. A guest can use it. Its own limit; the refund with the bot check.
+  dateChoice: createTRPCRouter({
+    view: publicProcedure.input(choiceInput).query(async ({ ctx, input }) => {
+      if (!(await allowed('dateChoice', ctx.ip))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.dateChoice.message })
+      return choiceView(ctx.db, await choiceOrder(ctx.db, input))
+    }),
+    refund: choiceProcedure.input(choiceInput).mutation(async ({ ctx, input }) => {
+      const id = await choiceOrder(ctx.db, input)
+      await refundCancelledDate(ctx.db, id, { kind: 'buyer' })
+      return choiceView(ctx.db, id)
+    }),
+  }),
+
   payLink: createTRPCRouter({
     view: publicProcedure.input(payLinkInput).query(({ ctx, input }) => {
       linksOn()

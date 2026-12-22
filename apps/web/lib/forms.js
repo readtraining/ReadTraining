@@ -2,6 +2,7 @@ import { topBar } from "@/data/home";
 import { startCheckout } from "@/lib/checkout";
 import { sendEnquiry } from "@/lib/enquiries";
 import { payLinkSend } from "@/lib/payLink";
+import { dateChoiceSend } from "@/lib/dateChoice";
 import { getHumanCheck } from "@/lib/humanCheck";
 
 // The website's public forms, and whether each one really sends yet. This is the ONE switch for each form:
@@ -20,6 +21,8 @@ export const FORMS = {
   checkout: { send: process.env.NEXT_PUBLIC_ONLINE_BOOKING === "on" ? startCheckout : null, title: "Online booking is coming soon", text: "To book a place now, call us or email {email} and we’ll arrange it for you." },
   // a payment link's pay page (M5-38, API checkout.payLink): with online booking (decision E), so off on the live site until launch
   payLink: { send: process.env.NEXT_PUBLIC_ONLINE_BOOKING === "on" ? payLinkSend : null, title: "Paying by link is coming soon", text: "To pay for your booking now, call us or email {email} and we’ll arrange it for you." },
+  // a cancelled date's choice page (M5-41, API checkout.dateChoice): on everywhere, as it refunds a booking already paid
+  dateChoice: { send: dateChoiceSend, title: "Choosing online is coming soon", text: "To choose a refund or another date now, call us or email {email} and we’ll arrange it." },
   contact: { send: null, title: "Our contact form is coming soon", text: "In the meantime, call us or email {email} and we’ll get back to you." },
   // the team training enquiry (M5-29): /quote, the course page's pop-up and the home page's band.
   quote: { send: sendEnquiry, title: "Online quotes are coming soon", text: "For a group or team quote now, call us or email {email} with the course, the number of people and where." },

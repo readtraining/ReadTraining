@@ -27,7 +27,8 @@ export function RefundState({ refund: r, reference, onWithdraw }) {
   const line = r.state !== "none" && words ? fill(words, vars) : null;
   // nothing asked yet (or withdrawn): why there's no button, where saying so helps; and a refund our team started while their own
   // request isn't the open one (their earlier one is settled), so the button never just disappears
-  const why = !r.canAsk && (r.state === "none" || r.state === "withdrawn" || (r.why === "open" && !isOpenRefund(r.state))) ? copy.why[r.why] : null;
+  // a date the provider cancelled (M5-41): always said, with the link to choose a full refund or another date
+  const why = !r.canAsk && (r.why === "choosing" || r.state === "none" || r.state === "withdrawn" || (r.why === "open" && !isOpenRefund(r.state))) ? copy.why[r.why] : null;
   if (!line && !why) return null;
   const contact = contactHref("booking", { reference });
   return (
@@ -37,7 +38,7 @@ export function RefundState({ refund: r, reference, onWithdraw }) {
       {r.providerReply && <p className="rt-acc__note">{fill(copy.reply, { provider: r.provider, text: r.providerReply })}</p>}
       {r.ourNote && <p className="rt-acc__note">{fill(copy.ourNote, { text: r.ourNote })}</p>}
       {(r.state === "rejected" || r.state === "declined") && <p className="rt-acc__note"><Link href={contact} className="fb-textlink">{copy.disagree}</Link></p>}
-      {why && <p className="rt-acc__note">{why}{r.why === "ended" && <> <Link href={contact} className="fb-textlink">{copy.contact}</Link></>}</p>}
+      {why && <p className="rt-acc__note">{why}{r.why === "ended" && <> <Link href={contact} className="fb-textlink">{copy.contact}</Link></>}{r.why === "choosing" && r.choicePath && <> <Link href={r.choicePath} className="fb-textlink">{copy.choose}</Link></>}</p>}
       {r.canWithdraw && onWithdraw && <button type="button" className="fb-textlink rt-acc__refundbtn" onClick={() => onWithdraw(r)}>{copy.withdraw}<span className="rt-sr"> for {r.title}</span></button>}
     </div>
   );

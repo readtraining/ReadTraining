@@ -52,6 +52,9 @@ export default function AdminOrder({ reference }) {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
   const order = api.admin.orders.get.useQuery({ ref: reference }, { retry: false });
+  // a booking on a date the provider cancelled (M5-41): our team chooses the full refund for the customer
+  const chooseRefund = api.admin.orders.chooseRefund.useMutation();
+  const [choiceError, setChoiceError] = useState(null);
   // only for this admin's refund limit (the decision buttons say when a refund is above it)
   const refunds = api.admin.refunds.list.useQuery({ tab: "decide", page: 1, limit: 1 });
   const [sheet, setSheet] = useState(null); // "refund" | "dispute" | "cancel" | "date"
@@ -95,6 +98,19 @@ export default function AdminOrder({ reference }) {
           <div className="rt-acc__notice -warn rt-adm-mt rt-adm-arrange" role="status">
             <p>{d.toArrange}</p>
             {perms.includes("orders.book") && <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" onClick={() => setSheet("date")}>{d.setDate}</button>}
+          </div>
+        )}
+        {/* its date was cancelled by the provider (M5-41): the customer chooses a refund or another date until the day shown; our team may choose for them */}
+        {o.choice && (
+          <div className="rt-acc__notice -warn rt-adm-mt rt-adm-arrange" role="status">
+            <p>{d.choosing.replace("{day}", o.choice.by ? formatDate(o.choice.by) : "")}</p>
+            {choiceError && <p className="rt-q__err" role="alert">{choiceError}</p>}
+            {perms.includes("refunds") && (
+              <button type="button" className="button -sm -outline-purple-1 text-purple-1" disabled={chooseRefund.isPending} aria-busy={chooseRefund.isPending || undefined}
+                onClick={async () => { setChoiceError(null); try { await chooseRefund.mutateAsync({ orderId: o.id }); order.refetch(); } catch (e) { setChoiceError(e?.message || d.choiceFailed); } }}>
+                {chooseRefund.isPending ? d.choiceBusy : d.chooseRefund}
+              </button>
+            )}
           </div>
         )}
       </section>

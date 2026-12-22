@@ -307,7 +307,7 @@ async function refuseLearnerTwice(db: Pick<typeof Db, 'execute'>, paymentId: str
     select 1 from public.order_delegates d join public.orders o on o.id = d.order_id
     where o.payment_id = ${paymentId}::uuid and lower(d.email) = ${newEmail} and o.cohort_id is null
       and o.course_id in (${sql.join(moving.map((m) => sql`${m.course_id}`), sql`, `)}) limit 1`)
-  if (onDate || inBooking) throw refused(`${newEmail} is already a learner on this date, so the booking can’t move to that email. Change the learners first, then resend.`)
+  if (onDate || inBooking) throw refused(`${newEmail} is already a learner on ${onDate ? 'this date' : 'this course in the booking'}, so the booking can’t move to that email. Change the learners first, then resend.`)
 }
 
 export const resendInput = linkRefInput.extend({ email: z.string().trim().toLowerCase().max(254).email('Enter an email address in the correct format, like name@example.com.').optional() })
@@ -377,6 +377,39 @@ export async function cancelLink(db: typeof Db, input: z.infer<typeof linkRefInp
   return { ok: true }
 }
 
+
+// ---- a date the provider cancels (M5-41, plan §3.2) -------------------------------------------------------------------------------
+// Its payment links waiting to be paid (each on that date only: one covering other dates refuses the cancel) are ended by the system,
+// not by their sender's Cancel (whose senderLink refuses a provider ending our team's link). Stripe is asked first, outside any
+// transaction (paid or being paid: the cancel is refused, never a payment cancelled under the customer); then, under the date's lock,
+// each is ended and its places freed.
+export type DateLink = { id: string; ref: string; intent: string | null }
+export const linksOnDate = (db: Writer, cohortId: string) => db.execute<DateLink>(sql`
+  select distinct p.id, p.ref, p.stripe_payment_intent_id intent from public.payments p join public.orders o on o.payment_id = p.id
+  where o.cohort_id = ${cohortId}::uuid and o.method = 'payment_link' and o.status = 'pending' and p.status = 'pending' and p.hold_expires_at > now()`)
+
+export async function stopLinkForDate(l: DateLink): Promise<void> {
+  if (!l.intent) return
+  try {
+    const s = requireStripe()
+    const intent = await s.paymentIntents.retrieve(l.intent)
+    if (['succeeded', 'processing', 'requires_capture'].includes(intent.status)) throw new TRPCError({ code: 'CONFLICT', message: 'A customer is paying a link for these dates right now. Try again in a few minutes.' })
+    if (intent.status !== 'canceled') await s.paymentIntents.cancel(l.intent, { cancellation_reason: 'requested_by_customer' }, { idempotencyKey: `date-cancel-${l.id}` })
+  } catch (e) {
+    if (e instanceof TRPCError) throw e
+    throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t reach the card payment service to end the payment links on these dates. Try again in a moment.' })
+  }
+}
+
+/** Inside the date's lock: the link's booking ended (its places free at once), logged as the system. */
+export async function endLinkForDate(tx: Writer, l: DateLink, cohortId: string): Promise<void> {
+  const [now] = await tx.execute<{ status: string }>(sql`select status::text status from public.payments where id = ${l.id}::uuid for update`)
+  if (now?.status === 'paid') throw new TRPCError({ code: 'CONFLICT', message: 'A booking on these dates has just been paid. Try again.' })
+  if (now?.status !== 'pending') return
+  await tx.execute(sql`update public.payments set status = 'cancelled', hold_expires_at = null, updated_at = now() where id = ${l.id}::uuid`)
+  await tx.execute(sql`update public.orders set status = 'failed', updated_at = now() where payment_id = ${l.id}::uuid and status = 'pending'`)
+  await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'checkout.link_ended_by_date', targetType: 'payment', targetId: l.ref, metadata: { cohort: cohortId }, ip: null })
+}
 
 // ---- the reminder about 6 hours before a link ends (M5-38, decision 4) ---------------------------------------------------------------
 // A step of the daily job (modules/jobs/daily.mts): run once a day on Vercel's free plan, it catches the links ending in its next six

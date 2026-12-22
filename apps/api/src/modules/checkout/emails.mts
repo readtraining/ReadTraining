@@ -57,6 +57,8 @@ export type Line = {
   // (orders.channel) and how it was paid; a booking made before them reads as both on, online
   sendReceipt?: boolean
   sendJoining?: boolean
+  /** its date was cancelled (M5-41): no joining instructions for it */
+  dateCancelled?: boolean
   channel?: string
   method?: string
 }
@@ -343,7 +345,7 @@ type OrderRow = {
   id: string; ref: string; provider_id: string; course_title: string; package_name: string | null; package_includes: { id: number; name: string; dated: boolean }[] | null; method: string; quantity: number; gross_pence: number; discount_pence: number; saver_pence: number; coupon_code: string | null
   seller_name: string; seller_city: string | null; seller_vat_number: string | null; buyer_name: string; buyer_email: string; buyer_company: string | null; billing_line1: string | null; billing_city: string | null; billing_postcode: string | null
   delivery: string; sessions: Session[] | null; starts_on: string | null; join_url: string | null; details: string | null; venue_name: string | null; street: string | null; venue_city: string | null; postcode: string | null
-  send_receipt: boolean; send_joining: boolean; channel: string
+  send_receipt: boolean; send_joining: boolean; channel: string; date_cancelled: boolean | null
 }
 
 // the orders' columns every booking email reads (an online payment's orders, or one staff order)
@@ -351,7 +353,7 @@ const ORDER_COLS = sql`o.id, o.ref, o.provider_id, o.course_title, o.package_nam
            coalesce(o.seller_name, org.name) seller_name, o.seller_city, o.seller_vat_number, o.buyer_name, o.buyer_email, o.buyer_company,
            o.billing_line1, o.billing_city, o.billing_postcode,
            case when o.cohort_id is not null then k.method when o.self_paced then 'self-paced' else 'arranged' end delivery, k.sessions, coalesce(k.starts_on, o.starts_on)::text starts_on,
-           k.join_url, k.details, v.name venue_name, v.street, v.city venue_city, v.postcode, o.send_receipt, o.send_joining, o.channel`
+           k.join_url, k.details, v.name venue_name, v.street, v.city venue_city, v.postcode, o.send_receipt, o.send_joining, o.channel, k.cancelled_at is not null date_cancelled`
 const ORDER_FROM = sql`public.orders o join public.organisations org on org.id = o.provider_id
     left join public.cohorts k on k.id = o.cohort_id left join public.venues v on v.id = k.venue_id`
 
@@ -386,6 +388,7 @@ async function linesOf(db: Writer, rows: OrderRow[]): Promise<Line[]> {
     extras: (extras.get(r.id) ?? []).map((x) => ({ ref: x.ref, pricePence: x.pricePence, delegateId: x.delegateId, learner: x.learner })),
     sendReceipt: r.send_receipt,
     sendJoining: r.send_joining,
+    dateCancelled: Boolean(r.date_cancelled),
     channel: r.channel,
     method: r.method,
   }))
@@ -515,6 +518,8 @@ async function sendJoining(db: Writer, booking: PaidBooking, targetType: 'paymen
       if (l.delivery === 'arranged') continue
       // the order's tick (M5-40): left off, no joining instructions for it, now or later
       if (l.sendJoining === false) continue
+      // a date the provider cancelled (M5-41): nothing to join
+      if (l.dateCancelled) continue
       for (const who of l.learners) {
         const ok = await once(db, booking.ref, 'email.joining_instructions_sent', who.id, null, () =>
           sendEmail(renderEmail('joining-instructions', w, joiningVars(booking, l, who), siteUrl, who.email)),
