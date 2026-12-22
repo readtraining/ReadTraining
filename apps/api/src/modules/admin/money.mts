@@ -32,6 +32,7 @@ import { LATE_OWED } from '../../lib/lateRefund.mjs'
 import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
 import { recordedPart, recordedPartText } from '../../lib/recordedParts.mjs'
 import { CANCELLED_DATE_FEE } from '../../lib/cancelledDateFee.mjs'
+import { allowed, LIMITS } from '../../lib/rateLimit.mjs'
 import { choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 import { givenBackLine } from '../../lib/providerMoney.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
@@ -603,6 +604,8 @@ export const ordersRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input, path }) => {
+      // orders taken by hand, per person (outside review #4), as the provider's New order and our payment link
+      if (!(await allowed('orderCreate', ctx.user.id))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.orderCreate.message })
       if (input.method === 'free' && !can(ctx.actor, 'admin.orders.bookFree')) await refuse(ctx, 'admin.orders.bookFree', null, path)
       // the same opening of the form again (Book pressed twice, a retry after a timeout): the booking it already made
       const [made] = await ctx.db.execute<{ id: string; ref: string }>(sql`select id, ref from ${orders} where idempotency_key = ${input.key}`)

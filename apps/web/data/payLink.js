@@ -32,6 +32,8 @@ export const payLink = {
   confirming: { title: "Confirming your payment…", text: "Your card was accepted. We’re confirming your booking: this usually takes a few seconds." },
   paid: { title: "Your booking is paid", text: "Thank you. Your booking is confirmed: we’ve emailed your receipt, and each learner gets their joining instructions.", view: "View your booking" },
   ended: { title: "This link has ended", text: "It wasn’t paid in time, so the places were released and nothing was charged. Contact {sender} for a new link." },
+  cancelled: { title: "This link was cancelled", text: "Nothing was charged. Contact {sender} if you still want a place." },
+  date_cancelled: { title: "This course date was cancelled", text: "So this link has ended, and nothing was charged. Contact {sender} if you’d like another date." },
   stopped: { title: "This link has stopped taking cards", text: "Too many cards were declined, so this link has stopped taking payments. Nothing has been charged. Contact {sender} for a new link." },
   blocked: { title: "This booking can’t be paid", text: "{reason} Nothing has been charged. Contact {sender} about your booking." },
   refunded: { title: "Your payment was refunded", text: "Your payment arrived after the booking could no longer be made, so we refunded it in full. Contact {sender} to book again." },

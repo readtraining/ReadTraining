@@ -5,6 +5,7 @@ import { sql } from '@readtraining/db'
 import { renderEmail, wordsFor, type Words } from '../../emails/templates.mjs'
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
+import { payCode } from '../../lib/payCode.mjs'
 import { sendEmail } from '../../lib/email.mjs'
 import { vatIn } from '../../lib/money.mjs'
 import { siteUrl } from '../../lib/supabase.mjs'
@@ -687,7 +688,6 @@ async function linkFacts(db: Writer, paymentId: string): Promise<LinkFacts | nul
   // who to call: the provider that took it, or ReadTraining for our team's link
   return { key: p.key, hold: p.hold, status: p.status, sender: p.staff ? 'ReadTraining' : p.seller ?? 'ReadTraining' }
 }
-const payCodeOf = (key: string) => createHash('sha256').update(`pay:${key}`, 'utf8').digest('hex')
 
 /**
  * The customer's payment link email (`payment-link`), or its reminder about 6 hours before the deadline (`payment-link-reminder`):
@@ -709,7 +709,7 @@ export async function sendLinkEmail(db: Writer, paymentId: string, kind: 'paymen
       deadline: deadlineText(f.hold),
       sender: f.sender,
       courses: b.lines.map(receiptCourse).join('\n\n'),
-      code: payCodeOf(f.key),
+      code: payCode(f.key, b.buyer.email),
     }
     return await once(db, b.ref, kind === 'payment-link' ? 'email.payment_link_sent' : 'email.payment_link_reminder_sent', `round-${round}`, null, () => sendEmail(renderEmail(kind, w, vars, siteUrl, b.buyer.email)))
   } catch (e) {

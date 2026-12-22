@@ -40,7 +40,7 @@ export async function resendsOf(db: Writer, ref: string): Promise<number> {
   return r?.n ?? 0
 }
 
-export type LinkState = 'open' | 'stopped' | 'blocked' | 'paid' | 'refunded' | 'ended'
+export type LinkState = 'open' | 'stopped' | 'blocked' | 'paid' | 'refunded' | 'ended' | 'cancelled' | 'date_cancelled'
 /**
  * What a payment link is now (pure: handOrder.test.mts): paid; refunded (a late payment that couldn't be booked); open while its hold
  * runs, unless it can't be paid (`blocked`: decision G) or has stopped taking cards after five refusals (`stopped`, until resent);
@@ -49,6 +49,8 @@ export type LinkState = 'open' | 'stopped' | 'blocked' | 'paid' | 'refunded' | '
 export function linkState(p: { status: string; held: boolean }, declines: number, blocked: string | null): LinkState {
   if (p.status === 'paid') return 'paid'
   if (p.status === 'refunded') return 'refunded'
+  // cancelled by its sender, or by the date's cancel (payLink.mts stateNow tells the two apart): never "not paid in time" (outside review #8)
+  if (p.status === 'cancelled') return 'cancelled'
   if (p.status !== 'pending' || !p.held) return 'ended'
   if (blocked) return 'blocked'
   if (declines >= LINK_MAX_DECLINES) return 'stopped'

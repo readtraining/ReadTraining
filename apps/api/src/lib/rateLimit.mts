@@ -35,6 +35,10 @@ export const LIMITS = {
   checkoutStart: { requests: 20, window: '10 m', message: 'Too many payment attempts from this connection. Please wait a few minutes and try again.' },
   // the pay page's writes (M5-38: filling in learners, Pay), per connection: a customer retrying a card isn't stopped, a script is
   payLink: { requests: 20, window: '10 m', message: 'Too many tries from this connection. Please wait a few minutes and try again.' },
+  // a payment link resent (per booking, the payment-links plan) and orders taken by hand (per person: the provider's New order, our
+  // team's payment link and Book for a customer): outside review #4, 22 Dec
+  linkResend: { requests: 5, window: '1 d', message: 'This link has been resent 5 times today. Try again tomorrow, or cancel it and take the order again.' },
+  orderCreate: { requests: 30, window: '1 h', message: 'Too many orders in a short time. Please wait a little and try again.' },
   // the cancelled date's choice page (M5-41): reading it and choosing
   dateChoice: { requests: 20, window: '10 m', message: 'Too many tries from this connection. Please wait a few minutes and try again.' },
   // "Set your password" on a guest's booking page (M4-55): each sends an email, so a few an hour per connection

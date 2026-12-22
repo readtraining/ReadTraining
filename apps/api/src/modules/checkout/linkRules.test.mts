@@ -16,8 +16,8 @@ describe('linkState: what a payment link is now', () => {
   it('the same number as the webhook’s', () => assert.equal(LINK_MAX_DECLINES, MAX_DECLINES))
   it('can’t be paid (decision G) wins over the refused cards', () => assert.equal(linkState(live, 9, 'This date has been cancelled.'), 'blocked'))
   it('its hold over: ended, whatever else', () => assert.equal(linkState({ status: 'pending', held: false }, 0, null), 'ended'))
-  it('cancelled or failed: ended; paid; refunded', () => {
-    assert.equal(linkState({ status: 'cancelled', held: false }, 0, null), 'ended')
+  it('cancelled: cancelled (its own words, outside review #8); failed: ended; paid; refunded', () => {
+    assert.equal(linkState({ status: 'cancelled', held: false }, 0, null), 'cancelled')
     assert.equal(linkState({ status: 'failed', held: false }, 0, null), 'ended')
     assert.equal(linkState({ status: 'paid', held: false }, 0, null), 'paid')
     assert.equal(linkState({ status: 'refunded', held: false }, 0, null), 'refunded')

@@ -206,7 +206,8 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
   };
 
   let body = null;
-  if (show && get.isLoading) body = <Loading rows={2} />;
+  // offline: the query waits paused (not loading, no error), so it says so instead of showing only the title (outside review #12)
+  if (show && get.isPending) body = get.fetchStatus === "paused" ? <p className="rt-acc__notice" role="status">You’re offline. This request shows once you’re back online.</p> : <Loading rows={2} />;
   else if (get.error) {
     // the server's words for a request it can't show (not found); otherwise the read failed, with Try again
     const code = get.error.data?.code;

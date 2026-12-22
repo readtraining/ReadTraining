@@ -19,7 +19,10 @@ export const PROVIDER_LEDGER_FROM = sql`public.ledger_entries l left join public
  *  money pages and Phase 7 all read it from here) */
 /** The words for a first day after the last (one copy: checkDayRange here, and the performance page's rangeOf) */
 export const DAYS_REVERSED = 'The first day can’t be after the last day. Change one of them.'
+// a day that exists (2026-02-31 matches the pattern but isn't one: outside review #10)
+const realDay = (d: string) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d
 export function checkDayRange(from?: string | null, to?: string | null): void {
+  for (const d of [from, to]) if (d && !realDay(d)) throw new TRPCError({ code: 'BAD_REQUEST', message: `${d} isn’t a real date. Choose another day.` })
   if (from && to && from > to) throw new TRPCError({ code: 'BAD_REQUEST', message: DAYS_REVERSED })
 }
 

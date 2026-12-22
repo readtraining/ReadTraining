@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto'
-
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
 import { orderDelegates, orderExtras, orders, payments, sql } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
+import { allowed, LIMITS } from '../../lib/rateLimit.mjs'
 import { DATE_FROM, DATE_STATE, dateProblem, learnerOnDate, placesBookedSql, type DateSeen, type DateState } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { splitOf } from '../../lib/money.mjs'
@@ -283,7 +282,7 @@ const fieldError = (field: string, message: string) => new TRPCError({ code: 'BA
 const refused = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message })
 
 /** A payment link's pay code: the SHA-256 of "pay:" and the payment's key, so never the booking page's view code ("view:"). */
-export const payCode = (idempotencyKey: string) => createHash('sha256').update(`pay:${idempotencyKey}`, 'utf8').digest('hex')
+export { payCode } from '../../lib/payCode.mjs'
 
 /**
  * One learner per place, or (a payment link) none on a line for the customer to fill in; each email once on a date (or self-paced
@@ -451,6 +450,8 @@ export async function createHandOrder(tx: Tx, input: HandOrderInput, by: HandBy,
  * checkout) is refused without saying what it is.
  */
 export async function placeHandOrder(db: typeof Db, input: HandOrderInput, by: HandBy): Promise<HandOrderResult> {
+  // orders taken by hand, per person (outside review #4): the provider's New order and our team's payment link
+  if (!(await allowed('orderCreate', by.userId))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.orderCreate.message })
   const again = async (): Promise<HandOrderResult | null> => {
     const [p] = await db.execute<{ id: string; ref: string; status: string; hold_expires_at: string | null; channel: string | null; provider_id: string | null; booked_by: string | null }>(sql`
       select p.id, p.ref, p.status::text status, p.hold_expires_at, o.channel, o.provider_id, o.booked_by from public.payments p

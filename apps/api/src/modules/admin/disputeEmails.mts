@@ -70,22 +70,29 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
     if (!r) return
     const to = r.dispute_email || r.owner_email
     const reason = bankReasonWords(r.stripe_reason) ?? 'raised with the customer’s bank'
-    const money = moneyOfRow(r).words
-    const base = { firstName: r.dispute_email ? '' : r.owner_first ?? '', provider: r.provider, reference: r.ref, course: r.course, reason, money }
-    const f = { id: r.id, ref: r.ref, provider_id: r.provider_id }
+    // one Stripe dispute covering several of this provider's bookings: ONE email and bell, listing them (the user, 22 Dec; outside
+    // review #14), keyed on the Stripe dispute and the provider; a dispute our team recorded by hand stays one per booking
+    const rows = r.stripe_dispute_id
+      ? (await db.execute<Row>(sql`select ${DISPUTE_FACTS} from ${DISPUTE_FROM} where d.stripe_dispute_id = ${r.stripe_dispute_id} order by o.created_at, d.id`)).filter((x) => x.provider_id === r.provider_id && x.status === r.status)
+      : [r]
+    const all = rows.length ? rows : [r]
+    const refs = all.map((x) => x.ref).join(', ')
+    const money = all.length > 1 ? all.map((x) => `${x.ref}: ${moneyOfRow(x).words}`).join(' ') : moneyOfRow(r).words
+    const base = { firstName: r.dispute_email ? '' : r.owner_first ?? '', provider: r.provider, reference: refs, course: [...new Set(all.map((x) => x.course))].join(', '), reason, money }
+    const f = r.stripe_dispute_id ? { id: `${r.stripe_dispute_id}:${r.provider_id}`, ref: r.ref, provider_id: r.provider_id } : { id: r.id, ref: r.ref, provider_id: r.provider_id }
     const bell = (title: string) => async (tx: Parameters<Parameters<Conn['transaction']>[0]>[0]) =>
       addNotice(tx, await providerRecipients(tx, r.provider_id, 'provider.finance.view'), { kind: 'provider.dispute', title, link: `/provider/orders/${encodeURIComponent(r.ref)}` })
     if (r.status === 'open') {
       // our evidence date: the bank's less 2 working days, "as soon as possible" once that has passed; none for a £0 row (already refunded)
       let evidence = 'We will answer the bank with the refund already made, so there is nothing you need to send.'
-      if (r.amount_pence > 0) {
+      if (all.some((x) => x.amount_pence > 0)) {
         const ours = subtractWorkingDays(r.evidence_due, 2, (await bankHolidays()).days)
         const by = ours < ukToday() ? 'as soon as possible' : `by ${dayWords(ours)}`
-        evidence = `Please send us your evidence ${by}: email ${EVIDENCE_TO} with ${r.ref} in the subject. Helpful evidence: your terms as the customer accepted them, attendance or completion records, and your messages with the customer. We send it to the bank for you.`
+        evidence = `Please send us your evidence ${by}: email ${EVIDENCE_TO} with ${refs} in the subject. Helpful evidence: your terms as the customer accepted them, attendance or completion records, and your messages with the customer. We send it to the bank for you.`
       }
       await once(db, f, 'dispute-opened', 'opened', to, async (tx) => {
         const sent = await mail(db, 'dispute-opened', { ...base, evidence }, to!)()
-        if (sent) await bell(`${r.provider}: the payment for ${r.ref} is disputed`)(tx)
+        if (sent) await bell(`${r.provider}: the payment for ${refs} is disputed`)(tx)
         return sent
       }, 'dispute')
       // our disputes admins, once per Stripe dispute (one our team recorded by hand it already knows of)
@@ -105,7 +112,7 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
       const won = r.status === 'won'
       await once(db, f, 'dispute-closed', `closed_${r.status}`, to, async (tx) => {
         const sent = await mail(db, 'dispute-closed', { ...base, outcome: won ? 'the bank decided in your favour' : 'the bank decided for the customer' }, to!)()
-        if (sent) await bell(`${r.provider}: the dispute on ${r.ref} was ${won ? 'won' : 'lost'}`)(tx)
+        if (sent) await bell(`${r.provider}: the dispute on ${refs} was ${won ? 'won' : 'lost'}`)(tx)
         return sent
       }, 'dispute')
     }

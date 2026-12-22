@@ -25,6 +25,7 @@ export const DISPUTE_MONEY_WORDS: Record<DisputeMoneyKey, string> = {
   lost_paid: 'This booking’s earning comes off your next payout.',
 }
 const LIST_WORDS: Partial<Record<DisputeMoneyKey, string>> = {
+  held: '{amount} of your earning is held until the bank decides.',
   at_risk: 'If the bank rules for the customer, {amount} comes off your next payout.',
   lost_paid: '{amount} comes off your next payout.',
 }

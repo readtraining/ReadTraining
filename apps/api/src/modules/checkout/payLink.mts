@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { orderDelegates, sql } from '@readtraining/db'
 
 import { logActivity } from '../../lib/activity.mjs'
+import { allowed, LIMITS } from '../../lib/rateLimit.mjs'
 import { learnerOnDate } from '../../lib/bookings.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
@@ -46,7 +47,7 @@ const LINK_FROM = sql`public.payments p join public.orders o on o.payment_id = p
 /** The link this code opens, or "not found" (a wrong code, the view code, another booking's, or a booking that isn't a link). */
 async function openLink(db: Writer, input: z.infer<typeof payLinkInput>): Promise<LinkRow> {
   const [p] = await db.execute<LinkRow>(sql`select ${LINK} from ${LINK_FROM} where p.ref = ${input.ref} group by p.id`)
-  const ok = p?.key && timingSafeEqual(Buffer.from(payCode(p.key)), Buffer.from(input.code))
+  const ok = p?.key && timingSafeEqual(Buffer.from(payCode(p.key, p.buyer_email)), Buffer.from(input.code))
   if (!p || !ok) throw new TRPCError({ code: 'NOT_FOUND', message: NOT_FOUND })
   return { ...p, sender: p.staff ? 'ReadTraining' : p.sender }
 }
@@ -54,7 +55,13 @@ async function openLink(db: Writer, input: z.infer<typeof payLinkInput>): Promis
 /** What a link is now, with why it can't be paid when it can't (decision G). */
 async function stateNow(db: Writer, p: LinkRow): Promise<{ state: LinkState; blocked: string | null }> {
   const blocked = p.status === 'pending' && p.held ? await blockedReason(db, p.id, ukToday()) : null
-  return { state: linkState(p, await declinesSince(db, p.ref), blocked), blocked }
+  const state = linkState(p, await declinesSince(db, p.ref), blocked)
+  // ended by a date's cancel (M5-41): its own words
+  if (state === 'cancelled') {
+    const [byDate] = await db.execute(sql`select 1 from public.activity_log where action = 'checkout.link_ended_by_date' and target_id = ${p.ref} limit 1`)
+    if (byDate) return { state: 'date_cancelled', blocked }
+  }
+  return { state, blocked }
 }
 
 // ---- the pay page -----------------------------------------------------------------------------------------------------------------
@@ -139,6 +146,8 @@ const STATE_WORDS: Record<Exclude<LinkState, 'open' | 'blocked'>, (sender: strin
   refunded: () => 'This booking couldn’t be made, so its payment was refunded.',
   ended: (sender) => `This link has ended. Call ${sender} for a new one.`,
   stopped: (sender) => `This link has stopped taking cards. Contact ${sender} for a new one.`,
+  cancelled: (sender) => `This link was cancelled. Contact ${sender} if you still want a place.`,
+  date_cancelled: (sender) => `The course date was cancelled, so this link has ended. Nothing was charged. Contact ${sender} if you’d like another date.`,
 }
 
 /** Our team is told once that a customer opened a link whose booking can no longer be made (decision G). */
@@ -279,7 +288,7 @@ async function senderLink(db: Writer, ref: string, by: LinkSender): Promise<Link
 export async function linkOf(db: Writer, ref: string, by: LinkSender) {
   const p = await senderLink(db, ref, by)
   const { state, blocked } = await stateNow(db, p)
-  return { state, blocked, deadline: p.hold ? new Date(p.hold).toISOString() : null, url: state === 'open' || state === 'stopped' ? `${siteUrl}/pay/${encodeURIComponent(p.ref)}?k=${payCode(p.key)}` : null, email: p.buyer_email }
+  return { state, blocked, deadline: p.hold ? new Date(p.hold).toISOString() : null, url: state === 'open' || state === 'stopped' ? `${siteUrl}/pay/${encodeURIComponent(p.ref)}?k=${payCode(p.key, p.buyer_email)}` : null, email: p.buyer_email }
 }
 
 // cancels Stripe's open payment for a link first: one already paid (or being paid) is refused, never cancelled under the customer
@@ -323,6 +332,8 @@ export const resendInput = linkRefInput.extend({ email: z.string().trim().toLowe
 export async function resendLink(db: typeof Db, input: z.infer<typeof resendInput>, by: LinkSender): Promise<{ ok: true; email: string }> {
   const p = await senderLink(db, input.ref, by)
   if (p.status !== 'pending' || !p.held) throw refused(p.status === 'paid' ? 'This booking is already paid.' : 'This link has ended. Take the order again to send a new one.')
+  // at most 5 resends a day per booking (outside review #4)
+  if (!(await allowed('linkResend', p.ref))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.linkResend.message })
   const round = await resendsOf(db, p.ref)
   const email = input.email ?? p.buyer_email ?? ''
   const changed = Boolean(input.email && input.email !== (p.buyer_email ?? '').toLowerCase())
