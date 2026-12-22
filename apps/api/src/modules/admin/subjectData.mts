@@ -96,7 +96,7 @@ const ABOUT_BOOKING = [
   'provider.order_created', 'admin.order_link_sent', 'checkout.link_resent', 'checkout.link_learners', 'checkout.link_declined', 'checkout.link_stopped',
   'provider.order_cancelled', 'admin.order_link_cancelled', 'email.payment_link_sent', 'email.payment_link_reminder_sent', 'email.payment_link_ended_sent',
   // a date the provider cancelled (M5-41): the refund the rule made, a request it replaced, a waiting link it ended, a £0 booking it closed
-  'refund.date_cancelled', 'refund.replaced_by_date_cancel', 'checkout.link_ended_by_date', 'order.cancelled_date_closed',
+  'refund.date_cancelled', 'refund.replaced_by_date_cancel', 'checkout.link_ended_by_date', 'order.cancelled_date_closed', 'order.moved',
 ]
 // Their team training enquiries (M5-28 to M5-32; stream 2 review #2): sent, the emails that went to them, and passed to a provider.
 // Logged against the enquiry (target_type 'enquiry', its reference); never our team's or the provider's private follow-up
@@ -282,6 +282,7 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'refund.date_cancelled': return `Booking${r} was refunded in full because the provider cancelled its date`
     case 'refund.replaced_by_date_cancel': return `Your refund request on booking${r} was replaced by the offer of a full refund or another date, as the provider cancelled the date`
     case 'checkout.link_ended_by_date': return `The payment link for booking${r} ended because the provider cancelled the date`
+    case 'order.moved': return `Booking${r} was moved to another date${str(m, 'startsOn') ? ` (${ukDay(str(m, 'startsOn')!)})` : ''} after the provider cancelled its date`
     case 'order.cancelled_date_closed': return `Booking${r} was closed because the provider cancelled its date and no other date was chosen`
     case 'admin.enquiry_passed': return `Our team passed enquiry${r} to ${str(m, 'passedTo') ?? str(m, 'provider') ?? 'a training provider'}, who will reply to you`
     case 'email.enquiry_received_sent': return `We emailed you that we received enquiry${r}`

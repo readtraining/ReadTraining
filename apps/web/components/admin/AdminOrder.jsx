@@ -55,6 +55,10 @@ export default function AdminOrder({ reference }) {
   // a booking on a date the provider cancelled (M5-41): our team chooses the full refund for the customer
   const chooseRefund = api.admin.orders.chooseRefund.useMutation();
   const [choiceError, setChoiceError] = useState(null);
+  // ... or moves it to another date for them (M5-42): the dates the server offers, at the same price or cheaper
+  const moveQ = api.admin.orders.moveOptions.useQuery({ orderId: order.data?.id ?? "" }, { enabled: Boolean(order.data?.choice && perms.includes("orders.book")), retry: false });
+  const chooseMove = api.admin.orders.chooseMove.useMutation();
+  const [moveTo, setMoveTo] = useState("");
   // only for this admin's refund limit (the decision buttons say when a refund is above it)
   const refunds = api.admin.refunds.list.useQuery({ tab: "decide", page: 1, limit: 1 });
   const [sheet, setSheet] = useState(null); // "refund" | "dispute" | "cancel" | "date"
@@ -111,6 +115,16 @@ export default function AdminOrder({ reference }) {
                 {chooseRefund.isPending ? d.choiceBusy : d.chooseRefund}
               </button>
             )}
+            {perms.includes("orders.book") && (moveQ.data?.length ? (
+              <div className="rt-adm-arrange">
+                <FieldSelect id="rt-ord-move" label={d.moveTo} value={moveTo} onChange={setMoveTo} compact
+                  options={[{ value: "", label: d.moveTo }, ...moveQ.data.map((m) => ({ value: m.cohortId, label: `${formatDate(m.startsOn)}${m.venue?.city ? `, ${m.venue.city}` : ""}${m.refundPence > 0 ? ` (refund ${formatPrice(m.refundPence / 100)})` : ""}` }))]} />
+                <button type="button" className="button -sm -outline-purple-1 text-purple-1" disabled={!moveTo || chooseMove.isPending} aria-busy={chooseMove.isPending || undefined}
+                  onClick={async () => { setChoiceError(null); try { await chooseMove.mutateAsync({ orderId: o.id, cohortId: moveTo }); setMoveTo(""); order.refetch(); } catch (e) { setChoiceError(e?.message || d.choiceFailed); } }}>
+                  {chooseMove.isPending ? d.moveBusy : d.move}
+                </button>
+              </div>
+            ) : moveQ.data ? <p className="rt-acc__note">{d.noMove}</p> : null)}
           </div>
         )}
       </section>

@@ -6,12 +6,13 @@ import { dateChoice as copy } from "@/data/dateChoice";
 import { formatDate, formatPrice } from "@/lib/format";
 import { contactHref, sendForm } from "@/lib/forms";
 import { choiceAddress } from "@/lib/dateChoice";
+import { methodName } from "@/lib/taxonomy";
 import { api } from "@/lib/trpc/react";
 import FormGate from "@/components/forms/FormGate";
 
 // A cancelled date's choice page (M5-41, plan §3.3): the booking its code opens (only that booking, never its learners or payment),
 // the provider's reason (never our team's), and the full refund. Everything comes from the server (checkout.dateChoice), which checks
-// the code, the state and the money again when the refund is chosen. Another date comes with M5-42; until then, contact us.
+// the code, the state and the money again when a choice is made: the full refund, or another date (M5-42) from the ones the server offers.
 const fill = (t, v) => t.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 
 function Section({ children }) {
@@ -59,11 +60,11 @@ export default function DateChoicePage({ refParam }) {
   if (v.state !== "waiting") return <Section><Head title={copy.closed.title}><p>{fill(copy.closed.text, v)} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p></Head></Section>;
 
   const w = copy.waiting;
-  const refund = async () => {
-    setBusy(true);
+  const send = async (data) => {
+    setBusy(data.action === "move" ? data.cohortId : "refund");
     setError(null);
     try {
-      setAfter(await sendForm("dateChoice", { ref: addr.ref, code: addr.code }));
+      setAfter(await sendForm("dateChoice", { ...data, ref: addr.ref, code: addr.code }));
     } catch (e) {
       setError(e?.message || copy.failed);
       view.refetch();
@@ -71,29 +72,55 @@ export default function DateChoicePage({ refParam }) {
       setBusy(false);
     }
   };
+  const when = (d) => (d.startsOn === d.endsOn ? formatDate(d.startsOn) : `${formatDate(d.startsOn)} to ${formatDate(d.endsOn)}`);
   return (
     <Section>
       <Head title={w.title}>
         <p>{fill(w.intro, { provider: v.provider, course: v.course, date: v.startsOn ? formatDate(v.startsOn) : "" })}</p>
         {v.reason && <p>{fill(w.reason, { reason: v.reason })}</p>}
-        {!v.free && !v.disputed && v.deadline && <p>{fill(w.choose, { deadline: formatDate(v.deadline) })}</p>}
+        {!v.disputed && v.deadline && <p>{fill(w.choose, { deadline: formatDate(v.deadline) })}</p>}
       </Head>
-      <div className="rt-ck__card">
-        {v.disputed ? <p>{w.disputed} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p>
-          : v.free ? <p>{w.free} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p>
-          : (
-            <FormGate form="dateChoice">
-              {error && <p className="rt-acc__notice -critical" role="alert">{error}</p>}
-              <p className="rt-acc__note">{w.refundNote}</p>
-              <div className="rt-acc__actions">
-                <button type="button" className="button -md -purple-1 text-white" onClick={refund} disabled={busy} aria-busy={busy || undefined}>
-                  {busy ? copy.busy : fill(w.refund, { amount: formatPrice(v.leftPence / 100) })}
-                </button>
-              </div>
-              <p className="rt-acc__note">{w.other} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p>
-            </FormGate>
-          )}
-      </div>
+      {v.disputed ? (
+        <div className="rt-ck__card"><p>{w.disputed} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p></div>
+      ) : (
+        <FormGate form="dateChoice">
+          {error && <p className="rt-acc__notice -critical" role="alert">{error}</p>}
+          <div className="rt-ck__card">
+            {v.free ? <p>{w.free}</p> : (
+              <>
+                <p className="rt-acc__note">{w.refundNote}</p>
+                <div className="rt-acc__actions">
+                  <button type="button" className="button -md -purple-1 text-white" onClick={() => send({ action: "refund" })} disabled={Boolean(busy)} aria-busy={busy === "refund" || undefined}>
+                    {busy === "refund" ? copy.busy : fill(w.refund, { amount: formatPrice(v.leftPence / 100) })}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          <div className="rt-ck__card">
+            <h2 className="rt-ck__h2">{w.or}</h2>
+            {v.dates.length ? (
+              <>
+                <p className="rt-acc__note">{w.orNote}</p>
+                <div className="rt-acc__lines">
+                  {v.dates.map((d) => (
+                    <div key={d.cohortId} className="rt-acc__line rt-acc__linetop">
+                      <div>
+                        <b>{when(d)}</b>
+                        <div className="rt-acc__note">{methodName(d.method)}{d.venue ? `, ${d.venue.name}${d.venue.city ? `, ${d.venue.city}` : ""}` : ""}</div>
+                        <div className="rt-acc__note">{d.refundPence > 0 ? fill(w.cheaper, { amount: formatPrice(d.refundPence / 100) }) : w.same}</div>
+                      </div>
+                      <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => send({ action: "move", cohortId: d.cohortId })} disabled={Boolean(busy)} aria-busy={busy === d.cohortId || undefined}>
+                        {busy === d.cohortId ? w.moving : w.move}<span className="rt-sr"> on {when(d)}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : <p>{w.noDates} <Link href={contact} className="fb-textlink">{copy.contact}</Link></p>}
+          </div>
+        </FormGate>
+      )}
     </Section>
   );
 }

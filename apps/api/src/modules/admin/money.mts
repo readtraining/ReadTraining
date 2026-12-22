@@ -481,6 +481,21 @@ export const ordersRouter = createTRPCRouter({
       return { ok: true }
     }),
 
+  // ... or moves it to another of the course's dates for them (M5-42; only a booking on a cancelled date, the user 22 Dec), at the same
+  // price or cheaper, the difference refunded by the rule. The dates it can move to, then the move, logged as the admin.
+  moveOptions: adminProcedure('admin.orders.book')
+    .input(z.object({ orderId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const { moveOptions } = await import('../checkout/dateChoice.mjs')
+      return moveOptions(ctx.db, input.orderId)
+    }),
+  chooseMove: adminProcedure('admin.orders.book')
+    .input(z.object({ orderId: z.string().uuid(), cohortId: z.string().uuid('Choose a date.') }))
+    .mutation(async ({ ctx, input }) => {
+      const { moveCancelledDate } = await import('../checkout/dateChoice.mjs')
+      return moveCancelledDate(ctx.db, input.orderId, input.cohortId, { kind: 'staff', userId: ctx.user.id, ip: ctx.ip })
+    }),
+
   setDate: adminProcedure('admin.orders.book')
     .input(z.object({ orderId: z.string().uuid(), cohortId: z.string().uuid('Choose a date.') }))
     .mutation(async ({ ctx, input }) => {
@@ -505,7 +520,18 @@ export const ordersRouter = createTRPCRouter({
         if (problem) throw fieldError('cohortId', STAFF_DATE_PROBLEM[problem](k.method_name ?? k.method))
         const left = k.capacity - (await placesBooked(tx, input.cohortId))
         if (o.quantity > left) throw fieldError('cohortId', left > 0 ? `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date.` : 'This date is full. Choose another.')
-        await tx.execute(sql`update ${orders} set cohort_id = ${input.cohortId}::uuid, starts_on = ${k.starts_on}::date where id = ${o.id}::uuid`)
+        // one person once per date, as the checkout, our team's booking and the move check it (QA FT-2; the user 22 Dec, with M5-42), read
+        // under the date's lock
+        const learners = await tx.execute<{ email: string; first_name: string; last_name: string }>(sql`select lower(email) email, first_name, last_name from public.order_delegates where order_id = ${o.id}::uuid`)
+        const taken = learners.length ? await learnerOnDate(tx, learners.map((l) => ({ cohort: input.cohortId, email: l.email }))) : null
+        if (taken) {
+          const who = learners.find((l) => l.email === taken.email.toLowerCase())
+          throw fieldError('cohortId', `${who ? `${who.first_name} ${who.last_name}` : taken.email} is already booked on this date (booking ${taken.ref}${taken.held ? ', still being paid for' : ''}). Choose another date.`)
+        }
+        // the date as the booking saw it (its days, times and venue), as the checkout and the move save it, so a later change is noticed
+        const [seen] = await tx.execute<{ sessions: unknown; venue_id: string | null }>(sql`select sessions, venue_id from public.cohorts where id = ${input.cohortId}::uuid`)
+        await tx.execute(sql`update ${orders} set cohort_id = ${input.cohortId}::uuid, starts_on = ${k.starts_on}::date,
+          date_seen = ${JSON.stringify({ sessions: seen.sessions, venueId: seen.venue_id })}::jsonb where id = ${o.id}::uuid`)
         // the bell (M4-45), saved with the change: the customer when their email is an account's, and the provider's order roles
         const on = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${k.starts_on}T00:00:00Z`))
         if (o.buyer_user_id) await addNotice(tx, o.buyer_user_id, { kind: 'learner.booking', title: `Date set: ${o.course_title} on ${on}`, link: `/account/bookings/${o.ref}` })

@@ -10,8 +10,9 @@ export function choiceAddress(refParam, search) {
   return { ref, code };
 }
 
-/** The full refund (API checkout.dateChoice.refund, on the bot check): returns the booking's state after it, from the server. */
-export async function dateChoiceSend(data) {
+/** The choice (API checkout.dateChoice, on the bot check): `refund` in full, or `move` to another date (M5-42, with its cohortId).
+ *  Returns the booking's state after it, from the server. */
+export async function dateChoiceSend({ action, ...data }) {
   const { apiClient } = await import("@/lib/trpc/client");
-  return apiClient.checkout.dateChoice.refund.mutate(data);
+  return action === "move" ? apiClient.checkout.dateChoice.move.mutate(data) : apiClient.checkout.dateChoice.refund.mutate(data);
 }

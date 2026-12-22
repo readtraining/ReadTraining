@@ -3,7 +3,8 @@ import { TRPCError } from '@trpc/server'
 import { onlineBooking } from '../../lib/onlineBooking.mjs'
 import { allowed, LIMITS, markAnswered, wasAnswered } from '../../lib/rateLimit.mjs'
 import { checkoutProcedure, choiceProcedure, createTRPCRouter, payLinkProcedure, publicProcedure } from '../../trpc/trpc.mjs'
-import { choiceInput, choiceOrder, choiceView, refundCancelledDate } from './dateChoice.mjs'
+import { z } from 'zod'
+import { choiceInput, choiceOrder, choiceView, moveCancelledDate, refundCancelledDate } from './dateChoice.mjs'
 import { couponCode, loadQuote, priceQuote, quoteInput } from './quote.mjs'
 import { passwordLink } from './account.mjs'
 import { bookingFor, bookingInput, loadBooking, settleLapsed } from './booking.mjs'
@@ -78,6 +79,12 @@ export const checkoutRouter = createTRPCRouter({
     refund: choiceProcedure.input(choiceInput).mutation(async ({ ctx, input }) => {
       const id = await choiceOrder(ctx.db, input)
       await refundCancelledDate(ctx.db, id, { kind: 'buyer' })
+      return choiceView(ctx.db, id)
+    }),
+    // another date instead (M5-42): one of the dates the view offered, checked again under the locks
+    move: choiceProcedure.input(choiceInput.extend({ cohortId: z.string().uuid() })).mutation(async ({ ctx, input }) => {
+      const id = await choiceOrder(ctx.db, input)
+      await moveCancelledDate(ctx.db, id, input.cohortId, { kind: 'buyer' })
       return choiceView(ctx.db, id)
     }),
   }),
