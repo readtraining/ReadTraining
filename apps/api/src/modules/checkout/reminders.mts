@@ -16,7 +16,7 @@ export const remindersDue = (db: typeof Db, limit = 500) => {
   return db.execute<{ order_id: string; payment_id: string | null; cohort_id: string; ref: string; starts_on: string }>(sql`
     select o.id order_id, o.payment_id, o.cohort_id, o.ref, k.starts_on::text starts_on from public.orders o join public.cohorts k on k.id = o.cohort_id
     where o.status in ('paid', 'part_refunded') and o.send_joining and k.cancelled_at is null
-      and k.starts_on > ${today}::date and k.starts_on <= ${today}::date + ${REMIND_DAYS}
+      and k.starts_on > ${today}::date and k.starts_on <= ${today}::date + ${REMIND_DAYS}::int
       and exists (select 1 from public.order_delegates d where d.order_id = o.id and not exists (
         select 1 from public.activity_log l where l.action = 'email.course_reminder_sent' and l.metadata->>'to' = d.id::text || ':' || o.cohort_id::text))
     order by k.starts_on, o.created_at, o.id limit ${limit}`)
