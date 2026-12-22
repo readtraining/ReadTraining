@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 
 import { sql } from '@readtraining/db'
 
+import { isWiped } from './list.mjs'
+
 import { renderEmail, wordsFor } from '../../emails/templates.mjs'
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
@@ -57,6 +59,8 @@ export async function afterEnquiry(db: Conn, enquiryId: string): Promise<void> {
         (select u.email from public.organisation_members m join auth.users u on u.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_email,
         (select p.first_name from public.organisation_members m join public.profiles p on p.id = m.user_id where m.organisation_id = g.id and m.role = 'owner' and m.status = 'active' limit 1) owner_first
       from public.enquiries e left join public.organisations g on g.id = e.provider_id where e.id = ${enquiryId}::uuid`)
+    // wiped after 24 months (review of M5-44, #2): nobody to email
+    if (f && isWiped(f.email)) return
     if (!f || f.status !== 'new') return
     const mail = (template: string, vars: Record<string, string>, to: string) => async () => sendEmail(renderEmail(template, await wordsFor(db, template), vars, siteUrl, to))
     const asked = { reference: f.ref, course: f.about, kind: KIND[f.kind] ?? f.kind, people: String(f.people ?? '') }

@@ -19,6 +19,7 @@ export const enquiryWords = {
     note: "Private note",
     noteHint: "Only your team can see this. It’s never sent to the person who asked.",
     noNote: "No note yet.",
+    wiped: "This enquiry’s details were removed after 24 months, as our privacy policy says. Its course, status and numbers are kept.",
     save: "Save changes",
     saved: "Enquiry saved",
     reply: "Reply by email",

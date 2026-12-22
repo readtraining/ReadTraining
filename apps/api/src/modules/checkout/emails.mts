@@ -217,14 +217,17 @@ export function receiptVars(b: PaidBooking, setPassword: boolean): Record<string
 
 /** One learner's joining instructions: when, where (the venue, the joining link, or how a self-paced course starts), the
  *  provider's own words about the date, and the booking. */
-export function joiningVars(b: PaidBooking, l: Line, who: Learner): Record<string, string> {
+export function joiningVars(b: PaidBooking, l: Line, who: Learner, { reminder = false } = {}): Record<string, string> {
   const where =
     l.delivery === 'classroom' && l.venue
       ? ['Where', l.venue.name, address(l.venue)]
       : l.delivery === 'live-online'
         ? l.joinUrl
           ? ['Where', 'Live online. Join with this link:', l.joinUrl]
-          : ['Where', 'Live online. The joining link isn’t on this date yet: if you haven’t had it two days before the course, reply to this email and we’ll get it for you.']
+          : reminder
+            // the reminder goes about two days before, so it can't say "if you haven't had it two days before" (review of M5-44, #3)
+            ? ['Where', 'Live online. The joining link isn’t on this date yet: if you don’t have it by the day before the course, reply to this email and we’ll get it for you.']
+            : ['Where', 'Live online. The joining link isn’t on this date yet: if you haven’t had it two days before the course, reply to this email and we’ll get it for you.']
         : ['How to start', `This course is self-paced: ${l.seller.name} will send you how to start.`]
   const when = whenOf(l)
   const self = who.email.toLowerCase() === b.buyer.email.toLowerCase()
@@ -255,7 +258,7 @@ export async function sendCourseReminder(db: Writer, o: { order_id: string; paym
       if (l.cohortId !== o.cohort_id || l.sendJoining === false || l.dateCancelled) continue
       for (const who of l.learners) {
         const ok = await once(db, b.ref, 'email.course_reminder_sent', `${who.id}:${o.cohort_id}`, null, () =>
-          sendEmail(renderEmail('course-reminder', w, joiningVars(b, l, who), siteUrl, who.email)), o.payment_id ? 'payment' : 'order')
+          sendEmail(renderEmail('course-reminder', w, joiningVars(b, l, who, { reminder: true }), siteUrl, who.email)), o.payment_id ? 'payment' : 'order')
         if (ok) n++
       }
     }

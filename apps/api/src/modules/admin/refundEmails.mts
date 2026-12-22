@@ -161,7 +161,7 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
     if (!learnerAsked && weDecided && ['approved', 'refunded', 'failed'].includes(f.status)) {
       const update = f.kind === 'cancel' ? `ReadTraining cancelled booking ${f.ref} and is refunding the customer.`
         // the provider cancelled the date: refunded in full, or the difference on a cheaper date it moved to (review of M5-42, #4)
-        : rule?.moved ? `Booking ${f.ref} moved to ${rule.moved} after you cancelled its date; ${pounds(f.amount_pence)} of the difference in price is refunded to the customer.`
+        : rule?.moved ? `Booking ${f.ref} moved to ${rule.moved} after you cancelled its date; the difference in price is refunded to the customer.`
         : f.asked_by === 'system' ? `Booking ${f.ref} is refunded in full because you cancelled its date.`
         : `ReadTraining is refunding the customer for booking ${f.ref}.`
       await once(db, f, 'refund-update', 'ours', providerTo, mail(db, 'refund-update', { ...providerVars, update }, providerTo!))

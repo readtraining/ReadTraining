@@ -769,17 +769,19 @@ export const providerCohortsRouter = createTRPCRouter({
         if (values.tutorUserId && values.endsOn >= today() && (retimed || values.tutorUserId !== cohort.tutorUserId)) await refuseTutorClash(tx, input.organisationId, values.tutorUserId, values.sessions, cohort.id)
         // asked again only when the venue or the times change (an unrelated edit isn't stopped by a question already answered)
         if (values.venueId && !input.sharedVenue && values.endsOn >= today() && (retimed || values.venueId !== cohort.venueId)) await askSharedVenue(tx, course.id, values.venueId, values.sessions, cohort.id)
-        await tx.update(cohorts).set({ ...values, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))
+        const at = new Date()
+        await tx.update(cohorts).set({ ...values, updatedAt: at }).where(eq(cohorts.id, cohort.id))
         // the joining link or the provider's notes changed on a date with places taken: its learners are told (M5-43), and the log line
-        // names what changed, so the daily catch-up can send one the email service refused
+        // names what changed and this change's own version, which the email is keyed on, so the daily catch-up can send one the email
+        // service refused and a later edit of something else never sends it again (review of M5-43, #1)
         const changed: ('joinUrl' | 'details')[] = taken ? [
           ...((values.joinUrl ?? null) !== (now.joinUrl ?? null) ? ['joinUrl' as const] : []),
           ...((values.details ?? null) !== (cohort.details ?? null) ? ['details' as const] : []),
         ] : []
-        await log(tx, ctx, input.organisationId, 'cohort.updated', 'cohort', cohort.id, { courseId: course.id, ...(changed.length ? { changed } : {}) })
-        return changed
-      }).then(async (changed) => {
-        if (changed.length) await afterDateChanged(ctx.db, cohort.id, changed)
+        await log(tx, ctx, input.organisationId, 'cohort.updated', 'cohort', cohort.id, { courseId: course.id, ...(changed.length ? { changed, version: at.toISOString() } : {}) })
+        return { changed, version: at.toISOString() }
+      }).then(async ({ changed, version }) => {
+        if (changed.length) await afterDateChanged(ctx.db, cohort.id, changed, version)
       })
       if (values.venueId) await recheckVenues(ctx.db, input.organisationId, values.venueId).catch(() => {})
       return { ok: true }

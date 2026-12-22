@@ -445,17 +445,19 @@ export const TEMPLATES: Record<string, Template> = {
     audience: 'Learner',
     trigger: 'When a provider cancels a date with bookings, to the person who booked each one (sent once): the choice of a full refund or another date, with its last day.',
     status: 'live',
-    placeholders: ['firstName', 'course', 'date', 'provider', 'reason', 'reference', 'choose'],
+    placeholders: ['firstName', 'course', 'date', 'provider', 'reason', 'reference', 'choose', 'action'],
     required: ['choose'],
-    link: (s, v) => (v.choice ? `${s}${v.choice}` : `${s}/contact-us`),
+    // the button by case (dateEmails.mts): "Choose a refund or another date", "Choose another date" for a free booking, Contact us
+    // without the choice secret, and none while a bank's dispute decides the money (no `action`)
+    link: (s, v) => (!v.action ? '' : v.choice ? `${s}${v.choice}` : `${s}/contact-us`),
     footer: 'You are receiving this because you booked a course on ReadTraining.',
     words: {
       subject: 'Your course date was cancelled: {course}',
       heading: 'Your course date was cancelled',
       body: 'Hi {firstName},\n\n{provider} cancelled {course} on {date} (booking {reference}).\n\n{reason}\n\n{choose}',
-      button: 'Choose a refund or another date',
+      button: '{action}',
     },
-    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', date: 'Saturday 10 January 2027', provider: 'Harbour Training Group', reason: 'Their reason: our tutor is ill.', reference: 'RT-2026-123456', choose: 'Choose a full refund of £120.00 or another date by Sunday 3 January 2027. If you don’t choose by then, we refund you in full.' },
+    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', date: 'Saturday 10 January 2027', provider: 'Harbour Training Group', reason: 'Their reason: our tutor is ill.', reference: 'RT-2026-123456', choose: 'Choose a full refund of £120.00 or another date by Sunday 3 January 2027. If you don’t choose by then, we refund you in full.', action: 'Choose a refund or another date', choice: '/booking/choice/RT-2026-123456' },
   },
   'date-cancelled-learner': {
     name: 'Course date cancelled (a learner)',
@@ -492,16 +494,17 @@ export const TEMPLATES: Record<string, Template> = {
     audience: 'Learner',
     trigger: 'When a booking on a cancelled date moves to another date (chosen by the person who booked it, or by our team for them), to the person who booked it (once per move).',
     status: 'live',
-    placeholders: ['firstName', 'course', 'reference', 'date', 'refund'],
+    placeholders: ['firstName', 'course', 'reference', 'date', 'refund', 'joining'],
     link: (s, v) => `${s}/account/bookings/${v.reference ?? ''}`,
     footer: 'You are receiving this because you booked a course on ReadTraining.',
     words: {
       subject: 'Your booking has moved: {course}',
       heading: 'Your booking has moved',
-      body: 'Hi {firstName},\n\nYour booking {reference} for {course} has moved to {date}.{refund}\n\nEach learner gets new joining instructions for the new date.',
+      // {joining}: "Each learner gets new joining instructions…" unless the order left joining instructions off (M5-40's tick)
+      body: 'Hi {firstName},\n\nYour booking {reference} for {course} has moved to {date}.{refund}{joining}',
       button: 'View your booking',
     },
-    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', reference: 'RT-2026-123456', date: 'Saturday 24 January 2027', refund: '' },
+    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', reference: 'RT-2026-123456', date: 'Saturday 24 January 2027', refund: '', joining: ' Each learner gets new joining instructions for the new date.' },
   },
   'cohort-changed': {
     name: 'Course details changed',

@@ -23,9 +23,9 @@ export async function catchUpEnquiryEmails(db: typeof Db, days = 2, limit = 300)
 // An enquiry untouched for 24 months has the person's details wiped: what is needed for the counts stays (its reference, kind, status,
 // course, about, provider, people and dates; Performance and Admin count enquiries). The email stays filled in and lower case (the
 // checks enquiries_filled and enquiries_email_lower), in a form that marks it wiped, so it is never wiped twice. Our activity log
-// never held the details (checked in Phase 6). The privacy policy names the period (the client confirms 24 months).
+// never held the details (checked in Phase 6). The privacy policy names the period (the client confirms 24 months). The wipe moves the
+// version on (updated_at), so a form opened before it can't save the old note back; a wiped enquiry refuses saves and passing on (list.mts).
 export const RETENTION_MONTHS = 24
-const WIPED_EMAIL = /^removed\+.+@invalid\.invalid$/
 /** The columns a wiped enquiry gets (pure: retention.test.mts), keyed as the database names them */
 export const wipedValues = (ref: string) => ({
   name: 'Removed',
@@ -39,11 +39,11 @@ export const wipedValues = (ref: string) => ({
 })
 /** What a wiped enquiry keeps, for the counts (documentation and the test: none of these is in wipedValues) */
 export const KEPT_COLUMNS = ['ref', 'kind', 'status', 'course_id', 'about', 'provider_id', 'people', 'created_at', 'updated_at'] as const
-export const isWiped = (email: string) => WIPED_EMAIL.test(email)
+export { isWiped } from './list.mjs'
 
 /** The enquiries due to be wiped (untouched for 24 months, not wiped yet), oldest first. */
 export const enquiriesToWipe = (db: typeof Db, limit = 500) => db.execute<{ id: string; ref: string }>(sql`
-  select id, ref from public.enquiries where updated_at < now() - make_interval(months => ${RETENTION_MONTHS}) and email not like 'removed+%'
+  select id, ref from public.enquiries where updated_at < now() - make_interval(months => ${RETENTION_MONTHS}) and (email not like 'removed+%' or note is not null)
   order by updated_at, id limit ${limit}`)
 
 /** Wipes each due enquiry's personal details (each in its own short update, never twice), and logs the count only. */
@@ -54,8 +54,9 @@ export async function wipeOldEnquiries(db: typeof Db, until?: Date): Promise<{ c
     if (until && Date.now() > until.getTime()) break
     const v = wipedValues(r.ref)
     const done = await db.execute(sql`
-      update public.enquiries set name = ${v.name}, email = ${v.email}, phone = null, company = null, location = null, preferred_dates = null, message = null, note = null
-      where id = ${r.id}::uuid and email not like 'removed+%' returning id`)
+      update public.enquiries set name = ${v.name}, email = ${v.email}, phone = null, company = null, location = null, preferred_dates = null, message = null, note = null,
+        updated_at = clock_timestamp()
+      where id = ${r.id}::uuid and (email not like 'removed+%' or note is not null) returning id`)
     wiped += done.length
   }
   if (wiped) await logActivity(db, { actorUserId: null, actorIdentity: 'system', action: 'enquiry.details_wiped', targetType: 'enquiry', targetId: 'retention', metadata: { count: wiped, months: RETENTION_MONTHS }, ip: null })

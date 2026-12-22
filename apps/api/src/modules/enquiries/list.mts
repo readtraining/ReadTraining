@@ -100,18 +100,25 @@ const missing = () => new TRPCError({ code: 'NOT_FOUND', message: 'This enquiry 
 export async function getEnquiry(db: Conn, scope: SQL, ref: string, note: boolean) {
   const [r] = await db.execute<Row>(sql`select ${FIELDS}, e.location, e.preferred_dates, e.message, ${note ? sql`e.note` : sql`null::text`} note, ${VERSION} version from ${FROM} where ${scope} and e.ref = ${ref}`)
   if (!r) throw missing()
-  return { ...rowOf(r), location: r.location, preferredDates: r.preferred_dates, message: r.message, note: note ? (r.note ?? '') : null, version: r.version }
+  // wiped: the page says its details were removed (no reply link to the marked address, no follow-up)
+  return { ...rowOf(r), location: r.location, preferredDates: r.preferred_dates, message: r.message, note: note ? (r.note ?? '') : null, version: r.version, wiped: isWiped(rowOf(r).email) }
 }
+
+/** An enquiry whose details were wiped after 24 months (retention.mts): its email is the marked form. ONE rule for every reader. */
+export const isWiped = (email: string | null | undefined) => /^removed\+.+@invalid\.invalid$/.test(email ?? '')
+export const WIPED_REFUSED = 'Its details were removed after 24 months, so it can’t be changed or passed on.'
 
 export const ENQUIRY_CHANGED = 'This enquiry was changed somewhere else (in another tab, or by someone else) since you opened it. Your changes are not saved. Copy anything you want to keep, then load the latest version.'
 type Tx = Parameters<Parameters<typeof Db.transaction>[0]>[0]
 
 /** Locks one enquiry in `scope` for a change, refusing one saved since the caller read it. */
 export async function lockEnquiry(tx: Tx, scope: SQL, ref: string, seen: string) {
-  const [e] = await tx.execute<{ id: string; ref: string; status: string; note: string | null; about: string; kind: string; course_id: number | null; version: string }>(sql`
-    select e.id, e.ref, e.status, e.note, e.about, e.kind, e.course_id, ${VERSION} version from public.enquiries e where ${scope} and e.ref = ${ref} for update`)
+  const [e] = await tx.execute<{ id: string; ref: string; status: string; note: string | null; about: string; kind: string; course_id: number | null; version: string; email: string }>(sql`
+    select e.id, e.ref, e.status, e.note, e.about, e.kind, e.course_id, e.email, ${VERSION} version from public.enquiries e where ${scope} and e.ref = ${ref} for update`)
   if (!e) throw missing()
   if (e.version !== seen) throw new TRPCError({ code: 'CONFLICT', message: ENQUIRY_CHANGED })
+  // wiped after 24 months (review of M5-44, #1, #2): no status or note saved back, and never passed on
+  if (isWiped(e.email)) throw new TRPCError({ code: 'BAD_REQUEST', message: WIPED_REFUSED })
   return e
 }
 

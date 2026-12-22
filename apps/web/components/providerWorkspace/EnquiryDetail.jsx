@@ -40,6 +40,7 @@ export default function EnquiryDetail({ enquiry: e, save, reload, canChange, loc
         </dl>
       </section>
 
+      {e.wiped ? <p className="rt-acc__notice" role="status">{d.wiped}</p> : (
       <section className="rt-acc__card" aria-labelledby="rt-eqd-who">
         <h2 className="rt-acc__h2" id="rt-eqd-who">{d.contact}</h2>
         <dl className="rt-adm-dl">
@@ -50,10 +51,11 @@ export default function EnquiryDetail({ enquiry: e, save, reload, canChange, loc
         </dl>
         <div className="rt-acc__actions rt-adm-mt"><a href={replyHref(e)} className="button -sm -outline-purple-1 text-purple-1">{d.reply}</a></div>
       </section>
+      )}
 
       {children}
 
-      {locked ? null : canChange ? <FollowUp key={e.ref} enquiry={e} save={save} reload={reload} /> : e.note != null ? (
+      {locked || e.wiped ? null : canChange ? <FollowUp key={e.ref} enquiry={e} save={save} reload={reload} /> : e.note != null ? (
         // a note this person may read but not change now (their provider is suspended): shown as it is
         <section className="rt-acc__card" aria-labelledby="rt-eqd-note-h2">
           <h2 className="rt-acc__h2" id="rt-eqd-note-h2">{d.note}</h2>
