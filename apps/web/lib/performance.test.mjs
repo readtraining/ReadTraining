@@ -45,5 +45,9 @@ describe("changeOf", () => {
     assert.deepEqual(changeOf(5, 0), { kind: "new" });
     assert.deepEqual(changeOf(0, 0), { kind: "same" });
     for (const [a, b] of [[-290, 5000], [5000, -290], [-290, -290], [-1, 0], [0, -1]]) assert.deepEqual(changeOf(a, b), { kind: "none" });
+    // the earning card: nothing earned before gives no comparison (plan §12), never "New" or "No change"
+    assert.deepEqual(changeOf(5, 0, { earning: true }), { kind: "none" });
+    assert.deepEqual(changeOf(0, 0, { earning: true }), { kind: "none" });
+    assert.deepEqual(changeOf(150, 100, { earning: true }), { kind: "up", percent: 50 });
   });
 });

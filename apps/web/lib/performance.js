@@ -45,8 +45,10 @@ export function rangeWords({ from, to }, today) {
  * How a total compares with the period before. A percentage only when it means something: from nothing it is "new", and with a total
  * below zero on either side (an earning after refunds: the card fee isn't given back) there is none to give.
  */
-export function changeOf(now, before) {
+export function changeOf(now, before, { earning = false } = {}) {
   if (now < 0 || before < 0) return { kind: "none" };
+  // the earning (plan §12): a period before that earned nothing gives no comparison, never "New"
+  if (earning && before <= 0) return { kind: "none" };
   if (now === before) return { kind: "same" };
   if (before === 0) return { kind: "new" };
   const percent = ((now - before) / before) * 100;

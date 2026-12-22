@@ -1,5 +1,6 @@
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
+import { DAYS_REVERSED } from '../../lib/providerMoney.mjs'
 
 import { sql } from '@readtraining/db'
 import { can } from '@readtraining/permissions'
@@ -32,7 +33,7 @@ export type Range = { from: string; to: string }
  */
 export function rangeOf(asked: { from?: string; to?: string }, today: string): { range: Range; before: Range } | { problem: string } {
   const from = asked.from ?? `${(asked.to ?? today).slice(0, 8)}01`
-  if (asked.to && from > asked.to) return { problem: 'The first day can’t be after the last day. Change one of them.' }
+  if (asked.to && from > asked.to) return { problem: DAYS_REVERSED }
   if (from > today) return { problem: 'The first day can’t be after today.' }
   const to = !asked.to || asked.to > today ? today : asked.to
   const days = Math.round((ms(to) - ms(from)) / DAY_MS) + 1

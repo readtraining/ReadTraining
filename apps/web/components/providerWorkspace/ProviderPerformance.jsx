@@ -22,8 +22,8 @@ const copy = pw.performance;
 const money = (pence) => `${pence < 0 ? "−" : ""}${formatPrice(Math.abs(pence) / 100).replace(/\.00$/, "")}`;
 const count = (n) => n.toLocaleString("en-GB");
 
-function Change({ now, before }) {
-  const c = changeOf(now, before);
+function Change({ now, before, earning }) {
+  const c = changeOf(now, before, { earning });
   const percent = c.percent === undefined ? "" : `${c.percent >= 10 ? Math.round(c.percent).toLocaleString("en-GB") : c.percent.toFixed(1)}%`;
   if (c.kind !== "up" && c.kind !== "down") return <span className="rt-perf-change">{copy.change[c.kind]}</span>;
   return <span className={`rt-perf-change -${c.kind}`}><span aria-hidden="true">{c.kind === "up" ? "↑" : "↓"} </span><span className="rt-sr">{copy.change[c.kind]} </span>{percent}</span>;
@@ -92,7 +92,7 @@ export default function ProviderPerformance() {
                 <span className="rt-perf__icon" aria-hidden="true"><NavIcon name={c.icon} /></span>
                 <span className="rt-perf__label">{copy.totals[c.key]}</span>
                 <strong className="rt-perf__value">{c.say(c.now)}</strong>
-                <span className="rt-perf__foot"><Change now={c.now} before={c.before} /><span>{copy.was.replace("{v}", c.say(c.before))}</span></span>
+                <span className="rt-perf__foot"><Change now={c.now} before={c.before} earning={c.key === "earning"} /><span>{copy.was.replace("{v}", c.say(c.before))}</span></span>
                 {c.note && <span className="rt-perf__note">{c.note}</span>}
               </li>
             ))}

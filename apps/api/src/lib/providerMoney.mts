@@ -17,8 +17,10 @@ export const LONDON_DAY = sql.raw(`(l.at at time zone 'Europe/London')::date`)
 export const PROVIDER_LEDGER_FROM = sql`public.ledger_entries l left join public.orders o on o.id = l.order_id left join public.payouts w on w.id = l.payout_id`
 /** A day range typed into an address with its first day after its last: refused in words, never an empty list (the provider's Orders,
  *  money pages and Phase 7 all read it from here) */
+/** The words for a first day after the last (one copy: checkDayRange here, and the performance page's rangeOf) */
+export const DAYS_REVERSED = 'The first day can’t be after the last day. Change one of them.'
 export function checkDayRange(from?: string | null, to?: string | null): void {
-  if (from && to && from > to) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The first day can’t be after the last day. Change one of them.' })
+  if (from && to && from > to) throw new TRPCError({ code: 'BAD_REQUEST', message: DAYS_REVERSED })
 }
 
 /** The lines of one provider, by type and UK day */
