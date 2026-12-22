@@ -574,6 +574,7 @@ export const pw = {
     left: "Left to refund",
     leftNote: "What's left on the order after any earlier refund.",
     choose: "Your answer",
+    nothingLeft: "Nothing is left to refund on this booking (it was refunded or disputed since), so this request can only be turned down.",
     choices: {
       full: { label: "Accept in full", hint: "Refund {amount}." },
       part: { label: "Accept part", hint: "Refund less than they asked. Tell them why." },

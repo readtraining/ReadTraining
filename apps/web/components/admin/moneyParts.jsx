@@ -258,7 +258,8 @@ export function RefundDecision({ refund: r, limitPence, onDone }) {
   return (
     <>
       <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => open("decline")} disabled={decide.isPending}>{c.decline}</button>
-      <button type="button" className="button -sm -purple-1 text-white" onClick={approve} disabled={decide.isPending}>{label}</button>
+      {/* deciding instead of the provider with nothing left to refund: only Decline, and why (the user, 22 Dec) */}
+      {instead && most <= 0 ? <span className="rt-adm-item__hint">{c.nothingLeft}</span> : <button type="button" className="button -sm -purple-1 text-white" onClick={approve} disabled={decide.isPending}>{label}</button>}
       <Sheet open={Boolean(mode)} onClose={() => setMode(null)} title={title} closeLabel="Close" description={lead} busy={decide.isPending} unsaved={Boolean(v.note.trim() || v.own.trim())}>
         <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={(e) => { e.preventDefault(); send(mode); }}>
           {mode === "approve" && instead && field("rt-rf-amt", <>{c.insteadAmount}<Req /></>, fill(c.insteadAmountHint, { most: formatPrice(most / 100) }), errors.amountPence,

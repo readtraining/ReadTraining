@@ -6,6 +6,7 @@ import { disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { moneySums } from '../admin/money.mjs'
 import { mail, once } from '../admin/refundEmails.mjs'
 import { choicePath } from './dateChoice.mjs'
+import { addNotice } from '../../lib/notifications.mjs'
 import { choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 
 // The emails of a date the provider cancelled or changed (M5-43, plan §5; I-M1, I-M3). Each after the commit of its change, once per
@@ -111,7 +112,20 @@ export async function afterChoiceClosed(db: Conn, orderId: string): Promise<void
 export async function afterDisputeWonOnWaiting(db: Conn, orderId: string, disputeId: string): Promise<void> {
   try {
     const [o] = await db.execute<{ cohort_id: string | null; waiting: boolean }>(sql`select o.cohort_id, ${waitingOn('o')} waiting from public.orders o where o.id = ${orderId}::uuid`)
-    if (o?.waiting && o.cohort_id) await afterDateCancelled(db, o.cohort_id, { orderId, disputeId })
+    if (o?.waiting && o.cohort_id) {
+      await afterDateCancelled(db, o.cohort_id, { orderId, disputeId })
+      // the customer's bell (the user, 22 Dec): once, keyed on the dispute
+      const [b] = await db.execute<{ buyer_user_id: string | null; ref: string; course: string; deadline: string | null }>(sql`
+        select o.buyer_user_id, o.ref, o.course_title course, ${choiceDeadline('o')}::text deadline from public.orders o where o.id = ${orderId}::uuid`)
+      if (b?.buyer_user_id) {
+        const title = `Choose again: ${b.course}. A refund or another date by ${b.deadline ? day(b.deadline) : 'the date in your email'}`
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bell:choose-again:${disputeId}`}))`)
+          const [had] = await tx.execute(sql`select 1 from public.notifications where user_id = ${b.buyer_user_id}::uuid and kind = 'learner.booking' and title = ${title} limit 1`)
+          if (!had) await addNotice(tx, b.buyer_user_id!, { kind: 'learner.booking', title, link: choicePath(b.ref, orderId) ?? `/account/bookings/${b.ref}` })
+        })
+      }
+    }
   } catch (e) {
     console.error(`choice email after a dispute for ${orderId}: ${(e as Error)?.message ?? 'error'}`)
   }

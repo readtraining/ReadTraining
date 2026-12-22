@@ -82,6 +82,12 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
     const f = r.stripe_dispute_id ? { id: `${r.stripe_dispute_id}:${r.provider_id}`, ref: r.ref, provider_id: r.provider_id } : { id: r.id, ref: r.ref, provider_id: r.provider_id }
     const bell = (title: string) => async (tx: Parameters<Parameters<Conn['transaction']>[0]>[0]) =>
       addNotice(tx, await providerRecipients(tx, r.provider_id, 'provider.finance.view'), { kind: 'provider.dispute', title, link: `/provider/orders/${encodeURIComponent(r.ref)}` })
+    // once per its own words (each names the dispute's bookings and what happened), under a lock, whether or not its email went
+    const bellOnce = (title: string) => db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bell:provider.dispute:${title}`}))`)
+      const [had] = await tx.execute(sql`select 1 from public.notifications where kind = 'provider.dispute' and title = ${title} limit 1`)
+      if (!had) await bell(title)(tx)
+    })
     if (r.status === 'open') {
       // our evidence date: the bank's less 2 working days, "as soon as possible" once that has passed; none for a £0 row (already refunded)
       let evidence = 'We will answer the bank with the refund already made, so there is nothing you need to send.'
@@ -90,11 +96,9 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
         const by = ours < ukToday() ? 'as soon as possible' : `by ${dayWords(ours)}`
         evidence = `Please send us your evidence ${by}: email ${EVIDENCE_TO} with ${refs} in the subject. Helpful evidence: your terms as the customer accepted them, attendance or completion records, and your messages with the customer. We send it to the bank for you.`
       }
-      await once(db, f, 'dispute-opened', 'opened', to, async (tx) => {
-        const sent = await mail(db, 'dispute-opened', { ...base, evidence }, to!)()
-        if (sent) await bell(`${r.provider}: the payment for ${refs} is disputed`)(tx)
-        return sent
-      }, 'dispute')
+      await once(db, f, 'dispute-opened', 'opened', to, async () => mail(db, 'dispute-opened', { ...base, evidence }, to!)(), 'dispute')
+      // the bell rings even when there is no address to email (the user, 22 Dec), once
+      await bellOnce(`${r.provider}: the payment for ${refs} is disputed`)
       // our disputes admins, once per Stripe dispute (one our team recorded by hand it already knows of)
       if (r.stripe_dispute_id) {
         const sid = r.stripe_dispute_id
@@ -109,17 +113,28 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
         })
       }
     } else if (r.status === 'won' || r.status === 'lost') {
+      // a held payout whose bookings' cases are now all closed is flagged ready to release (the user, 22 Dec)
+      const { noteReadyToRelease } = await import('./payouts.mjs')
+      await noteReadyToRelease(db as never, r.order_id)
       // a booking waiting for its choice after the provider cancelled the date (outside review #3): won, the customer's choice email
       // again with a fresh 14 days; lost, the booking closed and the customer told
       const { afterChoiceClosed, afterDisputeWonOnWaiting } = await import('../checkout/dateEmails.mjs')
       if (r.status === 'won') await afterDisputeWonOnWaiting(db, r.order_id, r.id)
-      else await afterChoiceClosed(db, r.order_id)
+      else {
+        // the rest of a partly lost one refunded by the rule (the review of 8dcb5a9): its card part to Stripe now (the nightly retry sends
+        // one that can't go), then its refund emails; nothing left: the booking closed, and the customer told
+        const [rest] = await db.execute<{ id: string }>(sql`select (metadata->>'refund') id from public.activity_log where action = 'refund.date_cancelled' and metadata->>'dispute' = ${r.id} limit 1`)
+        if (rest?.id) {
+          const { sendRefund } = await import('./refundSend.mjs')
+          const { afterRefundChange } = await import('./refundEmails.mjs')
+          const [f] = await db.execute<{ back_via: string | null; outside: number | null; status: string }>(sql`select back_via, back_outside_pence outside, status::text status from public.refunds where id = ${rest.id}::uuid`)
+          if (f?.status === 'approved' && f.back_via === 'stripe' && (f.outside ?? 0) > 0) await sendRefund(db as never, rest.id, { wait: false })
+          await afterRefundChange(db as never, rest.id)
+        } else await afterChoiceClosed(db, r.order_id)
+      }
       const won = r.status === 'won'
-      await once(db, f, 'dispute-closed', `closed_${r.status}`, to, async (tx) => {
-        const sent = await mail(db, 'dispute-closed', { ...base, outcome: won ? 'the bank decided in your favour' : 'the bank decided for the customer' }, to!)()
-        if (sent) await bell(`${r.provider}: the dispute on ${refs} was ${won ? 'won' : 'lost'}`)(tx)
-        return sent
-      }, 'dispute')
+      await once(db, f, 'dispute-closed', `closed_${r.status}`, to, async () => mail(db, 'dispute-closed', { ...base, outcome: won ? 'the bank decided in your favour' : 'the bank decided for the customer' }, to!)(), 'dispute')
+      await bellOnce(`${r.provider}: the dispute on ${refs} was ${won ? 'won' : 'lost'}`)
     }
   } catch (e) {
     console.error(`dispute emails for ${disputeId}: ${(e as Error)?.message ?? 'error'}`)
@@ -131,6 +146,18 @@ export async function afterStripeDispute(db: Conn, stripeDisputeId: string): Pro
   try {
     const rows = await db.execute<{ id: string }>(sql`select id from public.disputes where stripe_dispute_id = ${stripeDisputeId} order by created_at, id`)
     for (const r of rows) await afterDisputeChange(db, r.id)
+    // Stripe reported a dispute on bookings our team had already marked lost by hand (stripe.dispute_already_lost): the disputes
+    // admins, once per Stripe dispute, to check the amounts in Stripe (the user, 22 Dec)
+    const lostBefore = await db.execute<{ ref: string; organisation_id: string | null }>(sql`
+      select target_id ref, organisation_id from public.activity_log where action = 'stripe.dispute_already_lost' and metadata->>'stripe' = ${stripeDisputeId} order by id`)
+    if (lostBefore.length) {
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`email.admin_dispute_already_lost_sent:${stripeDisputeId}`}))`)
+        const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_dispute_already_lost_sent' and target_type = 'stripe_dispute' and target_id = ${stripeDisputeId} limit 1`)
+        if (!had) await notifyAdmins(db, 'disputes', 'admin-dispute-already-lost', { stripe: stripeDisputeId, refs: lostBefore.map((x) => x.ref).join(', ') },
+          { action: 'email.admin_dispute_already_lost_sent', organisationId: lostBefore[0].organisation_id, targetType: 'stripe_dispute', targetId: stripeDisputeId }, null)
+      })
+    }
     // Stripe says won on one our team marked lost (review of Phase 4, #4): the disputes admins, once per dispute row
     const wrong = await db.execute<{ dispute: string; ref: string; organisation_id: string | null; pounds: string }>(sql`
       select l.metadata->>'dispute' dispute, l.target_id ref, l.organisation_id, l.metadata->>'pounds' pounds from public.activity_log l

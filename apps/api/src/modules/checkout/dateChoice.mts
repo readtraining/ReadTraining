@@ -103,6 +103,8 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
       if (by.kind !== 'system') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was free, so there is nothing to refund. Choose another date instead.' })
       await cancelFreeOrder(tx, o, 'The provider cancelled the date and no other date was chosen')
       await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: { why: 'lapsed' }, ip: null })
+      const [b] = await tx.execute<{ buyer_user_id: string | null }>(sql`select buyer_user_id from public.orders where id = ${o.id}::uuid`)
+      if (b?.buyer_user_id) await addNotice(tx, b.buyer_user_id, { kind: 'learner.booking', title: `Booking closed: ${o.course_title}. No other date was chosen`, link: `/account/bookings/${o.ref}` })
       return { refundId: null, cancelled: true }
     }
     if (m.left <= 0) throw new TRPCError({ code: 'CONFLICT', message: 'Nothing is left to refund on this booking.' })

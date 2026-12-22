@@ -17,7 +17,9 @@ const retryUnlessRefused = (failures: number, error: unknown) => {
 }
 
 export function TRPCProvider({ children }: { children: React.ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: retryUnlessRefused } } }))
+  // networkMode 'always' (the journeys round, G2): with the browser offline a request fails at once with a network error, so every page's
+  // own error state shows (the default, 'online', pauses it: not loading, no error and no data, and pages read nothing)
+  const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: retryUnlessRefused, networkMode: 'always' }, mutations: { networkMode: 'always' } } }))
   const [trpcClient] = useState(() =>
     api.createClient({
       links: [

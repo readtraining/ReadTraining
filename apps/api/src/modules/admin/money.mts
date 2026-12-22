@@ -203,15 +203,36 @@ export async function approveRefund(tx: Tx, o: OrderRow, r: { id: string; extraI
   return back
 }
 
-/** A dispute lost on a booking waiting for its choice (outside review #3): the bank has returned the customer's money (in part or in
- *  full), so the booking is closed, with nothing more given back by us, and logged (the customer is told after the commit:
- *  dateEmails afterChoiceClosed). One already refunded in full by the loss is no longer waiting, so nothing happens to it. */
-export async function closeWaitingAfterLostDispute(tx: Tx, o: OrderRow) {
-  const [w] = await tx.execute<{ waiting: boolean }>(sql`select ${waitingOn('o')} waiting from ${orders} o where o.id = ${o.id}::uuid`)
+/**
+ * A dispute lost on a booking waiting for its choice (outside review #3): the bank decided for the customer. When it returned only part
+ * of what they paid, the rest is still theirs (they were promised a full refund: the review of 8dcb5a9), so it is refunded by the rule,
+ * as their own choice would be (a system refund, approveRefund by nobody, the card fee credit by the cancellation's setting), logged
+ * refund.date_cancelled with chosenBy 'dispute_lost' and the dispute; the card's part goes to Stripe and the emails after the commit
+ * (disputeEmails afterDisputeChange). Only when nothing is left is the booking closed with nothing more given back, and the customer
+ * told (afterChoiceClosed). One refunded in full by the loss is no longer waiting, so nothing happens to it. Inside the caller's
+ * transaction, with the order locked.
+ */
+export async function closeWaitingAfterLostDispute(tx: Tx, o: OrderRow, disputeId: string) {
+  const [w] = await tx.execute<{ waiting: boolean; cohort_id: string | null }>(sql`select ${waitingOn('o')} waiting, o.cohort_id from ${orders} o where o.id = ${o.id}::uuid`)
   if (!w?.waiting) return
   const [now] = await tx.execute<OrderRow>(sql`select id, ref, provider_id, gross_pence, discount_pence, method, status, fee_bps, commission_bps, buyer_name, course_title from ${orders} where id = ${o.id}::uuid`)
+  const m = await moneyOf(tx, now)
+  if (m.left > 0) {
+    const [c] = await tx.execute<{ fee: string | null }>(sql`select metadata->>'fee' fee from public.activity_log where action = 'cohort.cancelled_with_bookings' and target_id = ${w.cohort_id} order by id limit 1`)
+    const [r] = await tx.execute<{ id: string }>(sql`
+      insert into public.refunds (order_id, amount_pence, asked_pence, reason, kind, asked_by, status)
+      values (${now.id}::uuid, ${m.left}, ${m.left}, 'The rest of your money, after the bank’s decision on your dispute', 'refund', 'system', 'requested') returning id`)
+    const back = await approveRefund(tx, now, { id: r.id, extraId: null }, m.left, { by: null, note: null })
+    if (c?.fee === 'readtraining') await creditCardFee(tx, now, r.id, m.left)
+    await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'refund.date_cancelled', targetType: 'order', targetId: o.ref,
+      metadata: { pounds: (m.left / 100).toFixed(2), chosenBy: 'dispute_lost', dispute: disputeId, back: back.via, refund: r.id, fee: c?.fee ?? 'provider' }, ip: null })
+    return
+  }
   await cancelFreeOrder(tx, now, 'The bank decided the dispute for the customer after the provider cancelled the date')
   await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: { why: 'dispute_lost' }, ip: null })
+  // the customer's bell, with the change (the user, 22 Dec)
+  const [b] = await tx.execute<{ buyer_user_id: string | null }>(sql`select buyer_user_id from ${orders} where id = ${o.id}::uuid`)
+  if (b?.buyer_user_id) await addNotice(tx, b.buyer_user_id, { kind: 'learner.booking', title: `Booking closed: ${o.course_title}. Your bank returned your payment`, link: `/account/bookings/${o.ref}` })
 }
 
 /** A £0 booking ended with nothing to give back (our team's Cancel, and a cancelled date whose buyer chose nothing: M5-41, I-H4): its
@@ -1051,7 +1072,7 @@ export async function stripeDisputeClosed(tx: Tx, d: StripeDispute): Promise<voi
     const m = lost ? await moneyOf(tx, o) : null
     const amount = m ? Math.min(kept[n], Math.max(0, m.paid - m.given)) : 0
     if (amount > 0) await giveBack(tx, o, 'dispute', amount, { disputeId: r.id }, 'Dispute lost (Stripe)', null)
-    if (lost) await closeWaitingAfterLostDispute(tx, o)
+    if (lost) await closeWaitingAfterLostDispute(tx, o, r.id)
     reversed += amount
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: lost ? 'stripe.dispute_lost' : 'stripe.dispute_won', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(lost ? amount : r.amount_pence), stripe: d.status }, ip: null })
   }
@@ -1529,7 +1550,7 @@ export const disputesRouter = createTRPCRouter({
         const o = await lockOrder(tx, d.order_id)
         await tx.execute(sql`update ${disputes} set status = ${input.outcome}, closed_by = ${ctx.user.id}::uuid, closed_at = now() where id = ${d.id}::uuid`)
         if (input.outcome === 'lost') await giveBack(tx, o, 'dispute', d.amount_pence, { disputeId: d.id }, 'Dispute lost', ctx.user.id)
-        if (input.outcome === 'lost') await closeWaitingAfterLostDispute(tx, o)
+        if (input.outcome === 'lost') await closeWaitingAfterLostDispute(tx, o, d.id)
         // a hand dispute lost (the user 21 Dec): its record can't show whether the bank's claim also covered a refund waiting on this
         // booking (its amount was capped at what was left, the waiting refund left out), so each one is held for our team to check
         if (input.outcome === 'lost') held = await holdForCheck(tx, o, d.id)

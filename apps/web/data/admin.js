@@ -508,6 +508,9 @@ export const admin = {
       "email.payment_link_ended_date_sent": "Told a customer their payment link ended because the date was cancelled",
       "email.booking_moved_sent": "Told a customer their booking moved to another date",
       "email.booking_closed_date_sent": "Told a customer their booking on a cancelled date was closed",
+      "email.refund_started_sent": "Told a customer their refund had started",
+      "payout.ready_to_release": "A held payout is ready to release: its booking’s refund or dispute is closed",
+      "email.admin_dispute_already_lost_sent": "Told the disputes team Stripe reported a dispute already marked lost",
       "email.cohort_changed_sent": "Told a learner their course's joining link or notes changed",
       "email.course_reminder_sent": "Reminded a learner their course starts in two days",
       "enquiry.details_wiped": "Removed the details of enquiries over 24 months old",
@@ -1058,6 +1061,7 @@ export const admin = {
     by: "Started by {name}",
     byCustomer: "Asked by the customer",
     byRules: "Asked by the rules: the provider cancelled the date",
+    nothingLeft: "Nothing is left to refund on this booking, so it can only be declined.",
     byCustomerFor: "Asked by {name} for the customer",
     // where a customer's request stands with its provider
     providerAccepted: "{provider} accepted {amount} of {asked}",
@@ -1216,6 +1220,7 @@ export const admin = {
   payouts: {
     // a payout the daily job drafted on the payout day (M5-26)
     scheduled: "Made by the monthly schedule",
+    ready: "Ready to release: the refund or dispute it was held for is closed.",
     title: "Payouts",
     lead: "What each provider is owed from the ledger, the payout runs, and their approval by a second admin.",
     tabs: { draft: "To approve", approved: "Approved", held: "Held", sent: "Sent" },

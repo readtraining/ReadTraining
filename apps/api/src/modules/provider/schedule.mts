@@ -16,6 +16,9 @@ import { endLinkForDate, linksOnDate, stopLinkForDate } from '../checkout/payLin
 import { fees } from '../admin/money.mjs'
 import { waitingOn } from '../../lib/cancelledDate.mjs'
 import { afterDateCancelled, afterDateChanged } from '../checkout/dateEmails.mjs'
+import { choicePath } from '../checkout/dateChoice.mjs'
+import { CHOICE_DAYS } from '../../lib/cancelledDate.mjs'
+import { addNotice } from '../../lib/notifications.mjs'
 
 // a date's prices (adding dates sets them) need the right to change prices: never ReadTraining staff, prices are the provider's own
 const PRICES_NEEDED = 'Adding dates or changing a date’s price needs access to prices. You can change the rest of these dates.'
@@ -867,8 +870,8 @@ export const providerCohortsRouter = createTRPCRouter({
         for (const l of waiting) await endLinkForDate(tx, l, cohort.id)
         // the paid bookings, each locked (after the date, as a staff booking takes them); an open refund request on one is replaced by
         // the offer of a full refund or another date (I-H3), so our team never decides the old request instead
-        const booked = await tx.execute<{ id: string; ref: string; free: boolean }>(sql`
-          select id, ref, (gross_pence - discount_pence) <= 0 free from public.orders where cohort_id = ${cohort.id}::uuid and status in ('paid', 'part_refunded') order by created_at, id`)
+        const booked = await tx.execute<{ id: string; ref: string; free: boolean; buyer_user_id: string | null; course_title: string }>(sql`
+          select id, ref, (gross_pence - discount_pence) <= 0 free, buyer_user_id, course_title from public.orders where cohort_id = ${cohort.id}::uuid and status in ('paid', 'part_refunded') order by created_at, id`)
         let replaced = 0
         for (const o of booked) {
           // lock order: a booking's open refund requests, then the booking, as refunds.decide takes them (refund → order; review of
@@ -881,6 +884,11 @@ export const providerCohortsRouter = createTRPCRouter({
           replaced += closed.length
         }
         await tx.update(cohorts).set({ cancelledAt: new Date(), cancelReason: input.reason, bookable: false, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))
+        // each buyer with an account: a bell to choose, with the change (the user, 22 Dec); the email follows after the commit
+        const by = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.parse(`${today()}T12:00:00Z`) + CHOICE_DAYS * 86_400_000))
+        for (const o of booked) {
+          if (o.buyer_user_id) await addNotice(tx, o.buyer_user_id, { kind: 'learner.booking', title: `Date cancelled: ${o.course_title}. Choose ${o.free ? 'another date' : 'a refund or another date'} by ${by}`, link: choicePath(o.ref, o.id) ?? `/account/bookings/${o.ref}` })
+        }
         if (booked.length || waiting.length) {
           await log(tx, ctx, input.organisationId, 'cohort.cancelled_with_bookings', 'cohort', cohort.id, {
             courseId: course.id, reason: input.reason, bookings: booked.length, free: booked.filter((o) => o.free).length, links: waiting.length, requestsReplaced: replaced, fee,

@@ -491,6 +491,24 @@ export const TEMPLATES: Record<string, Template> = {
   },
   // a booking on a cancelled date closed with nothing more given back: a free booking with no date chosen, or the bank's dispute lost
   // (outside review #2, #3), to the person who booked it, once
+  // a refund the rules made, approved but not back yet (the journeys round, G1): how and when it reaches the buyer; once per refund
+  'refund-started': {
+    name: 'Refund started',
+    audience: 'Learner',
+    trigger: 'When a refund the rules made (after a provider cancelled a date) is approved but hasn’t reached the customer yet: how and when it comes back (sent once). "Refund done" follows.',
+    status: 'live',
+    placeholders: ['firstName', 'course', 'reference', 'amount', 'how'],
+    required: ['how'],
+    link: (s, v) => `${s}/account/bookings/${v.reference ?? ''}`,
+    footer: 'You are receiving this because you booked a course on ReadTraining.',
+    words: {
+      subject: 'Your refund of {amount} has started: {reference}',
+      heading: 'Your refund has started',
+      body: 'Hi {firstName},\n\nWe’ve started your refund of {amount} for {course} ({reference}).\n\n{how}',
+      button: 'View your booking',
+    },
+    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', reference: 'RT-2026-123456', amount: '£120.00', how: 'It goes back to the card or account you paid with, and usually arrives within 5 to 10 working days. We’ll email you when it’s on its way.' },
+  },
   'booking-closed-date': {
     name: 'Booking closed after a cancelled date',
     audience: 'Learner',
@@ -638,7 +656,7 @@ export const TEMPLATES: Record<string, Template> = {
     words: {
       subject: 'Refund requested on {reference}',
       heading: 'A customer has asked for a refund',
-      body: 'Hi {firstName},\n\n{learner} has asked for a refund of their booking {reference}.\n\n- Course: {course}\n- Date: {date}\n- Their reason: {reason}\n\nPlease accept it (all or part) or reject it, with a reply, by {answerBy}. If it isn’t answered by then, ReadTraining decides it.',
+      body: 'Hi {firstName},\n\n{learner} has asked for a refund of their booking {reference}.\n\n- Course: {course}\n- Date: {date}\n- Their reason: {reason}\n\nPlease accept it (all or part) or reject it, with a reply, by {answerBy}. If it isn’t answered by then, ReadTraining may decide it.',
       button: 'Answer the request',
     },
     sample: { ...PROVIDER, reference: 'RT-2026-074306', course: 'Emergency First Aid at Work', date: 'Mon, 9 Nov 2026', learner: 'Alex Morgan', reason: 'I can no longer attend because of a family emergency.', answerBy: 'Wed 23 Dec' },
@@ -1254,6 +1272,23 @@ export const TEMPLATES: Record<string, Template> = {
     sample: { firstName: 'Sam', provider: 'Harbour Training Group', reference: 'RT-2026-123456', course: 'SIA Door Supervisor', outcome: 'the bank decided in your favour', money: 'Not affected: your earning stands.' },
   },
   // Stripe says the bank ruled for us on a dispute our team had already marked lost (review of Phase 4, #4): no automatic change
+  // Stripe reported a dispute on bookings our team had already marked lost by hand (the user, 22 Dec): check the amounts in Stripe
+  'admin-dispute-already-lost': {
+    name: 'Stripe dispute on a booking already marked lost',
+    audience: 'Admin',
+    trigger: 'When Stripe reports a dispute on bookings our team had already marked as lost by hand (sent once per Stripe dispute), to every admin who handles disputes.',
+    status: 'live',
+    placeholders: ['firstName', 'stripe', 'refs'],
+    link: (s) => `${s}/admin/disputes?tab=lost`,
+    footer: 'You are receiving this because you handle disputes on ReadTraining.',
+    words: {
+      subject: 'Stripe dispute {stripe} on bookings already marked lost',
+      heading: 'A dispute we had already marked lost',
+      body: 'Hi {firstName},\n\nStripe reports dispute {stripe} on {refs}, which our team had already marked lost.\n\nNothing has been changed automatically. Check the amounts in Stripe, and correct the provider’s balance with an adjustment if they differ.',
+      button: 'Open disputes',
+    },
+    sample: { firstName: 'Alex', stripe: 'dp_1AbC', refs: 'RT-2026-123456' },
+  },
   'admin-dispute-won-after-lost': {
     name: 'Dispute won after we marked it lost',
     audience: 'Admin',

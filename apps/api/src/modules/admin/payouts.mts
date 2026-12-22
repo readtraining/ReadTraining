@@ -118,12 +118,39 @@ export async function due(db: typeof Db | Tx, periodEnd: string, providerId?: st
 const accountOf = (g: { account: string | null; account_ready: boolean | null }) => (!g.account ? 'none' : g.account_ready ? 'ready' : 'started')
 
 // A booking in this payout with a refund request or dispute open (plan M12: it waits until that is decided), or none
+// a booking with a case still open: a refund request, a dispute, or a refund made in Stripe not recorded yet (ONE rule for the send's
+// refusal, the list's "Ready to release" and its log line)
+const caseOpenOn = (o: string) => sql`(exists (select 1 from public.refunds r where r.order_id = ${sql.raw(o)}.id and ${refundIsOpen('r')})
+      or ${disputeOpenOn(`${o}.id`)} or ${unrecordedOn(`${o}.id`)})`
 const OPEN_CASE = (payoutId: string) => sql`
   select o.ref from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id
-  where i.payout_id = ${payoutId}::uuid
-    and (exists (select 1 from public.refunds r where r.order_id = o.id and ${refundIsOpen('r')})
-      or ${disputeOpenOn('o.id')} or ${unrecordedOn('o.id')})
+  where i.payout_id = ${payoutId}::uuid and ${caseOpenOn('o')}
   limit 1`
+
+/**
+ * A payout held because a case opened on one of its bookings (takeOutOfPayouts) is ready to release once none of its bookings has a
+ * case open any more (the user, 22 Dec): logged once per hold (Important), after the change that closed the last one (the refund and
+ * dispute emails' after-commit step calls it), and shown as "Ready to release" on Admin › Payouts. Never releases it by itself.
+ */
+export async function noteReadyToRelease(db: typeof Db, orderId: string): Promise<void> {
+  try {
+    const held = await db.execute<{ id: string; ref: string; provider_id: string }>(sql`
+      select distinct w.id, w.ref, w.provider_id from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join ${payouts} w on w.id = i.payout_id
+      where l.order_id = ${orderId}::uuid and w.status = 'held' and w.sending_at is null`)
+    for (const w of held) {
+      const [open] = await db.execute(OPEN_CASE(w.id))
+      if (open) continue
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`payout.ready_to_release:${w.id}`}))`)
+        const [said] = await tx.execute(sql`select 1 from public.activity_log where action = 'payout.ready_to_release' and target_id = ${w.ref}
+          and id > coalesce((select max(id) from public.activity_log where action = 'admin.payout_held' and target_id = ${w.ref}), 0) limit 1`)
+        if (!said) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: w.provider_id, action: 'payout.ready_to_release', targetType: 'payout', targetId: w.ref, metadata: {}, ip: null })
+      })
+    }
+  } catch (e) {
+    console.error(`ready to release for order ${orderId}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
 const refuseOpenCase = async (db: typeof Db | Tx, payoutId: string) => {
   const [c] = await db.execute<{ ref: string }>(OPEN_CASE(payoutId))
   if (c) throw new TRPCError({ code: 'BAD_REQUEST', message: `${c.ref} in this payout has a refund awaiting approval, an open dispute, or a refund made in Stripe not recorded yet. Decide or record it first: the booking then goes into a later payout.` })
@@ -305,10 +332,12 @@ export const payoutsRouter = createTRPCRouter({
       const where = [sql`true`]
       if (input.status) where.push(sql`w.status = ${input.status}`)
       if (input.providerId) where.push(sql`w.provider_id = ${input.providerId}::uuid`)
-      const rows = await ctx.db.execute<{ id: string; ref: string; amount_pence: number; held_back_pence: number; status: string; hold_reason: string | null; period_end: string; created_at: string; approved_at: string | null; sent_at: string | null; kind: Kind; stripe_transfer_id: string | null; provider: string; slug: string; created_by_id: string | null; created_by: string | null; approved_by: string | null; sent_by: string | null; scheduled: boolean }>(sql`
+      const rows = await ctx.db.execute<{ id: string; ref: string; amount_pence: number; held_back_pence: number; status: string; hold_reason: string | null; period_end: string; created_at: string; approved_at: string | null; sent_at: string | null; kind: Kind; stripe_transfer_id: string | null; provider: string; slug: string; created_by_id: string | null; created_by: string | null; approved_by: string | null; sent_by: string | null; scheduled: boolean; ready: boolean }>(sql`
         select w.id, w.ref, w.amount_pence, w.held_back_pence, w.status, w.hold_reason, to_char(w.period_end, 'YYYY-MM-DD') period_end, w.created_at, w.approved_at, w.sent_at, w.kind, w.stripe_transfer_id,
                g.name provider, g.slug, w.created_by created_by_id, ${who('w.created_by')} created_by, ${who('w.approved_by')} approved_by, ${who('w.sent_by')} sent_by,
-               exists (select 1 from public.activity_log c where c.action = 'admin.payout_created' and c.target_id = w.ref and c.actor_identity = 'system') scheduled
+               exists (select 1 from public.activity_log c where c.action = 'admin.payout_created' and c.target_id = w.ref and c.actor_identity = 'system') scheduled,
+               -- held, and none of its bookings has a case open any more: ready to release (the user, 22 Dec)
+               (w.status = 'held' and not exists (select 1 from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id where i.payout_id = w.id and ${caseOpenOn('o')})) ready
         from ${payouts} w join ${organisations} g on g.id = w.provider_id
         where ${sql.join(where, sql` and `)}
         order by (w.status = 'sent'), w.created_at desc limit 300`)
@@ -317,7 +346,7 @@ export const payoutsRouter = createTRPCRouter({
                count(*) filter (where status = 'held')::int held, count(*) filter (where status = 'sent')::int sent from ${payouts}`)
       return {
         counts,
-        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, scheduled: w.scheduled, mine: w.created_by_id === ctx.user.id, canApprove: w.status === 'draft' && can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by_id ?? undefined }), approvedBy: w.approved_by, sentBy: w.sent_by })),
+        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, ready: w.ready, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, scheduled: w.scheduled, mine: w.created_by_id === ctx.user.id, canApprove: w.status === 'draft' && can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by_id ?? undefined }), approvedBy: w.approved_by, sentBy: w.sent_by })),
       }
     }),
 

@@ -206,8 +206,7 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
   };
 
   let body = null;
-  // offline: the query waits paused (not loading, no error), so it says so instead of showing only the title (outside review #12)
-  if (show && get.isPending) body = get.fetchStatus === "paused" ? <p className="rt-acc__notice" role="status">You’re offline. This request shows once you’re back online.</p> : <Loading rows={2} />;
+  if (show && get.isLoading) body = <Loading rows={2} />;
   else if (get.error) {
     // the server's words for a request it can't show (not found); otherwise the read failed, with Try again
     const code = get.error.data?.code;
@@ -238,8 +237,10 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
         {r.ourNote && <div className="rt-rq-quote"><h3 className="rt-rq-quote__h">{copy.ourNote}</h3><p>{r.ourNote}</p></div>}
         {answering ? (
           <form className="rt-q__form" onSubmit={send} noValidate ref={formRef}>
+            {/* nothing is left to refund (refunded or disputed since): it can only be turned down, and the page says why (the user, 22 Dec) */}
+            {most <= 0 && <p className="rt-acc__notice -warn" role="status">{copy.nothingLeft}</p>}
             <Choice name="rt-rq-choice" legend={<>{copy.choose}<Req /></>} value={choice} onChange={(v) => { setChoice(v); setErrors({}); }} error={errors.choice}
-              options={["full", "part", "reject"].map((k) => ({ value: k, label: k === "full" ? `${copy.choices.full.label} (${pence(most)})` : copy.choices[k].label }))}
+              options={(most > 0 ? ["full", "part", "reject"] : ["reject"]).map((k) => ({ value: k, label: k === "full" ? `${copy.choices.full.label} (${pence(most)})` : copy.choices[k].label }))}
               hint={choice ? fill(copy.choices[choice].hint, { amount: pence(most) }) : undefined} />
             {choice === "part" && (
               <div className="rt-field">
