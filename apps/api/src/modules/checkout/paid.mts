@@ -206,8 +206,10 @@ export async function paymentFailed(tx: Tx, event: Stripe.Event): Promise<void> 
     const [o] = await tx.execute<{ ref: string; provider_id: string; provider: string; channel: string }>(sql`
       select o.ref, o.provider_id, g.name provider, o.channel from public.orders o join public.organisations g on g.id = o.provider_id
       where o.payment_id = ${p.id}::uuid order by o.created_at limit 1`)
+    // its own kind (QA P8-1, 22 Dec): the "new booking" bell, once the link is resent and paid, checks for a provider.booking bell
+    // with this order's link, so a stopped bell of that kind would stop it ringing
     if (o?.channel === 'provider') {
-      await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.create'), { kind: 'provider.booking', title: `${o.provider}: the payment link for ${o.ref} stopped taking cards after ${declines} were declined. Check with the customer, then resend it.`, link: `/provider/orders/${o.ref}` })
+      await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.create'), { kind: 'provider.link_stopped', title: `${o.provider}: the payment link for ${o.ref} stopped taking cards after ${declines} were declined. Check with the customer, then resend it.`, link: `/provider/orders/${o.ref}` })
     }
     return
   }

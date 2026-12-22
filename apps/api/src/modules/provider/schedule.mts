@@ -70,6 +70,28 @@ async function ownVenue(db: Parameters<typeof ownCourse>[0], organisationId: str
 // A venue's or a date's row as it stands now, locked until the transaction ends: an action checks the state again under the
 // lock, so of two at the same moment (a double click, or two people) one acts and the other is told it has been done.
 type Tx = Parameters<Parameters<Parameters<typeof ownCourse>[0]['transaction']>[0]>[0]
+
+// What holds the places on a date and what to do next (QA P8-2, interim of 22 Dec: M5-41 replaces it with the shared heldOn / heldWords,
+// with words for our staff and the paid case's new action). Read under the date's lock, which every booking takes. Paid places first,
+// then our team's payment link, then the provider's own link, then a checkout still being paid.
+async function heldStep(tx: Tx, cohortId: string): Promise<{ paid: boolean; next: string }> {
+  const [{ paid, ours, theirs, until }] = await tx.execute<{ paid: number; ours: boolean; theirs: boolean; until: string | null }>(sql`
+    select coalesce(sum(o.quantity) filter (where o.status in ('paid', 'part_refunded')), 0)::int paid,
+           coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'staff' and p.hold_expires_at > now()), false) ours,
+           coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'provider' and p.hold_expires_at > now()), false) theirs,
+           max(p.hold_expires_at) filter (where o.status = 'pending' and o.method = 'payment_link' and p.hold_expires_at > now()) until
+    from public.orders o left join public.payments p on p.id = o.payment_id where o.cohort_id = ${cohortId}::uuid`)
+  if (paid > 0) return { paid: true, next: 'Contact us: we’ll arrange a move or a refund for each learner.' }
+  // a payment link holds its places until it is paid or ends (M5-38): ours is ours to cancel, the provider's is its own
+  return {
+    paid: false,
+    next: ours
+      ? 'ReadTraining is waiting for a customer to pay for a place on these dates. Contact us to cancel it first.'
+      : theirs
+        ? `A customer has a payment link for a place on these dates until ${deadlineText(until!)}. Cancel that order first (Orders, waiting for payment), or try again once the link ends.`
+        : 'Someone is paying for a place on these dates right now. Try again in 15 minutes.',
+  }
+}
 async function lockVenue(tx: Tx, venueId: string) {
   const [v] = await tx.select({ active: venues.active }).from(venues).where(eq(venues.id, venueId)).for('update')
   return v ?? null
@@ -710,7 +732,9 @@ export const providerCohortsRouter = createTRPCRouter({
         // what learners booked stays as they booked it: the days, the times and the venue. Telling them of a change comes with the
         // booking emails (Milestone 4); until then such a date is cancelled and new dates made instead.
         if (taken && (retimed || (values.venueId ?? null) !== (now.venueId ?? null))) {
-          throw bad(`${taken} ${taken === 1 ? 'place is' : 'places are'} booked on this cohort, so its days, times and venue stay as they are. To run it at another time or place, cancel it and create a new cohort.`, retimed ? 'sessions' : 'venueId')
+          // what to do next is what the cancel would say, never "cancel it" while the cancel is refused (QA P8-2)
+          const h = await heldStep(tx, cohort.id)
+          throw bad(`${taken} ${taken === 1 ? 'place is' : 'places are'} ${h.paid ? 'booked' : 'held'} on this cohort, so its days, times and venue stay as they are. ${h.next}`, retimed ? 'sessions' : 'venueId')
         }
         // a run under way keeps the sessions it has had as they ran (or drops one), and no day before today is added to it
         const before = new Map((now.sessions as Session[]).map((s) => [s.date, `${s.end}|${s.from}|${s.to}`]))
@@ -795,23 +819,8 @@ export const providerCohortsRouter = createTRPCRouter({
         // Staff working on the provider's dates (the admin's Dates page) use this same call, so the rule is the same for them.
         const taken = await placesBooked(tx, cohort.id)
         if (taken > 0) {
-          const [{ paid, ours, theirs, until }] = await tx.execute<{ paid: number; ours: boolean; theirs: boolean; until: string | null }>(sql`
-            select coalesce(sum(o.quantity) filter (where o.status in ('paid', 'part_refunded')), 0)::int paid,
-                   coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'staff' and p.hold_expires_at > now()), false) ours,
-                   coalesce(bool_or(o.status = 'pending' and o.method = 'payment_link' and o.channel = 'provider' and p.hold_expires_at > now()), false) theirs,
-                   max(p.hold_expires_at) filter (where o.status = 'pending' and o.method = 'payment_link' and p.hold_expires_at > now()) until
-            from public.orders o left join public.payments p on p.id = o.payment_id where o.cohort_id = ${cohort.id}::uuid`)
-          throw new TRPCError({
-            code: 'CONFLICT',
-            message: paid > 0
-              ? 'Learners have booked places on these dates, so they can’t be cancelled. Contact us: we’ll arrange a move or a refund for each learner.'
-              // a payment link holds its places until it is paid or ends (M5-38): ours is ours to cancel, the provider's is its own
-              : ours
-                ? 'ReadTraining is waiting for a customer to pay for a place on these dates. Contact us to cancel it first.'
-                : theirs
-                  ? `A customer has a payment link for a place on these dates until ${deadlineText(until!)}. Cancel that order first (Orders, waiting for payment), or try again once the link ends.`
-                  : 'Someone is paying for a place on these dates right now. Try again in 15 minutes.',
-          })
+          const h = await heldStep(tx, cohort.id)
+          throw new TRPCError({ code: 'CONFLICT', message: h.paid ? `Learners have booked places on these dates, so they can’t be cancelled. ${h.next}` : h.next })
         }
         await tx.update(cohorts).set({ cancelledAt: new Date(), cancelReason: input.reason, bookable: false, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))
         await log(tx, ctx, input.organisationId, 'cohort.cancelled', 'cohort', cohort.id, { courseId: course.id, reason: input.reason })
