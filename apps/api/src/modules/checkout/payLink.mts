@@ -236,7 +236,14 @@ export async function payLinkStart(db: typeof Db, input: z.infer<typeof payLinkI
         await logActivity(db, { actorUserId: null, actorIdentity: 'system', action: 'checkout.link_intent', targetType: 'payment', targetId: p.ref, metadata: { intent: made.id, round }, ip: null })
         intent = made
       } else {
-        const [now] = await db.execute<{ intent: string | null }>(sql`select stripe_payment_intent_id intent from public.payments where id = ${p.id}::uuid`)
+        const [now] = await db.execute<{ intent: string | null; status: string }>(sql`select stripe_payment_intent_id intent, status::text status from public.payments where id = ${p.id}::uuid`)
+        // the link was cancelled (or ended, or paid another way) while this Pay was making its payment (stream 2 review #8): the new
+        // payment is cancelled at Stripe and the Pay refused, so no card form opens for a link that no longer takes payments
+        if (now?.status !== 'pending') {
+          await s.paymentIntents.cancel(made.id).catch(() => {})
+          if (now?.status === 'paid') return { clientSecret: null, amountPence: p.amount_pence, paid: true }
+          throw refused(STATE_WORDS.ended(p.sender))
+        }
         if (now?.intent && now.intent !== made.id) {
           await s.paymentIntents.cancel(made.id).catch(() => {})
           intent = await s.paymentIntents.retrieve(now.intent)
@@ -281,6 +288,28 @@ async function stopStripe(p: LinkRow, key: string) {
   if (intent.status !== 'canceled') await s.paymentIntents.cancel(p.intent, { cancellation_reason: 'requested_by_customer' }, { idempotencyKey: key })
 }
 
+// a link's dates, locked in id order (as saveLinkLearners and the checkout take them)
+async function lockLinkDates(tx: Pick<typeof Db, 'execute'>, paymentId: string) {
+  await tx.execute(sql`select 1 from public.cohorts where id in (select cohort_id from public.orders where payment_id = ${paymentId}::uuid and cohort_id is not null) order by id for update`)
+}
+
+// Moving the learners who have the old buyer email to the corrected one must not put one person twice on a date (or twice on one
+// self-paced course in this booking): refused in words, so the sender changes the learners first (the user, 22 Dec)
+async function refuseLearnerTwice(db: Pick<typeof Db, 'execute'>, paymentId: string, oldEmail: string | null, newEmail: string) {
+  if (!oldEmail) return
+  const moving = await db.execute<{ order_id: string; cohort_id: string | null; course_id: number }>(sql`
+    select d.order_id, o.cohort_id, o.course_id from public.order_delegates d join public.orders o on o.id = d.order_id
+    where o.payment_id = ${paymentId}::uuid and lower(d.email) = lower(${oldEmail})`)
+  if (!moving.length) return
+  const dates = [...new Set(moving.flatMap((m) => (m.cohort_id ? [m.cohort_id] : [])))]
+  const onDate = await learnerOnDate(db as never, dates.map((cohort) => ({ cohort, email: newEmail })))
+  const [inBooking] = await db.execute(sql`
+    select 1 from public.order_delegates d join public.orders o on o.id = d.order_id
+    where o.payment_id = ${paymentId}::uuid and lower(d.email) = ${newEmail} and o.cohort_id is null
+      and o.course_id in (${sql.join(moving.map((m) => sql`${m.course_id}`), sql`, `)}) limit 1`)
+  if (onDate || inBooking) throw refused(`${newEmail} is already a learner on this date, so the booking can’t move to that email. Change the learners first, then resend.`)
+}
+
 export const resendInput = linkRefInput.extend({ email: z.string().trim().toLowerCase().max(254).email('Enter an email address in the correct format, like name@example.com.').optional() })
 
 /**
@@ -292,20 +321,30 @@ export async function resendLink(db: typeof Db, input: z.infer<typeof resendInpu
   const p = await senderLink(db, input.ref, by)
   if (p.status !== 'pending' || !p.held) throw refused(p.status === 'paid' ? 'This booking is already paid.' : 'This link has ended. Take the order again to send a new one.')
   const round = await resendsOf(db, p.ref)
+  const email = input.email ?? p.buyer_email ?? ''
+  const changed = Boolean(input.email && input.email !== (p.buyer_email ?? '').toLowerCase())
+  const owner = changed ? await existingAccount(db, input.email!) : undefined
+  // checked before Stripe's payment is cancelled (nothing undone for a refusal), and again under the locks below
+  if (changed) await refuseLearnerTwice(db, p.id, p.buyer_email, input.email!)
   try {
     await stopStripe(p, `link-resend-${p.id}-${round}`)
   } catch (e) {
     if (e instanceof TRPCError) throw e
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'We couldn’t reach the card payment service to resend the link. Try again in a moment.' })
   }
-  const email = input.email ?? p.buyer_email ?? ''
-  const owner = input.email && input.email !== p.buyer_email ? await existingAccount(db, input.email) : undefined
   await db.transaction(async (tx) => {
     const [now] = await tx.execute<{ status: string; held: boolean }>(sql`select status::text status, coalesce(hold_expires_at > now(), false) held from public.payments where id = ${p.id}::uuid for update`)
     if (now?.status !== 'pending' || !now.held) throw refused('This link has just ended or been paid. Refresh the page.')
-    if (owner !== undefined) {
-      await tx.execute(sql`update public.payments set buyer_email = ${email}, buyer_user_id = ${owner}, updated_at = now() where id = ${p.id}::uuid`)
-      await tx.execute(sql`update public.orders set buyer_email = ${email}, buyer_user_id = ${owner}, updated_at = now() where payment_id = ${p.id}::uuid`)
+    if (changed) {
+      // its dates locked, as the pay page's learners step takes them, so a learner added there at this moment is counted
+      await lockLinkDates(tx, p.id)
+      await refuseLearnerTwice(tx, p.id, p.buyer_email, input.email!)
+      await tx.execute(sql`update public.payments set buyer_email = ${email}, buyer_user_id = ${owner ?? null}, updated_at = now() where id = ${p.id}::uuid`)
+      await tx.execute(sql`update public.orders set buyer_email = ${email}, buyer_user_id = ${owner ?? null}, updated_at = now() where payment_id = ${p.id}::uuid`)
+      // a learner with the mistyped buyer email (the buyer booked a place for themselves) follows the correction, so their joining
+      // instructions and their account's view of the booking go to the right address (stream 2 review #9)
+      if (p.buyer_email) await tx.execute(sql`update public.order_delegates set email = ${email}
+        where order_id in (select id from public.orders where payment_id = ${p.id}::uuid) and lower(email) = lower(${p.buyer_email})`)
     }
     await logActivity(tx, { actorUserId: by.userId, actorIdentity: by.channel === 'provider' ? 'provider' : 'admin', organisationId: by.organisationId, action: 'checkout.link_resent', targetType: 'payment', targetId: p.ref, metadata: { round: round + 1, ...(owner !== undefined ? { emailChanged: true } : {}) }, ip: by.ip })
   })
