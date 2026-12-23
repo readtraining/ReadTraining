@@ -131,6 +131,15 @@ function RefundNotice({ order: o }) {
   );
 }
 
+// A booking on dates that were cancelled (M5-41): what happens next, as the customer is told (pre-push review #4). Under a bank's dispute
+// the bank decides first; a customer who paid nothing chooses another date or loses the place; otherwise a refund or another date.
+function cancelledWords(o) {
+  if (!["paid", "part_refunded"].includes(o.status)) return "These dates were cancelled.";
+  if (o.openDispute) return "These dates were cancelled. The customer’s bank is deciding a dispute on this payment, so their choice waits for the bank’s decision.";
+  if (o.paidNothing) return "These dates were cancelled. The customer is choosing another date; if they don’t choose within 14 days, the booking is cancelled.";
+  return "These dates were cancelled. The customer is choosing a full refund or another date; if they don’t choose within 14 days, they’re refunded in full.";
+}
+
 // A payment link waiting for its customer (M5-38): the provider's own link with Copy link, Resend and Cancel for the roles that take
 // orders; our team's link on its date is read only. A cancelled one leaves the order pages, so the page goes back to the list.
 function WaitingLink({ order: o, onChanged, onCancelled }) {
@@ -216,7 +225,7 @@ export default function ProviderOrder({ reference }) {
             return <div><dt>First aid</dt><dd>{live.length ? `${live.length} × Emergency First Aid at Work${live[0].pricePence != null ? ` · ${pence(live.reduce((n, x) => n + x.pricePence, 0))}` : ""}` : "Refunded"}</dd></div>;
           })()}
         </dl>
-        {o.date?.cancelled && <p className="rt-acc__notice -warn rt-adm-mt" role="status">{["paid", "part_refunded"].includes(o.status) ? "These dates were cancelled. The customer is choosing a full refund or another date; if they don’t choose within 14 days, they’re refunded in full." : "These dates were cancelled."}</p>}
+        {o.date?.cancelled && <p className="rt-acc__notice -warn rt-adm-mt" role="status">{cancelledWords(o)}</p>}
         {o.date && <p className="rt-adm-mt"><Link href={link(`/provider/cohorts/${o.date.id}`)} className="rt-cd__link">View cohort</Link></p>}
       </section>
 

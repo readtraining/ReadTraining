@@ -184,5 +184,9 @@ export async function catchUpDateEmails(db: Conn, days = 2): Promise<number> {
     select distinct on (target_id) target_id id, coalesce(array(select jsonb_array_elements_text(metadata->'changed')), '{}') fields, metadata->>'version' version
     from public.activity_log where action = 'cohort.updated' and metadata ? 'changed' and at > now() - make_interval(days => ${days}) order by target_id, id desc`)
   for (const c of changed) if (c.version) await afterDateChanged(db, c.id, c.fields.filter((x): x is 'joinUrl' | 'details' => x === 'joinUrl' || x === 'details'), c.version)
-  return cancelled.length + moved.length + changed.length
+  // the bookings on a cancelled date closed with nothing more given back in those days (no date chosen in time for a free place, or the
+  // bank's dispute decided for the customer): their "booking closed" email (the Tester's N1; once, so one already sent is skipped)
+  const closed = await db.execute<{ id: string }>(sql`select distinct o.id from public.activity_log l join public.orders o on o.ref = l.target_id where l.action = 'order.cancelled_date_closed' and l.at > now() - make_interval(days => ${days})`)
+  for (const c of closed) await afterChoiceClosed(db, c.id)
+  return cancelled.length + moved.length + changed.length + closed.length
 }

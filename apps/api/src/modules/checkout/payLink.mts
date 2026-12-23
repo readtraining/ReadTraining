@@ -291,13 +291,17 @@ export async function linkOf(db: Writer, ref: string, by: LinkSender) {
   return { state, blocked, deadline: p.hold ? new Date(p.hold).toISOString() : null, url: state === 'open' || state === 'stopped' ? `${siteUrl}/pay/${encodeURIComponent(p.ref)}?k=${payCode(p.key, p.buyer_email)}` : null, email: p.buyer_email }
 }
 
+// a link's Stripe payment already paid (or being paid) is refused, never changed under the customer; otherwise Stripe's payment, if any
+async function refusePaidAtStripe(p: LinkRow) {
+  if (!p.intent) return null
+  const intent = await requireStripe().paymentIntents.retrieve(p.intent)
+  if (['succeeded', 'processing', 'requires_capture'].includes(intent.status)) throw refused('This booking has just been paid, so its link can’t be changed. Refresh the page.')
+  return intent
+}
 // cancels Stripe's open payment for a link first: one already paid (or being paid) is refused, never cancelled under the customer
 async function stopStripe(p: LinkRow, key: string) {
-  if (!p.intent) return
-  const s = requireStripe()
-  const intent = await s.paymentIntents.retrieve(p.intent)
-  if (['succeeded', 'processing', 'requires_capture'].includes(intent.status)) throw refused('This booking has just been paid, so its link can’t be changed. Refresh the page.')
-  if (intent.status !== 'canceled') await s.paymentIntents.cancel(p.intent, { cancellation_reason: 'requested_by_customer' }, { idempotencyKey: key })
+  const intent = await refusePaidAtStripe(p)
+  if (intent && intent.status !== 'canceled') await requireStripe().paymentIntents.cancel(intent.id, { cancellation_reason: 'requested_by_customer' }, { idempotencyKey: key })
 }
 
 // a link's dates, locked in id order (as saveLinkLearners and the checkout take them)
@@ -332,8 +336,6 @@ export const resendInput = linkRefInput.extend({ email: z.string().trim().toLowe
 export async function resendLink(db: typeof Db, input: z.infer<typeof resendInput>, by: LinkSender): Promise<{ ok: true; email: string }> {
   const p = await senderLink(db, input.ref, by)
   if (p.status !== 'pending' || !p.held) throw refused(p.status === 'paid' ? 'This booking is already paid.' : 'This link has ended. Take the order again to send a new one.')
-  // at most 5 resends a day per booking (outside review #4)
-  if (!(await allowed('linkResend', p.ref))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.linkResend.message })
   const round = await resendsOf(db, p.ref)
   const email = input.email ?? p.buyer_email ?? ''
   const changed = Boolean(input.email && input.email !== (p.buyer_email ?? '').toLowerCase())
@@ -341,6 +343,10 @@ export async function resendLink(db: typeof Db, input: z.infer<typeof resendInpu
   // checked before Stripe's payment is cancelled (nothing undone for a refusal), and again under the locks below
   if (changed) await refuseLearnerTwice(db, p.id, p.buyer_email, input.email!)
   try {
+    // at most 5 resends a day per booking (outside review #4), counted only for one that goes ahead: not for a link just paid at Stripe
+    // nor a learner twice (pre-push review #5), and before Stripe's payment is cancelled, so a refused one changes nothing
+    await refusePaidAtStripe(p)
+    if (!(await allowed('linkResend', p.ref))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.linkResend.message })
     await stopStripe(p, `link-resend-${p.id}-${round}`)
   } catch (e) {
     if (e instanceof TRPCError) throw e

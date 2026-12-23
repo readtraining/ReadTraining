@@ -106,6 +106,7 @@ type OrderRow = {
   open_refund: 'learner' | 'ours' | null
   failed_refund: boolean
   open_dispute: boolean
+  paid_nothing: boolean
   booked_by_name: string | null
 }
 const ORDER = sql`
@@ -118,6 +119,8 @@ const ORDER = sql`
   -- a refund Stripe couldn't make, still being sorted out by our team (OR-9): "Refund in progress", never Refunded
   exists (select 1 from public.refunds fr where fr.order_id = o.id and fr.status = 'failed') failed_refund,
   ${disputeOpenOn('o.id')} open_dispute,
+  -- the customer paid nothing (a free place, or all of it a discount we paid): on a cancelled date they choose another date only
+  (o.gross_pence - o.discount_pence) <= 0 paid_nothing,
   -- who booked it, only for the provider's own bookings (M5-47 channel 'provider'): its member's name. Never our staff's name or id on
   -- our team's bookings: the provider sees "Read Training" (the user, P2-Q1)
   case when o.channel = 'provider' then ${memberName(sql.raw('o.booked_by'))} end booked_by_name`
@@ -143,6 +146,7 @@ const orderOf = (r: OrderRow) => ({
   openRefund: r.open_refund,
   failedRefund: r.failed_refund,
   openDispute: r.open_dispute,
+  paidNothing: r.paid_nothing,
 })
 
 type Session = { date: string; end: string; from: string; to: string }

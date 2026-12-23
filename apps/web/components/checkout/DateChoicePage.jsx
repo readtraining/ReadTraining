@@ -44,14 +44,29 @@ export default function DateChoicePage({ refParam }) {
   const [addr, setAddr] = useState(null);
   useEffect(() => setAddr(choiceAddress(refParam, window.location.search)), [refParam]);
   const ready = Boolean(addr?.ref && addr?.code);
-  const view = api.checkout.dateChoice.view.useQuery({ ref: addr?.ref ?? "", code: addr?.code ?? "" }, { enabled: ready, retry: (n, e) => e?.data?.code !== "NOT_FOUND" && n < 2, refetchOnWindowFocus: false });
+  const view = api.checkout.dateChoice.view.useQuery({ ref: addr?.ref ?? "", code: addr?.code ?? "" }, { enabled: ready, retry: (n, e) => !["NOT_FOUND", "TOO_MANY_REQUESTS"].includes(e?.data?.code) && n < 2, refetchOnWindowFocus: false });
   const [after, setAfter] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
   if (addr && !ready) return <Section><Head title={copy.notFound.title} tone="failed"><p>{copy.notFound.text}</p></Head></Section>;
   if (!addr || view.isLoading) return <section className="rt-bk layout-pt-lg layout-pb-lg" aria-busy="true"><div className="container"><h1 className="rt-bk__h1">{copy.checking}</h1></div></section>;
-  if (view.error) return <Section><Head title={copy.notFound.title} tone="failed"><p>{view.error.data?.code === "NOT_FOUND" ? copy.notFound.text : view.error.message}</p></Head></Section>;
+  // "isn't valid" only when the server says the link is wrong; too many tries, its own words; anything else (offline, the server not
+  // reached) is said as such, with Try again, as the pay page does (the Tester's G2b)
+  if (view.error) {
+    const code = view.error.data?.code;
+    if (code === "NOT_FOUND") return <Section><Head title={copy.notFound.title} tone="failed"><p>{copy.notFound.text}</p></Head></Section>;
+    return (
+      <Section>
+        <Head title={copy.loadFailed.title} tone="failed">
+          <p>{code === "TOO_MANY_REQUESTS" ? view.error.message : copy.loadFailed.text}</p>
+          <div className="rt-ck__actions -center">
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => view.refetch()} disabled={view.isFetching}>{copy.loadFailed.retry}</button>
+          </div>
+        </Head>
+      </Section>
+    );
+  }
 
   const v = after ?? view.data;
   const contact = contactHref("booking", { reference: v.ref });

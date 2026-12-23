@@ -82,10 +82,14 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
     const f = r.stripe_dispute_id ? { id: `${r.stripe_dispute_id}:${r.provider_id}`, ref: r.ref, provider_id: r.provider_id } : { id: r.id, ref: r.ref, provider_id: r.provider_id }
     const bell = (title: string) => async (tx: Parameters<Parameters<Conn['transaction']>[0]>[0]) =>
       addNotice(tx, await providerRecipients(tx, r.provider_id, 'provider.finance.view'), { kind: 'provider.dispute', title, link: `/provider/orders/${encodeURIComponent(r.ref)}` })
-    // once per its own words (each names the dispute's bookings and what happened), under a lock, whether or not its email went
-    const bellOnce = (title: string) => db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bell:provider.dispute:${title}`}))`)
-      const [had] = await tx.execute(sql`select 1 from public.notifications where kind = 'provider.dispute' and title = ${title} limit 1`)
+    // once per dispute (the Stripe dispute and provider, or the hand one) and what happened, under a lock, whether or not its email
+    // went: the same words since this dispute opened (or closed) mean it already rang; an earlier dispute on the same bookings, with the
+    // same words, doesn't count (pre-push review #3)
+    const ids = `{${all.map((x) => x.id).join(',')}}`
+    const bellOnce = (title: string, what: 'opened' | 'closed') => db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bell:provider.dispute:${f.id}:${what}`}))`)
+      const [had] = await tx.execute(sql`select 1 from public.notifications n where n.kind = 'provider.dispute' and n.title = ${title}
+        and n.created_at >= (select min(${what === 'opened' ? sql`d.created_at` : sql`coalesce(d.closed_at, d.created_at)`}) from public.disputes d where d.id = any(${ids}::uuid[])) limit 1`)
       if (!had) await bell(title)(tx)
     })
     if (r.status === 'open') {
@@ -98,7 +102,7 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
       }
       await once(db, f, 'dispute-opened', 'opened', to, async () => mail(db, 'dispute-opened', { ...base, evidence }, to!)(), 'dispute')
       // the bell rings even when there is no address to email (the user, 22 Dec), once
-      await bellOnce(`${r.provider}: the payment for ${refs} is disputed`)
+      await bellOnce(`${r.provider}: the payment for ${refs} is disputed`, 'opened')
       // our disputes admins, once per Stripe dispute (one our team recorded by hand it already knows of)
       if (r.stripe_dispute_id) {
         const sid = r.stripe_dispute_id
@@ -134,7 +138,7 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
       }
       const won = r.status === 'won'
       await once(db, f, 'dispute-closed', `closed_${r.status}`, to, async () => mail(db, 'dispute-closed', { ...base, outcome: won ? 'the bank decided in your favour' : 'the bank decided for the customer' }, to!)(), 'dispute')
-      await bellOnce(`${r.provider}: the dispute on ${refs} was ${won ? 'won' : 'lost'}`)
+      await bellOnce(`${r.provider}: the dispute on ${refs} was ${won ? 'won' : 'lost'}`, 'closed')
     }
   } catch (e) {
     console.error(`dispute emails for ${disputeId}: ${(e as Error)?.message ?? 'error'}`)

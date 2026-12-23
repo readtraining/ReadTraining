@@ -210,11 +210,11 @@ export async function approveRefund(tx: Tx, o: OrderRow, r: { id: string; extraI
  * refund.date_cancelled with chosenBy 'dispute_lost' and the dispute; the card's part goes to Stripe and the emails after the commit
  * (disputeEmails afterDisputeChange). Only when nothing is left is the booking closed with nothing more given back, and the customer
  * told (afterChoiceClosed). One refunded in full by the loss is no longer waiting, so nothing happens to it. Inside the caller's
- * transaction, with the order locked.
+ * transaction, with the order locked. Returns the rest's refund, when it made one.
  */
-export async function closeWaitingAfterLostDispute(tx: Tx, o: OrderRow, disputeId: string) {
+export async function closeWaitingAfterLostDispute(tx: Tx, o: OrderRow, disputeId: string): Promise<string | null> {
   const [w] = await tx.execute<{ waiting: boolean; cohort_id: string | null }>(sql`select ${waitingOn('o')} waiting, o.cohort_id from ${orders} o where o.id = ${o.id}::uuid`)
-  if (!w?.waiting) return
+  if (!w?.waiting) return null
   const [now] = await tx.execute<OrderRow>(sql`select id, ref, provider_id, gross_pence, discount_pence, method, status, fee_bps, commission_bps, buyer_name, course_title from ${orders} where id = ${o.id}::uuid`)
   const m = await moneyOf(tx, now)
   if (m.left > 0) {
@@ -226,13 +226,14 @@ export async function closeWaitingAfterLostDispute(tx: Tx, o: OrderRow, disputeI
     if (c?.fee === 'readtraining') await creditCardFee(tx, now, r.id, m.left)
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'refund.date_cancelled', targetType: 'order', targetId: o.ref,
       metadata: { pounds: (m.left / 100).toFixed(2), chosenBy: 'dispute_lost', dispute: disputeId, back: back.via, refund: r.id, fee: c?.fee ?? 'provider' }, ip: null })
-    return
+    return r.id
   }
   await cancelFreeOrder(tx, now, 'The bank decided the dispute for the customer after the provider cancelled the date')
   await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: { why: 'dispute_lost' }, ip: null })
   // the customer's bell, with the change (the user, 22 Dec)
   const [b] = await tx.execute<{ buyer_user_id: string | null }>(sql`select buyer_user_id from ${orders} where id = ${o.id}::uuid`)
   if (b?.buyer_user_id) await addNotice(tx, b.buyer_user_id, { kind: 'learner.booking', title: `Booking closed: ${o.course_title}. Your bank returned your payment`, link: `/account/bookings/${o.ref}` })
+  return null
 }
 
 /** A £0 booking ended with nothing to give back (our team's Cancel, and a cancelled date whose buyer chose nothing: M5-41, I-H4): its
@@ -636,8 +637,6 @@ export const ordersRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input, path }) => {
-      // orders taken by hand, per person (outside review #4), as the provider's New order and our payment link
-      if (!(await allowed('orderCreate', ctx.user.id))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.orderCreate.message })
       if (input.method === 'free' && !can(ctx.actor, 'admin.orders.bookFree')) await refuse(ctx, 'admin.orders.bookFree', null, path)
       // the same opening of the form again (Book pressed twice, a retry after a timeout): the booking it already made
       const [made] = await ctx.db.execute<{ id: string; ref: string }>(sql`select id, ref from ${orders} where idempotency_key = ${input.key}`)
@@ -659,6 +658,9 @@ export const ordersRouter = createTRPCRouter({
       if (input.learners.length !== input.quantity) throw fieldError('learners', `Enter one learner for each place: ${input.quantity} ${input.quantity === 1 ? 'place needs 1 learner' : `places need ${input.quantity} learners`}.`)
       const twice = input.learners.find((x, i) => input.learners.findIndex((y) => y.email === x.email) !== i)
       if (twice) throw fieldError('learners', `${twice.email} is entered twice. Each place needs a different person.`)
+      // orders taken by hand, per person (outside review #4), as the provider's New order and our payment link: counted only once the
+      // form's own checks pass and it isn't the same booking again (pre-push review #5)
+      if (!(await allowed('orderCreate', ctx.user.id))) throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: LIMITS.orderCreate.message })
       const [buyer] = await ctx.db.execute<{ id: string }>(sql`select id from auth.users where lower(email) = ${input.buyerEmail} and deleted_at is null limit 1`)
       const ref = await newRef(ctx.db, 'RT')
       // the package and what it includes, by the checkout's own rule (quote.mts priceOf): whether first aid is asked follows it
@@ -1005,11 +1007,13 @@ async function settleByDispute(tx: Tx, o: { id: string; ref: string; provider_id
 
 /** A hand dispute lost (the user 21 Dec): each refund waiting on the booking to go back through Stripe (approved and never sent, or
  *  failed) is held for our team to check whether the bank's claim covered it (failed, reason dispute_check): never sent by itself;
- *  Try again is refused; our team sends it after checking ("Send it") or marks it paid back another way. Returns the refunds held. */
-async function holdForCheck(tx: Tx, o: { id: string; ref: string; provider_id: string }, disputeId: string): Promise<string[]> {
+ *  Try again is refused; our team sends it after checking ("Send it") or marks it paid back another way. `except`: the rest refunded by
+ *  this loss on a cancelled date (closeWaitingAfterLostDispute), worked out from the loss itself, so never held. Returns the refunds held. */
+async function holdForCheck(tx: Tx, o: { id: string; ref: string; provider_id: string }, disputeId: string, except: string | null): Promise<string[]> {
   const waiting = await tx.execute<{ id: string; card: number }>(sql`
     select r.id, coalesce(r.back_outside_pence, 0)::int card from ${refunds} r
     where r.order_id = ${o.id}::uuid and r.back_via = 'stripe' and ((r.status = 'approved' and r.stripe_refund_id is null and not ${recordedPart('r')}) or r.status = 'failed')
+      and r.id is distinct from ${except}::uuid
     order by r.created_at, r.id for update of r`)
   for (const r of waiting) {
     await tx.execute(sql`update ${refunds} set status = 'failed', failure_reason = 'dispute_check' where id = ${r.id}::uuid`)
@@ -1550,10 +1554,11 @@ export const disputesRouter = createTRPCRouter({
         const o = await lockOrder(tx, d.order_id)
         await tx.execute(sql`update ${disputes} set status = ${input.outcome}, closed_by = ${ctx.user.id}::uuid, closed_at = now() where id = ${d.id}::uuid`)
         if (input.outcome === 'lost') await giveBack(tx, o, 'dispute', d.amount_pence, { disputeId: d.id }, 'Dispute lost', ctx.user.id)
-        if (input.outcome === 'lost') await closeWaitingAfterLostDispute(tx, o, d.id)
+        const rest = input.outcome === 'lost' ? await closeWaitingAfterLostDispute(tx, o, d.id) : null
         // a hand dispute lost (the user 21 Dec): its record can't show whether the bank's claim also covered a refund waiting on this
-        // booking (its amount was capped at what was left, the waiting refund left out), so each one is held for our team to check
-        if (input.outcome === 'lost') held = await holdForCheck(tx, o, d.id)
+        // booking (its amount was capped at what was left, the waiting refund left out), so each one is held for our team to check; the
+        // rest just refunded by this loss is not one of them (the architect's pre-push review #1: it went out by itself as the rule says)
+        if (input.outcome === 'lost') held = await holdForCheck(tx, o, d.id, rest)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: input.outcome === 'won' ? 'admin.dispute_won' : 'admin.dispute_lost', targetType: 'order', targetId: o.ref, metadata: { pounds: (d.amount_pence / 100).toFixed(2) }, ip: ctx.ip })
         return { ok: true }
       })

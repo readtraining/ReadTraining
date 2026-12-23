@@ -122,6 +122,10 @@ const accountOf = (g: { account: string | null; account_ready: boolean | null })
 // refusal, the list's "Ready to release" and its log line)
 const caseOpenOn = (o: string) => sql`(exists (select 1 from public.refunds r where r.order_id = ${sql.raw(o)}.id and ${refundIsOpen('r')})
       or ${disputeOpenOn(`${o}.id`)} or ${unrecordedOn(`${o}.id`)})`
+// the payout aliased `w` is held because a case opened on one of its bookings: its newest hold line is takeOutOfPayouts' (`case`), not
+// our team's own Hold or a run's hold (suspended provider, payout account not ready: those log no hold line) (pre-push review #2)
+const heldForCase = (w: string) => sql`(${sql.raw(w)}.status = 'held' and (select hl.metadata->>'case' from public.activity_log hl
+      where hl.action = 'admin.payout_held' and hl.target_id = ${sql.raw(w)}.ref order by hl.id desc limit 1) = 'true')`
 const OPEN_CASE = (payoutId: string) => sql`
   select o.ref from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id
   where i.payout_id = ${payoutId}::uuid and ${caseOpenOn('o')}
@@ -136,7 +140,7 @@ export async function noteReadyToRelease(db: typeof Db, orderId: string): Promis
   try {
     const held = await db.execute<{ id: string; ref: string; provider_id: string }>(sql`
       select distinct w.id, w.ref, w.provider_id from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join ${payouts} w on w.id = i.payout_id
-      where l.order_id = ${orderId}::uuid and w.status = 'held' and w.sending_at is null`)
+      where l.order_id = ${orderId}::uuid and ${heldForCase('w')} and w.sending_at is null`)
     for (const w of held) {
       const [open] = await db.execute(OPEN_CASE(w.id))
       if (open) continue
@@ -194,7 +198,7 @@ export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string 
     } else if (w.status !== 'held') {
       const reason = `${why}: decide it, then release this payout.`
       await tx.execute(sql`update ${payouts} set status = 'held', hold_reason = ${reason} where id = ${w.id}::uuid`)
-      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason }, ip: actor.ip })
+      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason, case: true }, ip: actor.ip })
     }
   }
 }
@@ -336,8 +340,8 @@ export const payoutsRouter = createTRPCRouter({
         select w.id, w.ref, w.amount_pence, w.held_back_pence, w.status, w.hold_reason, to_char(w.period_end, 'YYYY-MM-DD') period_end, w.created_at, w.approved_at, w.sent_at, w.kind, w.stripe_transfer_id,
                g.name provider, g.slug, w.created_by created_by_id, ${who('w.created_by')} created_by, ${who('w.approved_by')} approved_by, ${who('w.sent_by')} sent_by,
                exists (select 1 from public.activity_log c where c.action = 'admin.payout_created' and c.target_id = w.ref and c.actor_identity = 'system') scheduled,
-               -- held, and none of its bookings has a case open any more: ready to release (the user, 22 Dec)
-               (w.status = 'held' and not exists (select 1 from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id where i.payout_id = w.id and ${caseOpenOn('o')})) ready
+               -- held because a case opened, and none of its bookings has a case open any more: ready to release (the user, 22 Dec)
+               (${heldForCase('w')} and not exists (select 1 from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id where i.payout_id = w.id and ${caseOpenOn('o')})) ready
         from ${payouts} w join ${organisations} g on g.id = w.provider_id
         where ${sql.join(where, sql` and `)}
         order by (w.status = 'sent'), w.created_at desc limit 300`)

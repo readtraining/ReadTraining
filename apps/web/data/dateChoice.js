@@ -3,6 +3,7 @@ export const dateChoice = {
   meta: { title: "Your course date was cancelled", description: "Choose a full refund or another date for your booking." },
   checking: "Checking your booking…",
   notFound: { title: "This link isn’t valid", text: "Check you opened the whole link from your email, or contact us and we’ll help." },
+  loadFailed: { title: "We couldn’t open your booking", text: "Check your connection and try again.", retry: "Try again" },
   waiting: {
     title: "Your course date was cancelled",
     intro: "{provider} cancelled {course} on {date}.",
