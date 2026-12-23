@@ -28,5 +28,6 @@ export const cancelledByStaff = (cohortId: string) =>
 
 /** SQL: the refund aliased by `refundId` (a SQL expression) was replaced by the offer of a full refund or another date when its date was
  *  cancelled (schedule.mts, refund.replaced_by_date_cancel): shown as replaced, never as withdrawn by the customer (outside review #4, #6) */
-export const replacedByDateCancel = (refundId: string) =>
-  sql.raw(`exists (select 1 from public.activity_log rl where rl.action = 'refund.replaced_by_date_cancel' and rl.metadata->>'refund' = (${refundId})::text)`)
+export const replacedByDateCancelText = (refundId: string) =>
+  `exists (select 1 from public.activity_log rl where rl.action = 'refund.replaced_by_date_cancel' and rl.metadata->>'refund' = (${refundId})::text)`
+export const replacedByDateCancel = (refundId: string) => sql.raw(replacedByDateCancelText(refundId))

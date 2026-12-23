@@ -33,7 +33,7 @@ import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
 import { recordedPart, recordedPartText } from '../../lib/recordedParts.mjs'
 import { CANCELLED_DATE_FEE } from '../../lib/cancelledDateFee.mjs'
 import { allowed, LIMITS } from '../../lib/rateLimit.mjs'
-import { replacedByDateCancel, choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
+import { replacedByDateCancelText, choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 import { givenBackLine } from '../../lib/providerMoney.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
@@ -1127,7 +1127,7 @@ const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_
   r.requested_by requested_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.requested_by) requested_by,
   ${recorderOf('r')} recorded_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = ${recorderOf('r')}) recorded_by,
   (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.decided_by) decided_by,
-  g.status = 'suspended' provider_suspended, k.cancelled_at is not null date_cancelled, ${replacedByDateCancel('r.id')} replaced, o.buyer_name, o.course_title, g.name provider,
+  g.status = 'suspended' provider_suspended, k.cancelled_at is not null date_cancelled, ${replacedByDateCancelText('r.id')} replaced, o.buyer_name, o.course_title, g.name provider,
   o.gross_pence, (o.gross_pence - o.discount_pence)::int paid_pence, o.status::text order_status, x.ref extra_ref,
   ${recordedPartText('r')} recorded_part,
   (select (s.metadata->>'pounds')::numeric from public.activity_log s where s.action = 'refund.wallet_lost' and s.metadata->>'refund' = r.id::text limit 1) wallet_lost`)
