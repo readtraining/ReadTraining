@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { blankLine, blankPerson, lineInput, orderInput, orderProblems, sizedPeople } from "./newOrder.js";
+import { blankLine, blankPerson, fillPeople, lineInput, orderInput, orderProblems, parseLearners, sizedPeople, unnamed } from "./newOrder.js";
 
 const D = "7d0e3f5a-1111-4c3b-9a55-1c2d3e4f5a6b";
 const person = (n, over = {}) => ({ ...blankPerson(), first: "Ana", last: `L${n}`, email: `p${n}@example.com`, ...over });
@@ -76,4 +76,52 @@ describe("orderInput: what is sent", () => {
     assert.equal(x.learners[0].firstAid, undefined);
   });
   it("learners left for the customer: none sent for that line", () => assert.deepEqual(orderInput({ ...base, lines: [line({ later: true })] }, {}).learners, []));
+});
+
+describe("parseLearners: a pasted list", () => {
+  const pick = (p) => [p.first, p.last, p.email, p.phone];
+  it("commas, a spreadsheet's tabs, semicolons and an email in brackets", () => {
+    const { people, bad } = parseLearners("Abdul Wahab, Abdul@Example.com, 07700 900 982\nNain\tKhan\tnain@example.com\nAna Lopez; ana@example.com\nSam Taylor <sam@example.com>");
+    assert.deepEqual(people.map(pick), [
+      ["Abdul", "Wahab", "abdul@example.com", "07700 900 982"],
+      ["Nain", "Khan", "nain@example.com", ""],
+      ["Ana", "Lopez", "ana@example.com", ""],
+      ["Sam", "Taylor", "sam@example.com", ""],
+    ]);
+    assert.deepEqual(bad, []);
+  });
+  it("a last name of several words, and the email first", () => assert.deepEqual(pick(parseLearners("ana@example.com, Ana de la Cruz").people[0]), ["Ana", "de la Cruz", "ana@example.com", ""]));
+  it("a heading line and empty lines are skipped", () => {
+    const r = parseLearners("Name, Email\n\n  \nAna Lopez, ana@example.com");
+    assert.equal(r.people.length, 1);
+    assert.deepEqual(r.bad, []);
+  });
+  it("no email: kept as typed", () => assert.deepEqual(parseLearners("Ana Lopez\nBen Ode, ben@example.com").bad, ["Ana Lopez"]));
+  it("one name, or none: the rest left for the row to ask", () => {
+    const { people, bad } = parseLearners("husnain husnain@gmail.com\n husnain@gmail.com");
+    assert.deepEqual(people.map(pick), [["husnain", "", "husnain@gmail.com", ""], ["", "", "husnain@gmail.com", ""]]);
+    assert.deepEqual(bad, []);
+    assert.equal(unnamed(people), 2);
+  });
+  it("a short number is neither a phone nor a name", () => assert.deepEqual(pick(parseLearners("Ana Lopez, ana@example.com, 123").people[0]), ["Ana", "Lopez", "ana@example.com", ""]));
+  it("each learner its own key", () => {
+    const { people } = parseLearners("A B, a@example.com\nC D, c@example.com");
+    assert.notEqual(people[0].key, people[1].key);
+  });
+});
+
+describe("fillPeople: pasted learners into a line's rows", () => {
+  const empty = () => blankPerson();
+  it("empty rows first, then after the last", () => {
+    const typed = person(1);
+    const { people, left } = fillPeople([typed, empty(), empty()], [person(7), person(8), person(9)]);
+    assert.deepEqual(people.map((p) => p.last), ["L1", "L7", "L8", "L9"]);
+    assert.deepEqual(left, []);
+  });
+  it("a typed row is never written over", () => assert.equal(fillPeople([person(1)], [person(2)]).people[0].last, "L1"));
+  it("up to 500 rows: the rest left", () => {
+    const { people, left } = fillPeople([person(1)], [person(2), person(3), person(4)], 3);
+    assert.equal(people.length, 3);
+    assert.deepEqual(left.map((p) => p.last), ["L4"]);
+  });
 });

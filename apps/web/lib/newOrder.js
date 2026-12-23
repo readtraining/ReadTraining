@@ -22,6 +22,53 @@ export function sizedPeople(people, places) {
 
 export const placesOf = (line) => (/^\d+$/.test(line.places) ? Number(line.places) : 0);
 
+// ---- "Paste a list": learners pasted as text, one a line ("Abdul Wahab, abdul@example.com, 07700 900 982", a spreadsheet's
+// copied rows with tabs, or "Abdul Wahab <abdul@example.com>") ---------------------------------------------------------------------
+const EMAIL_IN = /[^\s@<>,;"'()]+@[^\s@<>,;"'()]+\.[^\s@<>,;"'()]{2,}/;
+const PHONE_CELL = /^\+?[\d\s().-]+$/;
+
+/**
+ * The learners in pasted text: each line's email (anywhere in it), a phone number of at least 10 digits if there is one, and the
+ * name from what is left: two cells are the first and last name, one cell is split at its first space. A name of one word, or none,
+ * leaves the rest empty for the row to ask for. `bad` keeps, as typed, each line without an email; a heading line ("Name, Email") is
+ * skipped.
+ */
+export function parseLearners(text) {
+  const people = [];
+  const bad = [];
+  for (const raw of String(text ?? "").split(/\r?\n/)) {
+    const row = raw.trim();
+    if (!row) continue;
+    const mail = row.match(EMAIL_IN);
+    if (!mail) {
+      if (!row.includes("@") && /\b(e-?mail|name)\b/i.test(row)) continue;
+      bad.push(raw);
+      continue;
+    }
+    const cells = row.replace(mail[0], "\t").split(/\t|,|;/).map((c) => c.replace(/[<>"]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
+    const phone = cells.find((c) => PHONE_CELL.test(c) && digits(c).length >= 10) ?? "";
+    const names = cells.filter((c) => c !== phone && /\p{L}/u.test(c)); // a cell with no letter (a short number) is no name
+    const words = names.length === 1 ? names[0].split(" ") : names;
+    const first = words[0] ?? "";
+    const last = words.slice(1).join(" ");
+    people.push({ ...blankPerson(), first: first.slice(0, 80), last: last.slice(0, 80), email: mail[0].toLowerCase().slice(0, 254), phone: phone.slice(0, 30) });
+  }
+  return { people, bad };
+}
+
+/** A learner row nothing has been typed into. */
+export const isBlank = (p) => !p.first.trim() && !p.last.trim() && !p.email.trim() && !p.phone.trim();
+/** `added` put into a line's empty learner rows from the top, then after its last row, up to `max` rows; `left`: what didn't fit. */
+export function fillPeople(people, added, max = 500) {
+  const out = [...people];
+  let i = 0;
+  for (let j = 0; j < out.length && i < added.length; j += 1) if (isBlank(out[j])) out[j] = added[i++];
+  while (i < added.length && out.length < max) out.push(added[i++]);
+  return { people: out, left: added.slice(i) };
+}
+/** How many of these learners still need a first or last name typed. */
+export const unnamed = (people) => people.filter((p) => !p.first.trim() || !p.last.trim()).length;
+
 /** What one line asks of the server: its date (or self-paced course), package and places; never a price. */
 export function lineInput(line, firstAidNeed = 0) {
   if (!line.courseId || !line.when) return null;

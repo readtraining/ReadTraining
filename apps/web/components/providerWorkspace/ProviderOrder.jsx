@@ -16,7 +16,7 @@ import { isOpenRefund } from "@/lib/refunds";
 import { useFromLink } from "@/lib/backLink";
 import { includedList } from "@/lib/packages";
 import LearnersList from "./LearnersList";
-import PaymentLinkPanel from "./PaymentLinkPanel";
+import PaymentLinkPanel, { WAITING_CHECK_MS } from "./PaymentLinkPanel";
 
 const copy = pw.orders;
 const pct = (bps) => `${(bps / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}%`;
@@ -156,11 +156,12 @@ function WaitingLink({ order: o, onChanged, onCancelled }) {
       act={mine}
       notYours={o.channel === "staff" ? copy.link.ours : null}
       busy={resend.isPending || cancel.isPending}
-      onResend={async (email) => { const r = await resend.mutateAsync({ ...input, ...(email ? { email } : {}) }); link.refetch(); onChanged(); return r; }}
-      onCancel={async () => { await cancel.mutateAsync(input); onCancelled(); }}
+      onResend={async (email) => { try { const r = await resend.mutateAsync({ ...input, ...(email ? { email } : {}) }); link.refetch(); onChanged(); return r; } catch (e) { onChanged(); throw e; } }}
+      onCancel={async () => { try { await cancel.mutateAsync(input); onCancelled(); } catch (e) { onChanged(); throw e; } }}
     />
   );
 }
+
 
 export default function ProviderOrder({ reference }) {
   const { organisationId } = useProviderAccess();
@@ -175,7 +176,9 @@ export default function ProviderOrder({ reference }) {
     setPlaced(true);
     setQuery("placed", "");
   }, [params]);
-  const query = api.provider.orders.get.useQuery({ organisationId, ref: reference }, { enabled: Boolean(organisationId) && !cancelled, retry: (n, e) => !["NOT_FOUND", "BAD_REQUEST"].includes(e?.data?.code) && n < 1 });
+  // while it waits for its payment link to be paid, the page asks again every 10 seconds (and when the tab is opened again), so it
+  // turns Paid, or ends, by itself; a refused Resend or Cancel (just paid, ended) reloads it at once (WaitingLink)
+  const query = api.provider.orders.get.useQuery({ organisationId, ref: reference }, { enabled: Boolean(organisationId) && !cancelled, retry: (n, e) => !["NOT_FOUND", "BAD_REQUEST"].includes(e?.data?.code) && n < 1, refetchInterval: (q) => (q.state.data?.waitingUntil ? WAITING_CHECK_MS : false), refetchOnWindowFocus: true });
   // a payment link cancelled here: its order leaves the order pages, so say what happened rather than "not found"
   if (cancelled) return <Empty headingLevel={2} title={copy.link.cancelledTitle} text={copy.link.cancelledText} action={{ href: "/provider/orders", label: "Back to orders" }} />;
   if (query.isLoading) return <Loading detail />;

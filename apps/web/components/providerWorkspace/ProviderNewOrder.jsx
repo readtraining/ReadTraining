@@ -10,7 +10,7 @@ import { formReady } from "@/lib/forms";
 import { focusFirstError } from "@/lib/focusFirstError";
 import { leaveWithoutAsking, useUnsavedChanges } from "@/lib/unsavedChanges";
 import { methodName } from "@/lib/taxonomy";
-import { blankLine, emptyCustomer, lineInput, orderInput, orderProblems, placesOf, sizedPeople } from "@/lib/newOrder";
+import { blankLine, emptyCustomer, fillPeople, isBlank, lineInput, orderInput, orderProblems, parseLearners, placesOf, sizedPeople, unnamed } from "@/lib/newOrder";
 import { Choice, Loading, Toggle, getQuery, shortDay } from "./providerParts";
 import { ErrorState } from "@/components/states/States";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
@@ -30,11 +30,12 @@ const CUSTOMER_FIELDS = [
   { key: "postcode", label: "Postcode", auto: "off" },
 ];
 
-// one text field in the design system's shape: label (with a red * when `required`), hint, the error above the input
-function Field({ id, label, hint, error, wide = false, required = false, ...input }) {
+// one text field in the design system's shape: label (with a red * when `required`), hint, the error above the input. `labelClass`:
+// a learner row's label, read by screen readers only where the rows' column names show it once (rt-pws-ord__plabel)
+function Field({ id, label, hint, error, wide = false, required = false, labelClass, ...input }) {
   return (
     <div className={`rt-field${wide ? " rt-pws-ord__wide" : ""}`}>
-      <label htmlFor={id}>{label}{required && <Req />}</label>
+      <label htmlFor={id} className={labelClass}>{label}{required && <Req />}</label>
       {hint && <p className="rt-acc__note" id={`${id}-h`}>{hint}</p>}
       {error && <p className="rt-q__err" id={`${id}-e`}><span className="rt-sr">Error: </span>{error}</p>}
       <input id={id} aria-invalid={error ? true : undefined} aria-describedby={[hint && `${id}-h`, error && `${id}-e`].filter(Boolean).join(" ") || undefined} {...input} />
@@ -50,6 +51,58 @@ function Select({ id, label, error, hint, value, onChange, options, placeholder,
       <FieldSelect id={id} label={label} placeholder={placeholder} value={value} onChange={onChange} options={options} invalid={Boolean(error)} disabled={disabled} describedBy={[hint && `${id}-h`, error && `${id}-e`].filter(Boolean).join(" ") || undefined} />
     </div>
   );
+}
+
+// Review: one learner as one line; more as a table (a phone column only when someone has one, first aid only where it is asked), the first 5
+// and "Show all N learners" for the rest; on phones each learner is two lines
+const SHOWN = 5;
+function ReviewLearners({ id, people, firstAid, all, onToggle }) {
+  const list = all ? people : people.slice(0, SHOWN);
+  const phones = people.some((p) => p.phone.trim());
+  if (people.length === 1) {
+    const [p] = people;
+    return (
+      <dl className="rt-adm-dl rt-pws-ord__review-people">
+        <div><dt>{copy.reviewLearners(1)}</dt><dd>{[`${p.first} ${p.last}`.trim(), p.email.trim(), p.phone.trim(), firstAid && p.firstAid ? copy.firstAidShort[p.firstAid] : ""].filter(Boolean).join(" · ")}</dd></div>
+      </dl>
+    );
+  }
+  return (
+    <div className="rt-pws-ord__review-people">
+      <h3 className="rt-pws-ord__ph">{copy.reviewLearners(people.length)}</h3>
+      <table className="rt-pws-ord__ptable">
+        <thead>
+          <tr>
+            <th scope="col"><span className="rt-sr">Number</span></th>
+            <th scope="col">Name</th>
+            <th scope="col">Email</th>
+            {phones && <th scope="col">Phone</th>}
+            {firstAid && <th scope="col">First aid</th>}
+          </tr>
+        </thead>
+        <tbody id={id}>
+          {list.map((p, j) => (
+            <tr key={p.key}>
+              <td className="-n">{j + 1}</td>
+              <td className="-name">{`${p.first} ${p.last}`.trim()}</td>
+              <td>{p.email.trim()}</td>
+              {phones && <td>{p.phone.trim() || <span aria-label="No phone">–</span>}</td>}
+              {firstAid && <td>{p.firstAid ? copy.firstAidShort[p.firstAid] : ""}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {people.length > SHOWN && (
+        <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-expanded={all} aria-controls={id} onClick={onToggle}>{all ? copy.showFewer : copy.showAll(people.length)}</button>
+      )}
+    </div>
+  );
+}
+
+// the message over the page's buttons, in the shared alert (ONE ALERT): a wait for the price is an info note, anything that stops the
+// order (can't be booked, no price, not placed) the critical one
+function GeneralNotice({ text, wait = false }) {
+  return wait ? <p className="rt-acc__notice" role="status">{text}</p> : <p className="rt-acc__notice -critical" role="alert">{text}</p>;
 }
 
 const dateLabel = (d) => [`${shortDay(d.startsOn)}${d.endsOn !== d.startsOn ? ` to ${shortDay(d.endsOn)}` : ""}${d.started ? " (started)" : ""}`, methodName(d.method), d.place, `${d.placesLeft} ${d.placesLeft === 1 ? "place" : "places"} left`].filter(Boolean).join(" · ");
@@ -76,8 +129,11 @@ export default function ProviderNewOrder() {
   const [sendReceipt, setReceipt] = useState(true);
   const [sendJoining, setJoining] = useState(true);
   const [errors, setErrors] = useState({});
-  const [general, setGeneral] = useState("");
+  const [general, setGeneral] = useState(null); // the message by the buttons: { text, wait } (wait: the price is still coming, an info note)
   const [touched, setTouched] = useState(false);
+  const [paste, setPaste] = useState(null); // the open "Paste a list" box: { line, text, error }
+  const [pasted, setPasted] = useState(null); // what the last paste did, under its line's head until that line changes: { line, text }
+  const [allShown, setAllShown] = useState(() => new Set()); // Review: the lines whose learners all show
   useUnsavedChanges(touched);
   const courses = options.data?.courses ?? [];
   const mayFree = Boolean(options.data?.mayFree);
@@ -88,6 +144,22 @@ export default function ProviderNewOrder() {
   // whether a line's learners answer the SIA first aid question: an SIA classroom date whose package doesn't include first aid, never on
   // a free order (T2); the server's quote decides in the end
   const asksOf = (l) => method !== "free" && Boolean(dateOf(l)?.firstAid) && !packOf(l)?.firstAid;
+
+  // a learner copied from the customer follows the customer's details while nobody has edited that learner since (`copied`: what
+  // was copied), so changing the customer's email never leaves an old copy behind for the customer to be added again
+  useEffect(() => {
+    const now = { first: customer.first, last: customer.last, email: customer.email, phone: customer.phone };
+    const same = (a, b) => ["first", "last", "email", "phone"].every((k) => a[k] === b[k]);
+    setLines((ls) => {
+      let moved = false;
+      const next = ls.map((l) => ({ ...l, people: l.people.map((x) => {
+        if (!x.copied || !same(x, x.copied) || same(x, now)) return x;
+        moved = true;
+        return { ...x, ...now, copied: now };
+      }) }));
+      return moved ? next : ls;
+    });
+  }, [customer]);
 
   // "Enrol a learner" from a cohort (?cohort=ID): the first line is that course and those dates
   const prefilled = useRef(false);
@@ -110,6 +182,10 @@ export default function ProviderNewOrder() {
   const quoteInput = { organisationId: access.organisationId, method, lines: ready ? quoteLines : [] };
   const quote = api.provider.orders.quote.useQuery(quoteInput, { enabled: ready && Boolean(access.organisationId), placeholderData: (prev) => prev, retry: false });
   const q = ready ? quote.data : null;
+  // the "working out the price" note goes once the price has come
+  useEffect(() => {
+    if (q) setGeneral((g) => (g?.wait ? null : g));
+  }, [q]);
 
   const change = (fn, ...ids) => {
     setTouched(true);
@@ -125,10 +201,54 @@ export default function ProviderNewOrder() {
     const j = lines[i]?.people.findIndex((p) => p.key === pk) ?? -1;
     return Object.keys(patch).map((f) => `l${i}-p${j}-${f}`);
   };
-  const setLine = (k, patch) => change(() => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l))), ...lineIds(k));
-  const setPerson = (lk, pk, patch) => change(() => setLines((ls) => ls.map((l) => (l.key !== lk ? l : { ...l, people: l.people.map((p) => (p.key === pk ? { ...p, ...patch } : p)) }))), ...personIds(lk, pk, patch));
+  const forget = (k) => setPasted((x) => (x?.line === k ? null : x));
+  const setLine = (k, patch) => { forget(k); change(() => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l))), ...lineIds(k)); };
+  const setPerson = (lk, pk, patch) => { forget(lk); change(() => setLines((ls) => ls.map((l) => (l.key !== lk ? l : { ...l, people: l.people.map((p) => (p.key === pk ? { ...p, ...patch } : p)) }))), ...personIds(lk, pk, patch)); };
   const setPlaces = (l, raw) => setLine(l.key, { places: raw, ...(/^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500 ? { people: sizedPeople(l.people, Number(raw)) } : {}) });
-  const copyCustomer = (l, p) => setPerson(l.key, p.key, { first: customer.first, last: customer.last, email: customer.email, phone: customer.phone });
+  // "Copy from customer": the customer's details into one learner (the only one, or the first empty row: see copyRow), then the
+  // focus on that learner's first box, as the button there goes
+  const copyCustomer = (l, x) => {
+    const from = { first: customer.first, last: customer.last, email: customer.email, phone: customer.phone };
+    setPerson(l.key, x.key, { ...from, copied: from });
+    focusId(`l${lines.indexOf(l)}-p${l.people.indexOf(x)}-first`);
+  };
+  // on a list, "Add the customer as a learner" fills the first empty row, while the customer isn't on the line yet (-1: no button)
+  const copyRow = (l) => {
+    const mail = customer.email.trim().toLowerCase();
+    if (mail && l.people.some((x) => x.email.trim().toLowerCase() === mail)) return -1;
+    return l.people.findIndex(isBlank);
+  };
+
+  // "Paste a list": the learners read from the box fill the line's empty rows from the top, then new rows (its places follow);
+  // lines that couldn't be read, or didn't fit, stay in the box with why
+  const focusId = (id) => requestAnimationFrame(() => document.getElementById(id)?.focus());
+  const openPaste = (l) => {
+    setPasted(null);
+    setPaste({ line: l.key, text: "", error: "" });
+    focusId(`${l.key}-paste`);
+  };
+  const closePaste = (l) => {
+    setPaste(null);
+    focusId(`${l.key}-paste-open`);
+  };
+  const addPasted = (l) => {
+    const { people: found, bad } = parseLearners(paste.text);
+    if (!found.length && !bad.length) return setPaste((x) => ({ ...x, error: copy.paste.empty }));
+    const { people, left } = fillPeople(l.people, found);
+    const added = found.length - left.length;
+    if (added) {
+      const i = lines.findIndex((x) => x.key === l.key);
+      const filled = people.map((p, j) => (p !== l.people[j] ? `l${i}-p${j}-` : null)).filter(Boolean);
+      setTouched(true);
+      setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== `l${i}-places` && !filled.some((f) => k.startsWith(f)))));
+      setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, places: String(people.length), people } : x)));
+      setPasted({ line: l.key, text: copy.paste.done(added, people.length !== placesOf(l) ? people.length : null, unnamed(found.slice(0, added))) });
+    }
+    const rest = [...bad, ...left.map((p) => [`${p.first} ${p.last}`, p.email, p.phone].filter(Boolean).join(", "))];
+    if (!rest.length) return closePaste(l);
+    setPaste({ line: l.key, text: rest.join("\n"), error: [bad.length && copy.paste.bad(bad.length), left.length && copy.paste.full].filter(Boolean).join(" ") });
+    focusId(`${l.key}-paste`);
+  };
 
   const problems = () => orderProblems({ customer, lines, method }, {
     asks: (i) => asksOf(lines[i]),
@@ -143,11 +263,11 @@ export default function ProviderNewOrder() {
   });
   const review = (ev) => {
     ev.preventDefault();
-    setGeneral("");
+    setGeneral(null);
     const e = problems();
     setErrors(e);
     if (Object.keys(e).length) return focusFirstError(formRef.current);
-    if (!q?.ready) return setGeneral(q ? copy.cantBook : copy.pricing);
+    if (!q?.ready) return setGeneral(q ? { text: copy.cantBook } : quote.error ? { text: copy.summary.failed } : { text: copy.pricing, wait: true });
     setStep("review");
     requestAnimationFrame(() => reviewRef.current?.focus());
   };
@@ -155,14 +275,23 @@ export default function ProviderNewOrder() {
     setStep("edit");
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
+  // Place: one press at a time, taken at once (a double click never sends twice), and once placed the buttons stay off with
+  // "Placing order…" while the order's page opens (the server's key makes a second Place the same order anyway)
+  const placingRef = useRef(false);
+  const [placed, setPlaced] = useState(false);
+  const busy = create.isPending || placed;
   const place = async () => {
-    setGeneral("");
+    if (placingRef.current) return;
+    placingRef.current = true;
+    setGeneral(null);
     try {
       const r = await create.mutateAsync(orderInput({ customer, lines, method, sendReceipt, sendJoining }, { asks: (i) => asksOf(lines[i]), key, seenTotalPence: q.totalPence, organisationId: access.organisationId }));
       // the guard's own leaving (it clears what is unsaved without a Back of its own, which would race this page change)
+      setPlaced(true);
       leaveWithoutAsking(() => router.push(`/provider/orders/${r.orders[0]}?placed=1`));
     } catch (err) {
-      setGeneral(err?.message || copy.failed);
+      placingRef.current = false;
+      setGeneral({ text: err?.message || copy.failed });
       if (err?.data?.code === "CONFLICT") quote.refetch();
     }
   };
@@ -237,9 +366,8 @@ export default function ProviderNewOrder() {
                     <div><strong>{x.title}</strong><small>{[x.when, x.pack].filter(Boolean).join(" · ")}</small></div>
                     <div className="rt-adm-line__price"><strong>{method === "free" ? copy.summary.free : money(ql?.totalPence)}</strong><small>{placesOf(l)} × {money(ql?.unitPence)}</small></div>
                   </div>
-                  {later ? <p className="rt-acc__note">{copy.later}</p> : (
-                    <ul className="rt-pws-ord__people">{l.people.map((p) => <li key={p.key}>{`${p.first} ${p.last}`.trim()} · {p.email.trim()}{asksOf(l) && p.firstAid ? ` · ${copy.firstAid[p.firstAid]}` : ""}</li>)}</ul>
-                  )}
+                  {later ? <p className="rt-acc__note">{copy.later}</p> : <ReviewLearners id={`rt-pws-ord-rl${i}`} people={l.people} firstAid={asksOf(l)} all={allShown.has(l.key)}
+                    onToggle={() => setAllShown((s) => { const n = new Set(s); if (n.has(l.key)) n.delete(l.key); else n.add(l.key); return n; })} />}
                 </div>
               );
             })}
@@ -251,10 +379,10 @@ export default function ProviderNewOrder() {
               <div><dt>Emails</dt><dd>{[sendReceipt && copy.receipt, sendJoining && copy.joining].filter(Boolean).join(". ") || copy.noEmails}</dd></div>
             </dl>
           </section>
-          {general && <p className="rt-acc__notice -critical" role="alert">{general}</p>}
+          {general && <GeneralNotice {...general} />}
           <div className="rt-pws-ord__actions">
-            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setStep("edit")} disabled={create.isPending}>{copy.backToEdit}</button>
-            <button type="button" className="button -md -purple-1 text-white" onClick={place} disabled={create.isPending || !q?.ready} aria-busy={create.isPending || undefined}>{create.isPending ? copy.placing : method === "payment_link" ? copy.placeLink : copy.placeFree}</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setStep("edit")} disabled={busy}>{copy.backToEdit}</button>
+            <button type="button" className="button -md -purple-1 text-white" onClick={place} disabled={busy || !q?.ready} aria-busy={busy || undefined}>{busy ? copy.placing : method === "payment_link" ? copy.placeLink : copy.placeFree}</button>
           </div>
         </div>
         {summary}
@@ -263,6 +391,25 @@ export default function ProviderNewOrder() {
   }
 
   const err = (id) => errors[id];
+  // a learner's four boxes (`quiet`: the label for screen readers only, under the rows' column names) and their first aid answer
+  const learnerFields = (l, x, j, quiet) => {
+    const qk = `l${lines.indexOf(l)}-p${j}`;
+    return (
+      <>
+        <Field required labelClass={quiet} id={`${qk}-first`} label="First name" autoComplete="off" value={x.first} onChange={(e) => setPerson(l.key, x.key, { first: e.target.value })} error={err(`${qk}-first`)} maxLength={80} />
+        <Field required labelClass={quiet} id={`${qk}-last`} label="Last name" autoComplete="off" value={x.last} onChange={(e) => setPerson(l.key, x.key, { last: e.target.value })} error={err(`${qk}-last`)} maxLength={80} />
+        <Field required labelClass={quiet} id={`${qk}-email`} label="Email" type="email" autoComplete="off" value={x.email} onChange={(e) => setPerson(l.key, x.key, { email: e.target.value })} error={err(`${qk}-email`)} maxLength={254} />
+        <Field labelClass={quiet} id={`${qk}-phone`} label="Phone" type="tel" autoComplete="off" value={x.phone} onChange={(e) => setPerson(l.key, x.key, { phone: e.target.value })} error={err(`${qk}-phone`)} maxLength={30} />
+      </>
+    );
+  };
+  const firstAidChoice = (l, x, j) => {
+    const qk = `l${lines.indexOf(l)}-p${j}`;
+    return (
+      <Choice name={`${qk}-firstAid`} legend={copy.firstAidQuestion} value={x.firstAid} onChange={(v) => setPerson(l.key, x.key, { firstAid: v })} error={err(`${qk}-firstAid`)}
+        options={[{ value: "have", label: copy.firstAid.have }, { value: "need", label: copy.firstAid.need }]} />
+    );
+  };
   return (
     <form className="rt-pws-ord__layout" onSubmit={review} noValidate ref={formRef}>
       <div className="rt-acc__stack">
@@ -291,6 +438,8 @@ export default function ProviderNewOrder() {
               const asks = asksOf(l);
               const ql = q?.lines[i];
               const later = method === "payment_link" && l.later && !asks;
+              const many = l.people.length > 1; // a list (rows, column names, Paste a list) only from 2 places up
+              const copyAt = many ? copyRow(l) : -1;
               const whenOptions = c ? [...c.dates.filter((d) => d.placesLeft > 0).map((d) => ({ value: d.id, label: dateLabel(d) })), ...(c.selfPaced ? [{ value: "self-paced", label: methodName("self-paced") }] : [])] : [];
               return (
                 <li key={l.key} className="rt-pws-ord__line">
@@ -306,8 +455,17 @@ export default function ProviderNewOrder() {
                   </div>
 
                   {c && (
-                    <fieldset className="rt-pws-ord__learners">
-                      <legend className="rt-adm-h3">{copy.learners}</legend>
+                    <fieldset className="rt-pws-ord__learners" aria-labelledby={`${p}-lh`}>
+                      {/* the heading with the line's learner actions on its right, as "Course 1" has Remove */}
+                      <div className="rt-pws-ord__lhead">
+                        <h4 className="rt-adm-h3" id={`${p}-lh`}>{copy.learners}</h4>
+                        {!later && (
+                          <div className="rt-pws-ord__ptools">
+                            {(!many || copyAt >= 0) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => copyCustomer(l, l.people[many ? copyAt : 0])}>{copy.copyCustomer(many)}</button>}
+                            {many && paste?.line !== l.key && <button type="button" className="button -sm -outline-purple-1 text-purple-1" id={`${l.key}-paste-open`} onClick={() => openPaste(l)}>{copy.paste.open}</button>}
+                          </div>
+                        )}
+                      </div>
                       {asks && <p className="rt-acc__note">{copy.firstAidAsk(dateOf(l)?.firstAid && c.firstAidPence != null ? money(c.firstAidPence) : null)}</p>}
                       {method === "free" && dateOf(l)?.firstAid && <p className="rt-acc__note">{copy.firstAidFree}</p>}
                       {method === "payment_link" && !asks && (
@@ -316,30 +474,52 @@ export default function ProviderNewOrder() {
                           <span>{copy.laterTick}</span>
                         </label>
                       )}
+                      {method === "payment_link" && !asks && !l.later && placesOf(l) > 10 && <p className="rt-acc__note">{copy.bigGroup}</p>}
                       {later ? <p className="rt-acc__note">{copy.later}</p> : (
-                        <ol className="rt-pws-ord__plist">
-                          {l.people.map((x, j) => {
-                            const qk = `${p}-p${j}`;
-                            return (
-                              <li key={x.key} className="rt-pws-ord__person">
-                                <div className="rt-pws-ord__personhead">
-                                  <span className="rt-adm-strong">{copy.learnerN(j + 1)}</span>
-                                  {j === 0 && <button type="button" className="rt-pws-ord__change" onClick={() => copyCustomer(l, x)}>{copy.copyCustomer}</button>}
-                                </div>
-                                <div className="rt-pws-ord__grid">
-                                  <Field required id={`${qk}-first`} label="First name" autoComplete="off" value={x.first} onChange={(e) => setPerson(l.key, x.key, { first: e.target.value })} error={err(`${qk}-first`)} maxLength={80} />
-                                  <Field required id={`${qk}-last`} label="Last name" autoComplete="off" value={x.last} onChange={(e) => setPerson(l.key, x.key, { last: e.target.value })} error={err(`${qk}-last`)} maxLength={80} />
-                                  <Field required id={`${qk}-email`} label="Email" type="email" autoComplete="off" value={x.email} onChange={(e) => setPerson(l.key, x.key, { email: e.target.value })} error={err(`${qk}-email`)} maxLength={254} />
-                                  <Field id={`${qk}-phone`} label="Phone" type="tel" autoComplete="off" value={x.phone} onChange={(e) => setPerson(l.key, x.key, { phone: e.target.value })} error={err(`${qk}-phone`)} maxLength={30} />
-                                </div>
-                                {asks && (
-                                  <Choice name={`${qk}-firstAid`} legend={copy.firstAidQuestion} value={x.firstAid} onChange={(v) => setPerson(l.key, x.key, { firstAid: v })} error={err(`${qk}-firstAid`)}
-                                    options={[{ value: "have", label: copy.firstAid.have }, { value: "need", label: copy.firstAid.need }]} />
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ol>
+                        <>
+                          {pasted?.line === l.key && <p className="rt-acc__note rt-pws-ord__pasted" role="status">{pasted.text}</p>}
+                          {many && paste?.line === l.key && (
+                            <div className="rt-field rt-pws-ord__paste">
+                              <label htmlFor={`${l.key}-paste`}>{copy.paste.label}</label>
+                              <p className="rt-acc__note" id={`${l.key}-paste-h`}>{copy.paste.hint}</p>
+                              {paste.error && <p className="rt-q__err" id={`${l.key}-paste-e`}><span className="rt-sr">Error: </span>{paste.error}</p>}
+                              <textarea id={`${l.key}-paste`} rows={6} value={paste.text} spellCheck={false} aria-invalid={paste.error ? true : undefined} aria-describedby={[`${l.key}-paste-h`, paste.error && `${l.key}-paste-e`].filter(Boolean).join(" ")}
+                                onChange={(e) => setPaste((x) => ({ ...x, text: e.target.value, error: "" }))} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); closePaste(l); } }} />
+                              <div className="rt-pws-ord__paste-foot">
+                                <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => closePaste(l)}>{copy.paste.cancel}</button>
+                                <button type="button" className="button -sm -purple-1 text-white" onClick={() => addPasted(l)}>{copy.paste.add}</button>
+                              </div>
+                            </div>
+                          )}
+                          {!many ? (
+                            // one learner: the usual labelled boxes, two a row
+                            <div className="rt-pws-ord__one">
+                              <div className="rt-pws-ord__grid">{learnerFields(l, l.people[0], 0)}</div>
+                              {asks && firstAidChoice(l, l.people[0], 0)}
+                            </div>
+                          ) : (
+                            <>
+                              <div className="rt-pws-ord__prow rt-pws-ord__phead" aria-hidden="true">
+                                <span />
+                                <span>First name<Req /></span>
+                                <span>Last name<Req /></span>
+                                <span>Email<Req /></span>
+                                <span>Phone</span>
+                              </div>
+                              <ol className="rt-pws-ord__plist">
+                                {l.people.map((x, j) => (
+                                  <li key={x.key} className="rt-pws-ord__person">
+                                    <div className="rt-pws-ord__prow">
+                                      <span className="rt-pws-ord__pnum"><span className="rt-pws-ord__pword">{copy.learnerWord}</span>{j + 1}</span>
+                                      {learnerFields(l, x, j, "rt-pws-ord__plabel")}
+                                    </div>
+                                    {asks && firstAidChoice(l, x, j)}
+                                  </li>
+                                ))}
+                              </ol>
+                            </>
+                          )}
+                        </>
                       )}
                     </fieldset>
                   )}
@@ -366,7 +546,7 @@ export default function ProviderNewOrder() {
       </div>
       {summary}
       <div className="rt-pws-ord__actions">
-        {general && <p className="rt-acc__notice -critical" role="alert">{general}</p>}
+        {general && <GeneralNotice {...general} />}
         <button type="submit" className="button -md -purple-1 text-white" disabled={!linksOn && !mayFree}>{copy.review}</button>
       </div>
     </form>

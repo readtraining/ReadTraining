@@ -7348,19 +7348,41 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-ord__lines > li, .rt-pws-ord__plist > li { list-style: none; }
 .rt-pws-ord__line { padding: 20px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-soft); }
 .rt-pws-ord__line .rt-pws-ord__grid { margin-top: 8px; }
-.rt-pws-ord__linehead, .rt-pws-ord__personhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
+.rt-pws-ord__linehead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 .rt-pws-ord__linehead .rt-adm-h3 { margin: 0; }
 .rt-pws-ord__learners { min-width: 0; margin: 20px 0 0; padding: 0; border: 0; }
-.rt-pws-ord__learners legend { float: none; width: auto; margin: 0 0 4px; }
+.rt-pws-ord__lhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 8px; }
+.rt-pws-ord__lhead .rt-adm-h3 { margin: 0; }
+/* a line's learners: on a computer one row each under the column names (shown once; each box keeps its label for screen readers),
+   on phones a box each, "Learner 1" on top */
 .rt-pws-ord__plist { gap: 12px; margin: 8px 0 12px; }
 .rt-pws-ord__person { padding: 14px 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
+.rt-pws-ord__prow { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 12px; }
+.rt-pws-ord__pnum { font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
+.rt-pws-ord__phead { display: none; }
+.rt-pws-ord__person .rt-pws-choice, .rt-pws-ord__one .rt-pws-choice { margin: 12px 0 0; }
+.rt-pws-ord__ptools { display: flex; flex-wrap: wrap; gap: 8px; }
+.rt-pws-ord__pasted { margin: 0 0 4px; }
+.rt-pws-ord__paste { margin: 4px 0 12px; padding: 16px; border: 1px solid var(--rt-c-line); border-radius: var(--rt-radius-control); background: var(--rt-c-surface); }
+.rt-pws-ord__paste textarea { min-height: 140px; }
+.rt-pws-ord__paste-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+@media (min-width: 576px) and (max-width: 767px) { .rt-pws-ord__prow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rt-pws-ord__pnum { grid-column: 1 / -1; } }
+@media (min-width: 768px) {
+  .rt-pws-ord__plist { gap: 0; margin-top: 0; }
+  .rt-pws-ord__prow { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); }
+  .rt-pws-ord__phead { display: grid; margin-top: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--rt-c-line); font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-text); }
+  .rt-pws-ord__person { padding: 10px 0; border: 0; border-bottom: 1px solid var(--rt-c-line); border-radius: 0; background: none; }
+  .rt-pws-ord__person:last-child { border-bottom: 0; }
+  .rt-pws-ord__pnum { display: flex; align-items: center; height: 44px; font-weight: 600; color: var(--rt-c-muted); }
+  .rt-pws-ord__pword, .rt-pws-ord__plabel { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .rt-pws-ord__person .rt-pws-choice { margin: 10px 0 2px 40px; }
+}
 .rt-pws-ord__same { margin: 4px 0 0; font-size: var(--rt-text-sm); font-weight: 500; color: var(--rt-c-text); }
 /* a learner's "Booked with you before / New learner" choice: space from the line above and the field under it */
-.rt-pws-ord__person .rt-seg-field { margin: 10px 0 12px; }
-.rt-pws-ord__picked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin: 10px 0 0; font-size: var(--rt-text-sm); color: var(--rt-c-muted); }
-.rt-pws-ord__picked strong { margin-right: 6px; color: var(--rt-c-text); }
 .rt-pws-ord__payhint { margin: 6px 0 12px; }
 .rt-pws-ord__actions { display: flex; flex-wrap: wrap; gap: 12px; }
+/* the message by the buttons takes its own line above them, as on every other form */
+.rt-pws-ord__actions > .rt-acc__notice { flex: 1 1 100%; margin: 0; }
 @media (max-width: 575px) { .rt-pws-ord__actions .button { flex: 1 1 100%; } .rt-pws-ord__line { padding: 16px; } }
 .rt-pws-ord__totals { margin: 16px 0 12px; padding-top: 12px; border-top: 1px solid var(--rt-c-line); }
 .rt-pws-ord__totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: var(--rt-text-sm); }
@@ -7370,8 +7392,26 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-ord__totals .-total dt, .rt-pws-ord__totals .-total dd { font-weight: 700; color: var(--rt-c-text); }
 .rt-pws-ord__summary .rt-adm-list li > div { min-width: 0; }
 .rt-pws-ord__rhead { margin-bottom: 8px; }
-.rt-pws-ord__people { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; padding: 0; list-style: none; font-size: var(--rt-text-sm); }
-.rt-pws-ord__people li { list-style: none; }
+/* Review: a line's learners as a table, the first 5 then "Show all"; on phones two lines a learner */
+.rt-pws-ord__review-people { margin-top: 12px; }
+.rt-pws-ord__review-people > .button { margin-top: 12px; }
+.rt-pws-ord__ph { margin: 0 0 4px; font-size: var(--rt-text-sm); font-weight: 700; color: var(--rt-c-text); }
+.rt-pws-ord__ptable { width: 100%; border-collapse: collapse; font-size: var(--rt-text-sm); }
+.rt-pws-ord__ptable th, .rt-pws-ord__ptable td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rt-c-line); text-align: left; vertical-align: top; }
+.rt-pws-ord__ptable th { font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-muted); }
+.rt-pws-ord__ptable td { color: var(--rt-c-text); overflow-wrap: anywhere; }
+.rt-pws-ord__ptable tbody tr:last-child td { border-bottom: 0; }
+.rt-pws-ord__ptable .-n { width: 28px; color: var(--rt-c-muted); }
+.rt-pws-ord__ptable .-name { font-weight: 600; }
+@media (max-width: 575px) {
+  .rt-pws-ord__ptable thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .rt-pws-ord__ptable, .rt-pws-ord__ptable tbody, .rt-pws-ord__ptable tr, .rt-pws-ord__ptable td { display: block; }
+  .rt-pws-ord__ptable tr { padding: 8px 0; border-bottom: 1px solid var(--rt-c-line); }
+  .rt-pws-ord__ptable tbody tr:last-child { border-bottom: 0; }
+  .rt-pws-ord__ptable td { padding: 0; border: 0; }
+  .rt-pws-ord__ptable td:not(.-name) { color: var(--rt-c-muted); }
+  .rt-pws-ord__ptable .-n { display: none; }
+}
 .rt-pws-ord__dd-note { display: block; margin-top: 2px; font-size: var(--rt-text-xs); color: var(--rt-c-muted); }
 @media (prefers-reduced-motion: reduce) { .rt-pws-ord__matches button { transition: none; } }
 /* provider dashboard (ours): greeting, to do, courses and what is with our team, coming up */
@@ -9203,7 +9243,9 @@ body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, b
    team's order pages: its end, then Copy link, Resend, Change email and Cancel in one row (wrapping on a phone). */
 .rt-pws-link .rt-acc__note { margin: 0 0 12px; }
 .rt-pws-link .rt-acc__notice { margin: 0 0 12px; }
-.rt-pws-link__email { max-width: 420px; margin: 0 0 12px; }
+/* the heading and its buttons centred on one line, with the card head's usual space under them (the text isn't pressed against the buttons) */
+.rt-pws-link__head { align-items: center; }
+.rt-pws-link__email { display: grid; gap: 12px; max-width: 420px; margin: 0 0 4px; }
 .rt-pws-link__email .rt-field { margin: 0; }
 .rt-pws-link__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 575px) { .rt-pws-link__actions > .button { flex: 1 1 calc(50% - 8px); justify-content: center; } }

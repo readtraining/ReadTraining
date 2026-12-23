@@ -20,6 +20,7 @@ import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { includedList } from "@/lib/packages";
 import { isOpenRefund } from "@/lib/refunds";
 import PaymentLinkPanel from "@/components/providerWorkspace/PaymentLinkPanel";
+import { WAITING_CHECK_MS } from "@/components/providerWorkspace/PaymentLinkPanel";
 
 const copy = A.orders;
 const d = copy.detail;
@@ -42,8 +43,8 @@ function WaitingLink({ payment, onChanged }) {
       link={link}
       act
       busy={resend.isPending || cancel.isPending}
-      onResend={async (email) => { const r = await resend.mutateAsync({ ...input, ...(email ? { email } : {}) }); link.refetch(); onChanged(); return r; }}
-      onCancel={async () => { await cancel.mutateAsync(input); onChanged(); }}
+      onResend={async (email) => { try { const r = await resend.mutateAsync({ ...input, ...(email ? { email } : {}) }); link.refetch(); onChanged(); return r; } catch (e) { onChanged(); throw e; } }}
+      onCancel={async () => { try { await cancel.mutateAsync(input); onChanged(); } catch (e) { onChanged(); throw e; } }}
     />
   );
 }
@@ -51,7 +52,9 @@ function WaitingLink({ payment, onChanged }) {
 export default function AdminOrder({ reference }) {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
-  const order = api.admin.orders.get.useQuery({ ref: reference }, { retry: false });
+  // a payment link still waiting: the page asks again every 10 seconds (and when the tab is opened again), so it turns paid, or ends,
+  // by itself (WAITING_CHECK_MS, as the provider's order page); a refused Resend or Cancel reloads it at once (WaitingLink)
+  const order = api.admin.orders.get.useQuery({ ref: reference }, { retry: false, refetchOnWindowFocus: true, refetchInterval: (q) => (q.state.data?.method === "payment_link" && q.state.data.payment?.status === "pending" && Date.parse(q.state.data.payment.holdUntil ?? "") > Date.now() ? WAITING_CHECK_MS : false) });
   // a booking on a date the provider cancelled (M5-41): our team chooses the full refund for the customer
   const chooseRefund = api.admin.orders.chooseRefund.useMutation();
   const [choiceError, setChoiceError] = useState(null);

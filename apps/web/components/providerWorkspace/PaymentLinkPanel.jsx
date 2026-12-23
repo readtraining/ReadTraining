@@ -5,6 +5,8 @@ import { pw } from "@/data/providerWorkspace";
 import { Confirm } from "./settingsForm";
 
 const copy = pw.orders.link;
+// how often an order page asks again while its payment link waits to be paid (the provider's and our team's order pages)
+export const WAITING_CHECK_MS = 10000;
 const when = (iso) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" at ", ", ");
 
 // A payment link still waiting for the customer (M5-38), on an order's page: when it ends, and for whoever sent it (the provider's
@@ -46,7 +48,18 @@ export default function PaymentLinkPanel({ waitingUntil, link, act, notYours, on
   };
   return (
     <section className="rt-acc__card rt-pws-link" aria-labelledby="rt-pws-link-h">
-      <h2 className="rt-acc__h2" id="rt-pws-link-h">{copy.title}</h2>
+      {/* the heading with the link's actions on its right (on phones under it); changing the email opens its field with its own buttons */}
+      <div className="rt-acc__cardhead rt-pws-link__head">
+        <h2 className="rt-acc__h2" id="rt-pws-link-h">{copy.title}</h2>
+        {act && !editing && (
+          <div className="rt-pws-link__actions">
+            {l?.url && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={copyLink}>{copied ? copy.copied : copy.copy}</button>}
+            <button type="button" className="button -sm -purple-1 text-white" onClick={resend} disabled={busy}>{stopped ? copy.resendFresh : copy.resend}</button>
+            <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => { setEditing(true); setError(""); }}>{copy.changeEmail}</button>
+            <button type="button" className="button -sm -outline-red-3 text-red-3" onClick={() => setAsking(true)} disabled={busy}>{copy.cancel}</button>
+          </div>
+        )}
+      </div>
       <p className="rt-acc__note">{copy.waiting.replace("{date}", when(waitingUntil))}</p>
       {stopped && <p className="rt-acc__notice -warn" role="status">{copy.stopped}</p>}
       {blocked && <p className="rt-acc__notice -critical" role="status">{copy.blocked.replace("{reason}", l.blocked)}</p>}
@@ -59,18 +72,14 @@ export default function PaymentLinkPanel({ waitingUntil, link, act, notYours, on
             <form className="rt-pws-link__email" onSubmit={resend} noValidate>
               <div className="rt-field">
                 <label htmlFor="rt-pws-link-email">{copy.newEmail}</label>
-                <input id="rt-pws-link-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={l?.email ?? ""} />
+                <input id="rt-pws-link-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={l?.email ?? ""} autoFocus />
+              </div>
+              <div className="rt-pws-link__actions">
+                <button type="submit" className="button -sm -purple-1 text-white" disabled={busy}>{copy.sendTo}</button>
+                <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => { setEditing(false); setError(""); }}>{copy.keepEmail}</button>
               </div>
             </form>
           )}
-          <div className="rt-pws-link__actions">
-            {l?.url && !editing && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={copyLink}>{copied ? copy.copied : copy.copy}</button>}
-            <button type="button" className="button -sm -purple-1 text-white" onClick={resend} disabled={busy}>{editing ? copy.sendTo : stopped ? copy.resendFresh : copy.resend}</button>
-            {!editing
-              ? <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => { setEditing(true); setError(""); }}>{copy.changeEmail}</button>
-              : <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => { setEditing(false); setError(""); }}>{copy.keepEmail}</button>}
-            <button type="button" className="button -sm -outline-red-3 text-red-3" onClick={() => setAsking(true)} disabled={busy}>{copy.cancel}</button>
-          </div>
           <Confirm danger open={asking} onClose={() => setAsking(false)} title={copy.cancelTitle} text={copy.cancelText} confirmLabel={copy.cancelConfirm} busy={busy} error={error}
             onConfirm={async () => { setError(""); try { await onCancel(); setAsking(false); } catch (err) { setError(err?.message || copy.failed); } }} />
         </>
