@@ -117,9 +117,6 @@ export async function afterDisputeChange(db: Conn, disputeId: string): Promise<v
         })
       }
     } else if (r.status === 'won' || r.status === 'lost') {
-      // a held payout whose bookings' cases are now all closed is flagged ready to release (the user, 22 Dec)
-      const { noteReadyToRelease } = await import('./payouts.mjs')
-      await noteReadyToRelease(db as never, r.order_id)
       // a booking waiting for its choice after the provider cancelled the date (outside review #3): won, the customer's choice email
       // again with a fresh 14 days; lost, the booking closed and the customer told
       const { afterChoiceClosed, afterDisputeWonOnWaiting } = await import('../checkout/dateEmails.mjs')

@@ -3,7 +3,7 @@ import { sql } from '@readtraining/db'
 import type { db as Db } from '../../lib/db.mjs'
 import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { accountForBookingSoon, accountForOrder } from './account.mjs'
-import { sendBookingEmails, sendLinkEmail, sendLinkEnded, sendPaymentFailedEmail, sendStaffBookingEmails, type FailedWhy } from './emails.mjs'
+import { sendBookingEmails, sendLinkCancelled, sendLinkEmail, sendLinkEnded, sendPaymentFailedEmail, sendStaffBookingEmails, type FailedWhy } from './emails.mjs'
 import { declinesSince, isLinkSql, LINK_MAX_DECLINES, resendsOf } from './linkRules.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
 import { courseSummary, deadlineText } from './emails.mjs'
@@ -32,18 +32,20 @@ export const REFUND_WHY_SQL = sql<string | null>`(select a.metadata->>'why' from
 /** What the booking's state now calls for (pure: after.test.mts). `lateRefund`: its payment reached us late and we refunded it (or
  *  tried: Q1-A), so it was charged: never "your card was declined, nothing was charged", even after an earlier refused card. A payment
  *  link (M5-38, `link`): ended unpaid at its deadline (failed) says the link ended, never "back to your basket" (there is none); one its
- *  sender cancelled says nothing (they spoke to the customer); one still waiting gets its link email (sent when it was made, and again
- *  by the catch-up if refused then). */
-export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null; lateRefund?: boolean; link?: boolean }):
+ *  sender cancelled (`linkCancelled`) says it was cancelled and nothing was charged (decision B, the user 23 Dec); one ended because its
+ *  date was cancelled has its own email (dateEmails.mts); one still waiting gets its link email (sent when it was made, and again by
+ *  the catch-up if refused then). */
+export function nextStep(b: { status: string; declines: number; cancelledAfterDeclines: boolean; refundWhy: string | null; lateRefund?: boolean; link?: boolean; linkCancelled?: boolean }):
   | { do: 'booked' }
   | { do: 'failed'; why: FailedWhy }
   | { do: 'link_ended' }
+  | { do: 'link_cancelled' }
   | { do: 'link_waiting' }
   | { do: 'nothing' } {
   if (b.status === 'paid') return { do: 'booked' }
   if (b.status === 'refunded') return { do: 'failed', why: refundWhy(b.refundWhy) }
   if (b.lateRefund) return { do: 'nothing' }
-  if (b.link) return b.status === 'failed' ? { do: 'link_ended' } : b.status === 'pending' ? { do: 'link_waiting' } : { do: 'nothing' }
+  if (b.link) return b.status === 'failed' ? { do: 'link_ended' } : b.status === 'pending' ? { do: 'link_waiting' } : b.status === 'cancelled' && b.linkCancelled ? { do: 'link_cancelled' } : { do: 'nothing' }
   if (b.status === 'cancelled' && b.cancelledAfterDeclines) return { do: 'failed', why: 'too_many_declines' }
   if (b.status === 'failed' && b.declines > 0) return { do: 'failed', why: 'declined' }
   return { do: 'nothing' }
@@ -52,23 +54,26 @@ export function nextStep(b: { status: string; declines: number; cancelledAfterDe
 export async function afterPayment(db: typeof Db, paymentId: string): Promise<void> {
   try {
     await accountForBookingSoon(db, paymentId)
-    const [b] = await db.execute<{ ref: string; status: string; after_declines: boolean; refund_why: string | null; late_refund: boolean; link: boolean }>(sql`
+    const [b] = await db.execute<{ ref: string; status: string; after_declines: boolean; refund_why: string | null; late_refund: boolean; link: boolean; link_cancelled: boolean }>(sql`
       select p.ref, p.status::text status,
              exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action = 'checkout.cancelled_after_declines') after_declines,
              ${REFUND_WHY_SQL} refund_why,
              exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action in ('checkout.late_refunded', 'checkout.late_refund_failed')) late_refund,
-             ${isLinkSql(sql`p.id`)} link
+             ${isLinkSql(sql`p.id`)} link,
+             -- its sender cancelled the link (the provider's or our team's Cancel), never a date's cancel ending it
+             exists (select 1 from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref and a.action in ('provider.order_cancelled', 'admin.order_link_cancelled')) link_cancelled
       from public.payments p where p.id = ${paymentId}::uuid`)
     if (!b) return
     // refused cards counted one way everywhere (linkRules.mts: since the link was last resent)
     const declines = await declinesSince(db, b.ref)
-    const step = nextStep({ status: b.status, declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why, lateRefund: b.late_refund, link: b.link })
+    const step = nextStep({ status: b.status, declines, cancelledAfterDeclines: b.after_declines, refundWhy: b.refund_why, lateRefund: b.late_refund, link: b.link, linkCancelled: b.link_cancelled })
     if (step.do === 'link_waiting') {
       await sendLinkEmail(db, paymentId, 'payment-link', await resendsOf(db, b.ref))
       // our team's link that stopped taking cards (five declined, decision 3): the admins who book for customers, once per round
       if (declines >= LINK_MAX_DECLINES) await tellLinkStopped(db, paymentId, b.ref, await resendsOf(db, b.ref))
     }
     if (step.do === 'link_ended') await sendLinkEnded(db, paymentId)
+    if (step.do === 'link_cancelled') await sendLinkCancelled(db, paymentId)
     if (step.do === 'booked') {
       await notifyBooked(db, paymentId).catch((e) => console.error(`booking notices for ${paymentId}: ${(e as Error)?.message ?? 'error'}`))
       await sendBookingEmails(db, paymentId)

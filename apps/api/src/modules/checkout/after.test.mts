@@ -31,3 +31,11 @@ describe('nextStep: a late payment we refunded, or tried to (Q1-A, 21 Dec)', () 
   it('refunded (at once, or paid back by our team later): the refund email, as before', () => assert.deepEqual(nextStep(late({ status: 'refunded', declines: 2, refundWhy: 'places_gone' })), { do: 'failed', why: 'places_gone' }))
   it('no late refund: a refused card still gets its email', () => assert.deepEqual(nextStep(late({ lateRefund: false, declines: 1 })), { do: 'failed', why: 'declined' }))
 })
+
+describe('nextStep: a payment link (M5-38; decision B, 23 Dec)', () => {
+  const link = (over = {}) => b({ link: true, ...over })
+  it('waiting: its link email', () => assert.deepEqual(nextStep(link()), { do: 'link_waiting' }))
+  it('ended unpaid at its deadline: the link ended email', () => assert.deepEqual(nextStep(link({ status: 'failed' })), { do: 'link_ended' }))
+  it('cancelled by its sender: the link cancelled email', () => assert.deepEqual(nextStep(link({ status: 'cancelled', linkCancelled: true })), { do: 'link_cancelled' }))
+  it('ended by its date being cancelled: nothing here (its own email)', () => assert.deepEqual(nextStep(link({ status: 'cancelled' })), { do: 'nothing' }))
+})

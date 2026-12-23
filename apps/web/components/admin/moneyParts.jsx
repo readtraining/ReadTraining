@@ -362,7 +362,7 @@ export function RefundRequestForm({ order, onDone }) {
 export function DisputeForm({ order, onDone }) {
   const open = api.admin.disputes.open.useMutation();
   const refresh = useMoneyRefresh();
-  const [v, setV] = useState({ amount: order.left.toFixed(2), reason: "", due: "" });
+  const [v, setV] = useState({ amount: order.disputable.toFixed(2), reason: "", due: "" });
   const [errors, setErrors] = useState({});
   const ref = useRef(null);
   const c = A.disputes;
@@ -371,7 +371,7 @@ export function DisputeForm({ order, onDone }) {
     const found = {};
     const pence = toPence(v.amount);
     if (!pence || pence <= 0) found.amountPence = "Enter an amount in pounds and pence.";
-    else if (pence > Math.round(order.left * 100)) found.amountPence = `Enter ${formatPrice(order.left)} or less.`;
+    else if (pence > Math.round(order.disputable * 100)) found.amountPence = `Enter ${formatPrice(order.disputable)} or less.`;
     if (v.reason.trim().length < 3) found.reason = "Enter what the dispute is about.";
     if (!v.due) found.evidenceDue = "Enter the date the evidence is due.";
     setErrors(found);

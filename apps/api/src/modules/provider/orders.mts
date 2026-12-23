@@ -13,6 +13,7 @@ import { bankHolidays, subtractWorkingDays } from '../../lib/workingDays.mjs'
 import { DISPUTE_FACTS, DISPUTE_FROM, moneyOfRow } from '../admin/disputeEmails.mjs'
 import { checkDayRange, givenBackLine } from '../../lib/providerMoney.mjs'
 import { newOrderProcedures } from './newOrder.mjs'
+import { replacedByDateCancel } from '../../lib/cancelledDate.mjs'
 
 // A provider's real orders and learners (M4-35, plan A9): what learners booked with it online (the checkout, M4-26) and what our
 // team booked for it (staff bookings). Read only: every figure is what was saved on the order; refunds, cancellations and lost
@@ -170,8 +171,9 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], o: { id: string; re
   const iso = (v: string | null) => (v ? new Date(v).toISOString() : null)
   const money = (n: number) => (finance ? n : null)
   const [refundRows, cancelRows, disputeRows, holidays] = await Promise.all([
-    db.execute<{ created_at: string; asked_by: 'learner' | 'staff' | 'system'; status: string; back_via: string | null; reason: string; provider_reply: string | null; decision_note: string | null; provider_decided_at: string | null; decided_at: string | null; refunded_at: string | null; first_aid_ref: string | null; asked_pence: number; amount_pence: number }>(sql`
+    db.execute<{ created_at: string; asked_by: 'learner' | 'staff' | 'system'; status: string; back_via: string | null; reason: string; provider_reply: string | null; decision_note: string | null; provider_decided_at: string | null; decided_at: string | null; refunded_at: string | null; first_aid_ref: string | null; asked_pence: number; amount_pence: number; replaced: boolean }>(sql`
       select r.created_at, r.asked_by, r.status::text status, r.back_via, r.reason, r.provider_reply, r.decision_note, r.provider_decided_at, r.decided_at, r.refunded_at,
+        ${replacedByDateCancel('r.id')} replaced,
         (select x.ref from public.order_extras x where x.id = r.extra_id) first_aid_ref, r.asked_pence, r.amount_pence
       from public.refunds r where r.order_id = ${orderId}::uuid and r.kind = 'refund'
         and (r.asked_by <> 'staff' or r.status::text in ('approved', 'refunded', 'failed'))`),
@@ -196,14 +198,15 @@ async function historyOf(db: Parameters<typeof extrasOf>[0], o: { id: string; re
       kind: 'refund' as const,
       at: iso(r.asked_by === 'staff' ? (r.decided_at ?? r.created_at) : r.created_at)!,
       by: r.asked_by,
-      state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status,
+      // replaced by the offer when its date was cancelled (outside review #4, #6)
+      state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status === 'withdrawn' && r.replaced ? 'replaced' : r.status,
       // how the money goes back, saved when it was approved: to the card (Stripe), by bank transfer, or to the wallet
       backVia: (r.back_via as 'stripe' | 'bank' | 'none' | null) ?? null,
       // the learner's own words; never our team's
       reason: r.asked_by === 'learner' ? r.reason : null,
       providerReply: r.provider_reply,
       // our team's reason on a learner's request: the provider reads it (H1); on our own refunds it stays ours
-      ourNote: r.asked_by === 'learner' ? r.decision_note : null,
+      ourNote: r.asked_by === 'learner' && !r.replaced ? r.decision_note : null,
       providerDecidedAt: iso(r.provider_decided_at),
       decidedAt: iso(r.decided_at),
       refundedAt: iso(r.refunded_at),

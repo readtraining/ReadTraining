@@ -16,7 +16,7 @@ import { loadQuote, priceOf, priceQuote } from './quote.mjs'
 import { sendRefund } from '../admin/refundSend.mjs'
 import { afterRefundChange } from '../admin/refundEmails.mjs'
 import { ukToday } from '../provider/courses.mjs'
-import { choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
+import { cancelledByStaff, choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 export { CHOICE_DAYS, choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 
 // A date the provider cancelled with bookings on it (M5-41, plan §3; T7): each booking waits for its buyer's choice, a full refund or
@@ -58,14 +58,17 @@ export async function choiceOrder(db: Writer, input: z.infer<typeof choiceInput>
 
 export type ChoiceView = {
   ref: string; course: string; provider: string; startsOn: string | null; reason: string | null
+  /** our staff cancelled it: said as "was cancelled", never the provider's (outside review #4, #15) */
+  byStaff: boolean
   state: 'waiting' | 'refunded' | 'moved' | 'closed'; deadline: string | null; leftPence: number; free: boolean; disputed: boolean
   /** the dates it can move to instead (M5-42), while waiting */
   dates: MoveOption[]
 }
 /** What the choice page shows: the booking only (never its learners or payment details), its state and what can be chosen. */
 export async function choiceView(db: Writer, orderId: string): Promise<ChoiceView> {
-  const [r] = await db.execute<{ ref: string; course: string; provider: string; starts_on: string | null; reason: string | null; waiting: boolean; status: string; cancelled: boolean; deadline: string | null; disputed: boolean; moved: boolean }>(sql`
+  const [r] = await db.execute<{ ref: string; course: string; provider: string; starts_on: string | null; reason: string | null; waiting: boolean; status: string; cancelled: boolean; deadline: string | null; disputed: boolean; moved: boolean; by_staff: boolean }>(sql`
     select o.ref, o.course_title course, coalesce(o.seller_name, g.name) provider, coalesce(k.starts_on, o.starts_on)::text starts_on, k.cancel_reason reason,
+      ${cancelledByStaff('k.id')} by_staff,
       ${waitingOn('o')} waiting, o.status::text status, k.cancelled_at is not null cancelled, ${choiceDeadline('o')}::text deadline, ${disputeOpenOn('o.id')} disputed,
       exists (select 1 from public.activity_log m where m.action = 'order.moved' and m.target_id = o.ref) moved
     from public.orders o join public.organisations g on g.id = o.provider_id left join public.cohorts k on k.id = o.cohort_id where o.id = ${orderId}::uuid`)
@@ -73,7 +76,7 @@ export async function choiceView(db: Writer, orderId: string): Promise<ChoiceVie
   const m = await moneyOf(db, o)
   const state = r.waiting ? 'waiting' : r.status === 'refunded' ? 'refunded' : r.moved && !r.cancelled ? 'moved' : 'closed'
   // the provider's reason only, never our team's (H1)
-  return { ref: r.ref, course: r.course, provider: r.provider, startsOn: r.starts_on, reason: r.reason, state, deadline: r.deadline, leftPence: Math.max(0, m.left), free: m.paid <= 0, disputed: r.disputed,
+  return { ref: r.ref, course: r.course, provider: r.provider, startsOn: r.starts_on, reason: r.reason, byStaff: r.by_staff, state, deadline: r.deadline, leftPence: Math.max(0, m.left), free: m.paid <= 0, disputed: r.disputed,
     dates: state === 'waiting' && !r.disputed ? await moveOptions(db, orderId) : [] }
 }
 // the order's row as moneyOf reads it, without a lock (a read)
@@ -101,7 +104,7 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
     const m = await moneyOf(tx, o)
     if (m.paid <= 0) {
       if (by.kind !== 'system') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This booking was free, so there is nothing to refund. Choose another date instead.' })
-      await cancelFreeOrder(tx, o, 'The provider cancelled the date and no other date was chosen')
+      await cancelFreeOrder(tx, o, 'The date was cancelled and no other date was chosen')
       await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: { why: 'lapsed' }, ip: null })
       const [b] = await tx.execute<{ buyer_user_id: string | null }>(sql`select buyer_user_id from public.orders where id = ${o.id}::uuid`)
       if (b?.buyer_user_id) await addNotice(tx, b.buyer_user_id, { kind: 'learner.booking', title: `Booking closed: ${o.course_title}. No other date was chosen`, link: `/account/bookings/${o.ref}` })
@@ -113,7 +116,7 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
       select metadata->>'fee' fee from public.activity_log where action = 'cohort.cancelled_with_bookings' and target_id = ${w.cohort_id} order by id limit 1`)
     const [r] = await tx.execute<{ id: string }>(sql`
       insert into public.refunds (order_id, amount_pence, asked_pence, reason, kind, asked_by, status)
-      values (${o.id}::uuid, ${m.left}, ${m.left}, 'The provider cancelled the date', 'refund', 'system', 'requested') returning id`)
+      values (${o.id}::uuid, ${m.left}, ${m.left}, 'The date was cancelled', 'refund', 'system', 'requested') returning id`)
     const back = await approveRefund(tx, o, { id: r.id, extraId: null }, m.left, { by: by.kind === 'staff' ? by.userId : null, note: null })
     if (c?.fee === 'readtraining') await creditCardFee(tx, o, r.id, m.left)
     await logActivity(tx, {
@@ -252,7 +255,7 @@ export async function moveCancelledDate(db: typeof Db, orderId: string, toCohort
         select metadata->>'fee' fee from public.activity_log where action = 'cohort.cancelled_with_bookings' and target_id = ${from} order by id limit 1`)
       const [r] = await tx.execute<{ id: string }>(sql`
         insert into public.refunds (order_id, amount_pence, asked_pence, reason, kind, asked_by, status)
-        values (${o.id}::uuid, ${amount}, ${amount}, 'Moved to a cheaper date after the provider cancelled the date', 'refund', 'system', 'requested') returning id`)
+        values (${o.id}::uuid, ${amount}, ${amount}, 'Moved to a cheaper date after the date was cancelled', 'refund', 'system', 'requested') returning id`)
       back = await approveRefund(tx, locked, { id: r.id, extraId: null }, amount, { by: by.kind === 'staff' ? by.userId : null, note: null })
       if (c?.fee === 'readtraining') await creditCardFee(tx, locked, r.id, amount)
       refundId = r.id
@@ -266,17 +269,18 @@ export async function moveCancelledDate(db: typeof Db, orderId: string, toCohort
     const on = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${k.starts_on}T00:00:00Z`))
     if (o.buyer_user_id) await addNotice(tx, o.buyer_user_id, { kind: 'learner.booking', title: `Moved: ${o.course_title} is now on ${on}`, link: `/account/bookings/${o.ref}` })
     const [g] = await tx.execute<{ name: string }>(sql`select name from public.organisations where id = ${o.provider_id}::uuid`)
-    await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), { kind: 'provider.booking', title: `${g?.name ?? 'Your provider account'}: booking ${o.ref} for ${o.course_title} moved to ${on}, after you cancelled its date`, link: `/provider/orders/${o.ref}` })
+    await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), { kind: 'provider.booking', title: `${g?.name ?? 'Your provider account'}: booking ${o.ref} for ${o.course_title} moved to ${on}, after its date was cancelled`, link: `/provider/orders/${o.ref}` })
     return { refundId, back, startsOn: k.starts_on, paymentId: o.payment_id }
   })
+  // the buyer's "your booking has moved" email (M5-43), once per move: first, so its "we're refunding you the difference" comes before
+  // the refund's own emails (outside review #4, #14)
+  const { afterOrderMoved } = await import('./dateEmails.mjs')
+  await afterOrderMoved(db, orderId)
   if (out.refundId && out.back?.via === 'stripe' && out.back.outsidePence > 0) await sendRefund(db, out.refundId, { wait: true })
   if (out.refundId) await afterRefundChange(db, out.refundId)
   // joining instructions for the new date, each learner once (a moved order's key carries its date: emails.mts sendJoining)
   if (out.paymentId) await sendBookingEmails(db, out.paymentId)
   else await sendStaffJoining(db, orderId)
-  // the buyer's "your booking has moved" email (M5-43), once per move
-  const { afterOrderMoved } = await import('./dateEmails.mjs')
-  await afterOrderMoved(db, orderId)
   return { refundId: out.refundId, startsOn: out.startsOn }
 }
 

@@ -12,7 +12,7 @@ import { dueState } from "@/lib/admin";
 const TONES = {
   order: { paid: "success", part_refunded: "neutral", refunded: "neutral", cancelled: "neutral", pending: "warning", failed: "neutral" },
   // approved: its money on its way (Stripe, or a bank transfer), so in progress; recorded: approved before refunds were automatic, settled by hand
-  refund: { requested: "warning", accepted: "warning", rejected: "neutral", approved: "info", declined: "neutral", refunded: "success", failed: "danger", withdrawn: "neutral", recorded: "success", waiting: "info" },
+  refund: { requested: "warning", accepted: "warning", rejected: "neutral", approved: "info", declined: "neutral", refunded: "success", failed: "danger", withdrawn: "neutral", replaced: "neutral", recorded: "success", waiting: "info" },
   dispute: { open: "danger", won: "success", lost: "neutral" },
   coupon: { live: "success", scheduled: "neutral", ended: "neutral", off: "neutral" },
   provider: { pending: "warning", changes_requested: "info", active: "success", suspended: "danger", rejected: "neutral", invited: "info" },

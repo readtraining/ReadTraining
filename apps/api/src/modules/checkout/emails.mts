@@ -690,7 +690,7 @@ async function linkFacts(db: Writer, paymentId: string): Promise<LinkFacts | nul
 }
 
 /**
- * The customer's payment link email (`payment-link`), or its reminder about 6 hours before the deadline (`payment-link-reminder`):
+ * The customer's payment link email (`payment-link`), or its reminder the morning before the deadline (`payment-link-reminder`):
  * once for each link sent (`round`: how many times it has been resent; a Resend sends a new one). Only while the booking is waiting
  * for payment and its link is live. Never throws; true when sent by this call.
  */
@@ -730,6 +730,23 @@ export async function sendLinkEnded(db: Writer, paymentId: string): Promise<bool
     return await once(db, b.ref, 'email.payment_link_ended_sent', null, null, () => sendEmail(renderEmail('payment-link-ended', w, vars, siteUrl, b.buyer.email)))
   } catch (e) {
     console.error(`booking emails: payment-link-ended for payment ${paymentId}: ${(e as Error)?.message ?? 'error'}`)
+    return false
+  }
+}
+
+/** A link its sender cancelled (decision B, the user 23 Dec): the customer is told once that nothing was charged and who to contact.
+ *  Never for one a date's cancel ended (its own email, dateEmails.mts). Never throws. */
+export async function sendLinkCancelled(db: Writer, paymentId: string): Promise<boolean> {
+  try {
+    const f = await linkFacts(db, paymentId)
+    if (!f || f.status !== 'cancelled') return false
+    const b = await loadBooking(db, paymentId, ['failed'])
+    if (!b || !b.buyer.email || !b.lines.length) return false
+    const w = await wordsOf(db, 'payment-link-cancelled')
+    const vars = { firstName: b.buyer.name.trim().split(/\s+/)[0] ?? '', reference: b.ref, course: courseSummary(b.lines.map((l) => l.title)), sender: f.sender }
+    return await once(db, b.ref, 'email.payment_link_cancelled_sent', null, null, () => sendEmail(renderEmail('payment-link-cancelled', w, vars, siteUrl, b.buyer.email)))
+  } catch (e) {
+    console.error(`booking emails: payment-link-cancelled for payment ${paymentId}: ${(e as Error)?.message ?? 'error'}`)
     return false
   }
 }

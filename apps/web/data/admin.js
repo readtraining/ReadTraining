@@ -509,7 +509,6 @@ export const admin = {
       "email.booking_moved_sent": "Told a customer their booking moved to another date",
       "email.booking_closed_date_sent": "Told a customer their booking on a cancelled date was closed",
       "email.refund_started_sent": "Told a customer their refund had started",
-      "payout.ready_to_release": "A held payout is ready to release: its booking’s refund or dispute is closed",
       "email.admin_dispute_already_lost_sent": "Told the disputes team Stripe reported a dispute already marked lost",
       "email.cohort_changed_sent": "Told a learner their course's joining link or notes changed",
       "email.course_reminder_sent": "Reminded a learner their course starts in two days",
@@ -578,7 +577,7 @@ export const admin = {
       "stripe.dispute_lost": "Stripe: a dispute was lost, the money given back",
       "stripe.dispute_unmatched": "Stripe: a dispute for a payment we can’t find",
       "stripe.dispute_unrecorded": "Stripe: a dispute took money no booking shows",
-      "stripe.dispute_refund_open": "Stripe: a disputed booking has a refund request waiting",
+      "stripe.dispute_refund_open": "A disputed booking has a refund request waiting: decline it",
       "stripe.dispute_amount_differs": "Stripe: a lost dispute's amount differs from our records",
       "enquiry.sent": "Sent a team training enquiry",
       "provider.enquiry_updated": "Updated a team training enquiry",
@@ -621,6 +620,7 @@ export const admin = {
       "email.payment_link_sent": "Sent a customer their payment link",
       "email.payment_link_reminder_sent": "Reminded a customer to pay their payment link",
       "email.payment_link_ended_sent": "Told a customer their payment link ended",
+      "email.payment_link_cancelled_sent": "Told a customer their payment link was cancelled",
       "email.admin_link_blocked_sent": "Told our team a payment link can't be paid",
       "email.admin_link_declined_sent": "Told our team a payment link stopped taking cards",
       "email.payment_refunded_sent": "Told a buyer their late payment was refunded in full",
@@ -1037,7 +1037,7 @@ export const admin = {
     overdue: { one: "Overdue · 1 working day", many: "Overdue · {n} working days" },
     // every refund status (QA W-1), "recorded": approved before refunds were automatic, settled by hand (R1), and "waiting": a
     // customer's request still within its provider's time to answer, which isn't waiting for us (refundPill)
-    statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider", rejected: "Not accepted by the provider", approved: "Being refunded", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer", recorded: "Refunded (recorded by hand)", waiting: "With the provider" },
+    statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider", rejected: "Not accepted by the provider", approved: "Being refunded", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer", replaced: "Replaced: the date was cancelled", recorded: "Refunded (recorded by hand)", waiting: "With the provider" },
     columns: { order: "Order", amount: "Amount", reason: "Reason", asked: "Asked", status: "Status" },
     approve: "Approve refund",
     decline: "Decline refund",
@@ -1220,7 +1220,6 @@ export const admin = {
   payouts: {
     // a payout the daily job drafted on the payout day (M5-26)
     scheduled: "Made by the monthly schedule",
-    ready: "Ready to release: the refund or dispute it was held for is closed.",
     title: "Payouts",
     lead: "What each provider is owed from the ledger, the payout runs, and their approval by a second admin.",
     tabs: { draft: "To approve", approved: "Approved", held: "Held", sent: "Sent" },

@@ -58,7 +58,7 @@ export const REFUND_REFUSED: Record<RefundWhy, string> = {
   disputed: 'This payment is disputed with your bank, so the dispute decides it. Contact us if you need help.',
   refused: 'A refund for this booking was already refused. Contact us if you disagree.',
   ended: 'This course has ended, so a refund can’t be asked for here. Contact us and we’ll help.',
-  choosing: 'The provider cancelled this date. Choose a full refund or another date on your booking’s page.',
+  choosing: 'This date was cancelled. Choose a full refund or another date on your booking’s page.',
 }
 
 const HOLDS_MONEY = new Set<string>(PAID)

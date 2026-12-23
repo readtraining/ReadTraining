@@ -106,7 +106,7 @@ export const account = {
     failed: "We couldn't load your courses right now.",
     // shown while the account's email isn't confirmed: bookings made for this email by someone else, or before signing in, show once it is
     confirmEmail: "Confirm your email address to see courses booked for you by someone else. We sent you a link when you signed up.",
-    dateCancelled: "The training provider cancelled this date. Whoever booked it can choose a full refund or another date.",
+    dateCancelled: "This date was cancelled. Whoever booked it can choose a full refund or another date.",
     join: { text: "This course runs live online.", link: "Join the session" },
     selfPaced: "{provider} emails your log-in for the online course.",
     empty: {
@@ -242,9 +242,9 @@ export const account = {
     },
     disagree: "Contact us if you disagree",
     // why there's no button, where it helps to say (a request's own state says the rest; nothing left says nothing)
-    why: { choosing: "The provider cancelled this date.", ended: "This course has ended. Contact us about a refund.", disputed: "This payment is disputed with your bank, so the dispute decides it.", open: "A refund is already in progress on this booking." },
+    why: { choosing: "This date was cancelled.", ended: "This course has ended. Contact us about a refund.", disputed: "This payment is disputed with your bank, so the dispute decides it.", open: "A refund is already in progress on this booking." },
     contact: "Contact us",
-    choose: "Choose a full refund or another date",
+    chooseDate: "Choose a full refund or another date",
   },
 
   payments: {

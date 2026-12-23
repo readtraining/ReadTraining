@@ -879,7 +879,7 @@ export const providerCohortsRouter = createTRPCRouter({
           // M5-41 #4b), so the cancel and a decision at the same moment can't lock them crosswise
           await tx.execute(sql`select id from public.refunds where order_id = ${o.id}::uuid and status::text in ('requested', 'accepted') order by id for update`)
           await tx.execute(sql`select 1 from public.orders where id = ${o.id}::uuid for update`)
-          const closed = await tx.execute<{ id: string }>(sql`update public.refunds set status = 'withdrawn', decision_note = 'Replaced: the provider cancelled the date, so you’re offered a full refund or another date.'
+          const closed = await tx.execute<{ id: string }>(sql`update public.refunds set status = 'withdrawn', decision_note = 'Replaced: the date was cancelled, so you’re offered a full refund or another date.'
             where order_id = ${o.id}::uuid and status::text in ('requested', 'accepted') returning id`)
           for (const r of closed) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: input.organisationId, action: 'refund.replaced_by_date_cancel', targetType: 'order', targetId: o.ref, metadata: { refund: r.id }, ip: null })
           replaced += closed.length

@@ -93,8 +93,8 @@ export default function DateChoicePage({ refParam }) {
   return (
     <Section>
       <Head title={w.title}>
-        <p>{fill(w.intro, { provider: v.provider, course: v.course, date: v.startsOn ? formatDate(v.startsOn) : "" })}</p>
-        {v.reason && <p>{fill(w.reason, { reason: v.reason })}</p>}
+        <p>{fill(v.byStaff ? w.introStaff : w.intro, { provider: v.provider, course: v.course, date: v.startsOn ? formatDate(v.startsOn) : "" })}</p>
+        {v.reason && <p>{fill(v.byStaff ? w.reasonStaff : w.reason, { reason: v.reason })}</p>}
         {!v.disputed && v.deadline && <p>{fill(v.free ? w.chooseFree : w.choose, { deadline: formatDate(v.deadline) })}</p>}
       </Head>
       {v.disputed ? (

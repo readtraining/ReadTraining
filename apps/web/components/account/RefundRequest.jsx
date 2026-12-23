@@ -38,7 +38,7 @@ export function RefundState({ refund: r, reference, onWithdraw }) {
       {r.providerReply && <p className="rt-acc__note">{fill(copy.reply, { provider: r.provider, text: r.providerReply })}</p>}
       {r.ourNote && <p className="rt-acc__note">{fill(copy.ourNote, { text: r.ourNote })}</p>}
       {(r.state === "rejected" || r.state === "declined") && <p className="rt-acc__note"><Link href={contact} className="fb-textlink">{copy.disagree}</Link></p>}
-      {why && <p className="rt-acc__note">{why}{r.why === "ended" && <> <Link href={contact} className="fb-textlink">{copy.contact}</Link></>}{r.why === "choosing" && r.choicePath && <> <Link href={r.choicePath} className="fb-textlink">{copy.choose}</Link></>}</p>}
+      {why && <p className="rt-acc__note">{why}{r.why === "ended" && <> <Link href={contact} className="fb-textlink">{copy.contact}</Link></>}{r.why === "choosing" && r.choicePath && <> <Link href={r.choicePath} className="fb-textlink">{copy.chooseDate}</Link></>}</p>}
       {r.canWithdraw && onWithdraw && <button type="button" className="fb-textlink rt-acc__refundbtn" onClick={() => onWithdraw(r)}>{copy.withdraw}<span className="rt-sr"> for {r.title}</span></button>}
     </div>
   );

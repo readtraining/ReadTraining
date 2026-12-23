@@ -33,7 +33,7 @@ import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
 import { recordedPart, recordedPartText } from '../../lib/recordedParts.mjs'
 import { CANCELLED_DATE_FEE } from '../../lib/cancelledDateFee.mjs'
 import { allowed, LIMITS } from '../../lib/rateLimit.mjs'
-import { choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
+import { replacedByDateCancel, choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 import { givenBackLine } from '../../lib/providerMoney.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
 import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
@@ -135,7 +135,7 @@ export async function moneyOf(db: Writer, o: OrderRow) {
  *  gives the card fee credit when its cancellation's setting says so. Inside the caller's transaction, with the order locked. */
 export async function refuseWhileChoosing(db: Writer, orderId: string) {
   const [w] = await db.execute<{ waiting: boolean }>(sql`select ${waitingOn('o')} waiting from ${orders} o where o.id = ${orderId}::uuid`)
-  if (w?.waiting) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The provider cancelled this date, so the customer is choosing a full refund or another date. Use “Refund in full for the customer” on this booking instead.' })
+  if (w?.waiting) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This date was cancelled, so the customer is choosing a full refund or another date. Use “Refund in full for the customer” on this booking instead.' })
 }
 
 /** A Stripe chargeback open on the order: Stripe has taken the money and won't refund a disputed payment (decided 15 Dec 2026), so no
@@ -228,7 +228,7 @@ export async function closeWaitingAfterLostDispute(tx: Tx, o: OrderRow, disputeI
       metadata: { pounds: (m.left / 100).toFixed(2), chosenBy: 'dispute_lost', dispute: disputeId, back: back.via, refund: r.id, fee: c?.fee ?? 'provider' }, ip: null })
     return r.id
   }
-  await cancelFreeOrder(tx, now, 'The bank decided the dispute for the customer after the provider cancelled the date')
+  await cancelFreeOrder(tx, now, 'The bank decided the dispute for the customer after the date was cancelled')
   await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'order.cancelled_date_closed', targetType: 'order', targetId: o.ref, metadata: { why: 'dispute_lost' }, ip: null })
   // the customer's bell, with the change (the user, 22 Dec)
   const [b] = await tx.execute<{ buyer_user_id: string | null }>(sql`select buyer_user_id from ${orders} where id = ${o.id}::uuid`)
@@ -255,7 +255,7 @@ export async function creditCardFee(tx: Tx, o: OrderRow, refundId: string, amoun
   const m = await moneyOf(tx, o)
   const share = m.paid > 0 ? Math.round((m.purchase.feePence * amount) / m.paid) : 0
   if (share <= 0) return
-  await tx.insert(ledgerEntries).values({ type: 'adjust', providerId: o.provider_id, orderId: o.id, refundId, providerPence: share, note: 'Card fee on a refund for a date you cancelled: paid by ReadTraining', createdBy: null })
+  await tx.insert(ledgerEntries).values({ type: 'adjust', providerId: o.provider_id, orderId: o.id, refundId, providerPence: share, note: 'Card fee on a refund for a cancelled date: paid by ReadTraining', createdBy: null })
 }
 
 // pending (a checkout still being paid) and failed have their own tabs; "All" (no status) is every order that was paid at some point
@@ -296,13 +296,15 @@ export const ordersRouter = createTRPCRouter({
       const byTab = sql.join(filters, sql` and `)
       const where = [...filters, input.status ? sql`o.status = ${input.status}` : sql`o.status not in ('pending', 'failed')`]
       // left: what can still be asked for, as moneyOf works it out (for the row's ⋯ menu: refund and dispute)
-      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; given: number; open_refunds: number; open_disputes: number; method: string; status: string; created_at: string; provider: string; channel: string; booked_by: string | null; payment_ref: string | null; open_case: boolean }>(sql`
+      const rows = await ctx.db.execute<{ id: string; ref: string; total: number; buyer_name: string; buyer_email: string; buyer_company: string | null; course_title: string; starts_on: string | null; quantity: number; gross_pence: number; paid_pence: number; given: number; open_refunds: number; open_disputes: number; method: string; status: string; created_at: string; provider: string; channel: string; booked_by: string | null; payment_ref: string | null; open_case: boolean; choosing: boolean }>(sql`
         select o.id, o.ref, ${total} total, o.buyer_name, o.buyer_email, o.buyer_company, o.course_title, to_char(o.starts_on, 'YYYY-MM-DD') starts_on, o.quantity,
                o.gross_pence, o.gross_pence - o.discount_pence paid_pence, o.method, o.status, o.created_at, g.name provider, o.channel, ${bookerOf} booked_by,
                (select pm.ref from public.payments pm where pm.id = o.payment_id) payment_ref,
                -- what is left (its Refund / Dispute in the row's menu): the shared sums here, worked out by leftOf below (L2)
                ${moneySums('o')},
-               (exists (select 1 from ${refunds} r where r.order_id = o.id and ${refundIsOpen('r')}) or exists (select 1 from ${disputes} d where d.order_id = o.id and d.status = 'open')) open_case
+               (exists (select 1 from ${refunds} r where r.order_id = o.id and ${refundIsOpen('r')}) or exists (select 1 from ${disputes} d where d.order_id = o.id and d.status = 'open')) open_case,
+               -- waiting for the customer's choice on a cancelled date: the row's menu hides Request refund and Cancel, as the order page does
+               ${waitingOn('o')} choosing
         from ${orders} o join ${organisations} g on g.id = o.provider_id
         where ${sql.join(where, sql` and `)}
         order by ${orderBy(ORDER_SORT[input.sort], input.dir, sql`o.id`)} ${window(input.page, input.limit)}`)
@@ -322,7 +324,7 @@ export const ordersRouter = createTRPCRouter({
         counts,
         channels: (['online', 'staff', 'provider'] as const).filter((c) => offer?.[c]),
         total: rows[0]?.total ?? 0,
-        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, tookMoney: tookMoney(r), left: leftOf({ status: r.status, paid: r.paid_pence, given: r.given, openRefunds: r.open_refunds, openDisputes: r.open_disputes }) / 100, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, channel: r.channel, bookedBy: r.booked_by, paymentRef: r.payment_ref, openCase: r.open_case })),
+        orders: rows.map((r) => ({ id: r.id, ref: r.ref, buyer: { name: r.buyer_name, email: r.buyer_email, company: r.buyer_company }, course: r.course_title, startsOn: r.starts_on, quantity: r.quantity, gross: r.gross_pence / 100, paid: r.paid_pence / 100, tookMoney: tookMoney(r), left: leftOf({ status: r.status, paid: r.paid_pence, given: r.given, openRefunds: r.open_refunds, openDisputes: r.open_disputes }) / 100, disputable: Math.max(0, r.paid_pence - r.given - r.open_disputes) / 100, choosing: r.choosing, method: r.method, status: r.status, at: new Date(r.created_at).toISOString(), provider: r.provider, channel: r.channel, bookedBy: r.booked_by, paymentRef: r.payment_ref, openCase: r.open_case })),
       }
     }),
 
@@ -413,6 +415,9 @@ export const ordersRouter = createTRPCRouter({
         // given back: the money the buyer got back, and what came off the provider's share for it (on the full price, with the fee)
         given: { gross: p(m.given), provider: p(-m.back.providerPence) },
         left: p(m.left),
+        // what a bank dispute can be recorded for: an open refund request doesn't lower it (the bank has taken the money; that request is
+        // to be declined), as for Stripe's own disputes (outside review #4, #17)
+        disputable: p(Math.max(0, m.paid - m.given - m.openDisputes)),
         channel: o.channel,
         bookedBy: o.booked_by,
         note: o.note,
@@ -1109,7 +1114,7 @@ type RefundRow = {
   created_at: string; asked_day: string; decided_at: string | null; decision_note: string | null; provider_reply: string | null; provider_decided_at: string | null
   back_via: string | null; back_outside_pence: number | null; failure_reason: string | null; refunded_at: string | null; retried: boolean; stripe_refund_id: string | null; provider_decided_day: string | null
   requested_by_id: string | null; requested_by: string | null; recorded_by_id: string | null; recorded_by: string | null; decided_by: string | null
-  provider_suspended: boolean; date_cancelled: boolean; buyer_name: string; course_title: string; provider: string; gross_pence: number; paid_pence: number
+  provider_suspended: boolean; date_cancelled: boolean; replaced: boolean; buyer_name: string; course_title: string; provider: string; gross_pence: number; paid_pence: number
   order_status: string; given: number; open_refunds: number; open_disputes: number; extra_ref: string | null; wallet_lost: string | null; recorded_part: boolean
 }
 const REFUND_FROM = sql`${refunds} r join ${orders} o on o.id = r.order_id join ${organisations} g on g.id = o.provider_id
@@ -1122,7 +1127,7 @@ const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_
   r.requested_by requested_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.requested_by) requested_by,
   ${recorderOf('r')} recorded_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = ${recorderOf('r')}) recorded_by,
   (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.decided_by) decided_by,
-  g.status = 'suspended' provider_suspended, k.cancelled_at is not null date_cancelled, o.buyer_name, o.course_title, g.name provider,
+  g.status = 'suspended' provider_suspended, k.cancelled_at is not null date_cancelled, ${replacedByDateCancel('r.id')} replaced, o.buyer_name, o.course_title, g.name provider,
   o.gross_pence, (o.gross_pence - o.discount_pence)::int paid_pence, o.status::text order_status, x.ref extra_ref,
   ${recordedPartText('r')} recorded_part,
   (select (s.metadata->>'pounds')::numeric from public.activity_log s where s.action = 'refund.wallet_lost' and s.metadata->>'refund' = r.id::text limit 1) wallet_lost`)
@@ -1180,8 +1185,8 @@ async function refundOut(db: Writer, actor: Parameters<typeof soleRefundApprover
     askedPence: r.asked_pence,
     reason: r.reason,
     status: r.status,
-    // approved before refunds were automatic: settled by hand (R1)
-    state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status,
+    // approved before refunds were automatic: settled by hand (R1); replaced by the offer when its date was cancelled (#6)
+    state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status === 'withdrawn' && r.replaced ? 'replaced' : r.status,
     kind: r.kind,
     askedBy: r.asked_by,
     at: new Date(r.created_at).toISOString(),
@@ -1526,12 +1531,16 @@ export const disputesRouter = createTRPCRouter({
         // if lost, reverse more than the bank took, and tell the provider twice
         const [open] = await tx.execute<{ stripe: string | null }>(sql`select stripe_dispute_id stripe from ${disputes} where order_id = ${o.id}::uuid and status = 'open' limit 1`)
         if (open) throw new TRPCError({ code: 'BAD_REQUEST', message: `A dispute is already open on this booking (${open.stripe ? `Stripe ${open.stripe}` : 'recorded by our team'}): decide that one.` })
+        // what the buyer paid and hasn't had back, less a dispute open on it: an open refund request doesn't lower it (the bank has taken
+        // the money, so that request is to be declined), as Stripe's own disputes are recorded (outside review #4, #17)
         const m = await moneyOf(tx, o)
-        if (input.amountPence > m.left) throw fieldError('amountPence', `Enter £${(m.left / 100).toFixed(2)} or less: that is what is left on this order.`)
+        const most = Math.max(0, m.paid - m.given - m.openDisputes)
+        if (input.amountPence > most) throw fieldError('amountPence', `Enter £${(most / 100).toFixed(2)} or less: that is what the customer paid and hasn’t had back.`)
         const [row] = await tx.insert(disputes).values({ orderId: o.id, amountPence: input.amountPence, reason: input.reason, evidenceDue: input.evidenceDue, openedBy: ctx.user.id }).returning({ id: disputes.id })
         // the booking waits for the outcome: out of any payout not sent yet (plan M12, QA AR-6)
         await takeOutOfPayouts(tx, o, { userId: ctx.user.id, ip: ctx.ip }, 'dispute')
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.provider_id, action: 'admin.dispute_opened', targetType: 'order', targetId: o.ref, metadata: { pounds: (input.amountPence / 100).toFixed(2), reason: input.reason }, ip: ctx.ip })
+        if (m.openRefunds) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'stripe.dispute_refund_open', targetType: 'order', targetId: o.ref, metadata: { pounds: pounds(m.openRefunds), note: 'Decline the open refund request: the bank has taken the money for the dispute.' }, ip: null })
         return { id: row.id }
       })
       // the provider is asked for evidence (M5-20: a bank claim that didn't come through Stripe needs it too)

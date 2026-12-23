@@ -92,7 +92,7 @@ export default function AdminOrder({ reference }) {
             {o.left > 0 && o.method !== "free" && !o.choice && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
             {/* a customer who contacted us: their provider decides it, as one asked from their account (M5-15, Q2) */}
             {o.left > 0 && o.method !== "free" && !openCase && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("ask")}>{A.refunds.ask}</button>}
-            {o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
+            {o.disputable > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
             {/* cancelling waits while a refund request or dispute is open (the API refuses it: QA AR-2) */}
             {perms.includes("refunds") && !openCase && !o.choice && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
           </div>

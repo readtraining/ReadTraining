@@ -397,6 +397,9 @@ export async function cancelLink(db: typeof Db, input: z.infer<typeof linkRefInp
     } else if (now?.status === 'paid') throw refused('This booking has just been paid. Refresh the page.')
     await logActivity(tx, { actorUserId: by.userId, actorIdentity: by.channel === 'provider' ? 'provider' : 'admin', organisationId: by.organisationId, action: by.channel === 'provider' ? 'provider.order_cancelled' : 'admin.order_link_cancelled', targetType: 'payment', targetId: p.ref, metadata: {}, ip: by.ip })
   })
+  // the customer is told the link was cancelled and nothing was charged (decision B, the user 23 Dec), once, after the commit
+  const { afterPayment } = await import('./after.mjs')
+  await afterPayment(db, p.id)
   return { ok: true }
 }
 
@@ -434,15 +437,14 @@ export async function endLinkForDate(tx: Writer, l: DateLink, cohortId: string):
   await logActivity(tx, { actorUserId: null, actorIdentity: 'system', action: 'checkout.link_ended_by_date', targetType: 'payment', targetId: l.ref, metadata: { cohort: cohortId }, ip: null })
 }
 
-// ---- the reminder about 6 hours before a link ends (M5-38, decision 4) ---------------------------------------------------------------
-// A step of the daily job (modules/jobs/daily.mts): run once a day on Vercel's free plan, it catches the links ending in its next six
-// hours; once the job runs every 15 minutes (decision D: Vercel Pro, or a Vercel Schedule) every link gets its reminder on time. Never
-// for a 30-minute link (it is paid during the call) or one that has stopped taking cards; one reminder for each link sent.
-export const REMIND_HOURS = 6
+// ---- the reminder the morning before a link ends (M5-38; decision A, the user 23 Dec) ------------------------------------------------
+// A step of the daily job (modules/jobs/daily.mts, early each morning): every link ending within the next 24 hours gets its reminder,
+// once for each link sent. Never for a 30-minute link (it is paid during the call) or one that has stopped taking cards.
+export const REMIND_HOURS = 24
 export const linksToRemind = (conn: Writer, limit = 200) => conn.execute<{ id: string; ref: string; hold: string }>(sql`
   select p.id, p.ref, p.hold_expires_at hold from public.payments p
   where p.status = 'pending' and p.hold_expires_at > now() and p.hold_expires_at <= now() + make_interval(hours => ${REMIND_HOURS})
-    and p.hold_expires_at - p.created_at > make_interval(hours => ${REMIND_HOURS})
+    and p.hold_expires_at - p.created_at > interval '1 hour'
     and exists (select 1 from public.orders o where o.payment_id = p.id and o.method = 'payment_link')
   order by p.hold_expires_at limit ${limit}`)
 

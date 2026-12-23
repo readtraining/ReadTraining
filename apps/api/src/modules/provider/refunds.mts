@@ -13,6 +13,7 @@ import { createTRPCRouter, orgProcedure } from '../../trpc/trpc.mjs'
 import { chargebackOpen, lockOrder, moneySums } from '../admin/money.mjs'
 import { answerByOf } from '../admin/refundDecision.mjs'
 import { afterRefundChange } from '../admin/refundEmails.mjs'
+import { replacedByDateCancel } from '../../lib/cancelledDate.mjs'
 
 // A learner's refund requests to the provider (M5-13; the page is M5-14). Only a learner's own request (asked_by learner) comes here:
 // our team's own refunds and the system's never do (D2). The provider accepts all or part, or rejects; our team then approves an
@@ -34,13 +35,13 @@ type Tab = keyof typeof TABS
 type Row = {
   id: string; ref: string; payment_ref: string | null; buyer_name: string; buyer_email: string; course_title: string; starts_on: string | null
   status: string; back_via: string | null; reason: string; asked_pence: number; amount_pence: number; provider_reply: string | null; decision_note: string | null
-  provider_decided_at: string | null; created_at: string; asked_day: string; order_status: string; paid: number
+  provider_decided_at: string | null; created_at: string; asked_day: string; order_status: string; paid: number; replaced: boolean
   given: number; open_refunds: number; open_disputes: number; requested_by: string | null
 }
 const FIELDS = sql`
   r.id, o.ref, (select p.ref from public.payments p where p.id = o.payment_id) payment_ref, o.buyer_name, o.buyer_email, o.course_title,
   coalesce(k.starts_on, o.starts_on)::text starts_on, r.status::text status, r.back_via, r.reason, r.asked_pence, r.amount_pence, r.provider_reply, r.decision_note,
-  r.provider_decided_at, r.created_at, (r.created_at at time zone 'Europe/London')::date::text asked_day, o.status::text order_status,
+  r.provider_decided_at, r.created_at, (r.created_at at time zone 'Europe/London')::date::text asked_day, o.status::text order_status, ${replacedByDateCancel('r.id')} replaced,
   (o.gross_pence - o.discount_pence)::int paid, ${moneySums('o')}, r.requested_by`
 const FROM = sql`public.refunds r join public.orders o on o.id = r.order_id left join public.cohorts k on k.id = o.cohort_id`
 
@@ -58,11 +59,12 @@ function requestOf(r: Row, money: boolean, holidays: Set<string>) {
     course: r.course_title,
     startsOn: r.starts_on,
     // the state as the order page words it (one map): an approved refund settled by hand before refunds were automatic is recorded (R1)
-    state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status,
+    // replaced by the offer when its date was cancelled (outside review #4, #6)
+    state: r.status === 'approved' && !r.back_via ? 'recorded' : r.status === 'withdrawn' && r.replaced ? 'replaced' : r.status,
     reason: r.reason,
     reply: r.provider_reply,
     // our team's reason, when we declined it or decided it instead of the provider (H1)
-    ourNote: r.decision_note,
+    ourNote: r.replaced ? null : r.decision_note,
     askedAt: new Date(r.created_at).toISOString(),
     decidedAt: r.provider_decided_at ? new Date(r.provider_decided_at).toISOString() : null,
     // 3 working days to answer while it waits for the provider (D2)

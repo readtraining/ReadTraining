@@ -78,9 +78,9 @@ export default function AdminOrders() {
     const act = (kind) => () => setActing({ order: o, kind });
     return [
       { label: d.open, href: `/admin/orders/${o.ref}` },
-      ...(open && o.left > 0 && o.method !== "free" ? [{ label: d.requestRefund, onClick: act("refund") }] : []),
-      ...(open && o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) ? [{ label: d.openDispute, onClick: act("dispute") }] : []),
-      ...(open && !o.openCase && perms.includes("refunds") ? [{ label: d.cancel, onClick: act("cancel"), danger: true }] : []),
+      ...(open && o.left > 0 && o.method !== "free" && !o.choosing ? [{ label: d.requestRefund, onClick: act("refund") }] : []),
+      ...(open && o.disputable > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) ? [{ label: d.openDispute, onClick: act("dispute") }] : []),
+      ...(open && !o.openCase && !o.choosing && perms.includes("refunds") ? [{ label: d.cancel, onClick: act("cancel"), danger: true }] : []),
     ];
   };
   const [sheetTitle, SheetForm] = acting ? SHEETS[acting.kind] : ["", null];

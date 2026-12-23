@@ -148,7 +148,6 @@ export function AdminPayouts() {
                   {w.heldBack > 0 && ` · ${formatPrice(w.heldBack)} held back`}
                 </p>
                 {w.holdReason && <p className="rt-adm-item__block"><strong>Held:</strong> {w.holdReason}</p>}
-                {w.ready && <p className="rt-acc__notice -ok rt-adm-mt" role="status">{P.ready}</p>}
                 <button type="button" className="fb-textlink" onClick={() => setViewing(w)}>{P.coversLink}<i className="icon-arrow-right text-12" aria-hidden="true"></i></button>
               </div>
               <div className="rt-adm-item__actions">

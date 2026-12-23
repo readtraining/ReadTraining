@@ -26,11 +26,14 @@ const fill = (text, vars) => Object.entries(vars).reduce((t, [k, v]) => t.replac
 export default function PayLinkPage({ refParam }) {
   const [addr, setAddr] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  // back from a bank's check or Klarna that didn't go through (Stripe's redirect_status=failed): the form says so (outside review #4, #20)
+  const [returnedFailed, setReturnedFailed] = useState(false);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     setAddr(payAddress(refParam, window.location.search));
     // back from a bank's check (Stripe's return_url): its answer is on the way
     if (q.get("redirect_status") === "succeeded") setConfirming(true);
+    if (q.get("redirect_status") === "failed") setReturnedFailed(true);
   }, [refParam]);
   const ready = Boolean(addr?.ref && addr?.code);
   const view = api.checkout.payLink.view.useQuery(
@@ -54,7 +57,7 @@ export default function PayLinkPage({ refParam }) {
   if (d.state !== "open") return <Notice tone="failed" title={copy[d.state].title} text={fill(copy[d.state].text, vars)} reference={d.ref} contact={d.sender} />;
   return (
     <FormGate form="payLink" headingLevel={1}>
-      <PayForm d={d} addr={addr} onPaid={() => { setConfirming(true); view.refetch(); }} onChanged={() => view.refetch()} />
+      <PayForm d={d} addr={addr} returnedFailed={returnedFailed} onPaid={() => { setConfirming(true); view.refetch(); }} onChanged={() => view.refetch()} />
     </FormGate>
   );
 }
@@ -106,14 +109,14 @@ function Notice({ tone, title, text, reference, action, contact, retry, live = f
   );
 }
 
-function PayForm({ d, addr, onPaid, onChanged }) {
+function PayForm({ d, addr, returnedFailed, onPaid, onChanged }) {
   const missing = missingLines(d);
   const [learners, setLearners] = useState(() => blankLearners(d));
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [status, setStatus] = useState("idle"); // idle | paying | declined | failed
-  const [message, setMessage] = useState("");
+  const [status, setStatus] = useState(returnedFailed ? "failed" : "idle"); // idle | paying | declined | failed
+  const [message, setMessage] = useState(returnedFailed ? copy.failed : "");
   const card = useRef(null);
   const formRef = useRef(null);
   const head = useRef(null);

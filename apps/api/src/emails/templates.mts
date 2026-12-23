@@ -426,7 +426,7 @@ export const TEMPLATES: Record<string, Template> = {
     required: ['deadline'],
     name: 'Payment link reminder',
     audience: 'Learner',
-    trigger: 'About 6 hours before a payment link ends, while the booking is still waiting for payment (once for each link sent).',
+    trigger: 'The morning before your link ends, while the booking is still waiting for payment (once for each link sent).',
     status: 'live',
     placeholders: ['firstName', 'reference', 'course', 'total', 'deadline', 'sender'],
     link: (s, v) => `${s}/pay/${encodeURIComponent(v.reference ?? '')}?k=${v.code ?? ''}`,
@@ -445,8 +445,10 @@ export const TEMPLATES: Record<string, Template> = {
     audience: 'Learner',
     trigger: 'When a provider cancels a date with bookings, to the person who booked each one (sent once): the choice of a full refund or another date, with its last day.',
     status: 'live',
-    placeholders: ['firstName', 'course', 'date', 'provider', 'reason', 'reference', 'choose', 'action'],
-    required: ['choose'],
+    // {cancelled}: "{provider} cancelled {course} on {date}", or "{course} on {date} was cancelled" when our staff cancelled it (never
+    // said to be the provider's); {reason} the same way ("Their reason: …" or "The reason: …")
+    placeholders: ['firstName', 'course', 'date', 'provider', 'cancelled', 'reason', 'reference', 'choose', 'action'],
+    required: ['cancelled', 'choose'],
     // the button by case (dateEmails.mts): "Choose a refund or another date", "Choose another date" for a free booking, Contact us
     // without the choice secret, and none while a bank's dispute decides the money (no `action`)
     link: (s, v) => (!v.action ? '' : v.choice ? `${s}${v.choice}` : `${s}/contact-us`),
@@ -454,25 +456,26 @@ export const TEMPLATES: Record<string, Template> = {
     words: {
       subject: 'Your course date was cancelled: {course}',
       heading: 'Your course date was cancelled',
-      body: 'Hi {firstName},\n\n{provider} cancelled {course} on {date} (booking {reference}).\n\n{reason}\n\n{choose}',
+      body: 'Hi {firstName},\n\n{cancelled} (booking {reference}).\n\n{reason}\n\n{choose}',
       button: '{action}',
     },
-    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', date: 'Saturday 10 January 2027', provider: 'Harbour Training Group', reason: 'Their reason: our tutor is ill.', reference: 'RT-2026-123456', choose: 'Choose a full refund of £120.00 or another date by Sunday 3 January 2027. If you don’t choose by then, we refund you in full.', action: 'Choose a refund or another date', choice: '/booking/choice/RT-2026-123456' },
+    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', date: 'Saturday 10 January 2027', provider: 'Harbour Training Group', cancelled: 'Harbour Training Group cancelled Emergency First Aid at Work on Saturday 10 January 2027', reason: 'Their reason: our tutor is ill.', reference: 'RT-2026-123456', choose: 'Choose a full refund of £120.00 or another date by Sunday 3 January 2027. If you don’t choose by then, we refund you in full.', action: 'Choose a refund or another date', choice: '/booking/choice/RT-2026-123456' },
   },
   'date-cancelled-learner': {
     name: 'Course date cancelled (a learner)',
     audience: 'Learner',
     trigger: 'When a provider cancels a date with bookings, to each learner on a booking who didn’t book it (sent once each). No money or link: the person who booked it chooses.',
     status: 'live',
-    placeholders: ['firstName', 'course', 'date', 'provider', 'buyer'],
+    placeholders: ['firstName', 'course', 'date', 'provider', 'cancelled', 'buyer'],
+    required: ['cancelled'],
     footer: 'You are receiving this because a place was booked for you on ReadTraining.',
     words: {
       subject: 'Your course date was cancelled: {course}',
       heading: 'Your course date was cancelled',
-      body: 'Hi {firstName},\n\n{provider} cancelled {course} on {date}. {buyer}, who booked your place, is choosing a full refund or another date, and has the details.\n\nIf your place moves to another date, we’ll send you new joining instructions.',
+      body: 'Hi {firstName},\n\n{cancelled}. {buyer}, who booked your place, is choosing a full refund or another date, and has the details.\n\nIf your place moves to another date, we’ll send you new joining instructions.',
       button: '',
     },
-    sample: { firstName: 'Sam', course: 'Emergency First Aid at Work', date: 'Saturday 10 January 2027', provider: 'Harbour Training Group', buyer: 'Priya Shah' },
+    sample: { firstName: 'Sam', course: 'Emergency First Aid at Work', date: 'Saturday 10 January 2027', provider: 'Harbour Training Group', cancelled: 'Harbour Training Group cancelled Emergency First Aid at Work on Saturday 10 January 2027', buyer: 'Priya Shah' },
   },
   'payment-link-ended-date': {
     name: 'Payment link ended: the date was cancelled',
@@ -523,7 +526,7 @@ export const TEMPLATES: Record<string, Template> = {
       body: 'Hi {firstName},\n\nBooking {reference} for {course}: {why}\n\nIf you have any questions, contact us.',
       button: '',
     },
-    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', reference: 'RT-2026-123456', why: 'The provider cancelled the date, and no other date was chosen in time, so your free place is cancelled.' },
+    sample: { firstName: 'Priya', course: 'Emergency First Aid at Work', reference: 'RT-2026-123456', why: 'The date was cancelled, and no other date was chosen in time, so your free place is cancelled.' },
   },
   'booking-moved': {
     name: 'Booking moved to another date',
@@ -572,6 +575,22 @@ export const TEMPLATES: Record<string, Template> = {
       button: '',
     },
     sample: { firstName: 'Sam', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', deadline: 'Tue 10 Nov 2026, 14:30', sender: 'Harbour Training Group' },
+  },
+  // decision B (the user, 23 Dec): the provider or our team cancelled a payment link before it was paid; a date's cancel has its own
+  'payment-link-cancelled': {
+    name: 'Payment link cancelled',
+    audience: 'Learner',
+    trigger: 'When the provider or ReadTraining cancels a payment link before it is paid (once per booking). Nothing has been charged. A link ended because its date was cancelled has its own email.',
+    status: 'live',
+    placeholders: ['firstName', 'reference', 'course', 'sender'],
+    footer: 'You are receiving this because a booking was made for you on ReadTraining.',
+    words: {
+      subject: 'Your payment link for {reference} was cancelled',
+      heading: 'Your payment link was cancelled',
+      body: 'Hi {firstName},\n\nThis payment link was cancelled. Nothing was charged.\n\nContact {sender} if you still want a place on {course}.',
+      button: '',
+    },
+    sample: { firstName: 'Sam', reference: 'BK-2026-074306', course: 'Emergency First Aid at Work', sender: 'Harbour Training Group' },
   },
   'course-reminder': {
     name: 'Course reminder',

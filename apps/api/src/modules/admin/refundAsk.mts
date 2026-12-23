@@ -21,7 +21,7 @@ const REFUSED: Record<RefundWhy, string> = {
   disputed: 'This payment is disputed with the bank, so the dispute decides it.',
   refused: 'A refund the customer asked for on this booking was already refused, and that answer is final. Start a refund of our own instead if it should still be refunded.',
   ended: 'This course has ended, so the provider is no longer asked. Start a refund of our own instead.',
-  choosing: 'The provider cancelled this date, so the customer is choosing a full refund or another date. Choose for them on this page instead.',
+  choosing: 'This date was cancelled, so the customer is choosing a full refund or another date. Choose for them on this page instead.',
 }
 
 export const refundAskRouter = createTRPCRouter({

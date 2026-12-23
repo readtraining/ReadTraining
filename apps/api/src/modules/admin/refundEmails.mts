@@ -92,14 +92,6 @@ async function ruleOf(db: Conn, refundId: string): Promise<{ moved?: string; lap
 
 export async function afterRefundChange(db: Conn, refundId: string): Promise<void> {
   try {
-    // a held payout whose bookings' cases are now all closed is flagged ready to release (the user, 22 Dec)
-    {
-      const [ord] = await db.execute<{ order_id: string }>(sql`select order_id from public.refunds where id = ${refundId}::uuid`)
-      if (ord) {
-        const { noteReadyToRelease } = await import('./payouts.mjs')
-        await noteReadyToRelease(db as never, ord.order_id)
-      }
-    }
     const [f] = await db.execute<Fact>(sql`
       select r.id, r.status::text status, r.kind, r.asked_by, r.reason, r.amount_pence, r.asked_pence, r.provider_reply, r.provider_decided_at, r.decided_at, r.decision_note,
         r.back_via, r.back_outside_pence, r.failure_reason, (r.created_at at time zone 'Europe/London')::date::text asked_day,
@@ -171,8 +163,8 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
     if (!learnerAsked && weDecided && ['approved', 'refunded', 'failed'].includes(f.status)) {
       const update = f.kind === 'cancel' ? `ReadTraining cancelled booking ${f.ref} and is refunding the customer.`
         // the provider cancelled the date: refunded in full, or the difference on a cheaper date it moved to (review of M5-42, #4)
-        : rule?.moved ? `Booking ${f.ref} moved to ${rule.moved} after you cancelled its date; the difference in price is refunded to the customer.`
-        : f.asked_by === 'system' ? `Booking ${f.ref} is refunded in full because you cancelled its date.`
+        : rule?.moved ? `Booking ${f.ref} moved to ${rule.moved} after its date was cancelled; the difference in price is refunded to the customer.`
+        : f.asked_by === 'system' ? `Booking ${f.ref} is refunded in full because its date was cancelled.`
         : `ReadTraining is refunding the customer for booking ${f.ref}.`
       await once(db, f, 'refund-update', 'ours', providerTo, mail(db, 'refund-update', { ...providerVars, update }, providerTo!))
     }
@@ -212,8 +204,8 @@ export async function afterRefundChange(db: Conn, refundId: string): Promise<voi
         and target_id = ${f.id} and metadata->>'what' in ('done_stripe', 'done_mixed', 'done_closed_mixed') limit 1`)
       // a refund the rules made says why first (M5-43): the customer chose it, 14 days passed, or their booking moved to a cheaper date
       const why = !rule ? '' : rule.moved ? 'Your booking moved to a cheaper date, so we refunded the difference. '
-        : rule.disputeRest ? 'The provider cancelled the date, and after your bank’s decision on your dispute, we refunded the rest of your money. '
-        : rule.lapsed ? `The provider cancelled the date, and as you didn’t choose by ${rule.lapsed}, we refunded you in full. ` : 'The provider cancelled the date, and you chose a full refund. '
+        : rule.disputeRest ? 'Your course date was cancelled, and after your bank’s decision on your dispute, we refunded the rest of your money. '
+        : rule.lapsed ? `Your course date was cancelled, and as you didn’t choose by ${rule.lapsed}, we refunded you in full. ` : 'Your course date was cancelled, and you chose a full refund. '
       const where = `${why}${toCard ? `${CARD_DIDNT_GO} ` : ''}${DONE_WORDS[key]}`
       await once(db, f, 'refund-done', `done_${key}`, f.buyer_email, mail(db, 'refund-done', { firstName: learner.firstName, course: f.course, reference: f.ref, amount: pounds(f.amount_pence), where }, f.buyer_email!))
     }

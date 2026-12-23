@@ -390,9 +390,10 @@ export const pw = {
         failed: "Refund in progress",
         recorded: "Refunded (recorded by ReadTraining)",
         withdrawn: "Withdrawn by the customer",
+        replaced: "Replaced: the date was cancelled",
       },
       // "failed" needs nothing from the provider (our team is sorting it), so it is info, never the red "act now" tone
-      tones: { requested: "warn", accepted: "info", rejected: "muted", approved: "info", declined: "muted", refunded: "ok", failed: "info", recorded: "ok", withdrawn: "muted" },
+      tones: { requested: "warn", accepted: "info", rejected: "muted", approved: "info", declined: "muted", refunded: "ok", failed: "info", recorded: "ok", withdrawn: "muted", replaced: "muted" },
       disputeStates: { open: "Open", won: "Won", lost: "Lost" },
       disputeTones: { open: "late", won: "ok", lost: "muted" },
       reason: "Their reason: “{text}”",
@@ -645,7 +646,8 @@ export const pw = {
     nothingToChoose: "Only the owner and admins can give free places, so there is no way to take this order yet.",
     receiptTick: "Email the booking confirmation and receipt to the customer",
     joiningTick: "Email joining instructions to each learner",
-    joiningHint: "With the dates, venue or joining link.",
+    // left off, learners get no email about the booking at all (M5-40; outside review #4, #4)
+    joiningHint: "With the dates, venue or joining link. Left off, learners aren’t emailed about this booking, nor if its date is cancelled, changed or moved.",
     whenPaid: "Sent once they have paid.",
     receipt: "Receipt to the customer",
     joining: "Joining instructions to each learner",
