@@ -15,17 +15,30 @@ export const ANSWER_DAYS = 3
 /** The day the provider must answer by (yyyy-mm-dd), from the London day it was asked. */
 export const answerByOf = (askedDay: string, holidays: Set<string>) => addWorkingDays(askedDay, ANSWER_DAYS, holidays)
 
-/** The latest London day a request can have been asked on and already be overdue `today` (its answer-by day before today): the
- *  lists read "overdue" as `asked day <= this`, the same answer as answerByOf for every day (answer-by moves forward with the day). */
-export function overdueAskedBy(today: string, holidays: Set<string>): string {
+/** Our team's time to send a refund approved to go back by bank transfer (a staff booking's refund or cancellation, or the system's
+ *  refund on a cancelled date): 5 working days after the day it was approved (the user, 24 Dec; UK refunds are expected within 14 days). */
+export const SEND_DAYS = 5
+
+/** The day a bank refund must be sent by (yyyy-mm-dd), from the London day it was approved. */
+export const sendByOf = (approvedDay: string, holidays: Set<string>) => addWorkingDays(approvedDay, SEND_DAYS, holidays)
+
+/** The latest London day whose due day (`dueOf`) is already before `today`: the lists read "overdue" as `day <= this`, the same answer
+ *  as `dueOf` for every day (a due day moves forward with the day it counts from). */
+function lastOverdueDay(today: string, holidays: Set<string>, dueOf: (day: string, holidays: Set<string>) => string): string {
   let d = new Date(`${today}T00:00:00Z`)
   for (let i = 0; i < 60; i++) {
     const day = d.toISOString().slice(0, 10)
-    if (answerByOf(day, holidays) < today) return day
+    if (dueOf(day, holidays) < today) return day
     d = new Date(d.getTime() - 86400000)
   }
   return d.toISOString().slice(0, 10)
 }
+
+/** The latest London day a request can have been asked on and already be overdue `today` (its answer-by day before today). */
+export const overdueAskedBy = (today: string, holidays: Set<string>) => lastOverdueDay(today, holidays, answerByOf)
+
+/** The latest London day a bank refund can have been approved on and already be overdue `today` (its send-by day before today). */
+export const overdueApprovedBy = (today: string, holidays: Set<string>) => lastOverdueDay(today, holidays, sendByOf)
 
 export type RefundForDecision = {
   status: string

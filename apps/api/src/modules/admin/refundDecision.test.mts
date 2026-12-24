@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
-import { answerByOf, overdueAskedBy, ourDecision, tabOf } from './refundDecision.mjs'
+import { answerByOf, overdueApprovedBy, overdueAskedBy, ourDecision, sendByOf, tabOf } from './refundDecision.mjs'
 
 const NONE = new Set<string>()
 const XMAS = new Set(['2026-12-25', '2026-12-28'])
@@ -47,6 +47,32 @@ describe('overdueAskedBy: the lists read "overdue" the same way as ourDecision',
         for (let a = -20; a <= 0; a++) {
           const asked = new Date(Date.parse(`${today}T00:00:00Z`) + a * 86400000).toISOString().slice(0, 10)
           assert.equal(asked <= cut, answerByOf(asked, holidays) < today, `today ${today}, asked ${asked}`)
+        }
+      }
+    }
+  })
+})
+
+describe('sendByOf: a bank refund is sent within 5 working days of its approval', () => {
+  it('approved Monday 14 Dec: send by Monday 21 Dec, overdue from Tuesday 22 Dec', () => {
+    assert.equal(sendByOf('2026-12-14', NONE), '2026-12-21')
+    assert.ok(!('2026-12-14' <= overdueApprovedBy('2026-12-21', NONE)))
+    assert.ok('2026-12-14' <= overdueApprovedBy('2026-12-22', NONE))
+  })
+  it('approved the Thursday before Christmas: the bank holidays and the weekend do not count', () => {
+    // 24 Dec (Thu): 29, 30, 31 Dec, 1 Jan (no holiday list for 2027 here), 4 Jan
+    assert.equal(sendByOf('2026-12-24', XMAS), '2027-01-04')
+    assert.ok(!('2026-12-24' <= overdueApprovedBy('2027-01-04', XMAS)))
+    assert.ok('2026-12-24' <= overdueApprovedBy('2027-01-05', XMAS))
+  })
+  it('the lists\' cut agrees with sendByOf for every approved day over two months, with and without bank holidays', () => {
+    for (const holidays of [NONE, XMAS]) {
+      for (let t = 0; t < 60; t++) {
+        const today = new Date(Date.UTC(2026, 10, 20 + t)).toISOString().slice(0, 10)
+        const cut = overdueApprovedBy(today, holidays)
+        for (let a = -25; a <= 0; a++) {
+          const approved = new Date(Date.parse(`${today}T00:00:00Z`) + a * 86400000).toISOString().slice(0, 10)
+          assert.equal(approved <= cut, sendByOf(approved, holidays) < today, `today ${today}, approved ${approved}`)
         }
       }
     }

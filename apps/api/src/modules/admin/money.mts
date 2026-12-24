@@ -36,7 +36,7 @@ import { allowed, LIMITS } from '../../lib/rateLimit.mjs'
 import { replacedByDateCancelText, choiceDeadline, waitingOn } from '../../lib/cancelledDate.mjs'
 import { givenBackLine } from '../../lib/providerMoney.mjs'
 import { DISPUTE_FEE, disputeFeeOf, disputeFeePayer, shareAll, stripeStepOf } from '../../lib/disputes.mjs'
-import { answerByOf, ourDecision, overdueAskedBy, tabOf, type RefundTab } from './refundDecision.mjs'
+import { answerByOf, ourDecision, overdueApprovedBy, overdueAskedBy, sendByOf, tabOf, type RefundTab } from './refundDecision.mjs'
 import { workingDaysOver } from '../../lib/workingDays.mjs'
 import { RETRY_AFTER_MINUTES, sendRefund } from './refundSend.mjs'
 import { afterCancel, afterRefundChange } from './refundEmails.mjs'
@@ -333,7 +333,9 @@ export const ordersRouter = createTRPCRouter({
   // The dashboard's money numbers: orders and sales in the last 7 days (bookings that were paid and still stand, at what was paid),
   // and what waits for a decision.
   summary: adminProcedure('admin.orders.view').query(async ({ ctx }) => {
-    const cut = overdueAskedBy(ukToday(), (await bankHolidays()).days)
+    const today = ukToday()
+    const holidays = (await bankHolidays()).days
+    const cut = overdueAskedBy(today, holidays)
     const [r] = await ctx.db.execute<{ orders: number; sales: number; refunds: number; disputes: number; overdue: number; payouts: number; overdue_refunds: number }>(sql`
       select (select count(*) from ${orders} o where o.created_at > now() - interval '7 days' and ${paidSql('o')})::int orders,
              (select coalesce(sum(o.gross_pence - o.discount_pence), 0) from ${orders} o where o.created_at > now() - interval '7 days' and ${paidSql('o')})::int sales,
@@ -344,7 +346,8 @@ export const ordersRouter = createTRPCRouter({
              (select count(*) from ${disputes} where status = 'open')::int disputes,
              (select count(*) from ${disputes} where status = 'open' and evidence_due < (now() at time zone 'Europe/London')::date)::int overdue,
              (select count(*) from public.payouts where status = 'draft')::int payouts,
-             (select count(*) from ${REFUND_FROM} where ${overdueSql(cut)})::int overdue_refunds`)
+             -- the overdue requests (To decide) and the bank refunds not sent in time (Refunding): the two tabs' overdue counts together
+             (select count(*) from ${REFUND_FROM} where ${overdueSql(overdueCuts(today, holidays))})::int overdue_refunds`)
     return { orders: r.orders, sales: r.sales / 100, refunds: r.refunds, refundsOverdue: r.overdue_refunds, disputes: r.disputes, disputesOverdue: r.overdue, payoutsToApprove: r.payouts }
   }),
 
@@ -1121,6 +1124,7 @@ type RefundRow = {
   id: string; order_id: string; ref: string; amount_pence: number; asked_pence: number; reason: string; status: string; kind: string; asked_by: string
   created_at: string; asked_day: string; decided_at: string | null; decision_note: string | null; provider_reply: string | null; provider_decided_at: string | null
   back_via: string | null; back_outside_pence: number | null; failure_reason: string | null; refunded_at: string | null; retried: boolean; stripe_refund_id: string | null; provider_decided_day: string | null
+  decided_day: string | null
   requested_by_id: string | null; requested_by: string | null; recorded_by_id: string | null; recorded_by: string | null; decided_by: string | null
   provider_suspended: boolean; date_cancelled: boolean; replaced: boolean; buyer_name: string; course_title: string; provider: string; gross_pence: number; paid_pence: number
   order_status: string; given: number; open_refunds: number; open_disputes: number; extra_ref: string | null; wallet_lost: string | null; recorded_part: boolean
@@ -1130,7 +1134,7 @@ const REFUND_FROM = sql`${refunds} r join ${orders} o on o.id = r.order_id join 
 const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_pence, r.reason, r.status::text status, r.kind, r.asked_by, r.created_at,
   (r.created_at at time zone 'Europe/London')::date::text asked_day, r.decided_at, r.decision_note, r.provider_reply, r.provider_decided_at,
   r.back_via, r.back_outside_pence, r.failure_reason, r.refunded_at, r.stripe_refund_id,
-  (r.provider_decided_at at time zone 'Europe/London')::date::text provider_decided_day,
+  (r.provider_decided_at at time zone 'Europe/London')::date::text provider_decided_day, (r.decided_at at time zone 'Europe/London')::date::text decided_day,
   exists (select 1 from public.activity_log l where l.action = 'admin.refund_retried' and l.metadata->>'refund' = r.id::text) retried,
   r.requested_by requested_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = r.requested_by) requested_by,
   ${recorderOf('r')} recorded_by_id, (select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = ${recorderOf('r')}) recorded_by,
@@ -1151,10 +1155,16 @@ const tabSql = (cut: string) => sql`(case
   else 'done' end)`
 const REFUND_TABS = ['decide', 'provider', 'refunding', 'failed', 'done'] as const satisfies readonly RefundTab[]
 // Overdue (M5-18): a learner's request past its provider's answer-by day, or one the provider accepted that our team hasn't decided by
-// 3 working days after (ourDueBy: the same answerByOf from the day it was accepted), so one `cut` serves both (overdueAskedBy)
-const overdueSql = (cut: string) => sql`(r.kind = 'refund' and r.asked_by = 'learner' and (
+// 3 working days after (ourDueBy: the same answerByOf from the day it was accepted), so one `cut` serves both (overdueAskedBy). These
+// sit in To decide.
+const askOverdueSql = (cut: string) => sql`(r.kind = 'refund' and r.asked_by = 'learner' and (
   (r.status = 'requested' and (r.created_at at time zone 'Europe/London')::date <= ${cut}::date)
   or (r.status = 'accepted' and (r.provider_decided_at at time zone 'Europe/London')::date <= ${cut}::date)))`
+// And a refund or cancellation approved to go back by bank transfer that our team hasn't marked sent 5 working days after its approval
+// (sendByOf; the user, 24 Dec): `sent` is overdueApprovedBy(today). These sit in Refunding. A Stripe refund still at Stripe never counts.
+const sendOverdueSql = (sent: string) => sql`(r.status = 'approved' and r.back_via = 'bank' and (r.decided_at at time zone 'Europe/London')::date <= ${sent}::date)`
+const overdueCuts = (today: string, holidays: Set<string>) => ({ asked: overdueAskedBy(today, holidays), sent: overdueApprovedBy(today, holidays) })
+const overdueSql = (c: { asked: string; sent: string }) => sql`(${askOverdueSql(c.asked)} or ${sendOverdueSql(c.sent)})`
 // Made in Stripe (M5-16, S3): a refund someone made in Stripe's dashboard on one of our payments, logged once by the webhook
 // (stripe.refund_unrecorded) and listed until our team records it on its booking (a refunds row then holds its Stripe id), or Stripe
 // says it failed (stripe.refund_unrecorded_cleared: no money moved)
@@ -1175,7 +1185,9 @@ const leftBesides = (r: Pick<RefundRow, 'order_status' | 'paid_pence' | 'given' 
 
 function dueOf(r: RefundRow, today: string, holidays: Set<string>) {
   const learner = r.kind === 'refund' && r.asked_by === 'learner'
-  const dueBy = !learner ? null : r.status === 'requested' ? answerByOf(r.asked_day, holidays) : r.status === 'accepted' && r.provider_decided_day ? answerByOf(r.provider_decided_day, holidays) : null
+  // a bank refund waiting to be sent: 5 working days from its approval (sendOverdueSql)
+  const dueBy = r.status === 'approved' && r.back_via === 'bank' && r.decided_day ? sendByOf(r.decided_day, holidays)
+    : !learner ? null : r.status === 'requested' ? answerByOf(r.asked_day, holidays) : r.status === 'accepted' && r.provider_decided_day ? answerByOf(r.provider_decided_day, holidays) : null
   const daysOver = dueBy ? workingDaysOver(dueBy, today, holidays) : 0
   return { dueBy, overdue: dueBy !== null && dueBy < today, daysOver }
 }
@@ -1249,9 +1261,11 @@ export const refundsRouter = createTRPCRouter({
         input.tab === 'stripe' ? Promise.resolve([] as (RefundRow & { total: number })[]) : ctx.db.execute<RefundRow & { total: number }>(sql`
           select ${REFUND_FIELDS}, ${moneySums('o')}, ${total} total from ${REFUND_FROM} where ${tab} = ${input.tab}
           order by ${input.tab === 'decide' ? sql`r.created_at asc, r.id` : sql`r.created_at desc, r.id`} ${window(input.page, input.limit)}`),
-        ctx.db.execute<Record<RefundTab | 'overdue', number>>(sql`
+        // overdue: To decide's (requests); overdueRefunding: Refunding's (bank refunds not sent in time). Together the Dashboard's figure.
+        ctx.db.execute<Record<RefundTab | 'overdue' | 'overdueRefunding', number>>(sql`
           select ${sql.join(REFUND_TABS.map((t) => sql`count(*) filter (where ${tab} = ${t})::int ${sql.raw(`"${t}"`)}`), sql`, `)},
-            count(*) filter (where ${overdueSql(overdueAskedBy(today, holidays))})::int overdue from ${REFUND_FROM}`),
+            count(*) filter (where ${askOverdueSql(overdueAskedBy(today, holidays))})::int overdue,
+            count(*) filter (where ${sendOverdueSql(overdueApprovedBy(today, holidays))})::int "overdueRefunding" from ${REFUND_FROM}`),
         ctx.db.execute<{ n: number; late: number }>(sql`select (select count(*) from ${UNRECORDED})::int n, (select count(*) from ${LATE_OWED})::int late`),
       ])
       return {

@@ -30,11 +30,16 @@ export function AdminRefunds() {
   const list = api.admin.refunds.list.useQuery({ tab, page: paging.page, limit: paging.limit }, { enabled: paging.ready, placeholderData: (prev) => prev });
   const c = A.refunds;
   const limit = list.data?.limitPence;
+  // To decide names its overdue requests, Refunding its bank refunds not sent in time: together the Dashboard's overdue figure
+  const tabLabel = (key) => {
+    const late = key === "decide" ? list.data?.counts?.overdue : key === "refunding" ? list.data?.counts?.overdueRefunding : 0;
+    return late ? c.tabOverdue.replace("{label}", c.tabs[key]).replace("{n}", late) : c.tabs[key];
+  };
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
       <div className="rt-adm-toolbar">
-        <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: key === "decide" && list.data?.counts?.overdue ? c.tabOverdue.replace("{label}", c.tabs.decide).replace("{n}", list.data.counts.overdue) : c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
+        <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: tabLabel(key), count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
       </div>
       {list.data && tab === "decide" && <p className="rt-acc__note">{limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}</p>}
       {/* a late or stray payment's refund Stripe failed (OR-4, Q1): no refund row, listed first in Failed until paid back by hand */}

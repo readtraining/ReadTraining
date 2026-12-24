@@ -767,7 +767,7 @@ export const TEMPLATES: Record<string, Template> = {
   'admin-refunds-overdue': {
     name: 'Overdue refunds (daily summary)',
     audience: 'Admin',
-    trigger: 'Once a day, when at least one refund is overdue: a customer’s request past its provider’s answer-by day, or one a provider accepted that our team hasn’t decided within 3 working days. Sent to every admin who can approve refunds.',
+    trigger: 'Once a day, when at least one refund is overdue: a customer’s request past its provider’s answer-by day, one a provider accepted that our team hasn’t decided within 3 working days, or a refund approved to go back by bank transfer that hasn’t been marked sent within 5 working days. Sent to every admin who can approve refunds.',
     status: 'live',
     placeholders: ['firstName', 'count', 'oldest', 'days'],
     link: (s) => `${s}/admin/refunds`,
@@ -775,7 +775,7 @@ export const TEMPLATES: Record<string, Template> = {
     words: {
       subject: '{count} overdue on Refunds',
       heading: 'Refunds are overdue',
-      body: 'Hi {firstName},\n\n{count} overdue under Refunds, To decide. The oldest is {oldest}, {days} over.\n\nEach one is a customer waiting for their money or an answer.',
+      body: 'Hi {firstName},\n\n{count} overdue under Refunds, To decide or Refunding. The oldest is {oldest}, {days} over.\n\nEach one is a customer waiting for their money or an answer.',
       button: 'Open refunds to decide',
     },
     sample: { firstName: 'Alex', count: '3 refunds are', oldest: 'RT-2026-074306', days: '4 working days' },

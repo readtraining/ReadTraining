@@ -6,7 +6,7 @@ import { addNotice, providerRecipients } from '../../lib/notifications.mjs'
 import { notifyAdmins } from '../../lib/notify.mjs'
 import { bankHolidays, previousWorkingDay, workingDay, workingDaysOver } from '../../lib/workingDays.mjs'
 import { ukToday } from '../provider/courses.mjs'
-import { answerByOf } from './refundDecision.mjs'
+import { answerByOf, sendByOf } from './refundDecision.mjs'
 import { mail, once } from './refundEmails.mjs'
 
 // Overdue refund requests (M5-18; D2's 3 working days; Q1, Q2 the user, 19 Dec): the daily job's `refundsOverdue` step.
@@ -15,7 +15,8 @@ import { mail, once } from './refundEmails.mjs'
 //   - once its answer-by day has passed: an overdue notice (refund-overdue, and a bell). Neither to a suspended provider (it can't
 //     decide; our team decides those at once, C1). No amount in either (H1);
 //   - our refund admins: ONE summary a day (admin-refunds-overdue), only when something is overdue (a learner's request past its
-//     answer-by day, or one the provider accepted that we haven't decided 3 working days after).
+//     answer-by day, one the provider accepted that we haven't decided 3 working days after, or a refund approved to go back by bank
+//     transfer that we haven't marked sent 5 working days after: sendByOf, the user 24 Dec).
 // It reads dates and states at run time, never a stored flag: a request answered meanwhile drops out, and a missed night is caught up
 // by the next. Each email and its bell go once (logged with the refund, or the UK day for the summary, under a lock). With no bank
 // holiday list (gov.uk unreachable, nothing kept), nothing goes that night: Christmas or Easter would count as working days.
@@ -41,6 +42,11 @@ export async function overdueToday(conn: Conn, today = ukToday(), given?: Holida
     select r.id, o.ref, (r.provider_decided_at at time zone 'Europe/London')::date::text decided_day
     from public.refunds r join public.orders o on o.id = r.order_id
     where r.kind = 'refund' and r.asked_by = 'learner' and r.status = 'accepted' and r.provider_decided_at is not null order by r.provider_decided_at limit ${LIMIT}`)
+  // refunds and cancellations approved to go back by bank transfer, not marked sent yet (Admin › Refunds › Refunding)
+  const toSend = await conn.execute<{ ref: string; approved_day: string }>(sql`
+    select o.ref, (r.decided_at at time zone 'Europe/London')::date::text approved_day
+    from public.refunds r join public.orders o on o.id = r.order_id
+    where r.status = 'approved' and r.back_via = 'bank' and r.decided_at is not null order by r.decided_at limit ${LIMIT}`)
   const remind: (Waiting & { answerBy: string })[] = []
   const late: (Waiting & { answerBy: string })[] = []
   const overdue: { ref: string; due: string }[] = []
@@ -56,6 +62,10 @@ export async function overdueToday(conn: Conn, today = ukToday(), given?: Holida
   for (const a of accepted) {
     const ours = answerByOf(a.decided_day, h.days)
     if (ours < today) overdue.push({ ref: a.ref, due: ours })
+  }
+  for (const s of toSend) {
+    const sendBy = sendByOf(s.approved_day, h.days)
+    if (sendBy < today) overdue.push({ ref: s.ref, due: sendBy })
   }
   overdue.sort((x, y) => x.due.localeCompare(y.due))
   return { known: h.known, holidays: h.days, remind, late, overdue }

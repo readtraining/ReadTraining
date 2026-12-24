@@ -167,8 +167,9 @@ export function RefundMoneyActions({ refund: r, onDone }) {
   );
 }
 
-/** An overdue refund's tag (M5-18): a customer's request past its provider's answer-by day, or one the provider accepted that our team
- *  hasn't decided within 3 working days; "Overdue · N working days". From the server's answer (dueBy, overdue, daysOver). */
+/** An overdue refund's tag (M5-18): a customer's request past its provider's answer-by day, one the provider accepted that our team
+ *  hasn't decided within 3 working days, or a bank refund not marked sent within 5 working days of its approval; "Overdue · N working
+ *  days". From the server's answer (dueBy, overdue, daysOver). */
 export function OverdueTag({ refund: r }) {
   if (!r.overdue) return null;
   const c = A.refunds.overdue;
