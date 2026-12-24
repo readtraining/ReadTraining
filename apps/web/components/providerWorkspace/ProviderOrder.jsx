@@ -178,11 +178,14 @@ export default function ProviderOrder({ reference }) {
   }, [params]);
   // while it waits for its payment link to be paid, the page asks again every 10 seconds (and when the tab is opened again), so it
   // turns Paid, or ends, by itself; a refused Resend or Cancel (just paid, ended) reloads it at once (WaitingLink)
-  const query = api.provider.orders.get.useQuery({ organisationId, ref: reference }, { enabled: Boolean(organisationId) && !cancelled, retry: (n, e) => !["NOT_FOUND", "BAD_REQUEST"].includes(e?.data?.code) && n < 1, refetchInterval: (q) => (q.state.data?.waitingUntil ? WAITING_CHECK_MS : false), refetchOnWindowFocus: true });
+  const query = api.provider.orders.get.useQuery({ organisationId, ref: reference }, { enabled: Boolean(organisationId) && !cancelled, retry: (n, e) => !["NOT_FOUND", "BAD_REQUEST"].includes(e?.data?.code) && n < 1, refetchInterval: (q) => (q.state.data?.waitingUntil && q.state.error?.data?.code !== "NOT_FOUND" ? WAITING_CHECK_MS : false), refetchOnWindowFocus: true });
   // a payment link cancelled here: its order leaves the order pages, so say what happened rather than "not found"
   if (cancelled) return <Empty headingLevel={2} title={copy.link.cancelledTitle} text={copy.link.cancelledText} action={{ href: "/provider/orders", label: "Back to orders" }} />;
   if (query.isLoading) return <Loading detail />;
   if (query.error) {
+    // a waiting order shown a moment ago that has gone: its link ended unpaid (its time ran out, or someone cancelled it elsewhere),
+    // so it left the order pages; say that, not "not found" (the page keeps the last answer it had, so it knows it was waiting)
+    if (query.error.data?.code === "NOT_FOUND" && query.data?.waitingUntil) return <Empty headingLevel={2} title={copy.link.endedTitle} text={copy.link.cancelledText} action={{ href: "/provider/orders", label: "Back to orders" }} />;
     if (["NOT_FOUND", "BAD_REQUEST"].includes(query.error.data?.code)) return <Empty title={`Order ${reference} was not found.`} action={{ href: "/provider/orders", label: "Back to orders" }} />;
     return <ErrorState onRetry={() => query.refetch()} />;
   }

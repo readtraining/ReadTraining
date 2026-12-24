@@ -24,7 +24,9 @@ export const placesOf = (line) => (/^\d+$/.test(line.places) ? Number(line.place
 
 // ---- "Paste a list": learners pasted as text, one a line ("Abdul Wahab, abdul@example.com, 07700 900 982", a spreadsheet's
 // copied rows with tabs, or "Abdul Wahab <abdul@example.com>") ---------------------------------------------------------------------
-const EMAIL_IN = /[^\s@<>,;"'()]+@[^\s@<>,;"'()]+\.[^\s@<>,;"'()]{2,}/;
+// an email inside a pasted line: its own part may hold an apostrophe (mary.o'brien@…), though not start with one (a quote around
+// it), its domain never
+const EMAIL_IN = /[^\s@<>,;"'()][^\s@<>,;"()]*@[^\s@<>,;"'()]+\.[^\s@<>,;"'()]{2,}/g;
 const PHONE_CELL = /^\+?[\d\s().-]+$/;
 
 /**
@@ -36,15 +38,21 @@ const PHONE_CELL = /^\+?[\d\s().-]+$/;
 export function parseLearners(text) {
   const people = [];
   const bad = [];
+  const twice = []; // a line with two emails: never guessed which is the learner's
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const row = raw.trim();
     if (!row) continue;
-    const mail = row.match(EMAIL_IN);
-    if (!mail) {
+    const mails = row.match(EMAIL_IN) ?? [];
+    if (!mails.length) {
       if (!row.includes("@") && /\b(e-?mail|name)\b/i.test(row)) continue;
       bad.push(raw);
       continue;
     }
+    if (mails.length > 1) {
+      twice.push(raw);
+      continue;
+    }
+    const mail = mails;
     const cells = row.replace(mail[0], "\t").split(/\t|,|;/).map((c) => c.replace(/[<>"]/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
     const phone = cells.find((c) => PHONE_CELL.test(c) && digits(c).length >= 10) ?? "";
     const names = cells.filter((c) => c !== phone && /\p{L}/u.test(c)); // a cell with no letter (a short number) is no name
@@ -53,7 +61,7 @@ export function parseLearners(text) {
     const last = words.slice(1).join(" ");
     people.push({ ...blankPerson(), first: first.slice(0, 80), last: last.slice(0, 80), email: mail[0].toLowerCase().slice(0, 254), phone: phone.slice(0, 30) });
   }
-  return { people, bad };
+  return { people, bad, twice };
 }
 
 /** A learner row nothing has been typed into. */

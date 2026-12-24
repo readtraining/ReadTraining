@@ -103,6 +103,16 @@ describe("parseLearners: a pasted list", () => {
     assert.deepEqual(bad, []);
     assert.equal(unnamed(people), 2);
   });
+  it("an apostrophe in the email and the name: the whole address, and O'Brien the last name", () =>
+    assert.deepEqual(pick(parseLearners("Mary O'Brien, mary.o'brien@example.com").people[0]), ["Mary", "O'Brien", "mary.o'brien@example.com", ""]));
+  it("an email in quotes: the quotes aren't part of it", () =>
+    assert.deepEqual(pick(parseLearners("Ana Lopez, 'ana@example.com'").people[0]), ["Ana", "Lopez", "ana@example.com", ""]));
+  it("two emails on a line: left in the box, never one of them taken as the name", () => {
+    const r = parseLearners("Ana Lopez, ana@example.com, boss@example.com\nBen Ode, ben@example.com");
+    assert.deepEqual(r.twice, ["Ana Lopez, ana@example.com, boss@example.com"]);
+    assert.deepEqual(r.people.map(pick), [["Ben", "Ode", "ben@example.com", ""]]);
+    assert.deepEqual(r.bad, []);
+  });
   it("a short number is neither a phone nor a name", () => assert.deepEqual(pick(parseLearners("Ana Lopez, ana@example.com, 123").people[0]), ["Ana", "Lopez", "ana@example.com", ""]));
   it("each learner its own key", () => {
     const { people } = parseLearners("A B, a@example.com\nC D, c@example.com");

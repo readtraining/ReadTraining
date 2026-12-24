@@ -7807,7 +7807,7 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-nc__suggest .rt-pws-set__textbtn { min-height: 32px; padding: 0 8px; }
 .rt-pws-set__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-top: 4px; }
 .rt-pws-set__foot .rt-acc__note { flex: 1 1 280px; margin: 0; }
-.rt-pws-set__foot > .button:only-child { margin-left: auto; }
+.rt-pws-set__foot > .button:last-child { margin-left: auto; }
 .rt-pws-set__textbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
 .rt-pws-set__textbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rt-pws-set__textbtn:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
@@ -9227,16 +9227,12 @@ body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, b
 
 /* ============================================================================================================================
    PAY PAGE (M5-38, components/checkout/PayLinkPage.jsx): a payment link's booking, who is going and the card. It uses the
-   confirmation page's cards (rt-ck__card, rt-ck__booked, rt-bk__total) and the checkout's learner cards; these are only spacing.
+   confirmation page's cards (rt-ck__card, rt-ck__booked, rt-bk__total), the checkout's learner cards and its Pay button (rt-ck__paybtn); these are only spacing.
    ============================================================================================================================ */
 .rt-pay__head .rt-ck__lead { margin: 4px 0 0; }
 .rt-pay__who { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
-/* the learners: the checkout's course blocks and learner cards (rt-ck__course, rt-ck__delegate); a course here has no date line
-   under its title, so the title keeps that line's space above its cards */
-.rt-pay__learners .rt-ck__course > .rt-ck__h3 { margin-bottom: 12px; }
+/* the learners: the checkout's course blocks (title, then its dates and place) and learner cards */
 .rt-pay__learners .rt-ck__actions { margin-top: 20px; }
-.rt-pay__go { min-width: 200px; }
-@media (max-width: 575px) { .rt-pay__go { width: 100%; } }
 
 /* A payment link waiting for its customer (M5-38, components/providerWorkspace/PaymentLinkPanel.jsx), on the provider's and our
    team's order pages: the title, when it ends, the link with Copy, then one row of actions under them: Resend first, Cancel order
@@ -9253,7 +9249,6 @@ body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, b
 @media (max-width: 575px) { .rt-pws-link__actions > .button { flex: 1 1 100%; justify-content: center; } .rt-pws-link__actions > .rt-pws-link__cancel { margin: 8px 0 0; } }
 /* the pay page's booking: its total's own line is the only rule under the last course; Pay waits for the learners */
 .rt-pay__booking .rt-ck__booked > li:last-child { border-bottom: 0; padding-bottom: 0; }
-.rt-pay__go:disabled { opacity: .5; cursor: not-allowed; }
 .rt-pay__card .rt-acc__notice { margin: 0 0 16px; }
 /* New order's summary (M5-39): the totals' own rule is the only line under the last course */
 .rt-pws-ord__summary .rt-adm-list > li:last-child { border-bottom: 0; }

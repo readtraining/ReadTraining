@@ -14,6 +14,9 @@ import { api } from "@/lib/trpc/react";
 import FormGate from "@/components/forms/FormGate";
 import CardPayment from "./CardPayment";
 
+// a course line's dates (none for self-paced) and its place (the venue, or how it is taught): the booking's line and the learners' heading
+const whenWhere = (l) => [l.startsOn && l.method !== "self-paced" ? formatDateRange(l.startsOn, l.endsOn) : null, l.venue ? [l.venue.name, l.venue.city].filter(Boolean).join(", ") : l.method ? methodName(l.method) : null].filter(Boolean);
+
 const POLL_MS = 3000; // while Stripe's word on a payment just made is on its way
 const fill = (text, vars) => Object.entries(vars).reduce((t, [k, v]) => t.replaceAll(`{${k}}`, v ?? ""), text);
 
@@ -187,7 +190,7 @@ function PayForm({ d, addr, returnedFailed, onPaid, onChanged }) {
           {d.lines.map((l, i) => (
             <li key={`${l.title}${i}`}>
               <div className="rt-ck__itemtop"><b>{l.title}{l.packageName ? ` (${l.packageName})` : ""}</b><span>{formatPrice(l.totalPence / 100)}</span></div>
-              <p>{[l.startsOn && l.method !== "self-paced" ? formatDateRange(l.startsOn, l.endsOn) : null, l.venue ? [l.venue.name, l.venue.city].filter(Boolean).join(", ") : l.method ? methodName(l.method) : null, copy.places(l.quantity), fill(copy.provided, { name: l.provider.name })].filter(Boolean).join(" · ")}</p>
+              <p>{[...whenWhere(l), copy.places(l.quantity), fill(copy.provided, { name: l.provider.name })].join(" · ")}</p>
               {l.learners.length > 0 && <p className="rt-pay__who">{l.learners.join(", ")}</p>}
               {l.extrasPence > 0 && <p className="rt-ck__fanote">{copy.firstAid}: {formatPrice(l.extrasPence / 100)}</p>}
             </li>
@@ -206,6 +209,7 @@ function PayForm({ d, addr, returnedFailed, onPaid, onChanged }) {
             {missing.map((m) => (
               <div key={m.line} className="rt-ck__course">
                 <h3 className="rt-ck__h3">{m.title}</h3>
+                <p className="rt-ck__meta">{whenWhere(d.lines[m.line]).join(" · ")}</p>
                 {learners.filter((x) => x.line === m.line).map((x, n) => {
                   const field = (f) => {
                     const id = `pay-${x.key}-${f}`;
@@ -251,7 +255,7 @@ function PayForm({ d, addr, returnedFailed, onPaid, onChanged }) {
           . {copy.agent}
         </p>
         <div className="rt-ck__actions">
-          <button type="button" className="button -md -purple-1 text-white rt-pay__go" onClick={pay} disabled={status === "paying" || missing.length > 0}>{status === "paying" ? copy.paying : copy.pay(total)}</button>
+          <button type="button" className="button -md -purple-1 text-white rt-ck__paybtn" onClick={pay} disabled={status === "paying" || missing.length > 0} aria-busy={status === "paying" || undefined}>{status === "paying" ? copy.paying : copy.pay(total)}</button>
         </div>
         {missing.length > 0 && <p className="rt-acc__note">{copy.needLearners}</p>}
       </section>

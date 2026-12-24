@@ -186,10 +186,11 @@ export default function ProviderNewOrder() {
   // "Updating price…" and the faded summary show only after 0.3 s, so a quick answer doesn't make them flicker.
   const pricing = ready && quote.isFetching && (quote.isPlaceholderData || !quote.data);
   const [slow, setSlow] = useState(false);
-  // the "couldn't work out the price" message goes once a price comes
+  // the "couldn't work out the price" message goes once this order's own price comes (not the last order's, shown meanwhile)
+  const fresh = Boolean(q) && !quote.isPlaceholderData;
   useEffect(() => {
-    if (q) setGeneral((g) => (g?.text === copy.summary.failed ? null : g));
-  }, [q]);
+    if (fresh) setGeneral((g) => (g?.text === copy.summary.failed ? null : g));
+  }, [fresh, q]);
   useEffect(() => {
     if (!pricing) return setSlow(false);
     const t = setTimeout(() => setSlow(true), 300);
@@ -241,7 +242,7 @@ export default function ProviderNewOrder() {
     focusId(`${l.key}-paste-open`);
   };
   const addPasted = (l) => {
-    const { people: found, bad } = parseLearners(paste.text);
+    const { people: found, bad, twice } = parseLearners(paste.text);
     if (!found.length && !bad.length) return setPaste((x) => ({ ...x, error: copy.paste.empty }));
     const { people, left } = fillPeople(l.people, found);
     const added = found.length - left.length;
@@ -253,9 +254,9 @@ export default function ProviderNewOrder() {
       setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, places: String(people.length), people } : x)));
       setPasted({ line: l.key, text: copy.paste.done(added, people.length !== placesOf(l) ? people.length : null, unnamed(found.slice(0, added))) });
     }
-    const rest = [...bad, ...left.map((p) => [`${p.first} ${p.last}`, p.email, p.phone].filter(Boolean).join(", "))];
+    const rest = [...bad, ...twice, ...left.map((p) => [`${p.first} ${p.last}`, p.email, p.phone].filter(Boolean).join(", "))];
     if (!rest.length) return closePaste(l);
-    setPaste({ line: l.key, text: rest.join("\n"), error: [bad.length && copy.paste.bad(bad.length), left.length && copy.paste.full].filter(Boolean).join(" ") });
+    setPaste({ line: l.key, text: rest.join("\n"), error: [bad.length && copy.paste.bad(bad.length), twice.length && copy.paste.twice(twice.length), left.length && copy.paste.full].filter(Boolean).join(" ") });
     focusId(`${l.key}-paste`);
   };
 

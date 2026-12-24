@@ -335,6 +335,8 @@ export const pw = {
       ours: "ReadTraining sent this payment link. Contact us to change or cancel it.",
       learnersLater: "The customer fills in who is going when they pay.",
       cancelledTitle: "Order cancelled",
+      // a waiting order's page left open while its link ran out, or someone else cancelled it
+      endedTitle: "Payment link ended",
       cancelledText: "The payment link has stopped working and the places are free again. Nothing was charged.",
     },
     // who booked it (orders.channel): online, ReadTraining (our team; never our staff member's name, P2-Q1), or the provider's own
@@ -645,6 +647,7 @@ export const pw = {
       empty: "Paste at least one learner: a name and an email on each line.",
       done: (n, places, unnamed) => `${n} ${n === 1 ? "learner" : "learners"} added.${places ? ` Places is now ${places}.` : ""}${unnamed ? ` ${unnamed === 1 ? "One needs its" : `${unnamed} need their`} first or last name typed in below.` : ""}`,
       bad: (n) => `${n === 1 ? "This line has" : `These ${n} lines have`} no email address. Add one, or delete ${n === 1 ? "the line" : "them"}.`,
+      twice: (n) => `${n === 1 ? "This line has" : `These ${n} lines have`} more than one email address. Keep the learner’s own, or put each person on a line of their own.`,
       full: "One course takes up to 500 learners: the lines left here didn’t fit.",
     },
     // the review's learner table
