@@ -555,11 +555,12 @@ export function CancelSheet({ cohort, onClose, onDone }) {
             <label htmlFor="rt-coh-cancel-why">Reason<Req /></label>
             {held && held.paid > 0 && <small className="rt-field__hint" id="rt-coh-cancel-why-h">The customers read it in the email that offers them the choice.</small>}
             {error && <p className="rt-q__err" id="rt-coh-cancel-why-e"><span className="rt-sr">Error: </span>{error}</p>}
-            <TextArea id="rt-coh-cancel-why" rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={[held && held.paid > 0 ? "rt-coh-cancel-why-h" : null, error ? "rt-coh-cancel-why-e" : null].filter(Boolean).join(" ") || undefined} autoComplete="off" />
+            <TextArea id="rt-coh-cancel-why" rows={3} maxLength={300} disabled={cancel.isPending} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={[held && held.paid > 0 ? "rt-coh-cancel-why-h" : null, error ? "rt-coh-cancel-why-e" : null].filter(Boolean).join(" ") || undefined} autoComplete="off" />
           </div>
           <div className="rt-pws-set__actions">
             <button type="submit" className="button -md -outline-red-3 text-red-3" disabled={cancel.isPending} aria-busy={cancel.isPending || undefined}>{cancel.isPending ? "Cancelling…" : "Cancel cohort"}</button>
-            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={onClose}>Keep cohort</button>
+            {/* locked while it cancels, like the ×: closing now would look like keeping it while the cancel still goes through */}
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={onClose} disabled={cancel.isPending}>Keep cohort</button>
           </div>
         </form>
       )}
@@ -640,7 +641,7 @@ export function DeleteSheet({ cohort, onClose, onDone, onCancelInstead }) {
           {error && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
           <div className="rt-pws-set__actions">
             <button type="button" className="button -md -outline-red-3 text-red-3" disabled={remove.isPending} onClick={() => remove.mutate({ organisationId, cohortId: cohort.id }, { onSuccess: onDone, onError: (e) => setError(errorText(e)) })}>{remove.isPending ? "Deleting…" : "Delete"}</button>
-            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={close}>Cancel</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={close} disabled={remove.isPending}>Cancel</button>
           </div>
         </div>
       ))}
@@ -1035,9 +1036,13 @@ export function CohortForm({ open, onClose, suggestCourseId = "", fixedCourse = 
                   {/* the list ends with "Add a new venue", which opens the venue form here (it is saved to the provider's venues); with no venue
                       yet, the notice above the dates has that button */}
                   <FieldSelect id="rt-cf-venueId" label="Venue" disabled={booked > 0} placeholder={venues.length ? "Choose a venue" : "No venues yet"} value={f.venueId} onChange={(value) => (value === NEW_VENUE ? setAddingVenue(true) : set({ venueId: value }))} options={[...venues.map((v) => ({ value: v.id, label: `${v.name}, ${v.city}` })), ...(venues.length && addVenues ? [{ value: NEW_VENUE, label: "+ Add a new venue", action: true }] : [])]} invalid={Boolean(errors.venueId)} describedBy={aria("venueId")["aria-describedby"]} />
-                  {venueAdded && <p className="rt-acc__note rt-pws-coh__added" role="status">{venueAdded}</p>}
-                  {venueNote && <p className="rt-acc__notice -warn" id="rt-cf-venuenote" role="status">{venueNote}</p>}
-                  {venues.length > 0 && addingVenue && venueForm}
+                  {(venueAdded || venueNote || (venues.length > 0 && addingVenue)) && (
+                    <div className="rt-pws-coh__under">
+                      {venueAdded && <p className="rt-acc__note rt-pws-coh__added" role="status">{venueAdded}</p>}
+                      {venueNote && <p className="rt-acc__notice -warn" id="rt-cf-venuenote" role="status">{venueNote}</p>}
+                      {venues.length > 0 && addingVenue && venueForm}
+                    </div>
+                  )}
                 </div>
               )}
               {method === "live-online" && (
