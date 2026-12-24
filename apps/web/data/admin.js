@@ -812,9 +812,13 @@ export const admin = {
     title: "Orders and bookings",
     lead: "Every order across every provider: who booked, what, the payment and how the money splits.",
     search: "Search by reference, customer or course",
-    // pending: a checkout still being paid; failed: its payment failed. Neither took money, so neither is in "All" or any total.
-    tabs: { all: "All", paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled", pending: "Awaiting payment", failed: "Payment failed" },
+    // pending: a checkout or payment link still being paid; failed: its payment failed, or its payment link ended unpaid. Neither took
+    // money, so neither is in "All" or any total.
+    tabs: { all: "All", paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled", pending: "Awaiting payment", failed: "Not completed" },
     statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled", pending: "Awaiting payment", failed: "Payment failed" },
+    // a payment link that ended unpaid, never "Payment failed": in the list, and on its page by how it ended (the API's linkEnd)
+    linkEnded: "Link ended",
+    linkEnds: { provider: "Link cancelled by the provider", staff: "Link cancelled by our team", date: "Link ended: the date was cancelled", expired: "Link expired: not paid" },
     columns: { ref: "Reference", buyer: "Customer", course: "Course", provider: "Provider", total: "Total", payment: "Payment", state: "Status", when: "Booked" },
     methods: { card: "Card", bnpl: "Klarna", klarna: "Klarna", invoice: "Invoice", wallet: "Wallet", payment_link: "Payment link", free: "Free" },
     book: "Book for a customer",

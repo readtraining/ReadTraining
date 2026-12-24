@@ -100,6 +100,8 @@ const paidSql = (a: string) => sql.raw(`${a}.status in (${PAID.map((s) => `'${s}
 const paidOf = (o: { gross_pence: number; discount_pence: number }) => o.gross_pence - o.discount_pence
 // cards, Klarna and payment links can be disputed (chargebacks); free, invoice and wallet orders can't
 const DISPUTABLE = ['card', 'bnpl', 'payment_link']
+// how a payment link ended, by the line its ending logged (cancelLink, endLinkForDate; none, or checkout.hold_ended: its deadline passed)
+const LINK_END: Record<string, 'provider' | 'staff' | 'date'> = { 'provider.order_cancelled': 'provider', 'admin.order_link_cancelled': 'staff', 'checkout.link_ended_by_date': 'date' }
 // The order's money: its purchase (the full-price split, and the discount Read Training paid), what has been given back (the ledger's
 // refunds, cancellation and lost disputes, `back`; `given` is the money the buyer got back: gross less the discount reversed),
 // and what can still be asked for.
@@ -361,13 +363,16 @@ export const ordersRouter = createTRPCRouter({
       const m = await moneyOf(ctx.db, o)
       // an online booking (M4-26): its payment (the whole basket), the other orders in it, and its learners
       const [pay] = o.payment_id
-        ? await ctx.db.execute<{ ref: string; status: string; refund_why: string | null; amount_pence: number; wallet_pence: number; discount_pence: number; paid_at: string | null; hold_expires_at: string | null; stripe_payment_intent_id: string | null; stripe_charge_id: string | null; livemode: boolean | null; created_at: string }>(sql`
-            select ref, status::text status, case when status = 'refunded' then ${REFUND_WHY_SQL} end refund_why, amount_pence, wallet_pence, discount_pence, paid_at, hold_expires_at, stripe_payment_intent_id, stripe_charge_id, livemode, created_at
+        ? await ctx.db.execute<{ ref: string; status: string; refund_why: string | null; amount_pence: number; wallet_pence: number; discount_pence: number; paid_at: string | null; hold_expires_at: string | null; stripe_payment_intent_id: string | null; stripe_charge_id: string | null; livemode: boolean | null; created_at: string; link_end: string | null }>(sql`
+            select ref, status::text status, case when status = 'refunded' then ${REFUND_WHY_SQL} end refund_why, amount_pence, wallet_pence, discount_pence, paid_at, hold_expires_at, stripe_payment_intent_id, stripe_charge_id, livemode, created_at,
+              -- how a payment link ended (its sender's Cancel, its date cancelled, or its deadline), from the line each ending logs
+              (select a.action from public.activity_log a where a.target_type = 'payment' and a.target_id = p.ref
+                 and a.action in ('provider.order_cancelled', 'admin.order_link_cancelled', 'checkout.link_ended_by_date', 'checkout.hold_ended') order by a.at desc, a.id desc limit 1) link_end
             from public.payments p where id = ${o.payment_id}::uuid`)
         : []
       const siblings = o.payment_id
-        ? await ctx.db.execute<{ ref: string; course_title: string; provider: string; gross_pence: number; discount_pence: number; status: string }>(sql`
-            select x.ref, x.course_title, g.name provider, x.gross_pence, x.discount_pence, x.status::text status from ${orders} x join ${organisations} g on g.id = x.provider_id
+        ? await ctx.db.execute<{ ref: string; course_title: string; provider: string; gross_pence: number; discount_pence: number; status: string; method: string }>(sql`
+            select x.ref, x.course_title, g.name provider, x.gross_pence, x.discount_pence, x.status::text status, x.method from ${orders} x join ${organisations} g on g.id = x.provider_id
             where x.payment_id = ${o.payment_id}::uuid and x.id <> ${o.id}::uuid order by x.ref`)
         : []
       const learners = await ctx.db.execute<{ first_name: string; last_name: string; email: string; phone: string | null; first_aid: 'have' | 'need' | null; first_aid_ref: string | null }>(sql`
@@ -395,6 +400,9 @@ export const ordersRouter = createTRPCRouter({
         tookMoney: tookMoney(o),
         unpaid: o.status === 'pending' || o.status === 'failed',
         method: o.method,
+        // a payment link that ended unpaid: how (cancelled by the provider or our team, its date cancelled, or not paid by its deadline),
+        // so our team's page never words it as a failed card payment (QA, UI round after the push, #4)
+        linkEnd: o.method === 'payment_link' && o.status === 'failed' && pay && ['failed', 'cancelled'].includes(pay.status) ? LINK_END[pay.link_end ?? ''] ?? 'expired' : null,
         at: new Date(o.created_at).toISOString(),
         buyer: { name: o.buyer_name, email: o.buyer_email, company: o.buyer_company, accountId: o.buyer_user_id },
         // `found`: the course is still in the catalogue (its admin page opens); the order keeps its title either way
@@ -454,7 +462,7 @@ export const ordersRouter = createTRPCRouter({
               intentId: pay.stripe_payment_intent_id,
               chargeId: pay.stripe_charge_id,
               livemode: pay.livemode,
-              others: siblings.map((x) => ({ ref: x.ref, course: x.course_title, provider: x.provider, paid: p(x.gross_pence - x.discount_pence), status: x.status })),
+              others: siblings.map((x) => ({ ref: x.ref, course: x.course_title, provider: x.provider, paid: p(x.gross_pence - x.discount_pence), status: x.status, method: x.method })),
             }
           : null,
         ledger: ledger.map((l) => ({ id: Number(l.id), at: new Date(l.at).toISOString(), type: l.type, gross: p(l.gross_pence), discount: p(l.discount_pence), fee: p(l.fee_pence), commission: p(l.commission_pence), provider: p(l.provider_pence), note: l.note, by: l.by })),

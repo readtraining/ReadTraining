@@ -178,6 +178,10 @@ export function OverdueTag({ refund: r }) {
 /** The pill a refund shows: its state, except a customer's request still with its provider, which waits on them, not on us */
 export const refundPill = (r) => (r.may === "wait" ? "waiting" : r.state);
 
+// An order's status words: a payment link that ended unpaid says how it ended (the order page's `linkEnd`) or "Link ended" (the list),
+// never "Payment failed", which is a card payment's
+export const orderWords = (o, linkEnd) => (o.method === "payment_link" && o.status === "failed" ? (linkEnd ? A.orders.linkEnds[linkEnd] : A.orders.linkEnded) : A.orders.statuses[o.status]);
+
 const fill = (s, v) => Object.entries(v).reduce((t, [k, x]) => t.replaceAll(`{${k}}`, x), s);
 const day = (ymd) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${ymd}T12:00:00Z`));
 

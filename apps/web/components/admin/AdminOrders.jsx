@@ -16,7 +16,7 @@ import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { ColWidths, Pager, Search, SortTh, TableSkeleton, Tabs, formatWhen, getQuery, usePaging, Empty, HeaderAction, Req, RowMenu, Said } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { DisputeForm, RefundRequestForm, toPence, useMoneyRefresh } from "./moneyParts";
+import { DisputeForm, RefundRequestForm, orderWords, toPence, useMoneyRefresh } from "./moneyParts";
 import { CancelForm } from "./AdminOrder";
 import { AdminStatus } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
@@ -117,7 +117,7 @@ export default function AdminOrders() {
                     <td data-label={c.course} className="rt-adm-wrap"><span className="rt-adm-clamp">{o.course}</span><small>{o.startsOn ? `${formatDate(o.startsOn)} · ` : ""}{o.quantity} {o.quantity === 1 ? "place" : "places"}</small></td>
                     <td data-label={c.provider} className="rt-adm-wrap"><span className="rt-adm-clamp">{o.provider}</span><small>{o.channel === "online" ? <>{copy.online.split("{ref}")[0]}<span className="rt-adm-ref">{o.paymentRef}</span>{copy.online.split("{ref}")[1]}</> : o.channel === "staff" ? (o.bookedBy ? copy.staff.replace("{name}", o.bookedBy) : copy.channel.staff) : o.bookedBy ? copy.providerBooked.replace("{name}", o.bookedBy) : copy.providerFormer}</small></td>
                     <td data-label={c.total} className="rt-adm-num-cell"><span className="rt-adm-num-cell">{formatPrice(o.paid)}</span><small>{copy.methods[o.method]}</small></td>
-                    <td data-label={c.state}><AdminStatus kind="order" status={o.status}>{copy.statuses[o.status]}</AdminStatus></td>
+                    <td data-label={c.state}><AdminStatus kind="order" status={o.status}>{orderWords(o)}</AdminStatus></td>
                     <td className="rt-biz__act"><RowMenu label={`Actions for ${o.ref}`} items={menu(o)} /></td>
                   </tr>
                 ))}

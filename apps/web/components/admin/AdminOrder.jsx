@@ -13,7 +13,7 @@ import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { DetailSkeleton, Said, SortTh, formatWhen, Empty, FirstAidMark, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, OverdueTag, RefundLines, RefundMoneyActions, RefundRequestForm, refundPill, sentSaid, useMoneyRefresh } from "./moneyParts";
+import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, OverdueTag, RefundLines, RefundMoneyActions, RefundRequestForm, orderWords, refundPill, sentSaid, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
@@ -84,7 +84,7 @@ export default function AdminOrder({ reference }) {
       <section className="rt-acc__card rt-adm-hero" aria-label="Order">
         <div>
           <div className="rt-adm-item__top">
-            <AdminStatus kind="order" status={o.status}>{copy.statuses[o.status]}</AdminStatus>
+            <AdminStatus kind="order" status={o.status}>{orderWords(o, o.linkEnd)}</AdminStatus>
             <span className="rt-adm-item__when">Booked {formatWhen(Date.parse(o.at))}{o.channel === "staff" && o.bookedBy ? ` · ${copy.staff.replace("{name}", o.bookedBy)}` : o.channel === "provider" ? ` · ${o.bookedBy ? copy.providerBooked.replace("{name}", o.bookedBy) : copy.providerFormer}` : ""}</span>
           </div>
           <h1 className="rt-adm__h1 rt-adm-hero__name">{o.ref}</h1>
@@ -181,7 +181,7 @@ export default function AdminOrder({ reference }) {
 
       {(o.payment || o.learners.length > 0 || o.seller) && (
         <div className="rt-adm-grid2">
-          {o.payment && <PaymentCard payment={o.payment} />}
+          {o.payment && <PaymentCard payment={o.payment} linkEnd={o.linkEnd} />}
           <section className="rt-acc__card" aria-labelledby="rt-ord-lrn-h">
             <h2 className="rt-acc__h2" id="rt-ord-lrn-h">{d.learners}</h2>
             {o.learners.length ? (
@@ -380,7 +380,7 @@ const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-dig
 // The online payment (M4-36): the whole basket's one payment, its reference and status, what the card was charged and the wallet
 // credit used, Stripe's ids with a link to them in Stripe's dashboard (test or live, as the payment was), a pending one's hold, and
 // the other courses (orders) in the same payment.
-function PaymentCard({ payment: pm }) {
+function PaymentCard({ payment: pm, linkEnd }) {
   const c = d.payment;
   const stripeUrl = (kind, id) => `https://dashboard.stripe.com/${pm.livemode ? "" : "test/"}${kind}/${id}`;
   const held = pm.status === "pending" && pm.holdUntil;
@@ -392,7 +392,7 @@ function PaymentCard({ payment: pm }) {
       {held && <p className={`rt-acc__notice${over ? "" : " -warn"}`} role="status">{(over ? c.holdOver : c.holdUntil).replace("{time}", clock.format(new Date(pm.holdUntil)))}</p>}
       <dl className={`rt-adm-dl${held ? " rt-adm-mt" : ""}`}>
         <div><dt>{c.ref}</dt><dd><strong>{pm.ref}</strong></dd></div>
-        <div><dt>{c.status}</dt><dd>{over ? c.expired : c.statuses[pm.status] || pm.status}{pm.paidAt && <small className="rt-adm-dl__sub">{c.paidAt} {formatWhen(Date.parse(pm.paidAt))}</small>}</dd></div>
+        <div><dt>{c.status}</dt><dd>{over ? c.expired : linkEnd ? A.orders.linkEnds[linkEnd] : c.statuses[pm.status] || pm.status}{pm.paidAt && <small className="rt-adm-dl__sub">{c.paidAt} {formatWhen(Date.parse(pm.paidAt))}</small>}</dd></div>
         {/* what the card was asked for, by the payment's state: charged (paid), charged then given back (refunded in full after a late
             payment, plan M15), otherwise never charged (being paid, failed, replaced or expired: QA AR-8) */}
         <div><dt>{pm.status === "paid" ? c.charged : pm.status === "refunded" ? c.chargedBack : c.toCharge}</dt><dd>{formatPrice(pm.charged)}{pm.charged === 0 && <small className="rt-adm-dl__sub">{c.none}</small>}</dd></div>
@@ -404,7 +404,7 @@ function PaymentCard({ payment: pm }) {
         <>
           <h3 className="rt-adm-h3 rt-adm-mt">{c.others}</h3>
           <dl className="rt-adm-dl">
-            {pm.others.map((x) => <div key={x.ref}><dt><PageLink href={`/admin/orders/${x.ref}`} className="rt-adm-strong">{x.ref}</PageLink></dt><dd>{x.course} · {x.provider}<small className="rt-adm-dl__sub">{formatPrice(x.paid)} · {copy.statuses[x.status]}</small></dd></div>)}
+            {pm.others.map((x) => <div key={x.ref}><dt><PageLink href={`/admin/orders/${x.ref}`} className="rt-adm-strong">{x.ref}</PageLink></dt><dd>{x.course} · {x.provider}<small className="rt-adm-dl__sub">{formatPrice(x.paid)} · {orderWords(x, linkEnd)}</small></dd></div>)}
           </dl>
         </>
       )}
