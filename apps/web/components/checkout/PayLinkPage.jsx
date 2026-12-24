@@ -167,7 +167,11 @@ function PayForm({ d, addr, returnedFailed, onPaid, onChanged }) {
     }
   };
 
-  const set = (key, field, value) => setLearners((xs) => xs.map((x) => (x.key === key ? { ...x, [field]: value } : x)));
+  const set = (key, field, value) => {
+    setLearners((xs) => xs.map((x) => (x.key === key ? { ...x, [field]: value } : x)));
+    // its error goes as soon as the field is changed; Save checks everything again
+    setErrors((e) => (e[key]?.[field] ? { ...e, [key]: { ...e[key], [field]: undefined } } : e));
+  };
   return (
     <Section>
       <title>{`${copy.title} | ReadTraining`}</title>
@@ -196,29 +200,35 @@ function PayForm({ d, addr, returnedFailed, onPaid, onChanged }) {
         <section className="rt-ck__card" aria-labelledby="rt-pay-who-h">
           <h2 className="rt-ck__h2" id="rt-pay-who-h">{copy.learnersTitle}</h2>
           <p className="rt-ck__lead">{copy.learnersLead}</p>
-          <form ref={formRef} onSubmit={saveLearners} noValidate>
+          <form ref={formRef} className="rt-pay__learners" onSubmit={saveLearners} noValidate>
+            {/* each course with its learners in the checkout's learner cards: the fields in pairs whose boxes line up, whatever
+                error sits above one of them (none of the checkout's options: a payment link has no billing details to copy) */}
             {missing.map((m) => (
-              <fieldset key={m.line} className="rt-pay__line">
-                <legend>{m.title}</legend>
-                {learners.filter((x) => x.line === m.line).map((x, n) => (
-                  <div key={x.key} className="rt-pay__learner">
-                    <p className="rt-pay__n">{copy.learnerN(n + 1)}</p>
-                    <div className="rt-pay__fields">
-                      {["firstName", "lastName", "email", "phone"].map((f) => {
-                        const id = `pay-${x.key}-${f}`;
-                        const err = errors[x.key]?.[f];
-                        return (
-                          <div className="rt-field" key={f}>
-                            <label htmlFor={id}>{copy.fields[f]}</label>
-                            {err && <p className="rt-q__err" id={`${id}-e`}><span className="rt-sr">Error: </span>{err}</p>}
-                            <input id={id} type={f === "email" ? "email" : f === "phone" ? "tel" : "text"} autoComplete="off" value={x[f]} onChange={(e) => set(x.key, f, e.target.value)} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-e` : undefined} maxLength={f === "email" ? 254 : f === "phone" ? 30 : 80} />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </fieldset>
+              <div key={m.line} className="rt-ck__course">
+                <h3 className="rt-ck__h3">{m.title}</h3>
+                {learners.filter((x) => x.line === m.line).map((x, n) => {
+                  const field = (f) => {
+                    const id = `pay-${x.key}-${f}`;
+                    const err = errors[x.key]?.[f];
+                    return (
+                      <div className="rt-field">
+                        <label htmlFor={id}>{copy.fields[f]}</label>
+                        {err && <p className="rt-q__err" id={`${id}-e`}><span className="rt-sr">Error: </span>{err}</p>}
+                        <input id={id} type={f === "email" ? "email" : f === "phone" ? "tel" : "text"} autoComplete="off" value={x[f]} onChange={(e) => set(x.key, f, e.target.value)} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-e` : undefined} maxLength={f === "email" ? 254 : f === "phone" ? 30 : 80} />
+                      </div>
+                    );
+                  };
+                  return (
+                    <fieldset key={x.key} className="rt-ck__delegate">
+                      <legend>{copy.learnerN(n + 1)}<span className="rt-sr"> on {m.title}</span></legend>
+                      <div className="rt-ck__fields">
+                        <div className="rt-contact__pair">{field("firstName")}{field("lastName")}</div>
+                        <div className="rt-contact__pair">{field("email")}{field("phone")}</div>
+                      </div>
+                    </fieldset>
+                  );
+                })}
+              </div>
             ))}
             <div className="rt-ck__actions">
               <button type="submit" className="button -md -purple-1 text-white" disabled={saving}>{saving ? copy.savingLearners : copy.saveLearners}</button>

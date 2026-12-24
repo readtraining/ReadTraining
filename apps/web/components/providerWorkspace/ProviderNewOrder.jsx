@@ -99,10 +99,9 @@ function ReviewLearners({ id, people, firstAid, all, onToggle }) {
   );
 }
 
-// the message over the page's buttons, in the shared alert (ONE ALERT): a wait for the price is an info note, anything that stops the
-// order (can't be booked, no price, not placed) the critical one
-function GeneralNotice({ text, wait = false }) {
-  return wait ? <p className="rt-acc__notice" role="status">{text}</p> : <p className="rt-acc__notice -critical" role="alert">{text}</p>;
+// the message over the page's buttons, in the shared alert (ONE ALERT): what stops the order (can't be booked, no price, not placed)
+function GeneralNotice({ text }) {
+  return <p className="rt-acc__notice -critical" role="alert">{text}</p>;
 }
 
 const dateLabel = (d) => [`${shortDay(d.startsOn)}${d.endsOn !== d.startsOn ? ` to ${shortDay(d.endsOn)}` : ""}${d.started ? " (started)" : ""}`, methodName(d.method), d.place, `${d.placesLeft} ${d.placesLeft === 1 ? "place" : "places"} left`].filter(Boolean).join(" · ");
@@ -129,7 +128,7 @@ export default function ProviderNewOrder() {
   const [sendReceipt, setReceipt] = useState(true);
   const [sendJoining, setJoining] = useState(true);
   const [errors, setErrors] = useState({});
-  const [general, setGeneral] = useState(null); // the message by the buttons: { text, wait } (wait: the price is still coming, an info note)
+  const [general, setGeneral] = useState(null); // the message by the buttons: { text }
   const [touched, setTouched] = useState(false);
   const [paste, setPaste] = useState(null); // the open "Paste a list" box: { line, text, error }
   const [pasted, setPasted] = useState(null); // what the last paste did, under its line's head until that line changes: { line, text }
@@ -182,10 +181,20 @@ export default function ProviderNewOrder() {
   const quoteInput = { organisationId: access.organisationId, method, lines: ready ? quoteLines : [] };
   const quote = api.provider.orders.quote.useQuery(quoteInput, { enabled: ready && Boolean(access.organisationId), placeholderData: (prev) => prev, retry: false });
   const q = ready ? quote.data : null;
-  // the "working out the price" note goes once the price has come
+  // the price for what is chosen now is on its way (the first one, or a change's: the summary still shows the last one meanwhile;
+  // a quiet refresh of the same order isn't one): Review order waits for it, so it never reads the last order's answer. Its
+  // "Updating price…" and the faded summary show only after 0.3 s, so a quick answer doesn't make them flicker.
+  const pricing = ready && quote.isFetching && (quote.isPlaceholderData || !quote.data);
+  const [slow, setSlow] = useState(false);
+  // the "couldn't work out the price" message goes once a price comes
   useEffect(() => {
-    if (q) setGeneral((g) => (g?.wait ? null : g));
+    if (q) setGeneral((g) => (g?.text === copy.summary.failed ? null : g));
   }, [q]);
+  useEffect(() => {
+    if (!pricing) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 300);
+    return () => clearTimeout(t);
+  }, [pricing]);
 
   const change = (fn, ...ids) => {
     setTouched(true);
@@ -267,7 +276,15 @@ export default function ProviderNewOrder() {
     const e = problems();
     setErrors(e);
     if (Object.keys(e).length) return focusFirstError(formRef.current);
-    if (!q?.ready) return setGeneral(q ? { text: copy.cantBook } : quote.error ? { text: copy.summary.failed } : { text: copy.pricing, wait: true });
+    if (pricing) return;
+    if (!q) {
+      quote.refetch();
+      return setGeneral({ text: copy.summary.failed });
+    }
+    if (!q.ready) {
+      const why = q.lines.map((x, i) => (x.problem ? copy.cantBook(i + 1, x.title ?? lineTitle(lines[i]).title, x.problem) : null)).filter(Boolean);
+      return setGeneral({ text: why.join(" ") || copy.failed });
+    }
     setStep("review");
     requestAnimationFrame(() => reviewRef.current?.focus());
   };
@@ -308,7 +325,7 @@ export default function ProviderNewOrder() {
 
   // ---- the price, beside the form (and under Review) ----
   const summary = (
-    <aside className="rt-acc__card rt-pws-ord__summary" aria-labelledby="rt-pws-ord-sum-h" aria-live="polite">
+    <aside className={`rt-acc__card rt-pws-ord__summary${slow && q ? " -updating" : ""}`} aria-labelledby="rt-pws-ord-sum-h" aria-live="polite" aria-busy={(slow && q) || undefined}>
       <h2 className="rt-acc__h2" id="rt-pws-ord-sum-h">{copy.summary.title}</h2>
       {!ready ? (
         <p className="rt-acc__note">{copy.summary.choose}</p>
@@ -380,7 +397,7 @@ export default function ProviderNewOrder() {
             </dl>
           </section>
           {general && <GeneralNotice {...general} />}
-          <div className="rt-pws-ord__actions">
+          <div className="rt-pws-ord__actions -end">
             <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setStep("edit")} disabled={busy}>{copy.backToEdit}</button>
             <button type="button" className="button -md -purple-1 text-white" onClick={place} disabled={busy || !q?.ready} aria-busy={busy || undefined}>{busy ? copy.placing : method === "payment_link" ? copy.placeLink : copy.placeFree}</button>
           </div>
@@ -545,9 +562,9 @@ export default function ProviderNewOrder() {
         </section>
       </div>
       {summary}
-      <div className="rt-pws-ord__actions">
+      <div className="rt-pws-ord__actions -end">
         {general && <GeneralNotice {...general} />}
-        <button type="submit" className="button -md -purple-1 text-white" disabled={!linksOn && !mayFree}>{copy.review}</button>
+        <button type="submit" className="button -md -purple-1 text-white" disabled={(!linksOn && !mayFree) || pricing} aria-busy={slow || undefined}>{slow ? copy.updatingPrice : copy.review}</button>
       </div>
     </form>
   );

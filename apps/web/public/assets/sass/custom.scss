@@ -5673,8 +5673,6 @@ ol.rt-adm-read__list > li::marker { font-weight: 600; color: var(--rt-c-text); }
 @media (hover: hover) and (pointer: fine) { .rt-pws-rev__places a:hover { border-color: var(--rt-c-brand); background: var(--rt-c-brand-soft); color: var(--rt-c-brand); } }
 .rt-pws-rev__form { display: grid; gap: 16px; margin-top: 12px; }
 .rt-pws-rev__form .rt-field { margin: 0; }
-.rt-pws-rev__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-.rt-pws-rev__foot .rt-acc__note { flex: 1 1 260px; margin: 0; }
 .rt-pws-rev__history { margin: 16px 0 0; padding: 0; list-style: none; }
 .rt-pws-rev__event { position: relative; display: flex; gap: 14px; padding-bottom: 20px; }
 .rt-pws-rev__event:last-child { padding-bottom: 0; }
@@ -7383,6 +7381,10 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-ord__actions { display: flex; flex-wrap: wrap; gap: 12px; }
 /* the message by the buttons takes its own line above them, as on every other form */
 .rt-pws-ord__actions > .rt-acc__notice { flex: 1 1 100%; margin: 0; }
+/* New order's own buttons end the form: Back on the left, the main button on the right (as the course editor's bar); on phones,
+   stacked, the main button first */
+.rt-pws-ord__actions.-end > .button:last-child { margin-left: auto; }
+@media (max-width: 575px) { .rt-pws-ord__actions.-end > .rt-acc__notice { order: -2; } .rt-pws-ord__actions.-end > .button:last-child { order: -1; } }
 @media (max-width: 575px) { .rt-pws-ord__actions .button { flex: 1 1 100%; } .rt-pws-ord__line { padding: 16px; } }
 .rt-pws-ord__totals { margin: 16px 0 12px; padding-top: 12px; border-top: 1px solid var(--rt-c-line); }
 .rt-pws-ord__totals > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: var(--rt-text-sm); }
@@ -7391,6 +7393,9 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-ord__totals .-total { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--rt-c-line); font-size: var(--rt-text); }
 .rt-pws-ord__totals .-total dt, .rt-pws-ord__totals .-total dd { font-weight: 700; color: var(--rt-c-text); }
 .rt-pws-ord__summary .rt-adm-list li > div { min-width: 0; }
+/* a change's price on its way: the last one faded, as the basket's */
+.rt-pws-ord__summary.-updating > :not(h2) { opacity: .55; transition: opacity .15s ease-in; }
+@media (prefers-reduced-motion: reduce) { .rt-pws-ord__summary.-updating > :not(h2) { transition: none; } }
 .rt-pws-ord__rhead { margin-bottom: 8px; }
 /* Review: a line's learners as a table, the first 5 then "Show all"; on phones two lines a learner */
 .rt-pws-ord__review-people { margin-top: 12px; }
@@ -7802,6 +7807,7 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-nc__suggest .rt-pws-set__textbtn { min-height: 32px; padding: 0 8px; }
 .rt-pws-set__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-top: 4px; }
 .rt-pws-set__foot .rt-acc__note { flex: 1 1 280px; margin: 0; }
+.rt-pws-set__foot > .button:only-child { margin-left: auto; }
 .rt-pws-set__textbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: none; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-brand); cursor: pointer; }
 .rt-pws-set__textbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rt-pws-set__textbtn:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
@@ -9221,34 +9227,30 @@ body.rt-pws-open .rt-tq-sheet .rt-field-dd:not(.-compact) .rt-cat-dd__trigger, b
 
 /* ============================================================================================================================
    PAY PAGE (M5-38, components/checkout/PayLinkPage.jsx): a payment link's booking, who is going and the card. It uses the
-   confirmation page's cards (rt-ck__card, rt-ck__booked, rt-bk__total); these are only the learners' form and its spacing.
+   confirmation page's cards (rt-ck__card, rt-ck__booked, rt-bk__total) and the checkout's learner cards; these are only spacing.
    ============================================================================================================================ */
 .rt-pay__head .rt-ck__lead { margin: 4px 0 0; }
 .rt-pay__who { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
-.rt-pay__line { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
-.rt-pay__line > legend { float: none; width: auto; margin: 0 0 12px; padding: 0; font-size: 16px; line-height: 1.4; font-weight: 700; color: var(--color-dark-1); }
-.rt-pay__learner { padding: 16px; border: 1px solid var(--color-light-5); border-radius: 12px; }
-.rt-pay__learner + .rt-pay__learner { margin-top: 12px; }
-.rt-pay__n { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--color-dark-1); }
-.rt-pay__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.rt-pay__fields .rt-field { margin-bottom: 12px; }
+/* the learners: the checkout's course blocks and learner cards (rt-ck__course, rt-ck__delegate); a course here has no date line
+   under its title, so the title keeps that line's space above its cards */
+.rt-pay__learners .rt-ck__course > .rt-ck__h3 { margin-bottom: 12px; }
+.rt-pay__learners .rt-ck__actions { margin-top: 20px; }
 .rt-pay__go { min-width: 200px; }
-@media (max-width: 575px) {
-  .rt-pay__fields { grid-template-columns: 1fr; }
-  .rt-pay__learner { padding: 12px; }
-  .rt-pay__go { width: 100%; }
-}
+@media (max-width: 575px) { .rt-pay__go { width: 100%; } }
 
 /* A payment link waiting for its customer (M5-38, components/providerWorkspace/PaymentLinkPanel.jsx), on the provider's and our
-   team's order pages: its end, then Copy link, Resend, Change email and Cancel in one row (wrapping on a phone). */
+   team's order pages: the title, when it ends, the link with Copy, then one row of actions under them: Resend first, Cancel order
+   apart on the right (on a phone one a row, Resend first, Cancel last after a little more space). */
 .rt-pws-link .rt-acc__note { margin: 0 0 12px; }
 .rt-pws-link .rt-acc__notice { margin: 0 0 12px; }
-/* the heading and its buttons centred on one line, with the card head's usual space under them (the text isn't pressed against the buttons) */
-.rt-pws-link__head { align-items: center; }
+.rt-pws-link__url { max-width: 560px; margin: 4px 0 16px; }
+/* Copy keeps its width when it says Copied, so the box beside it doesn't move */
+.rt-pws-link__url .button { flex: none; min-width: 96px; justify-content: center; }
 .rt-pws-link__email { display: grid; gap: 12px; max-width: 420px; margin: 0 0 4px; }
 .rt-pws-link__email .rt-field { margin: 0; }
 .rt-pws-link__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-@media (max-width: 575px) { .rt-pws-link__actions > .button { flex: 1 1 calc(50% - 8px); justify-content: center; } }
+.rt-pws-link__cancel { margin-left: auto; }
+@media (max-width: 575px) { .rt-pws-link__actions > .button { flex: 1 1 100%; justify-content: center; } .rt-pws-link__actions > .rt-pws-link__cancel { margin: 8px 0 0; } }
 /* the pay page's booking: its total's own line is the only rule under the last course; Pay waits for the learners */
 .rt-pay__booking .rt-ck__booked > li:last-child { border-bottom: 0; padding-bottom: 0; }
 .rt-pay__go:disabled { opacity: .5; cursor: not-allowed; }

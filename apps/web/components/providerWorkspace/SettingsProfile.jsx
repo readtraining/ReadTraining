@@ -328,7 +328,6 @@ function TermsForms({ profile, say }) {
       </Field>
       {!locked && (
         <div className="rt-pws-set__foot">
-          <span></span>
           <button type="submit" className="button -md -purple-1 text-white" disabled={update.isPending || !(changed.policy || changed.terms)} aria-busy={update.isPending || undefined}>{update.isPending ? "Saving…" : "Save"}</button>
         </div>
       )}
