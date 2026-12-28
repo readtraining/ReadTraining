@@ -25,6 +25,7 @@ import { useMe } from "@/lib/useMe";
 import { api } from "@/lib/trpc/react";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { AUTH_ROUTES, BASKET_HREF, CHECKOUT_HREF } from "@/lib/routes";
+import Button from "@/components/common/Button";
 
 const FORM_ID = "rt-ck-form";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -606,9 +607,9 @@ function CheckoutForm() {
                     <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} method={payWith} />
                   </>}
                   <TermsSentence lines={lines} lineOf={priced.lineOf} />
-                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || priced.updating || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying" || priced.updating}>
+                  <Button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" busy={status === "paying" || status === "done" || priced.updating} disabled={method === "card" && !cardPaymentReady}>
                     {status === "paying" || status === "done" ? copy.paying : priced.updating ? copy.updating : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}
-                  </button>
+                  </Button>
                 </section>
               </form>
               <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry, updating: priced.updating }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />

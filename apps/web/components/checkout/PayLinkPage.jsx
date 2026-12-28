@@ -13,6 +13,7 @@ import { focusFirstError } from "@/lib/focusFirstError";
 import { api } from "@/lib/trpc/react";
 import FormGate from "@/components/forms/FormGate";
 import CardPayment from "./CardPayment";
+import Button from "@/components/common/Button";
 
 // a course line's dates (none for self-paced) and its place (the venue, or how it is taught): the booking's line and the learners' heading
 const whenWhere = (l) => [l.startsOn && l.method !== "self-paced" ? formatDateRange(l.startsOn, l.endsOn) : null, l.venue ? [l.venue.name, l.venue.city].filter(Boolean).join(", ") : l.method ? methodName(l.method) : null].filter(Boolean);
@@ -255,7 +256,7 @@ function PayForm({ d, addr, returnedFailed, onPaid, onChanged }) {
           . {copy.agent}
         </p>
         <div className="rt-ck__actions">
-          <button type="button" className="button -md -purple-1 text-white rt-ck__paybtn" onClick={pay} disabled={status === "paying" || missing.length > 0} aria-busy={status === "paying" || undefined}>{status === "paying" ? copy.paying : copy.pay(total)}</button>
+          <Button className="button -md -purple-1 text-white rt-ck__paybtn" onClick={pay} busy={status === "paying"} disabled={missing.length > 0}>{status === "paying" ? copy.paying : copy.pay(total)}</Button>
         </div>
         {missing.length > 0 && <p className="rt-acc__note">{copy.needLearners}</p>}
       </section>

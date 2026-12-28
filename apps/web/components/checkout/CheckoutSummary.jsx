@@ -7,6 +7,7 @@ import { formatDateRange, formatPrice } from "@/lib/format";
 import { IconCheck } from "@/components/marketing/parts";
 import { SaverLine } from "@/components/basket/BasketSummary";
 import TermsSentence from "./TermsSentence";
+import Button from "@/components/common/Button";
 
 // Every figure here is the server's (API checkout.quote, lib/useQuote.js): `sums` (lib/quoteLines.js summaryOf, null before the first
 // answer), `lineOf` each line's own answer. Nothing is worked out in the browser.
@@ -93,9 +94,9 @@ export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse 
         </>
       )}
       <TermsSentence lines={lines} lineOf={lineOf} className="rt-ck__terms -summary" />
-      <button type="submit" form={formId} className="button -md -purple-1 text-white rt-bk__go rt-ck__paybtn" disabled={paying || waiting || state.updating} aria-busy={paying || state.updating}>
+      <Button type="submit" form={formId} className="button -md -purple-1 text-white rt-bk__go rt-ck__paybtn" busy={paying || state.updating} disabled={waiting}>
         {paying ? copy.paying : state.updating ? copy.updating : due === 0 ? copy.complete : `${copy.pay} ${formatPrice(due)}`}
-      </button>
+      </Button>
       <ul className="rt-bk__trust">
         {copy.trust.map((t) => <li key={t}><span className="fb-ticks__icon" aria-hidden="true"><IconCheck /></span>{t}</li>)}
       </ul>

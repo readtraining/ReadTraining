@@ -78,7 +78,7 @@ export const checkout = {
   pay: "Pay",
   complete: "Complete booking", // when the wallet covers the whole order
   covered: "Covered by ReadTraining", // 1p–29p left to pay, too little for a card (M16)
-  paying: "Paying",
+  paying: "Paying…",
   updating: "Updating the total…",
   trust: ["No booking fee", "Approved providers only"],
 

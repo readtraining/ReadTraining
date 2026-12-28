@@ -2598,6 +2598,11 @@ body.course-scrolled header.header { transform: translateY(-100%); visibility: h
    to fill in, a card), "working" while it saves or pays (aria-busy). The whole site: the pay page, the checkout, the workspace. */
 .button:disabled { cursor: not-allowed; }
 .button:disabled[aria-busy="true"] { cursor: progress; }
+/* the shared Button (components/common/Button.jsx) while it works: its full colour, not faded, with a small spinner in its own text
+   colour before the label (the site's rt-spin; slower for reduced motion) */
+.button.rt-busy:disabled { opacity: 1; }
+.rt-busy__spin { flex: none; width: 14px; height: 14px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rt-spin 0.7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .rt-busy__spin { animation-duration: 2.4s; } }
 .button.-purple-1:disabled:hover { background-color: var(--color-purple-1) !important; border-color: var(--color-purple-1); color: #fff !important; }
 .button.-outline-purple-1:disabled:hover { background-color: transparent; border-color: var(--color-purple-1); color: var(--color-purple-1) !important; }
 .button.-outline-red-3:disabled:hover { background-color: transparent; border-color: var(--color-red-3); color: var(--color-red-3) !important; }
