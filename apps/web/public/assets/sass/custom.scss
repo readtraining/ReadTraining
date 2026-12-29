@@ -4299,11 +4299,21 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-people__more:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
 /* the learner's own tables (Purchase history, Wallet): a long word breaks inside its cell, so one long unbroken course title or email
    never widens its column and pushes the others past the card (as the admin's tables, ADM-1) */
-.rt-acc__purch td.rt-acc__pc, .rt-acc__wallet td { overflow-wrap: anywhere; }
-/* Purchase history: one line per booking; everything but the course title stays on one line (the booking number, date, amount,
-   status, the Refund cell and Receipt) */
-.rt-acc__purch td:not(.rt-acc__pc), .rt-acc__purch td:not(.rt-acc__pc) > :not(small) { white-space: nowrap; }
-.rt-acc__purch .rt-biz__act { text-align: left; }
+.rt-acc__wallet td { overflow-wrap: anywhere; }
+/* Purchase history: the booking number, date, amount and status pill stay on one line; the small lines under them wrap only when
+   the table runs out of room. The columns share the width as any table does (the table's own cell padding between them), and the
+   course name keeps enough of it for two lines: it wraps between words (a word breaks only when it can't fit at all), at most two
+   lines, its full name on hover */
+.rt-acc__purch :is(.rt-biz__name, .rt-acc__pday, td > b, .rt-acc__status) { white-space: nowrap; }
+.rt-acc__purch td.rt-acc__pc { min-width: 14em; overflow-wrap: break-word; }
+.rt-acc__purch .rt-acc__pclamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } // a course name, "Booked with …"
+/* phones: each card's ⋯ at its top right, as on the admin's lists (its cell, now empty below, takes no room) */
+@media (max-width: 767px) {
+  .rt-acc__purch tr { position: relative; }
+  .rt-acc__purch td:first-child { padding-right: 52px; }
+  .rt-biz__table.rt-acc__purch td.rt-biz__act { padding: 0; }
+  .rt-acc__purch .rt-biz__act .rt-rowmenu { position: absolute; top: 10px; right: 0; }
+}
 .rt-acc__attending { margin: 10px 0 0; font-size: 14px; color: var(--color-dark-1); }
 /* a learner's refund request on a course (M5-12, RefundRequest.jsx): its state lines, the Request a refund / Withdraw text buttons, the
    pop-up's course choice (one row per course: its name and state, the pick on the right; stacked on phones) and the accepted terms */
@@ -4638,10 +4648,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-biz__name:hover { color: var(--color-purple-1); text-decoration: underline; text-underline-offset: 3px; }
 .rt-biz__name:focus-visible, .rt-biz__linkbtn:focus-visible, .rt-biz__remove:focus-visible { outline: 2px solid var(--color-purple-1); outline-offset: 2px; border-radius: 4px; }
 .rt-biz__act { text-align: right; }
-/* Purchase history's View booking: on a computer the reference is the link. The `a` outweighs .fb-page .fb-textlink, which
-   pages/_landing.scss sets later */
-.fb-page a.rt-acc__phoneonly { display: none; }
-@media (max-width: 767px) { .fb-page a.rt-acc__phoneonly { display: inline-flex; } }
 .rt-biz__namerow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .rt-biz__linkbtn { padding: 0; border: 0; background: none; cursor: pointer; }
 @media (max-width: 767px) {

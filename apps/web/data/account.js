@@ -125,11 +125,11 @@ export const account = {
     givenPending: "{amount} being refunded",
     title: "Purchase history",
     lead: "Every booking you paid for, what you paid and how, and any refund.",
-    columns: ["Booking", "Date", "Courses", "Paid", "Status", "Refund"],
-    // the Refund cell, about the whole booking: Request a refund, open requests counted, or "—" (what was given back is under Paid)
-    requested: { one: "1 refund requested", many: "{n} refunds requested" },
-    noRefund: "No refund available", // read for "—"; the booking page says why
-    view: "View booking", // phones only: the reference is the link
+    columns: ["Booking", "Date", "Courses", "Paid", "Status"],
+    // each row's ⋯ menu (its button's name for screen readers, and the item for a date the provider cancelled)
+    menu: "Actions for booking {ref}",
+    choose: "Choose refund or date",
+    view: "View booking", // the row menu's first item (the reference is the link too)
     // the receipt page (Print there, where "Save as PDF" downloads it)
     receipt: "Receipt",
     staff: "Booked by our team",
