@@ -3919,63 +3919,16 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
   .rt-bk__price { text-align: left; }
   .rt-bk__acts .rt-rowmenu__list { left: 0; right: auto; } /* the icons sit on the left here, so the menu opens to the right */
 }
-/* the package and first aid choices: the selected learning-option card's look (purple border, pale fill) as radio cards */
-.rt-bk__fs { min-width: 0; margin: 20px 0 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--color-light-5); }
-.rt-bk__fs legend { float: left; width: 100%; margin: 0 0 12px; padding: 0; font-size: 14px; font-weight: 700; color: var(--color-dark-1); }
-.rt-bk__fs legend + * { clear: both; }
-.rt-bk__opt { position: relative; cursor: pointer; border: 1px solid var(--color-light-5); border-radius: 12px; background: #fff; transition: border-color 0.15s ease, background 0.15s ease; }
-.rt-bk__opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.rt-bk__opt:hover { border-color: var(--color-purple-1); }
-.rt-bk__opt:has(:focus-visible) { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
-.rt-bk__opt.is-on { border-color: var(--color-purple-1); box-shadow: inset 0 0 0 1px var(--color-purple-1); background: var(--color-purple-3); }
-.rt-bk__fs.rt-bk__req { margin-top: 16px; padding: 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
-.rt-bk__fs.rt-bk__req.is-open { border-color: var(--color-purple-1); }
-.rt-bk__reqtext { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
-.rt-bk__opt { display: flex; gap: 12px; padding: 12px 14px; }
-.rt-bk__opt::before { content: ""; flex: none; width: 18px; height: 18px; margin-top: 2px; border: 2px solid var(--color-light-5); border-radius: 50%; background: #fff; }
-.rt-bk__opt.is-on::before { border-color: var(--color-purple-1); background: var(--color-purple-1); box-shadow: inset 0 0 0 3px #fff; }
-.rt-bk__opt b { font-size: 14px; font-weight: 600; color: var(--color-dark-1); }
-.rt-bk__opt b em { margin-left: 6px; font-style: normal; color: var(--color-purple-1); }
-.rt-bk__opt b em s { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--color-light-1); }
-.rt-bk__opt small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--color-light-1); }
-.rt-bk__reqwarn { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--color-purple-1); }
-/* first aid per learner (decided 14 Dec 2026): each choice carries its price on the right; several learners are one row each */
-.rt-bk__opt > span:not(.rt-bk__optprice) { flex: 1; min-width: 0; }
-.rt-bk__optprice { flex: none; align-self: center; font-size: 14px; font-weight: 600; color: var(--color-dark-1); white-space: nowrap; }
-.rt-bk__falist { display: grid; gap: 0; margin: 4px 0 0; padding: 0; list-style: none; }
-/* one line per learner on one grid: the name, then its two answers in fixed columns, so every row's answers line up and the
-   "mark all" links sit over their own column (the header uses the same columns); stacked on phones */
-.rt-bk__fahead, .rt-bk__farow { display: grid; grid-template-columns: minmax(0, 1fr) 15rem 12rem; align-items: center; column-gap: 8px; }
-.rt-bk__fahead { margin: 2px 0 4px; }
-.rt-bk__faprog { font-size: 13px; font-weight: 600; color: var(--color-light-1); }
-.rt-bk__faall-label { display: none; }
-/* quiet links, not buttons: shortcuts that don't compete with the question (the system's link colour, underline on hover) */
-.rt-bk__faall { justify-self: start; padding: 2px 12px; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--color-purple-1); cursor: pointer; }
-.rt-bk__faall:hover { text-decoration: underline; }
-.rt-bk__faall .-row { display: none; }
-.rt-bk__faall:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; border-radius: var(--rt-radius-sm); }
-.rt-bk__farow { padding: 8px 0; border-top: 1px solid var(--rt-c-line); }
-.rt-bk__farow:first-child { border-top: 0; }
-.rt-bk__falist.-one .rt-bk__farow { padding-top: 4px; }
-.rt-bk__faname { font-size: 14px; font-weight: 600; color: var(--color-dark-1); }
-.rt-bk__faopts { display: contents; }
-.rt-bk__opt.-compact { align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; }
-.rt-bk__opt.-compact::before { width: 16px; height: 16px; margin-top: 0; }
-.rt-bk__opt.-compact b { white-space: nowrap; }
-/* one learner: the two answers at the start of the line, at their own width */
-.rt-bk__falist.-one .rt-bk__farow { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (max-width: 575px) {
-  .rt-bk__fahead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; margin-bottom: 8px; }
-  .rt-bk__faprog { flex-basis: 100%; margin-bottom: 2px; }
-  .rt-bk__faall-label { display: inline; font-size: 13px; color: var(--color-light-1); }
-  .rt-bk__faall { padding: 2px 4px; }
-  .rt-bk__faall .-col { display: none; }
-  .rt-bk__faall .-row { display: inline; }
-  .rt-bk__farow { grid-template-columns: 1fr; row-gap: 6px; }
-  .rt-bk__opt.-compact { width: 100%; }
-}
-/* the SIA rule: one line, "Read the rule" opens the rest */
-.rt-bk__more { padding: 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
+/* the first aid question (29 Dec 2026): one field on the basket line, as the checkout's (no panel); for "Some", the site's one
+   checkbox per learner (.rt-fp__opt / .rt-fp__check, given its colours here as the sign-in pages do), then the line's total */
+.rt-bk__fa { margin: 20px 0 0; }
+.rt-bk__fa .rt-field-dd { max-width: 440px; }
+.rt-bk__rulelink { padding: 0; border: 0; background: none; font-size: inherit; font-weight: 600; color: var(--color-purple-1); text-decoration: underline; cursor: pointer; }
+.rt-bk__faticks { --fp-text: var(--rt-c-text); --fp-muted: var(--rt-c-muted); --fp-border: var(--rt-c-line); --fp-border-strong: var(--color-border-strong); --fp-brand: var(--rt-c-brand); --fp-surface: var(--rt-c-surface); margin: 4px 0 0; }
+.rt-bk__faticks ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 16px; margin: 0; padding: 0; list-style: none; }
+.rt-bk__faticks li { list-style: none; }
+.rt-bk__fatick { font-size: 14px; color: var(--fp-text); }
+@media (max-width: 575px) { .rt-bk__fa .rt-field-dd { max-width: none; } .rt-bk__faticks ul { grid-template-columns: 1fr; } }
 .rt-bk__farule { margin: 0 0 10px; padding-left: 18px; list-style: disc; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
 .rt-bk__faline { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--rt-c-line); font-size: 14px; color: var(--color-dark-1); }
 .rt-bk__faline small { display: block; margin-top: 2px; font-size: 13px; color: var(--color-light-1); }
@@ -4014,17 +3967,12 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__allinc { margin: 2px 0 16px; font-size: 13px; color: var(--color-light-1); }
 .rt-bk__go { display: flex; width: 100%; align-items: center; justify-content: center; }
 .rt-bk__go:disabled { opacity: 0.5; cursor: not-allowed; }
-/* an unanswered learner: a "Required" tag, and once Proceed was pressed one line naming who, both in the site's notification
-   colours (the warning tint and its "!" tile, as .rt-acc__notice -warn), not an error's red */
-.rt-bk__required { margin-left: 8px; padding: 1px 8px; border: 1px solid var(--rt-alert-warning-line); border-radius: var(--rt-radius-pill); background: var(--rt-alert-warning-bg); font-size: var(--rt-text-xs); font-weight: 600; color: var(--rt-c-text); vertical-align: 1px; }
-.rt-bk__reqnote { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--rt-c-text); }
-.rt-bk__reqnote::before { content: "!"; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 5px; background: var(--rt-alert-warning); font-size: 12px; font-weight: 700; color: var(--rt-alert-on); }
 .rt-bk__trust { display: grid; gap: 10px; margin: 18px 0 0; padding: 18px 0 0; border-top: 1px solid var(--color-light-5); list-style: none; }
 .rt-bk__trust li { display: flex; align-items: flex-start; gap: 10px; list-style: none; font-size: 13px; line-height: 1.45; color: var(--color-dark-1); }
 .rt-bk__trust .fb-ticks__icon { flex: 0 0 20px; width: 20px; height: 20px; }
 @media (max-width: 991px) { .rt-bk__summary { position: static; } }
 /* ---------- CHECKOUT (/checkout, /checkout/confirmation): the basket's page head, steps, layout and summary card; the form in
-   cards like the basket lines (numbered sections), the site's fields (.rt-field) and radio cards (.rt-bk__opt) ---------- */
+   cards like the basket lines (numbered sections) and the site's fields (.rt-field) ---------- */
 /* header: the site header's dark band and logo, no menu */
 .rt-ck__header { background: var(--color-dark-1); color: #fff; }
 .rt-ck__headrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 76px; }
