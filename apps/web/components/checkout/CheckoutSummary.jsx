@@ -6,8 +6,6 @@ import { linePrice } from "@/lib/quoteLines";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import { IconCheck } from "@/components/marketing/parts";
 import { SaverLine } from "@/components/basket/BasketSummary";
-import TermsSentence from "./TermsSentence";
-import Button from "@/components/common/Button";
 
 // Every figure here is the server's (API checkout.quote, lib/useQuote.js): `sums` (lib/quoteLines.js summaryOf, null before the first
 // answer), `lineOf` each line's own answer. Nothing is worked out in the browser.
@@ -54,13 +52,13 @@ export function CheckoutMiniSummary({ lines, sums, lineOf, walletUse = 0, covere
 }
 
 // The order summary beside the checkout form: every course being booked (when and where, delegates × price), the sums, the
-// total, the Pay button (it submits the form) and what the customer can rely on. The basket's summary card (.rt-bk__summary),
-// sticky from 992px. The promo code is the one applied in the basket: shown when it takes something off, with its reason when it
-// is real but takes nothing off this booking. `state` { loading, error, retry }: Pay waits for the server's total.
-export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse = 0, covered = 0, payable, formId, paying }) {
+// total and what the customer can rely on. The basket's summary card (.rt-bk__summary), sticky from 992px. No Pay button or terms
+// here: the page has one main button, Pay under the card fields, with the terms above it (the user, 29 Dec). The promo code is the
+// one applied in the basket: shown when it takes something off, with its reason when it is real but takes nothing off this
+// booking. `state` { loading, error, retry }: the server's total.
+export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse = 0, covered = 0, payable }) {
   const due = payable ?? sums?.total ?? 0;
   const coupon = sums?.coupon && (sums.coupon.amount > 0 || ["elsewhere", "saver", "unavailable"].includes(sums.coupon.kind)) ? sums.coupon : null;
-  const waiting = state.loading || state.error || !sums;
   return (
     <aside className="rt-bk__summary rt-ck__summary" aria-labelledby="rt-ck-sum-h" aria-busy={state.loading ? "true" : undefined}>
       <h2 id="rt-ck-sum-h">Your booking</h2>
@@ -93,10 +91,6 @@ export default function CheckoutSummary({ lines, sums, lineOf, state, walletUse 
           <p className="rt-bk__allinc">{sums.vatPaid > 0 ? basketCopy.quote.vat.replace("{v}", formatPrice(sums.vatPaid)) : ""}All-inclusive prices. No booking fee.</p>
         </>
       )}
-      <TermsSentence lines={lines} lineOf={lineOf} className="rt-ck__terms -summary" />
-      <Button type="submit" form={formId} className="button -md -purple-1 text-white rt-bk__go rt-ck__paybtn" busy={paying || state.updating} disabled={waiting}>
-        {paying ? copy.paying : state.updating ? copy.updating : due === 0 ? copy.complete : `${copy.pay} ${formatPrice(due)}`}
-      </Button>
       <ul className="rt-bk__trust">
         {copy.trust.map((t) => <li key={t}><span className="fb-ticks__icon" aria-hidden="true"><IconCheck /></span>{t}</li>)}
       </ul>

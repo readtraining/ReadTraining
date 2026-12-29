@@ -638,7 +638,7 @@ function CheckoutForm() {
                   </Button>
                 </section>
               </form>
-              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry, updating: priced.updating }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
+              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry, updating: priced.updating }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} />
             </div>
           )}
         </div>

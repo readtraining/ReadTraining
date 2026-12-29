@@ -3967,6 +3967,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-bk__allinc { margin: 2px 0 16px; font-size: 13px; color: var(--color-light-1); }
 .rt-bk__go { display: flex; width: 100%; align-items: center; justify-content: center; }
 .rt-bk__go:disabled { opacity: 0.5; cursor: not-allowed; }
+/* under 992px the basket's fixed bar (BasketBar) holds Proceed, and its Finish leads to what is left: one main button on screen,
+   so the summary's own Proceed (and the reasons read out with it) go */
+@media (max-width: 991px) { .rt-bk__summary .rt-bk__go, .rt-bk__summary #rt-bk-need { display: none; } }
 .rt-bk__trust { display: grid; gap: 10px; margin: 18px 0 0; padding: 18px 0 0; border-top: 1px solid var(--color-light-5); list-style: none; }
 .rt-bk__trust li { display: flex; align-items: flex-start; gap: 10px; list-style: none; font-size: 13px; line-height: 1.45; color: var(--color-dark-1); }
 .rt-bk__trust .fb-ticks__icon { flex: 0 0 20px; width: 20px; height: 20px; }
@@ -4038,10 +4041,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-ck__payerr p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-dark-1); }
 .rt-ck__terms { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: var(--color-light-1); }
 .rt-ck__terms a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
-/* the same sentence in the order summary, above its Pay button (M4-25) */
-.rt-ck__terms.-summary { margin: 16px 0 12px; }
-/* under 992px the summary sits below the form, whose own Pay ends it: one Pay button and one terms line, not two */
-@media (max-width: 991px) { .rt-ck__summary .rt-ck__terms.-summary, .rt-ck__summary .rt-bk__go { display: none; } }
 /* a provider profile's Terms and policies, where the checkout links (#terms): clear of the sticky header */
 .rt-prov-page #terms { scroll-margin-top: calc(72px + 24px); }
 .rt-ck__paybtn { width: 100%; }
