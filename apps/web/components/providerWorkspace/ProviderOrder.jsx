@@ -122,12 +122,11 @@ function RefundNotice({ order: o }) {
   const answerBy = waiting ? req.data?.answerBy : null;
   const href = link(`/provider/requests?ref=${encodeURIComponent(o.ref)}`);
   return (
-    <div className="rt-acc__notice -warn rt-adm-mt rt-adm-arrange" role="status">
-      <p>
-        {waiting ? [RQ.waiting.replace("{date}", dayOf(open.at)), answerBy && RQ.answerBy.replace("{date}", formatOrderDay(`${answerBy}T12:00:00Z`)), !decides && RQ.teamAnswers].filter(Boolean).join(" ") : RQ.accepted}
-      </p>
-      {sees && <Link href={href} className={`button -sm ${waiting && decides ? "-purple-1 text-white" : "-outline-purple-1 text-purple-1"}`}>{waiting && decides ? RQ.answer : RQ.view}</Link>}
-    </div>
+    // the alert's own action link after its words (the status bar's, ProviderAccountStatus): never a filled button in the amber box
+    <p className="rt-acc__notice -warn rt-adm-mt" role="status">
+      {waiting ? [RQ.waiting.replace("{date}", dayOf(open.at)), answerBy && RQ.answerBy.replace("{date}", formatOrderDay(`${answerBy}T12:00:00Z`)), !decides && RQ.teamAnswers].filter(Boolean).join(" ") : RQ.accepted}
+      {sees && <> <Link href={href} className="rt-pws-status__link">{waiting && decides ? RQ.answer : RQ.view}<i className="icon-arrow-right text-10" aria-hidden="true"></i></Link></>}
+    </p>
   );
 }
 

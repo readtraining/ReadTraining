@@ -215,9 +215,10 @@ export default function ProviderOrders({ courseId = null }) {
                   <td data-label="Price" className="rt-adm-num-cell"><span className="rt-pws-money__num">{pence(o.pricePence)}</span></td>
                   <td data-label="Status">
                     <OrderStatus order={o} />
-                    {/* the customer's own request is the provider's to answer; our team's own refund only says it is in progress (OR-15) */}
-                    {(o.openRefund === "learner" || (o.openRefund === "ours" && !inProgress(o))) && <small className="rt-pws-ord__flag">{o.openRefund === "learner" ? copy.flags.asked : copy.flags.ours}</small>}
-                    {o.openDispute && <small className="rt-pws-ord__flag">{copy.flags.disputed}</small>}
+                    {/* the customer's own request is the provider's to answer; our team's own refund only says it is in progress (OR-15). In the
+                        status system's tones: amber, you must act; blue, waiting on someone else; red, money at risk */}
+                    {(o.openRefund === "learner" || (o.openRefund === "ours" && !inProgress(o))) && <small className={`rt-pws-ord__flag ${o.openRefund === "learner" ? "-warning" : "-info"}`}>{o.openRefund === "learner" ? copy.flags.asked : copy.flags.ours}</small>}
+                    {o.openDispute && <small className="rt-pws-ord__flag -danger">{copy.flags.disputed}</small>}
                   </td>
                   <td data-label="Actions">
                     <RowMenu label={`Actions for order ${o.ref}`} items={[
