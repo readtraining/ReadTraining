@@ -56,7 +56,9 @@ export default function AccountPurchases() {
                   <span className="rt-biz__rowacts">
                     <Link href={`/account/bookings/${o.ref}`} className="fb-textlink rt-acc__phoneonly" tabIndex={-1} aria-hidden="true">{copy.view}</Link>
                     {o.receipt && <Link href={`/account/bookings/${o.ref}/receipt`} className="fb-textlink rt-biz__print"><PrintIcon />{copy.receipt}<span className="rt-sr"> for booking {o.ref}</span></Link>}
-                    {o.refunds.some((r) => r.canAsk) && <button type="button" className="fb-textlink rt-acc__refundbtn" onClick={() => setAsking(o.ref)}>{account.refund.button}<span className="rt-sr"> for booking {o.ref}</span></button>}
+                    {/* always after Receipt, in Receipt's own text style, so every row's Receipt sits in the same place (the brief's
+                        Step 4: the student asks from Purchase History; the pop-up goes straight to the one course, or asks which) */}
+                    {o.refunds.some((r) => r.canAsk) && <button type="button" className="fb-textlink rt-biz__linkbtn" onClick={() => setAsking(o.ref)}>{account.refund.button}<span className="rt-sr"> for booking {o.ref}</span></button>}
                   </span>
                 </td>
               </tr>

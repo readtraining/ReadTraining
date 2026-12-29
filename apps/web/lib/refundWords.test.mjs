@@ -31,8 +31,10 @@ describe("refund status words", () => {
       assert.ok(worded(pw.orders.history.tones, s), `provider: no tone for ${s}`);
     }
   });
-  it("the learner's booking page words every status a request of theirs can be in, and 'recorded'", () => {
-    for (const s of [...STATUSES, "recorded"]) assert.ok(worded(account.refund.states, s), `learner: no words for ${s}`);
+  // a withdrawn request shows nothing on the learner's course (the user, 29 Dec: the course is back to normal), so it has no words
+  it("the learner's booking page words every status a request of theirs can be in, and 'recorded', but not 'withdrawn'", () => {
+    for (const s of [...STATUSES.filter((x) => x !== "withdrawn"), "recorded"]) assert.ok(worded(account.refund.states, s), `learner: no words for ${s}`);
+    assert.ok(!worded(account.refund.states, "withdrawn"), "learner: a withdrawn request is shown");
   });
 });
 

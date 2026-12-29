@@ -4152,7 +4152,7 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__cardhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
 .rt-acc__cardhead .rt-acc__h2 { margin: 0; }
 .rt-acc__note { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: var(--color-light-1); overflow-wrap: anywhere; }
-.rt-acc__note a, .rt-acc__refund a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
+.rt-acc__note a, .rt-acc__refundstate a { color: var(--color-purple-1) !important; text-decoration: underline; text-underline-offset: 2px; }
 /* the one empty state and error state (components/states/States.jsx, DESIGN-SYSTEM.md section 7) */
 .rt-state { display: grid; justify-items: center; gap: 8px; padding: 40px var(--rt-pad-card); text-align: center; }
 .rt-state.-incard { padding: 24px 0 8px; }
@@ -4297,12 +4297,22 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 /* the learner's own tables (Purchase history, Wallet): a long word breaks inside its cell, so one long unbroken course title or email
    never widens its column and pushes the others past the card (as the admin's tables, ADM-1) */
 .rt-acc__purch td, .rt-acc__wallet td { overflow-wrap: anywhere; }
+/* Purchase history: the booking number and each action on one line; the actions start at the cell's left, Receipt first, so the
+   Receipt of every row lines up whether or not "Request a refund" follows it */
+.rt-acc__purch td:first-child, .rt-acc__purch .rt-biz__rowacts > * { white-space: nowrap; overflow-wrap: normal; }
+.rt-acc__purch .rt-biz__act { text-align: left; }
+/* "Request a refund" is a button, so it takes Receipt's look the template gives links (their text colour, the brand colour on hover) */
+.rt-acc__purch .rt-biz__rowacts .rt-biz__linkbtn { color: inherit; }
+.rt-acc__purch .rt-biz__rowacts .rt-biz__linkbtn:hover { color: var(--color-purple-1); }
 .rt-acc__attending { margin: 10px 0 0; font-size: 14px; color: var(--color-dark-1); }
 /* a learner's refund request on a course (M5-12, RefundRequest.jsx): its state lines, the Request a refund / Withdraw text buttons, the
    pop-up's course choice (one row per course: its name and state, the pick on the right; stacked on phones) and the accepted terms */
-.rt-acc__refund { display: grid; gap: 4px; margin-top: 10px; }
-.rt-acc__refund .rt-acc__note { margin: 0; }
-.rt-acc__refundbtn { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+/* a course's refund (BookingDetail, RefundRequest): its button row at the bottom of the course card, or where its request stands as
+   the site's notice (on the booking page) or short lines (the pop-up's course choice) */
+.rt-acc__refundask { margin-top: 16px; }
+.rt-acc__refundstate { display: grid; gap: 6px; }
+.rt-acc__refundstate p { margin: 0; font-size: var(--rt-text-sm); line-height: 1.5; }
+.rt-acc__notice.rt-acc__refundstate { margin-top: 16px; }
 .rt-acc__refundpick { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; }
 .rt-acc__refundpick li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rt-c-line); }
 .rt-acc__refundpick li:last-child { border-bottom: 1px solid var(--rt-c-line); }
@@ -4328,9 +4338,6 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__cxline input { flex: none; margin: 2px 0 0; }
 .rt-acc__cxline b { display: block; font-size: 15px; font-weight: 600; color: var(--color-dark-1); }
 .rt-acc__cxline small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--color-light-1); }
-.rt-acc__refund { padding: 16px; border: 1px solid var(--color-light-5); border-radius: 12px; background: var(--color-light-4); }
-.rt-acc__refund p { margin: 8px 0 0; font-size: 14px; line-height: 1.55; color: var(--color-dark-1); }
-.rt-acc__refund .rt-acc__note { color: var(--color-light-1); }
 .rt-acc__agree { display: grid; gap: 6px; }
 .rt-acc__done { text-align: center; }
 .rt-acc__done .rt-acc__h2:focus { outline: none; }

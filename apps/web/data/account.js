@@ -218,7 +218,6 @@ export const account = {
       declined: "Not accepted by ReadTraining",
       // Stripe couldn't make it; our team is sorting it out (OR-9: the booking's pill says the same)
       failed: "Refund in progress",
-      withdrawn: "Refund request withdrawn",
     },
     reply: "{provider}’s reply: “{text}”",
     // our team's reason when we declined it, or decided it instead of the provider (H1: the customer reads it)
@@ -320,8 +319,7 @@ export const account = {
     backNotifications: "Notifications",
     booked: "Booked on {date}",
     loading: "Loading your booking…",
-    course: "Your course",
-    courses: "Your courses",
+    payTitle: "Payment",
     attending: "Attending",
     whoAttending: "Who's attending ({n})", // the booking page's list
     firstAidNote: "First aid: {n} × {price}. {provider} will contact each learner to arrange the date.",

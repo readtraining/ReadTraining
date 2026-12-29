@@ -22,6 +22,8 @@ const rcopy = account.receipt;
 // and how, and the receipt. A learner who didn't buy it sees only their own place on each course, never the price or the others.
 // Changing a date goes through us (the contact form with the reference filled in). The buyer asks for a refund on each course (M5-12:
 // RefundRequest.jsx; whether they can, and where a request stands, come from the server); `refund` (?refund=) opens it for one course.
+// The page (the user, 29 Dec): the booking's summary, a card per course (its refund at the bottom of its own card), one Payment card
+// for the whole booking, then Manage your booking with the booking's own actions.
 export default function BookingDetail({ reference, from, refund = null }) {
   const [asking, setAsking] = useState(null); // the course reference the pop-up is for ("all": its course choice)
   const [withdrawing, setWithdrawing] = useState(null);
@@ -50,9 +52,6 @@ export default function BookingDetail({ reference, from, refund = null }) {
   const b = booking.data;
   const money = b.money;
   const refundOf = new Map((money?.refunds || []).map((r) => [r.ref, r]));
-  // the courses the server says can be asked about now: "Request a refund" in Manage your booking opens that one, or the pop-up's
-  // choice of course when there are several (as ?refund=all)
-  const askable = (money?.refunds || []).filter((r) => r.canAsk);
   const lineOf = new Map((money?.lines || []).map((l) => [l.ref, l]));
   const toCome = b.places.some(goingAhead);
   // back where it was opened from: My learning or Notifications (?from=), a learner who didn't buy it My learning, otherwise
@@ -80,22 +79,22 @@ export default function BookingDetail({ reference, from, refund = null }) {
         {money?.givenPence > 0 && <p className="rt-acc__banner -cancelled">{refundNote(money)}</p>}
       </section>
 
-      <section className="rt-acc__card" aria-labelledby="rt-acc-courses-h">
-        <h2 className="rt-acc__h2" id="rt-acc-courses-h">{b.places.length === 1 ? copy.course : copy.courses}</h2>
-        <div className="rt-acc__lines">
-          {b.places.map((p) => <PlaceLine key={p.ref} place={p} line={lineOf.get(p.ref)} refund={refundOf.get(p.ref)} onWithdraw={setWithdrawing} />)}
-        </div>
-        {money && <PaymentSummary money={money} />}
-      </section>
+      {b.places.map((p) => <PlaceLine key={p.ref} place={p} line={lineOf.get(p.ref)} refund={refundOf.get(p.ref)} onAsk={() => setAsking(p.ref)} onWithdraw={setWithdrawing} />)}
+
+      {/* what was paid for the whole booking: its own card after the courses (only its buyer sees money) */}
+      {money && (
+        <section className="rt-acc__card" aria-labelledby="rt-acc-pay-h">
+          <h2 className="rt-acc__h2" id="rt-acc-pay-h">{copy.payTitle}</h2>
+          <PaymentSummary money={money} />
+        </section>
+      )}
 
       <section className="rt-acc__card" aria-labelledby="rt-acc-manage-h">
         <h2 className="rt-acc__h2" id="rt-acc-manage-h">{copy.manage}</h2>
         <div className="rt-acc__actions">
-          {/* information first, then the requests, the one that ends the booking last: [View receipt] [Request a date change]
-              [Request a refund] */}
+          {/* the booking's own actions, information first: [View receipt] [Request a date change] (a refund is asked on its course) */}
           {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt${from ? `?from=${from}` : ""}`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
           {toCome && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
-          {askable.length > 0 && <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setAsking(askable.length === 1 ? askable[0].ref : "all")}>{account.refund.button}</button>}
         </div>
         {/* our team's booking with no receipt (a free place; an invoice booking has one, QA STF-2) */}
         {money && money.staff && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
@@ -109,8 +108,9 @@ export default function BookingDetail({ reference, from, refund = null }) {
   );
 }
 
-// one course of the booking: its date as it stands, where, who attends and, for the buyer, what was paid for it
-function PlaceLine({ place: p, line, refund, onWithdraw }) {
+// one course of the booking, as its own card: its date as it stands, where, who attends, for the buyer what was paid for it, and at
+// the bottom its refund (the button while the server says it can be asked, otherwise where its request stands, as a notice)
+function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
   const [tone, words] = statusOf(p);
   const time = timeText(p);
   const days = courseDays(p);
@@ -118,9 +118,9 @@ function PlaceLine({ place: p, line, refund, onWithdraw }) {
   const ics = toCome ? calendarFile(p) : null;
   const map = toCome ? directionsHref(p.venue) : null;
   return (
-    <article className="rt-acc__line">
+    <section className="rt-acc__card" aria-labelledby={`rt-acc-c-${p.ref}`}>
       <div className="rt-acc__linetop">
-        <h3 className="rt-acc__h3">{p.href ? <Link href={p.href}>{p.title}</Link> : p.title}</h3>
+        <h2 className="rt-acc__h3" id={`rt-acc-c-${p.ref}`}>{p.href ? <Link href={p.href}>{p.title}</Link> : p.title}</h2>
         {/* the buyer sees what they paid, and a cancelled or refunded course (or one whose refund is still in progress) says so beside it */}
         {line ? (
           <span className="rt-acc__linestatus">
@@ -150,8 +150,6 @@ function PlaceLine({ place: p, line, refund, onWithdraw }) {
         </div>
       )}
       {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{(line.failedRefund ? copy.lineRefundPending : copy.lineRefunded).replace("{amount}", pounds(line.givenPence))}</p>}
-      {/* the buyer's refund request for this course (M5-12): its state (asking is the "Request a refund" button in Manage your booking) */}
-      {refund && <RefundState refund={refund} reference={p.ref} onWithdraw={onWithdraw} />}
       {p.dateCancelled && !refund?.choicePath && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
       {/* the terms this course was booked under: the provider's own (their profile's terms), or ours */}
       {line?.seller && (
@@ -172,7 +170,15 @@ function PlaceLine({ place: p, line, refund, onWithdraw }) {
           {map && <a href={map} target="_blank" rel="noopener" className="fb-textlink">{copy.actions.map}<span className="rt-sr"> to {p.venue.name}</span></a>}
         </div>
       )}
-    </article>
+      {/* the buyer's refund for this course (M5-12), last in its card: "Request a refund" while the server says it can be asked (the
+          pop-up opens on this course), otherwise where its request stands as the site's notice */}
+      {refund?.canAsk && (
+        <div className="rt-acc__actions rt-acc__refundask">
+          <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={onAsk}>{account.refund.button}<span className="rt-sr"> for {p.title}</span></button>
+        </div>
+      )}
+      {refund && <RefundState refund={refund} reference={p.ref} onWithdraw={onWithdraw} notice />}
+    </section>
   );
 }
 

@@ -20,26 +20,31 @@ const MAX = 1000;
 // (me.bookings `refund`, worked out by the same rules requestRefund uses: refundStanding.mts), never from this page; the server checks
 // everything again when the request is sent.
 
-/** One course's refund state, as a line (the booking page's course, the pop-up's course choice). `onWithdraw`: offer Withdraw. */
-export function RefundState({ refund: r, reference, onWithdraw }) {
+/** One course's refund state: as the site's notice at the bottom of the booking page's course card (`notice`: info while it is
+ * being decided or paid, green once refunded, amber when not accepted or a cancelled date waits for a choice), or as short lines in
+ * the pop-up's course choice. `onWithdraw`: offer Withdraw. */
+export function RefundState({ refund: r, reference, onWithdraw, notice = false }) {
   const vars = { provider: r.provider, amount: pounds(r.amountPence ?? 0) };
   const words = r.state === "approved" && copy.approvedBy[r.via] ? copy.approvedBy[r.via] : copy.states[r.state];
-  const line = r.state !== "none" && words ? fill(words, vars) : null;
+  // a withdrawn request leaves no trace on the learner's course (the user, 29 Dec): the course is back to normal, with "Request a
+  // refund" while it can be asked; the provider and our team still see the withdrawal on their own pages
+  const line = r.state !== "none" && r.state !== "withdrawn" && words ? fill(words, vars) : null;
   // nothing asked yet (or withdrawn): why there's no button, where saying so helps; and a refund our team started while their own
   // request isn't the open one (their earlier one is settled), so the button never just disappears
   // a date the provider cancelled (M5-41): always said, with the link to choose a full refund or another date
   const why = !r.canAsk && (r.why === "choosing" || r.state === "none" || r.state === "withdrawn" || (r.why === "open" && !isOpenRefund(r.state))) ? copy.why[r.why] : null;
   if (!line && !why) return null;
   const contact = contactHref("booking", { reference });
+  const tone = ["refunded", "recorded"].includes(r.state) ? " -ok" : ["rejected", "declined"].includes(r.state) || (!line && r.why === "choosing") ? " -warn" : "";
   return (
-    <div className="rt-acc__refund">
-      {line && <p className="rt-acc__note"><b>{line}</b></p>}
-      {r.state === "refunded" && copy.doneBy[r.done] && <p className="rt-acc__note">{copy.doneBy[r.done]}</p>}
-      {r.providerReply && <p className="rt-acc__note">{fill(copy.reply, { provider: r.provider, text: r.providerReply })}</p>}
-      {r.ourNote && <p className="rt-acc__note">{fill(copy.ourNote, { text: r.ourNote })}</p>}
-      {(r.state === "rejected" || r.state === "declined") && <p className="rt-acc__note"><Link href={contact} className="fb-textlink">{copy.disagree}</Link></p>}
-      {why && <p className="rt-acc__note">{why}{r.why === "ended" && <> <Link href={contact} className="fb-textlink">{copy.contact}</Link></>}{r.why === "choosing" && r.choicePath && <> <Link href={r.choicePath} className="fb-textlink">{copy.chooseDate}</Link></>}</p>}
-      {r.canWithdraw && onWithdraw && <button type="button" className="fb-textlink rt-acc__refundbtn" onClick={() => onWithdraw(r)}>{copy.withdraw}<span className="rt-sr"> for {r.title}</span></button>}
+    <div className={notice ? `rt-acc__notice${tone} rt-acc__refundstate` : "rt-acc__refundstate"} role={notice ? "status" : undefined}>
+      {line && <p><b>{line}</b></p>}
+      {r.state === "refunded" && copy.doneBy[r.done] && <p>{copy.doneBy[r.done]}</p>}
+      {r.providerReply && <p>{fill(copy.reply, { provider: r.provider, text: r.providerReply })}</p>}
+      {r.ourNote && <p>{fill(copy.ourNote, { text: r.ourNote })}</p>}
+      {(r.state === "rejected" || r.state === "declined") && <p><Link href={contact} className="fb-textlink">{copy.disagree}</Link></p>}
+      {why && <p>{why}{r.why === "ended" && <> <Link href={contact} className="fb-textlink">{copy.contact}</Link></>}{r.why === "choosing" && r.choicePath && <> <Link href={r.choicePath} className="fb-textlink">{copy.chooseDate}</Link></>}</p>}
+      {r.canWithdraw && onWithdraw && <p><button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => onWithdraw(r)}>{copy.withdraw}<span className="rt-sr"> for {r.title}</span></button></p>}
     </div>
   );
 }
