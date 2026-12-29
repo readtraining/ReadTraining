@@ -443,10 +443,9 @@ function CheckoutForm() {
   const head = (
     <section className="rt-bk__head">
       <div className="container">
-        <div className="rt-bk__headrow">
-          <h1 className="rt-bk__h1">{copy.title}</h1>
-          <Link href={copy.back.href} className="fb-textlink"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.back.label}</Link>
-        </div>
+        {/* the site's back link, above the heading on the left, where every "Back" sits (as the booking and basket pages) */}
+        <Link href={copy.back.href} className="rt-pws__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{copy.back.label}</Link>
+        <h1 className="rt-bk__h1">{copy.title}</h1>
         <BasketSteps steps={bookingSteps(lines.some((i) => i.packages?.length))} current={2} />
       </div>
     </section>
