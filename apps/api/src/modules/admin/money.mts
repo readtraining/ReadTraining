@@ -269,6 +269,9 @@ const who = (alias: string) => sql.raw(`(select nullif(trim(concat_ws(' ', p.fir
 const bookerName = `(select nullif(trim(concat_ws(' ', p.first_name, p.last_name)), '') from public.profiles p where p.id = o.booked_by)`
 const bookerOf = sql.raw(`(case when o.channel = 'provider' then coalesce(${bookerName}, (select u.email from auth.users u where u.id = o.booked_by)) else ${bookerName} end)`)
 
+// A typed search as an ilike pattern: the words anywhere, with \ % _ taken literally (the money lists: orders, refunds, disputes)
+const likeOf = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+
 export const ordersRouter = createTRPCRouter({
   // Newest first, a page at a time; search by reference, buyer or course; filter by status or provider.
   list: adminProcedure('admin.orders.view')
@@ -290,7 +293,7 @@ export const ordersRouter = createTRPCRouter({
       if (input.providerId) filters.push(sql`o.provider_id = ${input.providerId}::uuid`)
       if (input.channel) filters.push(sql`o.channel = ${input.channel}`)
       if (input.q) {
-        const like = `%${input.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+        const like = likeOf(input.q)
         // the payment's reference too (BK-…: an online booking, which the customer quotes)
         filters.push(sql`(o.ref ilike ${like} or o.buyer_name ilike ${like} or o.buyer_email ilike ${like} or o.course_title ilike ${like} or coalesce(o.buyer_company, '') ilike ${like}
           or exists (select 1 from public.payments pm where pm.id = o.payment_id and pm.ref ilike ${like}))`)
@@ -1165,6 +1168,27 @@ const askOverdueSql = (cut: string) => sql`(r.kind = 'refund' and r.asked_by = '
 const sendOverdueSql = (sent: string) => sql`(r.status = 'approved' and r.back_via = 'bank' and (r.decided_at at time zone 'Europe/London')::date <= ${sent}::date)`
 const overdueCuts = (today: string, holidays: Set<string>) => ({ asked: overdueAskedBy(today, holidays), sent: overdueApprovedBy(today, holidays) })
 const overdueSql = (c: { asked: string; sent: string }) => sql`(${askOverdueSql(c.asked)} or ${sendOverdueSql(c.sent)})`
+// What kind of refund it is, for the list's Type filter (the user, 29 Dec): one meaning on every tab, every row exactly one. On To
+// decide it splits the jobs ourDecision names: accepted (the provider accepted: approve its amount), unanswered (no provider answer:
+// we decide instead, when overdue, the provider is suspended or the date cancelled), ours and system (our team's or the rules' own).
+const REFUND_TYPES = ['accepted', 'unanswered', 'refused', 'ours', 'system', 'cancel'] as const
+const refundTypeSql = sql`(case
+  when r.kind = 'cancel' then 'cancel'
+  when r.asked_by = 'system' then 'system'
+  when r.asked_by = 'staff' then 'ours'
+  when r.status = 'rejected' then 'refused'
+  when r.provider_decided_at is not null then 'accepted'
+  else 'unanswered' end)`
+// The list's search: the order (RT-), its payment (BK-), the customer, the course, the provider, a first aid line, the Stripe refund
+const refundSearchSql = (like: string) => sql`(o.ref ilike ${like} or o.buyer_name ilike ${like} or o.buyer_email ilike ${like} or coalesce(o.buyer_company, '') ilike ${like}
+  or o.course_title ilike ${like} or g.name ilike ${like} or coalesce(x.ref, '') ilike ${like} or coalesce(r.stripe_refund_id, '') ilike ${like}
+  or exists (select 1 from public.payments pm where pm.id = o.payment_id and pm.ref ilike ${like}))`
+// Sort by (as on Approvals): To decide opens oldest first, the other tabs newest first; Overdue first only on the two tabs with an
+// overdue rule (To decide: the requests; Refunding: the bank refunds not sent in time), otherwise the tab's own order
+const REFUND_ORDERS = ['oldest', 'newest', 'overdue'] as const
+const OVERDUE_TABS: readonly string[] = ['decide', 'refunding']
+const firstOf = (tab: string) => (tab === 'decide' ? 'oldest' : 'newest')
+const orderOf = (tab: string, order?: (typeof REFUND_ORDERS)[number]) => (!order || (order === 'overdue' && !OVERDUE_TABS.includes(tab)) ? firstOf(tab) : order)
 // Made in Stripe (M5-16, S3): a refund someone made in Stripe's dashboard on one of our payments, logged once by the webhook
 // (stripe.refund_unrecorded) and listed until our team records it on its booking (a refunds row then holds its Stripe id), or Stripe
 // says it failed (stripe.refund_unrecorded_cleared: no money moved)
@@ -1173,9 +1197,12 @@ const UNRECORDED = unrecordedFrom('l')
 const LIST_TABS = [...REFUND_TABS, 'stripe'] as const
 // A late or stray payment's refund that Stripe failed (OR-4, Q1, the user 21 Dec): no refund row (nothing was booked), listed in
 // Failed until our team pays it back another way (refundSend.mts latePaidAnotherWay); counted in the tab and the Dashboard
-async function lateOwed(db: Writer) {
+// The list's search on these two (no refund row): the payment's BK reference or Stripe's refund id
+const lateSearch = (like: string | null) => (like ? sql`and (f.target_id ilike ${like} or coalesce(f.metadata->>'stripe', '') ilike ${like})` : sql``)
+const madeSearch = (like: string | null) => (like ? sql`and (l.target_id ilike ${like} or coalesce(l.metadata->>'payment', '') ilike ${like})` : sql``)
+async function lateOwed(db: Writer, like: string | null) {
   const rows = await db.execute<{ ref: string; stripe: string; pounds: string | null; reason: string | null; why: string | null; at: string }>(sql`
-    select f.target_id ref, f.metadata->>'stripe' stripe, f.metadata->>'pounds' pounds, f.metadata->>'reason' reason, f.metadata->>'why' why, f.at from ${LATE_OWED} order by f.id`)
+    select f.target_id ref, f.metadata->>'stripe' stripe, f.metadata->>'pounds' pounds, f.metadata->>'reason' reason, f.metadata->>'why' why, f.at from ${LATE_OWED} ${lateSearch(like)} order by f.id`)
   return rows.map((r) => ({ ref: r.ref, stripeRefundId: r.stripe, amount: Number(r.pounds ?? 0), reason: r.reason, stray: r.why === 'other_payment', at: new Date(r.at).toISOString() }))
 }
 
@@ -1251,31 +1278,56 @@ export const refundsRouter = createTRPCRouter({
   // Admin › Refunds (M5-15): every refund by where it stands, by tab: to decide (oldest first), with the provider (its answer-by day),
   // being refunded, failed and done (newest first), each tab's count, and pages. Each row carries the same answer ourDecision gives
   // the decide below, so the page offers only what the server allows.
+  // Search (q) and Type (the user, 29 Dec) narrow every tab and its counts, as the Orders list's filters do; with neither, the counts
+  // are the whole list's (the Dashboard = To decide overdue + Refunding overdue). Made in Stripe and the failed late refunds have no
+  // refund row, so no type: the search alone narrows them, and a type chosen leaves the late ones out.
   list: adminProcedure('admin.orders.view')
-    .input(z.object({ tab: z.enum(LIST_TABS).default('decide'), page: paging.page, limit: paging.limit }))
+    .input(z.object({
+      tab: z.enum(LIST_TABS).default('decide'),
+      q: z.string().trim().max(120).optional(),
+      type: z.enum(REFUND_TYPES).optional(),
+      order: z.enum(REFUND_ORDERS).optional(),
+      page: paging.page,
+      limit: paging.limit,
+    }))
     .query(async ({ ctx, input }) => {
       const today = ukToday()
       const holidays = (await bankHolidays()).days
-      const tab = tabSql(overdueAskedBy(today, holidays))
-      const [rows, [counts], [made]] = await Promise.all([
+      const cuts = overdueCuts(today, holidays)
+      const tab = tabSql(cuts.asked)
+      const like = input.q ? likeOf(input.q) : null
+      const searched = like ? refundSearchSql(like) : sql`true`
+      const filters = input.type ? sql`${searched} and ${refundTypeSql} = ${input.type}` : searched
+      const order = orderOf(input.tab, input.order)
+      const late = input.tab === 'refunding' ? sendOverdueSql(cuts.sent) : askOverdueSql(cuts.asked)
+      const by = order === 'overdue' ? sql`${late} desc, r.created_at ${sql.raw(firstOf(input.tab) === 'oldest' ? 'asc' : 'desc')}, r.id`
+        : sql`r.created_at ${sql.raw(order === 'oldest' ? 'asc' : 'desc')}, r.id`
+      const [rows, [counts], [made], types] = await Promise.all([
         input.tab === 'stripe' ? Promise.resolve([] as (RefundRow & { total: number })[]) : ctx.db.execute<RefundRow & { total: number }>(sql`
-          select ${REFUND_FIELDS}, ${moneySums('o')}, ${total} total from ${REFUND_FROM} where ${tab} = ${input.tab}
-          order by ${input.tab === 'decide' ? sql`r.created_at asc, r.id` : sql`r.created_at desc, r.id`} ${window(input.page, input.limit)}`),
+          select ${REFUND_FIELDS}, ${moneySums('o')}, ${total} total from ${REFUND_FROM} where ${tab} = ${input.tab} and ${filters}
+          order by ${by} ${window(input.page, input.limit)}`),
         // overdue: To decide's (requests); overdueRefunding: Refunding's (bank refunds not sent in time). Together the Dashboard's figure.
         ctx.db.execute<Record<RefundTab | 'overdue' | 'overdueRefunding', number>>(sql`
           select ${sql.join(REFUND_TABS.map((t) => sql`count(*) filter (where ${tab} = ${t})::int ${sql.raw(`"${t}"`)}`), sql`, `)},
-            count(*) filter (where ${askOverdueSql(overdueAskedBy(today, holidays))})::int overdue,
-            count(*) filter (where ${sendOverdueSql(overdueApprovedBy(today, holidays))})::int "overdueRefunding" from ${REFUND_FROM}`),
-        ctx.db.execute<{ n: number; late: number }>(sql`select (select count(*) from ${UNRECORDED})::int n, (select count(*) from ${LATE_OWED})::int late`),
+            count(*) filter (where ${askOverdueSql(cuts.asked)})::int overdue,
+            count(*) filter (where ${sendOverdueSql(cuts.sent)})::int "overdueRefunding" from ${REFUND_FROM} where ${filters}`),
+        ctx.db.execute<{ n: number; late: number }>(sql`select (select count(*) from ${UNRECORDED} ${madeSearch(like)})::int n,
+          (select count(*) from ${LATE_OWED} ${lateSearch(like)})::int late`),
+        // the types this tab has under the search, for the page's Type choices (as Orders offers only the channels it has)
+        input.tab === 'stripe' ? Promise.resolve([] as { type: string }[])
+          : ctx.db.execute<{ type: string }>(sql`select distinct ${refundTypeSql} "type" from ${REFUND_FROM} where ${tab} = ${input.tab} and ${searched}`),
       ])
+      const lateShown = !input.type
       return {
-        counts: { ...counts, failed: counts.failed + made.late, stripe: made.n },
+        counts: { ...counts, failed: counts.failed + (lateShown ? made.late : 0), stripe: made.n },
+        types: REFUND_TYPES.filter((t) => types.some((x) => x.type === t)),
+        order,
         // the failed late refunds, shown first in Failed (Q1)
-        late: input.tab === 'failed' ? await lateOwed(ctx.db) : [],
+        late: input.tab === 'failed' && lateShown ? await lateOwed(ctx.db, like) : [],
         total: input.tab === 'stripe' ? made.n : rows[0]?.total ?? 0,
         limitPence: ctx.actor.admin?.preset === 'full' ? null : ctx.actor.admin?.refundLimitPence ?? 0,
         refunds: await Promise.all(rows.map((r) => refundOut(ctx.db, ctx.actor, ctx.user.id, r, today, holidays))),
-        made: input.tab === 'stripe' ? await madeInStripe(ctx.db, input.page, input.limit) : [],
+        made: input.tab === 'stripe' ? await madeInStripe(ctx.db, input.page, input.limit, like) : [],
       }
     }),
 
@@ -1421,10 +1473,10 @@ export const refundsRouter = createTRPCRouter({
 
 /** The refunds made in Stripe's dashboard and not recorded yet, newest first, each with its payment's bookings and what is left on
  *  each (the Record form picks one). */
-async function madeInStripe(db: Writer, page: number, limit: number) {
+async function madeInStripe(db: Writer, page: number, limit: number, like: string | null) {
   const rows = await db.execute<{ stripe_id: string; pence: number; at: string; payment: string; status: string | null }>(sql`
     select l.target_id stripe_id, (l.metadata->>'pence')::int pence, l.at, l.metadata->>'payment' payment, l.metadata->>'stripeStatus' status
-    from ${UNRECORDED} order by l.at desc, l.id desc ${window(page, limit)}`)
+    from ${UNRECORDED} ${madeSearch(like)} order by l.at desc, l.id desc ${window(page, limit)}`)
   return Promise.all(rows.map(async (r) => {
     const bookings = await db.execute<{ id: string; ref: string; buyer_name: string; course_title: string; status: string; paid: number; given: number; open_refunds: number; open_disputes: number }>(sql`
       select o.id, o.ref, o.buyer_name, o.course_title, o.status::text status, (o.gross_pence - o.discount_pence)::int paid, ${moneySums('o')}
@@ -1528,16 +1580,23 @@ async function refundBells(tx: Tx, x: { o: OrderRow; provider: string; buyer: st
 const DISPUTE_STATUS = ['open', 'won', 'lost'] as const
 export const disputesRouter = createTRPCRouter({
   list: adminProcedure('admin.orders.view')
-    .input(z.object({ status: z.enum(DISPUTE_STATUS).optional() }))
+    .input(z.object({ status: z.enum(DISPUTE_STATUS).optional(), q: z.string().trim().max(120).optional() }))
     .query(async ({ ctx, input }) => {
+      // the search (the user, 29 Dec), as the Refunds list's: the order (RT-), its payment (BK-), the customer, the course, the
+      // provider, Stripe's dispute id; the tab counts follow it
+      const like = input.q ? likeOf(input.q) : null
+      const searched = like ? sql`(o.ref ilike ${like} or o.buyer_name ilike ${like} or o.buyer_email ilike ${like} or coalesce(o.buyer_company, '') ilike ${like}
+        or o.course_title ilike ${like} or g.name ilike ${like} or coalesce(d.stripe_dispute_id, '') ilike ${like}
+        or exists (select 1 from public.payments pm where pm.id = o.payment_id and pm.ref ilike ${like}))` : sql`true`
       const rows = await ctx.db.execute<{ id: string; amount_pence: number; reason: string; status: string; evidence_due: string; created_at: string; closed_at: string | null; ref: string; buyer_name: string; course_title: string; provider: string; stripe: boolean; stripe_status: string | null; stripe_reason: string | null; fee: number | null; charged: number }>(sql`
         select d.id, d.amount_pence, d.reason, d.status, to_char(d.evidence_due, 'YYYY-MM-DD') evidence_due, d.created_at, d.closed_at, o.ref, o.buyer_name, o.course_title, g.name provider, d.stripe_dispute_id is not null stripe,
           d.stripe_status, d.stripe_reason, d.stripe_fee_pence fee, (select -coalesce(sum(l.provider_pence), 0)::int from ${ledgerEntries} l where l.type = 'charge' and l.dispute_id = d.id) charged
         from ${disputes} d join ${orders} o on o.id = d.order_id join ${organisations} g on g.id = o.provider_id
-        ${input.status ? sql`where d.status = ${input.status}` : sql``}
+        where ${searched} ${input.status ? sql`and d.status = ${input.status}` : sql``}
         order by (d.status = 'open') desc, d.evidence_due, d.created_at desc limit 300`)
       const [counts] = await ctx.db.execute<Record<(typeof DISPUTE_STATUS)[number], number>>(sql`
-        select count(*) filter (where status = 'open')::int open, count(*) filter (where status = 'won')::int won, count(*) filter (where status = 'lost')::int lost from ${disputes}`)
+        select count(*) filter (where d.status = 'open')::int open, count(*) filter (where d.status = 'won')::int won, count(*) filter (where d.status = 'lost')::int lost
+        from ${disputes} d join ${orders} o on o.id = d.order_id join ${organisations} g on g.id = o.provider_id where ${searched}`)
       return { counts, disputes: rows.map((d) => ({ id: d.id, amount: d.amount_pence / 100, reason: d.reason, status: d.status, evidenceDue: d.evidence_due, at: new Date(d.created_at).toISOString(), closedAt: d.closed_at && new Date(d.closed_at).toISOString(), order: { ref: d.ref, buyer: d.buyer_name, course: d.course_title }, provider: d.provider, stripe: d.stripe, stripeStatus: d.stripe_status, stripeReason: d.stripe_reason, fee: d.fee === null ? null : d.fee / 100, chargedToProvider: d.charged / 100 })) }
     }),
 

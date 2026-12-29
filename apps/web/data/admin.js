@@ -1040,14 +1040,19 @@ export const admin = {
     // or a refund approved to go back by bank transfer not marked sent within 5 working days (the user, 24 Dec)
     tabOverdue: "{label} · {n} overdue",
     overdue: { one: "Overdue · 1 working day", many: "Overdue · {n} working days" },
+    // the list's toolbar (the user, 29 Dec): search, the Type dropdown (money.mts refundTypeSql: one meaning on every tab) and Sort by
+    // (as Approvals'; Overdue first only on To decide and Refunding)
+    search: "Search by reference, customer, course or provider",
+    type: { label: "Type", all: "All types", accepted: "Accepted by the provider", unanswered: "No answer from the provider", refused: "Refused by the provider", ours: "Started by our team", system: "Automatic (date cancelled)", cancel: "Cancellations" },
+    orders: { oldest: "Oldest first", newest: "Newest first", overdue: "Overdue first" },
+    none: "No refunds match",
+    clear: "Clear filters",
     // every refund status (QA W-1), "recorded": approved before refunds were automatic, settled by hand (R1), and "waiting": a
     // customer's request still within its provider's time to answer, which isn't waiting for us (refundPill)
     statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider", rejected: "Not accepted by the provider", approved: "Being refunded", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer", replaced: "Replaced: the date was cancelled", recorded: "Refunded (recorded by hand)", waiting: "With the provider" },
     columns: { order: "Order", amount: "Amount", reason: "Reason", asked: "Asked", status: "Status" },
     approve: "Approve refund",
     decline: "Decline refund",
-    yourLimit: "You can approve refunds up to {limit}.",
-    noLimit: "You can approve refunds of any amount.",
     own: "You asked for this, so another admin approves it.",
     overLimit: "Above your limit: a Full admin approves this.",
     // the sole approver's own refund (no other admin can approve it), as provider approvals: a reason first, kept in the log
@@ -1190,6 +1195,9 @@ export const admin = {
     zero: "£0 (already refunded)",
     lead: "Card disputes (chargebacks): the booking stays out of the provider’s payouts until the dispute is won or lost.",
     tabs: { open: "Open", won: "Won", lost: "Lost" },
+    search: "Search by reference, customer, course or provider",
+    none: "No disputes match",
+    clear: "Clear search",
     statuses: { open: "Open", won: "Won", lost: "Lost" },
     columns: { order: "Order", amount: "Amount", reason: "Reason", due: "Evidence due", status: "Status" },
     won: "Mark as won",

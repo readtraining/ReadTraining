@@ -8,7 +8,8 @@ import { useAdminAccess } from "@/lib/adminContext";
 import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
-import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, Req, formatWhen, usePaging, getQuery, setQuery } from "./adminParts";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
+import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, Req, RowMenu, Search, formatWhen, usePaging, getQuery, setQuery } from "./adminParts";
 import { HowBackNote, LateRefund, OverdueTag, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
@@ -18,17 +19,53 @@ import { Confirm } from "@/components/providerWorkspace/settingsForm";
 // asked, where it stands with its provider, how its money goes back, and offers only what the server allows (`may`, the same rule
 // as its decide: refundDecision.mts).
 const REFUND_TABS = ["decide", "provider", "refunding", "failed", "done", "stripe"];
+// the Type dropdown's values (money.mts REFUND_TYPES) and Sort by's orders (REFUND_ORDERS; Overdue first only where a tab has an
+// overdue rule, OVERDUE_TABS)
+const TYPES = ["accepted", "unanswered", "refused", "ours", "system", "cancel"];
+const ORDERS = ["oldest", "newest", "overdue"];
+const OVERDUE_TABS = ["decide", "refunding"];
 export function AdminRefunds() {
   const [tab, setTab] = useState("decide");
   const [said, setSaid] = useState("");
+  // the toolbar (the user, 29 Dec): search, Type and Sort by. Type and Sort by are kept in the address as the tab is, so a back link
+  // returns to them; the search words never are (a link's ?q=, the admin search's See all, is read on open and taken out)
+  const [q, setQ] = useState("");
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState("");
+  const [order, setOrder] = useState(""); // "": the tab's own order (To decide oldest first, the rest newest first)
   const paging = usePaging({ key: "asked", dir: -1 });
   useEffect(() => {
     const t = getQuery("tab");
     if (REFUND_TABS.includes(t)) setTab(t);
+    const words = (getQuery("q") || "").trim().slice(0, 120);
+    setQ(words);
+    setSearch(words);
+    setQuery("q", "");
+    if (TYPES.includes(getQuery("type"))) setType(getQuery("type"));
+    else setQuery("type", "");
+    if (!ORDERS.includes(getQuery("order"))) setQuery("order", "");
+    if (ORDERS.includes(getQuery("order"))) setOrder(getQuery("order"));
   }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      // at most the server's 120 characters: a longer paste searches its start instead of an error. Never written to the address:
+      // customers' names and emails stay out of browser history, back links and request logs (UK GDPR minimisation)
+      setSearch(q.trim().slice(0, 120));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
   const pick = (t) => { setTab(t); setQuery("tab", t === "decide" ? "" : t); paging.restart(); };
-  const list = api.admin.refunds.list.useQuery({ tab, page: paging.page, limit: paging.limit }, { enabled: paging.ready, placeholderData: (prev) => prev });
+  const chooseType = (v) => { setType(v); setQuery("type", v); paging.restart(); };
+  const chooseOrder = (v) => { setOrder(v); setQuery("order", v); paging.restart(); };
+  const clear = () => { setQ(""); setSearch(""); chooseType(""); };
+  const list = api.admin.refunds.list.useQuery({ tab, q: search || undefined, type: type || undefined, order: order || undefined, page: paging.page, limit: paging.limit }, { enabled: paging.ready, placeholderData: (prev) => prev });
   const c = A.refunds;
+  const filtered = Boolean(search || type);
+  // the orders this tab offers, and the one the server used (an order a tab doesn't have falls back to its own)
+  const orders = ORDERS.filter((o) => o !== "overdue" || OVERDUE_TABS.includes(tab));
+  const shownOrder = list.data?.order ?? (tab === "decide" ? "oldest" : "newest");
+  // only the types this tab has under the search, and the one chosen (as Orders offers only the channels it has)
+  const typeOptions = [{ value: "", label: c.type.all }, ...TYPES.filter((t) => t === type || list.data?.types?.includes(t)).map((t) => ({ value: t, label: c.type[t] }))];
   const limit = list.data?.limitPence;
   // To decide names its overdue requests, Refunding its bank refunds not sent in time: together the Dashboard's overdue figure
   const tabLabel = (key) => {
@@ -40,8 +77,16 @@ export function AdminRefunds() {
       <Said text={said} />
       <div className="rt-adm-toolbar">
         <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: tabLabel(key), count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
+        <div className="rt-adm-toolbar__end">
+          <Search value={q} onChange={(v) => { setQ(v); paging.restart(); }} label={c.search} />
+          {tab !== "stripe" && <FieldSelect id="rt-adm-ref-type" label={c.type.label} value={type} onChange={chooseType} options={typeOptions} compact />}
+          {/* "Sort by" as on Approvals: its orders in a menu, the current one ticked */}
+          {tab !== "stripe" && (
+            <RowMenu label={`Sort by, ${c.orders[shownOrder].toLowerCase()}`} triggerClass="rt-adm-sortbtn" trigger={<><i className="icon-list-sort text-16" aria-hidden="true"></i><span aria-hidden="true">Sort by</span></>}
+              items={orders.map((o) => ({ key: o, label: c.orders[o], svg: <i className={`icon-check text-12 rt-adm-sortbtn__tick${shownOrder === o ? "" : " -off"}`} aria-hidden="true"></i>, onClick: () => chooseOrder(o) }))} />
+          )}
+        </div>
       </div>
-      {list.data && tab === "decide" && <p className="rt-acc__note">{limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}</p>}
       {/* a late or stray payment's refund Stripe failed (OR-4, Q1): no refund row, listed first in Failed until paid back by hand */}
       {list.data && tab === "failed" && list.data.late?.length > 0 && (
         <>
@@ -62,6 +107,8 @@ export function AdminRefunds() {
             </ul>
             <div className="rt-acc__card"><Pager paging={paging} total={list.data.total} label="refunds made in Stripe" /></div>
           </>
+        ) : search ? (
+          <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: clear }} />
         ) : (
           <Empty title={c.emptyTabs.stripe[0]} text={c.emptyTabs.stripe[1]} />
         )
@@ -87,7 +134,9 @@ export function AdminRefunds() {
           </ul>
           <div className="rt-acc__card"><Pager paging={paging} total={list.data.total} label="refunds" /></div>
         </>
-      ) : tab === "failed" && list.data.late?.length ? null : (
+      ) : tab === "failed" && list.data.late?.length ? null : filtered ? (
+        <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: clear }} />
+      ) : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}
     </div>
@@ -179,7 +228,24 @@ export function AdminDisputes() {
   const [tab, setTab] = useState("open");
   const [said, setSaid] = useState("");
   const [losing, setLosing] = useState(null); // the dispute waiting for "Mark as lost?" (it reverses money and can't be undone)
-  const list = api.admin.disputes.list.useQuery({ status: tab });
+  // the search (the user, 29 Dec), as on Refunds: its words never in the address (a link's ?q= is read on open and taken out)
+  const [q, setQ] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const words = (getQuery("q") || "").trim().slice(0, 120);
+    setQ(words);
+    setSearch(words);
+    setQuery("q", "");
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      // at most the server's 120 characters: a longer paste searches its start instead of an error. Never written to the address:
+      // customers' names and emails stay out of browser history, back links and request logs (UK GDPR minimisation)
+      setSearch(q.trim().slice(0, 120));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const list = api.admin.disputes.list.useQuery({ status: tab, q: search || undefined }, { placeholderData: (prev) => prev });
   const close = api.admin.disputes.close.useMutation();
   const refresh = useMoneyRefresh();
   const c = A.disputes;
@@ -196,7 +262,12 @@ export function AdminDisputes() {
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
-      <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show disputes" />
+      <div className="rt-adm-toolbar">
+        <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show disputes" />
+        <div className="rt-adm-toolbar__end">
+          <Search value={q} onChange={setQ} label={c.search} />
+        </div>
+      </div>
       {list.error ? (
         <ErrorState onRetry={() => list.refetch()} />
       ) : list.isLoading ? (
@@ -227,6 +298,8 @@ export function AdminDisputes() {
             </li>
           ))}
         </ul>
+      ) : search ? (
+        <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: () => { setQ(""); setSearch(""); } }} />
       ) : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}
