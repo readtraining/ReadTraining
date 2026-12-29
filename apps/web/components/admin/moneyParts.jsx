@@ -214,12 +214,13 @@ const formatWhenShort = (iso) => whenFmt.format(new Date(iso));
 /** Our team's decision on one refund, by what the server allows (`may`, refundDecision.mts): our own refund or one the provider
  *  accepted, approve its amount or decline; a customer's request decided instead of its provider, approve all or part, or decline,
  *  with a reason the provider and the customer read (H1). Their own refund (or one they asked for on a customer's behalf) only as the
- *  sole approver, with a reason. */
+ *  sole approver, with a reason. Every card shows the same Decline and Approve (the user, 29 Dec); Approve always opens the pop-up,
+ *  which says what is being approved and how the money goes back, before anything is sent (a refund can't be undone). */
 export function RefundDecision({ refund: r, limitPence, onDone }) {
   const rule = useRefundRule()(r, limitPence);
   const decide = api.admin.refunds.decide.useMutation();
   const refresh = useMoneyRefresh();
-  const [mode, setMode] = useState(null); // "approve" (the sole approver's reason, or deciding instead) | "decline" | null
+  const [mode, setMode] = useState(null); // "approve" (always asked in the pop-up first) | "decline" | null
   const [v, setV] = useState({ amount: "", note: "", own: "" });
   const [errors, setErrors] = useState({});
   const ref = useRef(null);
@@ -250,23 +251,37 @@ export function RefundDecision({ refund: r, limitPence, onDone }) {
       onDone(decision === "approve" ? sentSaid(res, "approved", c.approved) : c.declined);
       refresh().catch(() => {});
     } catch (err) {
+      // the pop-up is open for every decision: the server's words (a stale card, another admin first) show in it
       const { fields, general } = errorsFrom(err);
-      if (mode) { setErrors({ ...fields, form: general }); focusFirstError(ref.current); } else onDone(general);
+      setErrors({ ...fields, form: general });
+      focusFirstError(ref.current);
       refresh().catch(() => {});
     }
   };
-  // approving with nothing to ask: at once; otherwise the sheet asks what it needs (the amount and reason, the sole approver's reason)
-  const approve = () => (instead || rule.own ? open("approve") : send("approve"));
-  const label = instead ? c.insteadApprove : `${c.approve} ${formatPrice(r.amount)}`;
-  const title = mode === "decline" ? c.declineTitle : instead ? fill(c.insteadTitle, { provider: r.provider }) : c.ownTitle;
-  const lead = instead ? fill(c.insteadLead, { name: r.order.buyer, asked: formatPrice(r.askedPence / 100), left: formatPrice(most / 100) }) : rule.own ? c.ownLead : null;
+  const amount = formatPrice(r.amount);
+  // what is being approved: a fixed amount (the provider accepted it, or another admin or the rules started it), or what the admin types
+  // when deciding instead; its final button names the amount
+  const typed = instead ? toPence(v.amount) : null;
+  const finalLabel = mode === "decline" ? c.declineFinal
+    : !instead ? fill(c.approveFinal, { amount })
+    : typed && typed <= most ? fill(c.approveFinal, { amount: formatPrice(typed / 100) }) : c.approveFinalPlain;
+  const asker = r.askedBy === "system" ? c.byRules : fill(c.by, { name: r.requestedBy || "an admin" });
+  const caseLine = instead ? fill(c.insteadLead, { name: r.order.buyer, asked: formatPrice(r.askedPence / 100), left: formatPrice(most / 100) })
+    : r.may === "accepted" ? fill(r.amountPence === r.askedPence ? c.acceptedAll : c.acceptedPart, { provider: r.provider, amount, asked: formatPrice(r.askedPence / 100) })
+    : fill(c.oursLead, { who: asker, amount });
+  const title = mode === "decline" ? c.declineTitle : instead ? fill(c.insteadTitle, { provider: r.provider }) : rule.own ? c.ownTitle : c.confirmTitle;
+  // Decline's pop-up says what it said before: deciding instead, what was asked and what is left; the sole approver's own, why they may
+  const lead = mode === "approve" ? caseLine : instead ? caseLine : rule.own ? c.ownLead : null;
   return (
     <>
       <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => open("decline")} disabled={decide.isPending}>{c.decline}</button>
       {/* deciding instead of the provider with nothing left to refund: only Decline, and why (the user, 22 Dec) */}
-      {instead && most <= 0 ? <span className="rt-adm-item__hint">{c.nothingLeft}</span> : <button type="button" className="button -sm -purple-1 text-white" onClick={approve} disabled={decide.isPending}>{label}</button>}
+      {instead && most <= 0 ? <span className="rt-adm-item__hint">{c.nothingLeft}</span> : <button type="button" className="button -sm -purple-1 text-white" onClick={() => open("approve")} disabled={decide.isPending} aria-haspopup="dialog">{c.approve}</button>}
       <Sheet open={Boolean(mode)} onClose={() => setMode(null)} title={title} closeLabel="Close" description={lead} busy={decide.isPending} unsaved={Boolean(v.note.trim() || v.own.trim())}>
         <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={(e) => { e.preventDefault(); send(mode); }}>
+          {/* how the money goes back, for a fixed amount (r.back is worked out on that amount; deciding instead, it would be the most) */}
+          {mode === "approve" && !instead && <HowBackNote back={r.back} kind="approve" />}
+          {mode === "approve" && rule.own && <p className="rt-acc__note">{c.ownLead}</p>}
           {mode === "approve" && instead && field("rt-rf-amt", <>{c.insteadAmount}<Req /></>, fill(c.insteadAmountHint, { most: formatPrice(most / 100) }), errors.amountPence,
             <input id="rt-rf-amt" type="text" inputMode="decimal" className="rt-adm-num" value={v.amount} onChange={(e) => setV((x) => ({ ...x, amount: e.target.value }))} aria-invalid={errors.amountPence ? true : undefined} aria-describedby={describedBy("rt-rf-amt", c.insteadAmountHint, errors.amountPence)} />)}
           {(mode === "decline" || instead) && field("rt-rf-note", <>{mode === "decline" ? c.declineReason : c.insteadReason}<Req /></>, seenBy, errors.note,
@@ -275,7 +290,7 @@ export function RefundDecision({ refund: r, limitPence, onDone }) {
             <TextArea id="rt-rf-own" rows={3} maxLength={500} value={v.own} onChange={(e) => setV((x) => ({ ...x, own: e.target.value }))} aria-invalid={errors.ownReason ? true : undefined} aria-describedby={describedBy("rt-rf-own", c.ownHint, errors.ownReason)} />)}
           {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
           <div className="rt-pws-set__actions">
-            <button type="submit" className={mode === "decline" ? "button -md -outline-red-3 text-red-3" : "button -md -purple-1 text-white"} disabled={decide.isPending}>{mode === "decline" ? c.decline : label}</button>
+            <button type="submit" className={mode === "decline" ? "button -md -outline-red-3 text-red-3" : "button -md -purple-1 text-white"} disabled={decide.isPending} aria-busy={decide.isPending || undefined}>{finalLabel}</button>
             <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setMode(null)} disabled={decide.isPending}>Cancel</button>
           </div>
         </form>

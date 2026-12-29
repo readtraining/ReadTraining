@@ -1043,7 +1043,7 @@ export const admin = {
     // the list's toolbar (the user, 29 Dec): search, the Type dropdown (money.mts refundTypeSql: one meaning on every tab) and Sort by
     // (as Approvals'; Overdue first only on To decide and Refunding)
     search: "Search by reference, customer, course or provider",
-    type: { label: "Type", all: "All types", accepted: "Accepted by the provider", unanswered: "No answer from the provider", refused: "Refused by the provider", ours: "Started by our team", system: "Automatic (date cancelled)", cancel: "Cancellations" },
+    type: { label: "Type", all: "All types", accepted: "Accepted by the provider", unanswered: "No answer from the provider", refused: "Refused by the provider", ours: "Started by our team", system: "Automatic", cancel: "Cancellations" },
     orders: { oldest: "Oldest first", newest: "Newest first", overdue: "Overdue first" },
     none: "No refunds match",
     clear: "Clear filters",
@@ -1051,8 +1051,17 @@ export const admin = {
     // customer's request still within its provider's time to answer, which isn't waiting for us (refundPill)
     statuses: { requested: "Awaiting approval", accepted: "Accepted by the provider", rejected: "Not accepted by the provider", approved: "Being refunded", declined: "Declined", refunded: "Refunded", failed: "Refund failed", withdrawn: "Withdrawn by the customer", replaced: "Replaced: the date was cancelled", recorded: "Refunded (recorded by hand)", waiting: "With the provider" },
     columns: { order: "Order", amount: "Amount", reason: "Reason", asked: "Asked", status: "Status" },
-    approve: "Approve refund",
-    decline: "Decline refund",
+    // the card's two buttons, the same on every refund (the user, 29 Dec); Approve always opens the pop-up, whose final button names
+    // the amount (a specific verb and object before money goes back, which can't be undone)
+    approve: "Approve",
+    decline: "Decline",
+    approveFinal: "Approve {amount} refund",
+    approveFinalPlain: "Approve refund",
+    declineFinal: "Decline refund",
+    confirmTitle: "Approve this refund?",
+    acceptedAll: "{provider} accepted {amount}.",
+    acceptedPart: "{provider} accepted {amount} of {asked}.",
+    oursLead: "{who}, for {amount}.",
     own: "You asked for this, so another admin approves it.",
     overLimit: "Above your limit: a Full admin approves this.",
     // the sole approver's own refund (no other admin can approve it), as provider approvals: a reason first, kept in the log
@@ -1089,7 +1098,6 @@ export const admin = {
     insteadAmount: "Amount to refund (£)",
     insteadAmountHint: "Up to {most}.",
     insteadReason: "Why",
-    insteadApprove: "Approve",
     amountError: "Enter an amount in pounds, such as 25 or 25.50.",
     amountTooMuch: "Enter {most} or less.",
     reasonError: "Tell the customer and the provider why, in at least 10 characters.",
