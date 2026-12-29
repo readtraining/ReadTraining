@@ -212,17 +212,18 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
     const code = get.error.data?.code;
     const missing = ["NOT_FOUND", "BAD_REQUEST", "FORBIDDEN"].includes(code);
     body = (
-      <>
+      <div className="rt-acc__stack">
         <p className="rt-q__err" role="alert">{code === "BAD_REQUEST" ? copy.notFound : missing ? get.error.message : copy.readFailed}</p>
         <div className="rt-acc__actions">
           {!missing && <button type="button" className="button -md -purple-1 text-white" onClick={() => get.refetch()} disabled={get.isFetching} aria-busy={get.isFetching || undefined}>{copy.tryAgain}</button>}
           <button type="button" ref={closeRef} className="button -md -outline-purple-1 text-purple-1" onClick={onClose}>{copy.close}</button>
         </div>
-      </>
+      </div>
     );
   } else if (r) {
+    // its blocks 16px apart (the account pages' stack): the details, their reason, the replies, then the form or Close
     body = (
-      <>
+      <div className="rt-acc__stack">
         {refused && <p className="rt-acc__notice -critical" role="alert">{refused}</p>}
         <dl className="rt-adm-dl">
           <div><dt>{copy.head.learner}</dt><dd>{r.learner.name}<small className="rt-rq-sub">{r.learner.email}</small></dd></div>
@@ -271,7 +272,7 @@ function RequestSheet({ target, organisationId, mayDecide, onClose, onDone }) {
             <button type="button" ref={closeRef} className="button -md -outline-purple-1 text-purple-1" onClick={onClose}>{copy.close}</button>
           </div>
         )}
-      </>
+      </div>
     );
   }
   return (

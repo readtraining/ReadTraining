@@ -144,7 +144,7 @@ export function RefundDialog({ open, onClose, bookingRef, courseRef = null, onDo
   } else {
     const hint = fill(copy.reasonHint, { provider: chosen.provider });
     body = (
-      <form onSubmit={submit} noValidate>
+      <form className="rt-q__form rt-biz__sheetform" onSubmit={submit} noValidate>
         <p className="rt-acc__note"><b>{chosen.title}</b> · {chosen.provider}</p>
         <p className="rt-acc__note">{fill(copy.intro, { amount: pounds(chosen.leftPence), provider: chosen.provider })}</p>
         {chosen.terms ? (
@@ -197,14 +197,14 @@ export function WithdrawDialog({ refund, onClose, onDone }) {
   return (
     <Sheet open={Boolean(refund)} onClose={onClose} title={copy.withdrawTitle} closeLabel="Close" fallbackFocus={keepRef} busy={withdraw.isPending}>
       {refund && (
-        <>
+        <div className="rt-acc__stack">
           <p className="rt-acc__note">{fill(copy.withdrawText, { provider: refund.provider })}</p>
           {error && <p className="rt-q__err" role="alert">{error}</p>}
           <div className="rt-pws-set__actions">
             <button type="button" className="button -md -outline-red-3 text-red-3" disabled={withdraw.isPending} aria-busy={withdraw.isPending} onClick={() => withdraw.mutate({ ref: refund.ref })}>{withdraw.isPending ? copy.withdrawing : copy.withdrawYes}</button>
             <button type="button" ref={keepRef} className="button -md -outline-purple-1 text-purple-1" onClick={onClose} disabled={withdraw.isPending}>{copy.keep}</button>
           </div>
-        </>
+        </div>
       )}
     </Sheet>
   );
