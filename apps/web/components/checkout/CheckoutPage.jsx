@@ -236,6 +236,25 @@ function CheckoutForm() {
       return still.length === keys.length && still.every((k) => now[k] === shown[k]) ? shown : Object.fromEntries(still.map((k) => [k, now[k]]));
     });
   }, [values, delegates, delegateList]);
+  // which card holds the buyer's billing email on each date: that date's other cards don't offer "Copy from billing details", which
+  // could only give the same email twice on one date (refused: validate). Another date still offers it (the buyer can go to both).
+  // Compared as the check compares (trimmed, any case); a card cleared or changed brings the buttons back.
+  const billingHolder = useMemo(() => {
+    const email = values.email.trim().toLowerCase();
+    const held = new Map();
+    if (!email) return held;
+    delegateList.forEach(({ key, date }) => {
+      if (!held.has(date) && { ...NO_DELEGATE, ...delegates[key] }.email.trim().toLowerCase() === email) held.set(date, key);
+    });
+    return held;
+  }, [values.email, delegates, delegateList]);
+  // "Clear details" on the card holding the billing details: its four fields and their messages emptied, the cursor in its first
+  // name, and "Copy from billing details" back on that date's cards
+  const clearCard = (key) => {
+    setDelegate(key, { firstName: "", lastName: "", email: "", phone: "" });
+    setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`d-${key}-`))));
+    requestAnimationFrame(() => document.getElementById(`ck-d-${key}-firstName`.replace(/[^\w-]/g, "-"))?.focus());
+  };
   // the brief's "Copy from billing details": the billing name, email and phone into this one block (they can be changed after)
   const copyBilling = (key) => {
     setDelegate(key, { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim(), phone: values.phone.trim() });
@@ -518,11 +537,18 @@ function CheckoutForm() {
                         // one learner's card, numbered in the order shown
                         const card = (d, n) => (
                           <fieldset key={d.key} className="rt-ck__delegate">
-                            {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS */}
+                            {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS,
+                                only where it can be used (billingHolder) */}
                             <legend>Delegate {n}<span className="rt-sr"> on {item.title}</span></legend>
-                            <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
-                              {copy.delegates.copy}<span className="rt-sr"> to delegate {n} on {item.title}</span>
-                            </button>
+                            {/* the card holding the billing details offers to clear them (the same button, its words changed, so the focus
+                                stays on it); that date's other cards offer nothing; otherwise each offers to copy them */}
+                            {(!billingHolder.has(d.date) || billingHolder.get(d.date) === d.key) && (
+                              <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => (billingHolder.get(d.date) === d.key ? clearCard(d.key) : copyBilling(d.key))}>
+                                {billingHolder.get(d.date) === d.key
+                                  ? <>{copy.delegates.clear}<span className="rt-sr"> for delegate {n} on {item.title}</span></>
+                                  : <>{copy.delegates.copy}<span className="rt-sr"> to delegate {n} on {item.title}</span></>}
+                              </button>
+                            )}
                             <div className="rt-ck__fields">
                               <div className="rt-contact__pair">
                                 {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off", maxLength: 80 })}

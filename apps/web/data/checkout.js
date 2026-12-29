@@ -35,6 +35,7 @@ export const checkout = {
     title: "Who is attending",
     // the brief's "Copy From Billing Details": the billing name, email and phone into one block
     copy: "Copy from billing details",
+    clear: "Clear details", // the same button on the card that holds the billing details
     // SIA first aid, asked for each learner on an SIA classroom course whose package doesn't include it (decided 12 Dec 2026): the
     // learner's own declaration, kept with the booking so the provider knows who needs first aid (the provider checks the certificate)
     firstAid: {
