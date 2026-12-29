@@ -50,6 +50,9 @@ export default function BookingDetail({ reference, from, refund = null }) {
   const b = booking.data;
   const money = b.money;
   const refundOf = new Map((money?.refunds || []).map((r) => [r.ref, r]));
+  // the courses the server says can be asked about now: "Request a refund" in Manage your booking opens that one, or the pop-up's
+  // choice of course when there are several (as ?refund=all)
+  const askable = (money?.refunds || []).filter((r) => r.canAsk);
   const lineOf = new Map((money?.lines || []).map((l) => [l.ref, l]));
   const toCome = b.places.some(goingAhead);
   // back where it was opened from: My learning or Notifications (?from=), a learner who didn't buy it My learning, otherwise
@@ -80,7 +83,7 @@ export default function BookingDetail({ reference, from, refund = null }) {
       <section className="rt-acc__card" aria-labelledby="rt-acc-courses-h">
         <h2 className="rt-acc__h2" id="rt-acc-courses-h">{b.places.length === 1 ? copy.course : copy.courses}</h2>
         <div className="rt-acc__lines">
-          {b.places.map((p) => <PlaceLine key={p.ref} place={p} line={lineOf.get(p.ref)} refund={refundOf.get(p.ref)} onAsk={() => setAsking(p.ref)} onWithdraw={setWithdrawing} />)}
+          {b.places.map((p) => <PlaceLine key={p.ref} place={p} line={lineOf.get(p.ref)} refund={refundOf.get(p.ref)} onWithdraw={setWithdrawing} />)}
         </div>
         {money && <PaymentSummary money={money} />}
       </section>
@@ -88,8 +91,11 @@ export default function BookingDetail({ reference, from, refund = null }) {
       <section className="rt-acc__card" aria-labelledby="rt-acc-manage-h">
         <h2 className="rt-acc__h2" id="rt-acc-manage-h">{copy.manage}</h2>
         <div className="rt-acc__actions">
-          {toCome && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
+          {/* information first, then the requests, the one that ends the booking last: [View receipt] [Request a date change]
+              [Request a refund] */}
           {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt${from ? `?from=${from}` : ""}`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
+          {toCome && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
+          {askable.length > 0 && <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setAsking(askable.length === 1 ? askable[0].ref : "all")}>{account.refund.button}</button>}
         </div>
         {/* our team's booking with no receipt (a free place; an invoice booking has one, QA STF-2) */}
         {money && money.staff && !money.receipt && <p className="rt-acc__note">{copy.staffBooking}</p>}
@@ -104,7 +110,7 @@ export default function BookingDetail({ reference, from, refund = null }) {
 }
 
 // one course of the booking: its date as it stands, where, who attends and, for the buyer, what was paid for it
-function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
+function PlaceLine({ place: p, line, refund, onWithdraw }) {
   const [tone, words] = statusOf(p);
   const time = timeText(p);
   const days = courseDays(p);
@@ -144,9 +150,8 @@ function PlaceLine({ place: p, line, refund, onAsk, onWithdraw }) {
         </div>
       )}
       {line && line.status !== "paid" && line.givenPence > 0 && <p className="rt-acc__note">{(line.failedRefund ? copy.lineRefundPending : copy.lineRefunded).replace("{amount}", pounds(line.givenPence))}</p>}
-      {/* the buyer's refund request for this course (M5-12): the button while the server says they can ask, and the request's state */}
+      {/* the buyer's refund request for this course (M5-12): its state (asking is the "Request a refund" button in Manage your booking) */}
       {refund && <RefundState refund={refund} reference={p.ref} onWithdraw={onWithdraw} />}
-      {refund?.canAsk && <p className="rt-acc__note"><button type="button" className="fb-textlink rt-acc__refundbtn" onClick={onAsk}>{account.refund.button}<span className="rt-sr"> for {p.title}</span></button></p>}
       {p.dateCancelled && !refund?.choicePath && <p className="rt-acc__note">{account.learning.dateCancelled}</p>}
       {/* the terms this course was booked under: the provider's own (their profile's terms), or ours */}
       {line?.seller && (
