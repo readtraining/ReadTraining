@@ -6,6 +6,7 @@ import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
 import { contactHref } from "@/lib/forms";
 import { pounds } from "@/lib/myBookings";
+import { formatDay } from "@/lib/format";
 import { isOpenRefund } from "@/lib/refunds";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import TextArea from "@/components/forms/TextArea";
@@ -100,22 +101,42 @@ export function RefundDialog({ open, onClose, bookingRef, courseRef = null, onDo
   if (booking.isLoading) body = <p className="rt-acc__note" role="status">{account.purchases.loading}</p>;
   else if (booking.error || !booking.data?.money) body = <p className="rt-q__err" role="alert">{account.purchases.failed}</p>;
   else if (!chosen) {
-    // more than one course could be asked about: each with its state; only the ones that can be asked for are picked
+    // more than one course could be asked about: the ones that can be first, each picked with its button; then the rest under "Can't
+    // be refunded now" with their state in a few words. Each line says what tells it apart: its provider and package, and its start
+    // day (or, self-paced, its reference) when another line has the same title (the same course booked twice)
+    const placeOf = new Map((booking.data.places ?? []).map((p) => [p.ref, p]));
+    const titles = refunds.map((r) => r.title);
+    const detail = (r) => {
+      const p = placeOf.get(r.ref);
+      const twice = titles.filter((t) => t === r.title).length > 1;
+      return [r.provider, p?.packageName, twice ? (p?.startsOn ? formatDay(p.startsOn) : r.ref) : null].filter(Boolean).join(" · ");
+    };
+    const stateOf = (r) => (copy.short[r.state] ? fill(copy.short[r.state], { amount: pounds(r.amountPence ?? 0) }) : copy.whyShort[r.why] ?? null);
+    const rest = refunds.filter((r) => !r.canAsk);
     body = (
       <>
         <p className="rt-acc__note">{copy.chooseLead}</p>
         <ul className="rt-acc__refundpick">
-          {refunds.map((r) => (
+          {askable.map((r) => (
             <li key={r.ref}>
-              <div>
-                <b>{r.title}</b>
-                <small>{r.provider}</small>
-                {r.canAsk ? <small>{copy.canAsk}</small> : <RefundState refund={r} reference={r.ref} />}
-              </div>
-              {r.canAsk && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setPicked(r.ref)}>{copy.pick}<span className="rt-sr">: {r.title}</span></button>}
+              <div><b>{r.title}</b><small>{detail(r)}</small></div>
+              <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setPicked(r.ref)}>{copy.pick}<span className="rt-sr">: {r.title}, {detail(r)}</span></button>
             </li>
           ))}
         </ul>
+        {rest.length > 0 && (
+          <>
+            <h3 className="rt-acc__h3 rt-acc__refundpickh">{copy.cannot}</h3>
+            <ul className="rt-acc__refundpick">
+              {rest.map((r) => (
+                <li key={r.ref}>
+                  <div><b>{r.title}</b><small>{detail(r)}</small></div>
+                  {stateOf(r) && <small className="rt-acc__refundpickstate">{stateOf(r)}</small>}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </>
     );
   } else if (!chosen.canAsk) {

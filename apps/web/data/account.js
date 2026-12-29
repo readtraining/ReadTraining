@@ -125,7 +125,10 @@ export const account = {
     givenPending: "{amount} being refunded",
     title: "Purchase history",
     lead: "Every booking you paid for, what you paid and how, and any refund.",
-    columns: ["Booking", "Date", "Courses", "Paid", "Status"],
+    columns: ["Booking", "Date", "Courses", "Paid", "Status", "Refund"],
+    // the Refund cell, about the whole booking: Request a refund, open requests counted, or "—" (what was given back is under Paid)
+    requested: { one: "1 refund requested", many: "{n} refunds requested" },
+    noRefund: "No refund available", // read for "—"; the booking page says why
     view: "View booking", // phones only: the reference is the link
     // the receipt page (Print there, where "Save as PDF" downloads it)
     receipt: "Receipt",
@@ -183,7 +186,6 @@ export const account = {
     title: "Request a refund",
     choose: "Which course?",
     chooseLead: "This booking has more than one course. Each is refunded on its own, and its own provider decides.",
-    canAsk: "Can be refunded",
     pick: "Choose this course",
     intro: "You’re asking for a refund of this booking ({amount} left). {provider} decides under its cancellation and refund terms.",
     terms: "The terms you agreed to when booking",
@@ -206,7 +208,6 @@ export const account = {
     withdrawing: "Withdrawing…",
     keep: "Keep it",
     withdrawn: "Your refund request was withdrawn.",
-    open: "Refund requested for {n} {courses}",
     states: {
       requested: "Refund requested: waiting for {provider}",
       // the provider said yes; our team still approves it, and may decline (D2), so the money isn't promised yet
@@ -219,6 +220,20 @@ export const account = {
       // Stripe couldn't make it; our team is sorting it out (OR-9: the booking's pill says the same)
       failed: "Refund in progress",
     },
+    // the pop-up's course choice: the courses that can't be refunded now, each with its state in a few words (the words test keeps
+    // `short` covering the same states as `states`), or why not when nothing was asked
+    cannot: "Can’t be refunded now",
+    short: {
+      requested: "Refund requested",
+      accepted: "Accepted, being processed",
+      approved: "Being refunded",
+      refunded: "Refunded {amount}",
+      recorded: "Refunded {amount}",
+      rejected: "Not accepted",
+      declined: "Not accepted",
+      failed: "Refund in progress",
+    },
+    whyShort: { ended: "Course ended", disputed: "Disputed with your bank", nothing_left: "Nothing left to refund", refused: "Not accepted", choosing: "Date cancelled", open: "Refund in progress" },
     reply: "{provider}’s reply: “{text}”",
     // our team's reason when we declined it, or decided it instead of the provider (H1: the customer reads it)
     ourNote: "ReadTraining’s reason: “{text}”",

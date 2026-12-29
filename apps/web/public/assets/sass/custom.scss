@@ -4103,6 +4103,9 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 @media (min-width: 992px) { .rt-acc__layout { grid-template-columns: 260px minmax(0, 1fr); gap: 32px; align-items: start; padding-top: 36px; } }
 .rt-acc__main { min-width: 0; }
 .rt-acc__stack { display: grid; gap: 16px; }
+/* the site's buttons on the account pages show where the keyboard is (DESIGN-SYSTEM: a 3px brand outline on everything you can tab to;
+   the template turns the browser's own off). Pop-ups have theirs (.rt-dd .button) */
+.rt-acc-page .button:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
 /* the menu: a card from 992px, the filter chips in one scrolling row below */
 .rt-acc__navcard { display: none; }
 .rt-acc__chips { display: flex; gap: 8px; margin: 0 -15px; padding: 0 15px 4px; overflow-x: auto; list-style: none; scrollbar-width: none; }
@@ -4296,14 +4299,11 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-people__more:focus-visible { outline: 3px solid var(--rt-c-brand); outline-offset: 2px; }
 /* the learner's own tables (Purchase history, Wallet): a long word breaks inside its cell, so one long unbroken course title or email
    never widens its column and pushes the others past the card (as the admin's tables, ADM-1) */
-.rt-acc__purch td, .rt-acc__wallet td { overflow-wrap: anywhere; }
-/* Purchase history: the booking number and each action on one line; the actions start at the cell's left, Receipt first, so the
-   Receipt of every row lines up whether or not "Request a refund" follows it */
-.rt-acc__purch td:first-child, .rt-acc__purch .rt-biz__rowacts > * { white-space: nowrap; overflow-wrap: normal; }
+.rt-acc__purch td.rt-acc__pc, .rt-acc__wallet td { overflow-wrap: anywhere; }
+/* Purchase history: one line per booking; everything but the course title stays on one line (the booking number, date, amount,
+   status, the Refund cell and Receipt) */
+.rt-acc__purch td:not(.rt-acc__pc), .rt-acc__purch td:not(.rt-acc__pc) > :not(small) { white-space: nowrap; }
 .rt-acc__purch .rt-biz__act { text-align: left; }
-/* "Request a refund" is a button, so it takes Receipt's look the template gives links (their text colour, the brand colour on hover) */
-.rt-acc__purch .rt-biz__rowacts .rt-biz__linkbtn { color: inherit; }
-.rt-acc__purch .rt-biz__rowacts .rt-biz__linkbtn:hover { color: var(--color-purple-1); }
 .rt-acc__attending { margin: 10px 0 0; font-size: 14px; color: var(--color-dark-1); }
 /* a learner's refund request on a course (M5-12, RefundRequest.jsx): its state lines, the Request a refund / Withdraw text buttons, the
    pop-up's course choice (one row per course: its name and state, the pick on the right; stacked on phones) and the accepted terms */
@@ -4317,7 +4317,11 @@ a.rt-cat-popular__tag:hover { color: #fff !important; }
 .rt-acc__refundpick li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rt-c-line); }
 .rt-acc__refundpick li:last-child { border-bottom: 1px solid var(--rt-c-line); }
 .rt-acc__refundpick li > div { display: grid; gap: 2px; min-width: 0; }
+.rt-acc__refundpick li > .button { flex: none; white-space: nowrap; }
 .rt-acc__refundpick small { color: var(--rt-c-muted); }
+/* the courses that can't be refunded now: a quiet sub-heading, each course with its state on the right */
+.rt-acc__h3.rt-acc__refundpickh { margin: 20px 0 0; font-size: var(--rt-text-sm); font-weight: 600; color: var(--rt-c-muted); }
+.rt-acc__refundpick .rt-acc__refundpickstate { flex: none; font-size: var(--rt-text-sm); color: var(--rt-c-text); }
 @media (max-width: 575px) { .rt-acc__refundpick li { flex-direction: column; align-items: stretch; } }
 .rt-acc__refundterms { margin: 8px 0 16px; }
 .rt-acc__refundterms summary { cursor: pointer; font-weight: 500; color: var(--rt-c-brand); }

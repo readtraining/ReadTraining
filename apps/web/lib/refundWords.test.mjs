@@ -36,6 +36,11 @@ describe("refund status words", () => {
     for (const s of [...STATUSES.filter((x) => x !== "withdrawn"), "recorded"]) assert.ok(worded(account.refund.states, s), `learner: no words for ${s}`);
     assert.ok(!worded(account.refund.states, "withdrawn"), "learner: a withdrawn request is shown");
   });
+  // the refund pop-up's course choice says the same states in a few words: the same states, never one more or one missing
+  it("the course choice's short words cover the same states as the booking page's", () => {
+    assert.deepEqual(Object.keys(account.refund.short).sort(), Object.keys(account.refund.states).sort());
+    for (const s of Object.keys(account.refund.short)) assert.ok(worded(account.refund.short, s), `course choice: no words for ${s}`);
+  });
 });
 
 // Stripe's refund failure reasons in words: the admin email's (apps/api lib/stripeRefund.mts FAILURE_WORDS) and the admin pages' (M5-16)
