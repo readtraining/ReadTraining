@@ -534,7 +534,7 @@ function CheckoutForm() {
                       {includesNote(priced.lineOf(item)?.includes, item.provider) && <p className="rt-ck__meta">{includesNote(priced.lineOf(item)?.includes, item.provider)}</p>}
                       {(() => {
                         const mine = delegateList.filter((d) => d.line === lineKey(item));
-                        // one learner's card, numbered in the order shown
+                        // one learner's card, numbered by its place on the line (the basket's numbers), whatever group it shows in
                         const card = (d, n) => (
                           <fieldset key={d.key} className="rt-ck__delegate">
                             {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS,
@@ -574,14 +574,14 @@ function CheckoutForm() {
                           need.length > 0 && { key: "need", list: need, title: fa.needTitle, text: each != null ? null : fa.needOwn },
                           have.length > 0 && { key: "have", list: have, title: fa.haveTitle, text: null },
                         ].filter(Boolean);
-                        let n = 0;
                         return (
                           <>
                             {groups.map((g) => (
                               <div key={g.key} className={`rt-ck__group -${g.key}`} role="group" aria-labelledby={`ck-g-${g.key}-${lineKey(item)}`.replace(/[^\w-]/g, "-")}>
                                 <h4 className="rt-ck__grouphead" id={`ck-g-${g.key}-${lineKey(item)}`.replace(/[^\w-]/g, "-")}>{g.title} <span className="rt-ck__count">{g.list.length}</span></h4>
                                 {g.text && <p className="rt-ck__grouptext">{g.text}</p>}
-                                {g.list.map((d) => card(d, ++n))}
+                                {/* each card keeps its place's number, as the basket's ticks (Delegate 4 there is Delegate 4 here) */}
+                                {g.list.map((d) => card(d, d.n))}
                               </div>
                             ))}
                             <p className="rt-ck__groupfix">{fa.wrong} <Link href={BASKET_HREF}>{fa.change}</Link></p>

@@ -63,9 +63,10 @@ export const basket = {
     needOneEach: "Needs first aid · {each}",
     haveOne: "Already has a valid certificate",
     some: "Some need it, some don’t",
-    who: "Tick the learners who need first aid",
-    someNote: "Learners you don’t tick must have a valid certificate.",
-    learner: "Learner {n}",
+    // "Delegate N", the basket's and the checkout's word, numbered by place: the checkout's cards keep the same numbers
+    who: "Tick the delegates who need first aid",
+    someNote: "Delegates you don’t tick must have a valid certificate.",
+    learner: "Delegate {n}",
     // in red on the dropdown once Proceed was pressed
     chooseOne: "Choose an answer to continue.",
     tickSome: "Tick the learners who need first aid, or choose Everyone already has a valid certificate.",
