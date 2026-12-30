@@ -53,8 +53,6 @@ export const basket = {
     haveRules: ["Bring the original certificate to your course", "Its practical parts must have been taken face to face", "It must stay valid for at least 12 months after your course starts"],
     noPrice: "This provider doesn’t sell first aid: take Emergency First Aid at Work before this course starts.",
     // one dropdown for the line's learners (decided 29 Dec 2026), "Some" ticking them one by one
-    field: "First aid for these {n} learners",
-    fieldOne: "First aid for this learner",
     placeholder: "Choose an answer",
     need: "Everyone needs first aid",
     needEach: "Everyone needs first aid · {each} each",
@@ -69,7 +67,7 @@ export const basket = {
     learner: "Delegate {n}",
     // in red on the dropdown once Proceed was pressed
     chooseOne: "Choose an answer to continue.",
-    tickSome: "Tick the learners who need first aid, or choose Everyone already has a valid certificate.",
+    tickSome: "Tick the delegates who need first aid, or choose Everyone already has a valid certificate.",
     short: "Each learner needs a valid Emergency First Aid at Work certificate for their SIA licence.",
     readRule: "Read the rule",
     hideRule: "Hide the rule",

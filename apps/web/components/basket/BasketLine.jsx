@@ -172,7 +172,7 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
         <p className="rt-bk__note rt-bk__inpkg"><i className="icon-check text-10" aria-hidden="true"></i>Emergency First Aid at Work is included in your {/package$/i.test(bundle?.name || "") ? bundle.name : `${bundle?.name || "chosen"} package`}.</p>
       )}
 
-      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} waiting={waiting} href={aidHref} onChange={onChange} needed={on && !lineFirst} tried={tried} />}
+      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} href={aidHref} onChange={onChange} needed={on && !lineFirst} tried={tried} />}
     </article>
   );
 }
@@ -184,7 +184,7 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
 // chosen. Choosing "Some" never answers for anyone unasked: it starts from the saved "need"s, or from nothing until the first tick;
 // ticking every box is "everyone needs", unticking the last is "everyone has". More places: asked again (the new ones unanswered,
 // QA FA14-1). One field (label, dropdown, ticks, total), so a second required course later is another copy.
-function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, tried = false }) {
+function FirstAidBox({ item, id, price, href, onChange, needed = true, tried = false }) {
   const fa = copy.firstAid;
   const [rule, setRule] = React.useState(false);
   const answers = firstAidAnswers(item);
