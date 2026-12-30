@@ -1673,6 +1673,10 @@ export async function recordStripeRefund(ctx: { db: typeof Db; user: { id: strin
       const fits = roomRows.find((o) => (leftAfter.get(o.id) ?? leftOf({ status: o.status, paid: o.paid, given: o.given, openRefunds: o.open_refunds, openDisputes: o.open_disputes }) + (room.get(o.id) ?? 0)) > 0)
       if (fits) throw new TRPCError({ code: 'BAD_REQUEST', message: `This refund can be recorded on ${fits.ref}: record it there before closing any of it.` })
     }
+    // the refund limit covers everything this Record gives back: a settled request's whole amount, its wallet share too, as approving it
+    // would check (the architect's review of C7); matched refunds were approved (and limit-checked) before
+    const givenHere = settled.reduce((n, x) => n + x.amount, 0) + b + closePence
+    if (givenHere > refund.amount && !can(ctx.actor, 'admin.refunds.decide', { amountPence: givenHere })) await refuse(ctx, 'admin.refunds.decide', order.length ? lockedById.get(order[0].id)!.provider_id : null, path)
     const total = matched.length + settled.length + partsIn.length
     const rows: string[] = []
     // M, written: the first part carries Stripe's id (the one save of a Stripe outcome); the rest follow it (recordedParts)
