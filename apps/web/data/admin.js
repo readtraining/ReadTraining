@@ -1048,7 +1048,7 @@ export const admin = {
     // the list's toolbar (the user, 29 Dec): search, the Type dropdown (money.mts refundTypeSql: one meaning on every tab) and Sort by
     // (as Approvals'; Overdue first only on To decide and Refunding)
     search: "Search by reference, customer, course or provider",
-    type: { label: "Type", all: "All types", accepted: "Accepted by the provider", unanswered: "No answer from the provider", refused: "Refused by the provider", ours: "Started by our team", system: "Automatic", cancel: "Cancellations" },
+    type: { label: "Type", all: "All types", accepted: "Accepted by the provider", unanswered: "No answer from the provider", refused: "Refused by the provider", withdrawn: "Withdrawn by the customer", ours: "Started by our team", system: "Automatic", cancel: "Cancellations" },
     orders: { oldest: "Oldest first", newest: "Newest first", overdue: "Overdue first" },
     none: "No refunds match",
     clear: "Clear filters",

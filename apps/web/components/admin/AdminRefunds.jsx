@@ -22,7 +22,7 @@ import TextArea from "@/components/forms/TextArea";
 const REFUND_TABS = ["decide", "provider", "refunding", "failed", "done", "stripe"];
 // the Type dropdown's values (money.mts REFUND_TYPES) and Sort by's orders (REFUND_ORDERS; Overdue first only where a tab has an
 // overdue rule, OVERDUE_TABS)
-const TYPES = ["accepted", "unanswered", "refused", "ours", "system", "cancel"];
+const TYPES = ["accepted", "unanswered", "refused", "withdrawn", "ours", "system", "cancel"];
 const ORDERS = ["oldest", "newest", "overdue"];
 const OVERDUE_TABS = ["decide", "refunding"];
 export function AdminRefunds() {

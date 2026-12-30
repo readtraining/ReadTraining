@@ -1177,11 +1177,14 @@ const overdueSql = (c: { asked: string; sent: string }) => sql`(${askOverdueSql(
 // What kind of refund it is, for the list's Type filter (the user, 29 Dec): one meaning on every tab, every row exactly one. On To
 // decide it splits the jobs ourDecision names: accepted (the provider accepted: approve its amount), unanswered (no provider answer:
 // we decide instead, when overdue, the provider is suspended or the date cancelled), ours and system (our team's or the rules' own).
-const REFUND_TYPES = ['accepted', 'unanswered', 'refused', 'ours', 'system', 'cancel'] as const
+// withdrawn (system review L1, 30 Dec): a request the customer took back; one the rules replaced when the provider cancelled its date is
+// the rules' own (system), never "no answer".
+const REFUND_TYPES = ['accepted', 'unanswered', 'refused', 'withdrawn', 'ours', 'system', 'cancel'] as const
 const refundTypeSql = sql`(case
   when r.kind = 'cancel' then 'cancel'
   when r.asked_by = 'system' then 'system'
   when r.asked_by = 'staff' then 'ours'
+  when r.status = 'withdrawn' then (case when ${sql.raw(replacedByDateCancelText('r.id'))} then 'system' else 'withdrawn' end)
   when r.status = 'rejected' then 'refused'
   when r.provider_decided_at is not null then 'accepted'
   else 'unanswered' end)`
