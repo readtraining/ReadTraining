@@ -1639,6 +1639,11 @@ export async function recordStripeRefund(ctx: { db: typeof Db; user: { id: strin
     const leftAfter = new Map<string, number>()
     for (const pIn of partsIn) {
       const o = lockedById.get(pIn.orderId)!
+      // QA C7-1: a part on a booking whose refund request is still open (and not settled here) would leave the request open, and approving
+      // it later would give the same money back again: settle it, or decide it first
+      const [open] = await tx.execute<{ id: string }>(sql`select r.id from ${refunds} r where r.order_id = ${o.id}::uuid and r.status::text in ('requested', 'accepted')
+        ${settleIn.length ? sql`and r.id not in (${sql.join(settleIn.map((x) => sql`${x.refundId}::uuid`), sql`, `)})` : sql``} limit 1`)
+      if (open) throw new TRPCError({ code: 'BAD_REQUEST', message: `${o.ref} has a refund request open. Tick it if this Stripe refund paid it, or decide the request first.` })
       const [sums] = await tx.execute<{ given: number; open_refunds: number; open_disputes: number }>(sql`select ${moneySums('o')} from ${orders} o where o.id = ${o.id}::uuid`)
       const left = leftOf({ status: o.status, paid: paidOf(o), given: sums.given, openRefunds: sums.open_refunds, openDisputes: sums.open_disputes }) + (room.get(o.id) ?? 0)
       if (pIn.amountPence > left) throw new TRPCError({ code: 'BAD_REQUEST', message: `£${pounds(pIn.amountPence)} on ${o.ref} is more than is left on it (£${pounds(Math.max(0, left))}).` })

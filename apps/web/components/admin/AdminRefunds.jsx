@@ -195,8 +195,9 @@ function MadeInStripe({ made: m, onDone }) {
     setOwn("");
     setClosing(false);
     setWhy("");
-    // one booking and nothing of ours waiting: all of it there; otherwise left for our team to share
-    setAmounts(m.bookings.length === 1 && !waiting.length ? { [m.bookings[0].id]: (target / 100).toFixed(2) } : {});
+    // one booking with nothing of ours waiting and no refund request open on it: all of it there; otherwise left for our team to share
+    // (QA C7-1: with a request open, the money goes on it by ticking it, never on the booking beside it)
+    setAmounts(m.bookings.length === 1 && !waiting.length && !(m.requests ?? []).length ? { [m.bookings[0].id]: (target / 100).toFixed(2) } : {});
     setOpen(true);
   };
   const tick = (id) => { setTicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id])); setError(""); };
