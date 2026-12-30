@@ -9,43 +9,35 @@ import { admin as A } from "@/data/admin";
 import { ADMIN_TWO_STEP } from "@readtraining/permissions";
 import { useAdminAccess } from "@/lib/adminContext";
 import { focusFirstError } from "@/lib/focusFirstError";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
-import { errorsFrom, errorText } from "@/lib/useMe";
+import { errorsFrom } from "@/lib/useMe";
 import { formatWhen, Said, DetailSkeleton, Empty, Req } from "./adminParts";
 import { entryLabel } from "./activityWords";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import { CloseAccountSheet } from "./AdminClosures";
 import TextArea from "@/components/forms/TextArea";
+import { describedBy, field } from "./contentParts";
+import { toPence } from "./moneyParts";
 
 const copy = A.learners;
 const d = copy.detail;
 const when = (iso) => (iso ? formatWhen(Date.parse(iso)) : <span className="rt-adm-muted">{d.notYet}</span>);
 const given = (v) => v || <span className="rt-adm-muted">{d.missing}</span>;
 
-// Download everything held about a learner as a file (the "export" switch): the record page and the Learners list's ⋯ menu.
-export function useDownloadData({ onDone, onFail }) {
-  const exporter = api.admin.students.export.useMutation();
-  const run = async (l) => {
-    try {
-      const file = await exporter.mutateAsync({ userId: l.id });
-      const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${l.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-data.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      onDone(d.exported);
-    } catch (error) {
-      onFail(errorText(error));
-    }
-  };
-  return { run, pending: exporter.isPending };
+// Everything held about a learner (the "export" switch), from the record page and the Learners list's ⋯ menu: their report page
+// (decided 15 Dec 2026, AdminLearnerData.jsx), which prints or saves as PDF and downloads the machine-readable copy. Opening it is
+// logged there; the page itself says what happens, so the callers' onDone / onFail aren't needed.
+export function useDownloadData() {
+  const router = useRouter();
+  const run = (l) => router.push(`/admin/learners/${l.id}/data`);
+  return { run, pending: false };
 }
 
 // One learner's record (API admin.students.get): who they are, how they sign in, their provider and business accounts and
 // their latest activity. Admins with the "suspend" switch can block or unblock the account (with a reason, kept in the log);
-// with "export" they can download everything held about the person. Bookings, wallet and certificates join when they are real.
+// with "export" they can download everything held about the person. Their wallet (M4-44): the balance and latest movements, and
+// "Add wallet credit" for admins with the wallet switch. Certificates join when they are real.
 export default function AdminLearner({ id }) {
   const me = useAdminAccess();
   const utils = api.useUtils();
@@ -77,16 +69,14 @@ export default function AdminLearner({ id }) {
       <Said text={said} />
       {/* they asked to close their account and delete their data (UK GDPR: done within one month of the request) */}
       {l.closureRequest && (
-        <p className="rt-acc__notice -warn" role="status">
-          <strong>Asked to close their account</strong> on {new Date(l.closureRequest.requestedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. Close it and delete their personal details by {((x) => (x.setMonth(x.getMonth() + 1), x))(new Date(l.closureRequest.requestedAt)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, then email them.
-          {l.closureRequest.reason && <><br />Their reason: {l.closureRequest.reason}</>}
-          {can("suspend") && !mine && (
-            <>
-              <br />
-              <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setClosing({ id: l.closureRequest.id, name: l.name, email: l.email })}>{d.closeAccount}</button>
-            </>
-          )}
-        </p>
+        // the notice's words, then its action under them (as the order page's "date to be arranged" notice)
+        <div className="rt-acc__notice -warn rt-adm-arrange" role="status">
+          <p>
+            <strong>Asked to close their account</strong> on {new Date(l.closureRequest.requestedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}. Close it and delete their personal details by {((x) => (x.setMonth(x.getMonth() + 1), x))(new Date(l.closureRequest.requestedAt)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, then email them.
+            {l.closureRequest.reason && <><br />Their reason: {l.closureRequest.reason}</>}
+          </p>
+          {can("suspend") && !mine && <button type="button" className="button -sm -outline-red-3 text-red-3" onClick={() => setClosing({ id: l.closureRequest.id, userId: l.id, name: l.name, email: l.email })}>{d.closeAccount}</button>}
+        </div>
       )}
 
       <section className="rt-acc__card rt-adm-hero" aria-label={d.profile}>
@@ -141,6 +131,8 @@ export default function AdminLearner({ id }) {
         ) : <p className="rt-acc__note">{d.noAccounts}</p>}
       </section>
 
+      <WalletSection learner={l} canCredit={can("wallet") && !mine} onDone={changed} />
+
       <section className="rt-acc__card" aria-labelledby="rt-adm-la-h">
         <div className="rt-acc__cardhead">
           <h2 className="rt-acc__h2" id="rt-adm-la-h">{d.activity}</h2>
@@ -165,27 +157,23 @@ export default function AdminLearner({ id }) {
       {(can("export") || can("suspend")) && (
         <section className="rt-acc__card" aria-labelledby="rt-adm-pr-h">
           <h2 className="rt-acc__h2" id="rt-adm-pr-h">{d.privacy}</h2>
-          <div className="rt-adm-privacy">
+          {/* one row per action, as the page's other lists: what it is and does on the left, its button on the right */}
+          <ul className="rt-adm-list">
             {can("export") && (
-              <div>
+              <li>
+                <div><span className="rt-adm-strong">{d.exportTitle}</span><small>{d.exportNote}</small></div>
                 <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => download.run(l)} disabled={download.pending}>{d.exportData}</button>
-                <p className="rt-acc__note">{d.exportNote}</p>
-              </div>
+              </li>
             )}
             {can("suspend") && (
-              <div>
-                {mine ? <p className="rt-acc__notice" role="status">{d.selfNote}</p> : l.admin ? <p className="rt-acc__notice" role="status">{d.adminNote}</p> : l.status === "blocked" ? (
-                  <>
-                    <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("unblock")}>{d.unblock}</button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("block")}>{d.block}</button>
-                  </>
-                )}
-              </div>
+              <li>
+                <div><span className="rt-adm-strong">{d.accessTitle}</span><small>{mine ? d.selfNote : l.admin ? d.adminNote : l.status === "blocked" ? d.unblockNote : d.blockNote}</small></div>
+                {!mine && !l.admin && (l.status === "blocked"
+                  ? <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("unblock")}>{d.unblock}</button>
+                  : <button type="button" className="button -sm -outline-red-3 text-red-3" onClick={() => setSheet("block")}>{d.block}</button>)}
+              </li>
             )}
-          </div>
+          </ul>
         </section>
       )}
 
@@ -250,5 +238,89 @@ export function BlockSheet({ learner, kind, onClose, onDone }) {
         </form>
       )}
     </Sheet>
+  );
+}
+
+// The learner's wallet (M4-44, plan W1–W6; API admin.students.wallet): the balance and the latest movements as the learner sees
+// them, and "Add wallet credit" (goodwill from ReadTraining, with a note the learner sees) for admins with the wallet switch.
+const WALLET_ROWS = 10;
+function WalletSection({ learner, canCredit, onDone }) {
+  const utils = api.useUtils();
+  const wallet = api.admin.students.wallet.useQuery({ userId: learner.id });
+  const [adding, setAdding] = useState(false);
+  const addRef = useRef(null);
+  const w = d.wallet;
+  const data = wallet.data;
+  return (
+    <section className="rt-acc__card" aria-labelledby="rt-adm-lw-h">
+      <div className="rt-acc__cardhead">
+        <h2 className="rt-acc__h2" id="rt-adm-lw-h">{w.title}</h2>
+        {canCredit && <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" ref={addRef} onClick={() => setAdding(true)}>{w.add}</button>}
+      </div>
+      {wallet.isError ? <p className="rt-acc__notice -critical" role="alert">{w.failed}</p> : !data ? null : (
+        <>
+          <p className="rt-acc__note">{w.balance}: <b>{formatPrice(data.balancePence / 100)}</b></p>
+          {data.entries.length ? (
+            <ul className="rt-adm-list">
+              {data.entries.slice(0, WALLET_ROWS).map((e, i) => (
+                <li key={`${e.at}-${i}`}>
+                  <div>
+                    <span className="rt-adm-strong">{w.kinds[e.kind]}{e.booking ? ` · ${e.booking}` : ""}</span>
+                    <small>{e.note ? `${e.note} · ` : ""}{formatWhen(Date.parse(e.at))}</small>
+                  </div>
+                  <span className="rt-adm-num-cell">{e.amountPence > 0 ? "+" : "−"}{formatPrice(Math.abs(e.amountPence) / 100)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="rt-acc__note">{w.none}</p>}
+        </>
+      )}
+      <Sheet open={adding} onClose={() => setAdding(false)} title={`${w.add}: ${learner.name}`} closeLabel="Close" fallbackFocus={addRef} description={w.lead}>
+        {adding && (
+          <WalletCreditForm learner={learner} limitPence={data?.limitPence} onDone={(text) => {
+            setAdding(false);
+            utils.admin.students.wallet.invalidate({ userId: learner.id });
+            onDone(text);
+          }} />
+        )}
+      </Sheet>
+    </section>
+  );
+}
+
+function WalletCreditForm({ learner, limitPence, onDone }) {
+  const credit = api.admin.students.creditWallet.useMutation();
+  const [v, setV] = useState({ amount: "", note: "" });
+  const [errors, setErrors] = useState({});
+  const ref = useRef(null);
+  const w = d.wallet;
+  const hint = limitPence === null || limitPence === undefined ? w.amountHint : `${w.amountHint} ${w.limit.replace("{limit}", formatPrice(limitPence / 100))}`;
+  const submit = async (e) => {
+    e.preventDefault();
+    const found = {};
+    const pence = toPence(v.amount);
+    if (!pence) found.amountPence = w.amountMissing;
+    else if (pence < 100) found.amountPence = "Enter £1 or more.";
+    else if (pence > 500_000) found.amountPence = "Enter £5,000 or less.";
+    else if (limitPence !== null && limitPence !== undefined && pence > limitPence) found.amountPence = w.overLimit.replace("{limit}", formatPrice(limitPence / 100));
+    if (v.note.trim().length < 3) found.note = w.noteMissing;
+    setErrors(found);
+    if (Object.keys(found).length) return focusFirstError(ref.current);
+    try {
+      await credit.mutateAsync({ userId: learner.id, amountPence: pence, note: v.note.trim() });
+      onDone(w.done.replace("{amount}", formatPrice(pence / 100)).replace("{name}", learner.name));
+    } catch (err) {
+      const { fields, general } = errorsFrom(err);
+      setErrors({ ...fields, form: general });
+      focusFirstError(ref.current);
+    }
+  };
+  return (
+    <form className="rt-q__form rt-biz__sheetform" ref={ref} noValidate onSubmit={submit}>
+      {field("rt-wc-amount", <>{w.amount}<Req /></>, hint, errors.amountPence, <input id="rt-wc-amount" type="text" inputMode="decimal" className="rt-adm-num" value={v.amount} onChange={(e) => setV((x) => ({ ...x, amount: e.target.value }))} aria-invalid={errors.amountPence ? true : undefined} aria-describedby={describedBy("rt-wc-amount", hint, errors.amountPence)} />)}
+      {field("rt-wc-note", <>{w.note}<Req /></>, w.noteHint, errors.note, <TextArea id="rt-wc-note" rows={3} maxLength={200} value={v.note} onChange={(e) => setV((x) => ({ ...x, note: e.target.value }))} aria-invalid={errors.note ? true : undefined} aria-describedby={describedBy("rt-wc-note", w.noteHint, errors.note)} />)}
+      {errors.form && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{errors.form}</p>}
+      <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={credit.isPending}>{w.add}</button>
+    </form>
   );
 }

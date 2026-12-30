@@ -85,11 +85,13 @@ export default function AdminDashboard() {
   const stats = [
     { icon: "icon-basket", value: m ? String(m.orders) : "–", label: copy.stats.orders },
     { icon: "icon-save-money", value: m ? formatPrice(m.sales) : "–", label: copy.stats.revenue },
-    { icon: "icon-check", value: m ? String(m.refunds) : "–", label: copy.stats.refunds },
-    { icon: "icon-bar-chart-2", value: m ? String(m.payoutsToApprove) : "–", label: copy.stats.payouts },
+    // the refunds and payouts counts only for an admin whose switches open those pages, as the menu's badges (QA: Support saw them)
+    ...(may("refunds") ? [{ icon: "icon-check", value: m ? String(m.refunds) : "–", label: copy.stats.refunds }] : []),
+    // payouts to approve: only for an admin who approves them (Finance makes them; a Full admin approves)
+    ...(may("payouts.approve") ? [{ icon: "icon-bar-chart-2", value: m ? String(m.payoutsToApprove) : "–", label: copy.stats.payouts }] : []),
   ];
   const queues = [
-    ...(m ? [{ key: "refunds", n: m.refunds, overdue: 0 }, { key: "disputes", n: m.disputes, overdue: m.disputesOverdue }, { key: "payouts", n: m.payoutsToApprove, overdue: 0 }] : []),
+    ...(m ? [{ key: "refunds", n: m.refunds, overdue: 0 }, { key: "disputes", n: m.disputes, overdue: m.disputesOverdue }, ...(may("payouts.approve") ? [{ key: "payouts", n: m.payoutsToApprove, overdue: 0 }] : [])] : []),
     { key: "applications", n: providers.data?.applications ?? 0, overdue: 0 },
     { key: "approvals", n: courses.data?.waiting ?? 0, overdue: courses.data?.overdue ?? 0 },
     // DEMO queues (lib/admin.js, lib/adminWork.js): development and the test copy only (lib/demo.js)
@@ -184,7 +186,7 @@ export default function AdminDashboard() {
                       <small title={`${o.course} · ${o.ref}`}>{o.course} · {o.ref}</small>
                     </div>
                     <div className="rt-adm-list__side">
-                      <strong className="rt-adm-num-cell">{formatPrice(o.gross)}</strong>
+                      <strong className="rt-adm-num-cell">{formatPrice(o.paid)}</strong>
                       <AdminStatus kind="order" status={o.status}>{A.orders.statuses[o.status]}</AdminStatus>
                     </div>
                   </li>

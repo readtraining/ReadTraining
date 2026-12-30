@@ -26,6 +26,7 @@ import { and, categories, cohorts, courseExams, courseFaqs, courseImages, course
 import { db } from '../lib/db.mjs'
 import { logActivity } from '../lib/activity.mjs'
 import { COURSE_MEDIA } from '../lib/media.mjs'
+import { deadOrderOf, unlinkCourseDeadOrders } from '../lib/bookings.mjs'
 import { cheapest, type Tier } from '../modules/provider/plans.mjs'
 import { supabase } from '../lib/supabase.mjs'
 
@@ -75,10 +76,10 @@ if (remove) {
   const orgIds = provRows.map((p) => p.id)
   if (orgIds.length) {
     // money records are kept: a sample provider with an order or payout (a staff booking made while trying it out) stays, and is
-    // sorted out by hand first
+    // sorted out by hand first. A failed or abandoned checkout took no money and doesn't count (as remove-test-content)
     const ids = sql.join(orgIds.map((o) => sql`${o}::uuid`), sql`, `)
     const [m] = await db.execute<{ orders: number; payouts: number }>(sql`
-      select (select count(*)::int from public.orders r where r.provider_id in (${ids}) or r.course_id in (select id from public.courses where organisation_id in (${ids}))) orders,
+      select (select count(*)::int from public.orders r where (r.provider_id in (${ids}) or r.course_id in (select id from public.courses where organisation_id in (${ids}))) and not ${deadOrderOf('r')}) orders,
              (select count(*)::int from public.payouts p where p.provider_id in (${ids})) payouts`)
     if (m.orders || m.payouts) {
       console.error(`The sample providers have ${m.orders} orders and ${m.payouts} payouts. Money records are kept, so nothing was removed.`)
@@ -89,6 +90,14 @@ if (remove) {
     // with them), venues, any price plans made on it while it was tried out, then the provider (its team rows go with it)
     await db.transaction(async (tx) => {
       for (const o of orgIds) {
+        // its failed or abandoned checkouts let go of its dates first, then go with it (an order points at its provider); never
+        // one with a refund or dispute attached
+        const [held] = await tx.execute<{ n: number }>(sql`
+          select count(*)::int n from public.orders r where r.provider_id = ${o}::uuid and ${deadOrderOf('r')}
+            and (exists (select 1 from public.refunds f where f.order_id = r.id) or exists (select 1 from public.disputes d where d.order_id = r.id))`)
+        if (held.n) throw new Error(`A sample provider has ${held.n} unpaid checkout${held.n === 1 ? '' : 's'} with a refund or dispute recorded. Sort those out in the admin first; nothing was removed.`)
+        for (const c of await tx.select({ id: courses.id }).from(courses).where(eq(courses.organisationId, o))) await unlinkCourseDeadOrders(tx, c.id)
+        await tx.execute(sql`delete from public.orders r where r.provider_id = ${o}::uuid and ${deadOrderOf('r')}`)
         const gone = await tx.delete(courses).where(eq(courses.organisationId, o)).returning({ id: courses.id })
         await tx.delete(venues).where(eq(venues.organisationId, o))
         await tx.delete(pricePlans).where(eq(pricePlans.organisationId, o))

@@ -11,12 +11,18 @@ export const isDay = (iso) => {
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(iso);
 };
 const day = (opts) => (iso) => (isDay(iso) ? dateFmt(opts).format(new Date(`${iso}T00:00:00Z`)) : "");
-export const formatDate = day({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
+// "Tue 31 Jul 2029": with the year the browser adds a comma after the weekday ("Tue, 31…"); one style everywhere, as the
+// provider workspace and formatDateRange write it (decided 10 Dec)
+const weekdayYear = day({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
+export const formatDate = (iso) => weekdayYear(iso).replace(",", "");
 // "17 Jul 2026": dates in tables and lists, where the weekday is clutter
 export const formatDay = day({ day: "numeric", month: "short", year: "numeric" });
 export const formatShortDate = day({ day: "numeric", month: "short" });
 export const formatWeekdayDate = day({ weekday: "short", day: "numeric", month: "short" }); // "Wed 25 Nov"
 export const formatMonthYear = day({ month: "long", year: "numeric" });
+// the UK day ("2026-07-17") of a moment (an ISO time): what a payment or a wallet line is dated, never the UTC day (just after
+// midnight in summer that is the day before: QA review)
+export const ukDay = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date(at));
 export const formatNumber = (n) => new Intl.NumberFormat("en-GB").format(n);
 export const savePercent = (price, wasPrice) => (wasPrice > price ? Math.round((1 - price / wasPrice) * 100) : 0);
 

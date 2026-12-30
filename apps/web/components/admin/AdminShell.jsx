@@ -67,7 +67,7 @@ export default function AdminShell({ current, title, actions = null, detail = nu
   const closures = api.admin.closures.counts.useQuery(undefined, { staleTime: 30000, retry: false, enabled: Boolean(me?.permissions?.includes("suspend")) });
   // applications and approvals waiting count only for an admin who decides them (the approve switch)
   const decides = may("approve");
-  const counts = { ...(SHOW_DEMO ? data?.counts || {} : {}), applications: decides ? providers.data?.applications ?? 0 : 0, approvals: decides ? courses.data?.waiting ?? 0 : 0, refunds: money.data?.refunds ?? 0, disputes: money.data?.disputes ?? 0, payouts: money.data?.payoutsToApprove ?? 0, closures: closures.data?.open ?? 0 };
+  const counts = { ...(SHOW_DEMO ? data?.counts || {} : {}), applications: decides ? providers.data?.applications ?? 0 : 0, approvals: decides ? courses.data?.waiting ?? 0 : 0, refunds: money.data?.refunds ?? 0, disputes: money.data?.disputes ?? 0, payouts: may("payouts.approve") ? money.data?.payoutsToApprove ?? 0 : 0, closures: closures.data?.open ?? 0 };
   // pages behind an admin switch are listed only for admins who have it, and opening one by its address says so instead
   const nav = A.nav.map((g) => ({ ...g, items: g.items.filter((x) => may(x.permission)) })).filter((g) => g.items.length);
   const items = nav.flatMap((g) => g.items);

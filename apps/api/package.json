@@ -22,6 +22,7 @@
     "remove:test-content": "tsx --env-file-if-exists=../../.env src/scripts/remove-test-content.mts",
     "cleanup:media": "tsx --env-file-if-exists=../../.env src/scripts/cleanup-media.mts",
     "tidy:towns": "tsx --env-file-if-exists=../../.env src/scripts/tidy-towns.mts",
+    "tidy:holds": "tsx --env-file-if-exists=../../.env src/scripts/tidy-holds.mts",
     "prelaunch:clean": "tsx --env-file-if-exists=../../.env src/scripts/prelaunch-clean.mts"
   },
   "dependencies": {
@@ -34,7 +35,7 @@
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "nodemailer": "^6.10.1",
-    "stripe": "^23.2.0",
+    "stripe": "23.2.0",
     "superjson": "^2.2.3",
     "zod": "^3.25.76"
   },

@@ -20,8 +20,12 @@ export default function SkillSaverListing({ listing: l, discounts }) {
         <span className="rt-ss__priceLabel">Your Skill Saver Level {l.level} price</span>
         <div className="rt-ss__priceRow">
           <b>{formatPrice(l.price - saving)}</b>
-          <s><span className="rt-sr">Was </span>{formatPrice(l.price)}</s>
-          <span className="fb-chip -ok">{pct}% off</span>
+          {pct > 0 && (
+            <>
+              <s><span className="rt-sr">Was </span>{formatPrice(l.price)}</s>
+              <span className="fb-chip -ok">{pct}% off</span>
+            </>
+          )}
         </div>
       </div>
       <div className="fb-frameFoot">

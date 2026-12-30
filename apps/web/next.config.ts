@@ -66,8 +66,9 @@ const SECURITY_HEADERS = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   // older browsers' version of frame-ancestors
   { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
-  // no camera, microphone or payment handler; location only for our own "Use my location"
-  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self), payment=(self), usb=(), interest-cohort=()' },
+  // no camera or microphone; location only for our own "Use my location"; payments for our pages and Stripe's card frame (Apple Pay and
+  // Google Pay run inside it, on js.stripe.com: plan B12, M4-21)
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self), payment=(self "https://js.stripe.com"), usb=(), interest-cohort=()' },
 ]
 
 const nextConfig: NextConfig = {
@@ -83,8 +84,13 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_GOOGLE_ORIGIN: process.env.NEXT_PUBLIC_SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : ''),
     // where proxy.js and server pages reach the API (local: http://localhost:4000; on Vercel empty, so the site's own address)
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? '',
+    // Stripe's publishable key (public by design) for the checkout's card fields; trimmed, as a pasted key can end in a line break
+    NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: (process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '').trim(),
     // made-up demo records: off on the live site (a production build on Vercel), on everywhere else (lib/demo.js)
     NEXT_PUBLIC_SHOW_DEMO: process.env.SHOW_DEMO ?? (process.env.VERCEL_ENV === 'production' ? 'off' : 'on'),
+    // the online checkout (M4-27): on for development and Preview (Stripe's test keys), off on the live site ("coming soon") until
+    // launch (M4-48); ONLINE_BOOKING=on/off in the environment overrides it. The API follows the same rule (lib/onlineBooking.mts)
+    NEXT_PUBLIC_ONLINE_BOOKING: process.env.ONLINE_BOOKING ?? (process.env.VERCEL_ENV === 'production' ? 'off' : 'on'),
   },
   images: { unoptimized: true },
   // the shared permission table is TypeScript source (packages/permissions); the browser uses it only to hide buttons
@@ -93,6 +99,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/(.*)', headers: SECURITY_HEADERS },
+      // our DM Sans for Stripe's card frame (on js.stripe.com): a font from another site loads only when that site allows it
+      { source: '/fonts/:file*', headers: [{ key: 'Access-Control-Allow-Origin', value: 'https://js.stripe.com' }] },
       ...(process.env.VERCEL_ENV === 'preview' ? [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }] : []),
     ]
   },
@@ -112,8 +120,6 @@ const nextConfig: NextConfig = {
       { source: '/account/profile', destination: '/account/settings', permanent: true },
       // certificates had a tab on the learners page; they have their own page now
       { source: '/admin/learners', has: [{ type: 'query', key: 'tab', value: 'certificates' }], destination: '/admin/certificates', permanent: true },
-      // learners have no notifications page: the nearest is the emails they get, in Account settings
-      { source: '/account/notifications', destination: '/account/settings#rt-pf-mkt-h', permanent: false },
       // the old provider workspace prototype
       { source: '/admin/provider', destination: '/provider', permanent: true },
       // the SIA renewal course is the refresher (the client's name), no longer the top-up (migration 0046): old addresses land

@@ -123,7 +123,7 @@ export default function AdminSearch({ pages }) {
   };
   const records = [
     ...group("learners", copy.learners, (learners.data?.students ?? []).map((s) => ({ key: `l-${s.id}`, label: s.name, sub: s.email, href: `/admin/learners/${s.id}` })), (learners.data?.students ?? []).length >= PER_GROUP),
-    ...group("orders", copy.orders, (orders.data?.orders ?? []).map((o) => ({ key: `r-${o.id}`, label: `${o.ref} · ${o.buyer.name}`, sub: `${o.course} · ${formatPrice(o.gross)}`, href: `/admin/orders/${o.ref}` })), (orders.data?.orders ?? []).length >= PER_GROUP),
+    ...group("orders", copy.orders, (orders.data?.orders ?? []).map((o) => ({ key: `r-${o.id}`, label: `${o.ref} · ${o.buyer.name}`, sub: `${o.course} · ${formatPrice(o.paid)}`, href: `/admin/orders/${o.ref}` })), (orders.data?.orders ?? []).length >= PER_GROUP),
     ...group("providers", copy.providers, (providers.data?.providers ?? []).map((p) => ({ key: `o-${p.id}`, label: p.name, sub: p.owner?.email || A.providers.statuses[p.status], href: `/admin/providers/${p.slug}` })), (providers.data?.providers ?? []).length >= PER_GROUP),
     ...group("catalogue", copy.courses, (courses.data ?? []).map((c) => ({ key: `k-${c.id}`, label: c.title, sub: [c.provider || A.catalogue.kind[c.kind], A.catalogue.statuses[c.status]].filter(Boolean).join(" · "), href: `/admin/catalogue/${c.id}` }))),
     ...group("coupons", copy.coupons, (coupons.data?.coupons ?? []).map((c) => ({ key: `c-${c.id}`, label: c.code, sub: A.coupons.statuses[c.status], href: `/admin/coupons?q=${encodeURIComponent(c.code)}` }))),

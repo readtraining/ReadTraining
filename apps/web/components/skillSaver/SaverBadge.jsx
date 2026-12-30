@@ -6,7 +6,7 @@ import Link from "next/link";
 export default function SaverBadge({ href, className = "", label = "Skill Saver" }) {
   const body = <><i className="icon-star" aria-hidden="true"></i>{label}</>;
   return href ? (
-    <Link href={href} className={`rt-sv-badge ${className}`} title="Skill Saver course: members get their level discount">{body}</Link>
+    <Link href={href} className={`rt-sv-badge ${className}`} title="Skill Saver course: Skill Saver levels get their discount">{body}</Link>
   ) : (
     <span className={`rt-sv-badge ${className}`}>{body}</span>
   );

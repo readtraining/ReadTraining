@@ -186,7 +186,7 @@ const andList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).j
 // a waiting change shown against the live version, field by field, in the editor's shape (catalogue places as slugs)
 // What learners will pay, for the admin to check before approving: the self-paced option's price or price plan, and each upcoming
 // date's price (Flat: its own, with any was-price; Tiered: its plan's cheapest package), and every plan used, with all its packages.
-async function pricingView(db: typeof Db, course: { id: number; kind: string; methods: string[]; closedMethods: string[]; planId: string | null; pricePence: number | null }) {
+async function pricingView(db: typeof Db, course: { id: number; kind: string; methods: string[]; closedMethods: string[]; planId: string | null; pricePence: number | null; firstAidPence: number | null }) {
   if (course.kind !== 'provider') return null
   const selfPaced = course.methods.includes('self-paced')
   const dates =
@@ -215,6 +215,8 @@ async function pricingView(db: typeof Db, course: { id: number; kind: string; me
     selfPaced: selfPaced ? { pricePence: course.pricePence, planId: course.planId, closed: course.closedMethods.includes('self-paced') } : null,
     // the ways it is taught on dates (classroom, live online), each shown with its own dates, even when it has none yet
     dated: course.methods.filter(isDated),
+    // the provider's first aid price per learner who needs it (an SIA classroom course; decided 14 Dec 2026). Their own price: read only
+    firstAidPence: course.methods.includes('classroom') ? course.firstAidPence : null,
     dates: dates.map((k) => ({ id: k.id, method: k.method, startsOn: k.starts_on, endsOn: k.ends_on, pricePence: k.price_pence, wasPricePence: k.was_price_pence, planId: k.plan_id, bookable: k.bookable, optionClosed: course.closedMethods.includes(k.method), place: k.venue ? [k.venue, k.city, k.postcode].filter(Boolean).join(', ') : null })),
     plans: plans.map((x) => ({ id: x.id, name: x.name, tiers: x.tiers, archived: Boolean(x.archivedAt), used: usedBy.get(x.id) ?? { dates: 0, courses: 0 } })),
   }
@@ -310,13 +312,15 @@ export const adminCoursesRouter = createTRPCRouter({
                 ) q order by at desc nulls last limit 100`)
       // own: the admin asked for it themselves; soleApprover: they may still decide it, with a reason (lib/soleApprover.mts)
       const sole = rows.some((r) => r.requester === ctx.user.id) && (await soleApprover(ctx.db, ctx.actor, ctx.user.id, 'admin.approvals.decide'))
+      // the super admin decides their own courses like anyone else's (decided 11 Dec 2026), so they aren't marked as their own here
+      const superAdmin = ctx.actor.admin?.isSuper === true
       // the topic each waiting one needs chosen when it is approved (topicChoice), so the list's Approve asks for it
       const choices = input.tab !== 'waiting' ? [] : await Promise.all(rows.map(async (r) => {
         const [course] = await ctx.db.select().from(courses).where(eq(courses.id, r.course_id))
         const [rev] = r.type === 'change' ? await ctx.db.select({ content: courseRevisions.content }).from(courseRevisions).where(and(eq(courseRevisions.courseId, r.course_id), eq(courseRevisions.status, 'pending'))) : []
         return course ? topicChoice(ctx.db, course, (rev?.content as Record<string, unknown> | undefined) ?? null) : null
       }))
-      return rows.map((r, n) => ({ topicChoice: choices[n] ?? null, courseId: r.course_id, title: r.title, type: r.type, at: iso(r.at), sent: iso(r.sent ?? r.at), note: r.note, outcome: r.outcome, provider: r.provider, providerStatus: r.provider_status, method: r.method, methods: r.methods, closedMethods: r.closed_methods, parent: r.parent, own: r.requester === ctx.user.id, soleApprover: r.requester === ctx.user.id && sole }))
+      return rows.map((r, n) => ({ topicChoice: choices[n] ?? null, courseId: r.course_id, title: r.title, type: r.type, at: iso(r.at), sent: iso(r.sent ?? r.at), note: r.note, outcome: r.outcome, provider: r.provider, providerStatus: r.provider_status, method: r.method, methods: r.methods, closedMethods: r.closed_methods, parent: r.parent, own: r.requester === ctx.user.id && !superAdmin, soleApprover: r.requester === ctx.user.id && sole }))
     }),
 
   // Every course, newest change first: shared pages and providers' courses, with search and filters.
@@ -412,9 +416,10 @@ export const adminCoursesRouter = createTRPCRouter({
         topicChoice: course.status === 'pending' || detail.pendingChanges ? await topicChoice(ctx.db, course, course.status === 'pending' ? null : ((detail.pendingChanges?.content ?? null) as Record<string, unknown> | null)) : null,
         pricing: await pricingView(ctx.db, course),
         // the admin sent the course (ownCourse) or its waiting change (ownChange) themselves: they decide only as the sole approver,
-        // except pausing it, and putting it back live when they paused it (pausedByYou)
-        ownCourse,
-        ownChange,
+        // except pausing it, and putting it back live when they paused it (pausedByYou); never the super admin, who decides their own
+        // like anyone else's (decided 11 Dec 2026; still logged as their own request)
+        ownCourse: ownCourse && !ctx.actor.admin?.isSuper,
+        ownChange: ownChange && !ctx.actor.admin?.isSuper,
         pausedByYou,
         soleApprover: (ownCourse || ownChange) && (await soleApprover(ctx.db, ctx.actor, ctx.user.id, 'admin.approvals.decide')),
       }
@@ -434,11 +439,12 @@ export const adminCoursesRouter = createTRPCRouter({
       const [revision] = isChange ? await ctx.db.select().from(courseRevisions).where(and(eq(courseRevisions.courseId, course.id), eq(courseRevisions.status, 'pending'))) : []
       const action: AdminAction = 'admin.approvals.decide'
       // their own course or change (they created it, sent it, or worked on the change): only as the sole approver, with a reason
-      // (lib/soleApprover.mts)
+      // (lib/soleApprover.mts); the super admin at any time, no reason asked (decided 11 Dec 2026), still logged as their own request
       const asked = await requesters(ctx.db, course)
       const selfServe = input.decision === 'pause' || (input.decision === 'resume' && (await pausedBy(ctx.db, course.id)) === ctx.user.id)
       const own = !selfServe && (isChange ? asked.change : asked.course).has(ctx.user.id)
-      if (own ? !(await soleApprover(ctx.db, ctx.actor, ctx.user.id, action)) : !can(ctx.actor, action)) {
+      const superOwn = own && ctx.actor.admin?.isSuper === true
+      if (own && !superOwn ? !(await soleApprover(ctx.db, ctx.actor, ctx.user.id, action)) : !can(ctx.actor, action)) {
         // logged as refused either way; an admin who may approve but sent this themselves is told why (a sole approver may have lost
         // the exception since the page loaded: another admin can approve now)
         const why = own && can(ctx.actor, action) ? new TRPCError({ code: 'FORBIDDEN', message: ownRequestRefused(ctx.actor) }) : null
@@ -452,7 +458,7 @@ export const adminCoursesRouter = createTRPCRouter({
       if (onWaiting && course.status === 'draft') throw new TRPCError({ code: 'CONFLICT', message: WITHDRAWN })
       if (isChange && revision && notSeen(input.seen, revision.submittedAt)) throw new TRPCError({ code: 'CONFLICT', message: CHANGED_SINCE })
       if (onWaiting && notSeen(input.seen, course.submittedAt)) throw new TRPCError({ code: 'CONFLICT', message: CHANGED_SINCE })
-      if (own && !ownReasonOk(input.ownReason)) throw bad(OWN_REASON_ERROR, 'ownReason')
+      if (own && !superOwn && !ownReasonOk(input.ownReason)) throw bad(OWN_REASON_ERROR, 'ownReason')
       if (!rule.from.includes(course.status) || (isChange && !revision)) throw new TRPCError({ code: 'CONFLICT', message: 'This course has changed since you opened it. Reload the page to see it.' })
       const message = input.message?.trim() || null
       if (rule.message && !message) throw bad(rule.messageError!, 'message')
@@ -521,9 +527,9 @@ export const adminCoursesRouter = createTRPCRouter({
           // change could send it again unwarned)
           await tx.update(courses).set({ updatedAt: now }).where(eq(courses.id, course.id))
         }
-        await logFor(ctx, course, rule.log, { from: locked.status, ...(message ? { message } : {}), ...(slug !== locked.slug ? { address: { from: locked.slug, to: slug } } : {}), ...(topicMoved ? { topic: topicMoved } : {}), ...(own ? { ownRequest: true, ownReason: input.ownReason!.trim() } : {}) })(tx)
+        await logFor(ctx, course, rule.log, { from: locked.status, ...(message ? { message } : {}), ...(slug !== locked.slug ? { address: { from: locked.slug, to: slug } } : {}), ...(topicMoved ? { topic: topicMoved } : {}), ...(own ? { ownRequest: true, ...(input.ownReason?.trim() ? { ownReason: input.ownReason.trim() } : {}) } : {}) })(tx)
         // a decision on their own request gets its own line in the log, so it is never missed
-        if (own) await logFor(ctx, course, 'admin.own_request_decided', { decision: input.decision, reason: input.ownReason!.trim() })(tx)
+        if (own) await logFor(ctx, course, 'admin.own_request_decided', { decision: input.decision, ...(input.ownReason?.trim() ? { reason: input.ownReason.trim() } : {}), ...(superOwn ? { superAdmin: true } : {}) })(tx)
         const [after] = await tx.select({ status: courses.status, title: courses.title }).from(courses).where(eq(courses.id, course.id))
         return after
       })

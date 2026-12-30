@@ -55,13 +55,14 @@ export const isMoney = (v, { zero = false } = {}) => /^\d+(\.\d{1,2})?$/.test(St
 // `blocked`: it can't be done (the button goes, Close stays); `error`: this try failed (a connection problem), so it can be tried again
 // While it closes it keeps the words it showed: pages clear the record they asked about as they close it, and the pop-up fades out
 // rather than vanishing, so without this it would flash other words (or none) for a moment.
-export function Confirm({ open, onClose, title, text, confirmLabel, onConfirm, blocked, error, busy = false, danger = false }) {
+// `fallbackFocus`: a ref to focus after it closes when the button that opened it has gone (the basket line it removed).
+export function Confirm({ open, onClose, title, text, confirmLabel, onConfirm, blocked, error, busy = false, danger = false, fallbackFocus }) {
   const shown = useRef(null);
   if (open || !shown.current) shown.current = { title, text, confirmLabel, blocked, error };
   ({ title, text, confirmLabel, blocked, error } = shown.current);
   const close = () => !busy && onClose();
   return (
-    <Sheet open={open} onClose={close} title={title} closeLabel="Close" className="rt-pws-set__confirm" noClose>
+    <Sheet open={open} onClose={close} title={title} closeLabel="Close" className="rt-pws-set__confirm" fallbackFocus={fallbackFocus} noClose>
       <div className="rt-pws-set__confirmbody">
         {text && <p className="rt-acc__note">{text}</p>}
         {blocked && <p className="rt-adm-item__block" role="alert">{blocked}</p>}

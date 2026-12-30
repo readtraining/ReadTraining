@@ -127,7 +127,7 @@ export const business = {
     title: "Questions businesses ask.",
     text: "The things most teams want to know about places, learners, certificates and credit before they create an account.",
     items: [
-      { q: "Can we buy training before we know which employee will attend?", a: "This is coming soon, with online booking. A Business account will hold purchased course places as unassigned places, so you can assign each one when you're ready rather than naming the learner at the point of purchase." },
+      { q: "Can we buy training before we know which employee will attend?", a: "This is coming soon. A Business account will hold purchased course places as unassigned places, so you can assign each one when you're ready rather than naming the learner at the point of purchase." },
       { q: "What can we see after assigning training?", a: "This is coming soon. Your Business account will bring learners and purchased courses together, and for courses with trackable learning activity you will be able to review each learner's progress from the Business area." },
       { q: "Can we access learner certificates and expiry dates?", a: "This is coming soon. Where certificate data is available for the course, the Business area will show certificates with their issue and expiry dates, so you can see which training is approaching renewal." },
       { q: "Can more than one colleague manage the Business account?", a: "Adding colleagues in the Business account is coming soon, with roles so administration can be shared. Until then, call or WhatsApp us to give a colleague access or remove someone." },

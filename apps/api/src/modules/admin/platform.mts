@@ -9,7 +9,7 @@ const SERVICES = [
   { key: 'email', name: 'Email sending', purpose: 'The emails the platform sends itself, such as welcome and provider decisions.', vars: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'EMAIL_FROM'], used: 'now' },
   { key: 'stripe', name: 'Card payments', purpose: 'Taking payments, refunds and provider payouts (Stripe).', vars: ['STRIPE_SECRET_KEY', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', 'STRIPE_WEBHOOK_SECRET'], used: 'now' },
   { key: 'zoom', name: 'Live online classes', purpose: 'Creating the meeting links for live online courses (Zoom).', vars: ['ZOOM_ACCOUNT_ID', 'ZOOM_CLIENT_ID', 'ZOOM_CLIENT_SECRET'], used: 'later' },
-  { key: 'botcheck', name: 'Bot check', purpose: 'Stopping automated sign-ups and form spam (Cloudflare Turnstile).', vars: ['TURNSTILE_SECRET_KEY'], used: 'later' },
+  { key: 'botcheck', name: 'Bot check', purpose: 'Stopping automated sign-ups and form spam (Cloudflare Turnstile).', vars: ['TURNSTILE_SECRET_KEY', 'NEXT_PUBLIC_TURNSTILE_SITE_KEY'], used: 'now' },
   { key: 'helpdesk', name: 'Help desk', purpose: 'Sending contact-form messages to the support team’s help desk tool.', vars: ['HELPDESK_API_KEY'], used: 'later' },
 ] as const
 

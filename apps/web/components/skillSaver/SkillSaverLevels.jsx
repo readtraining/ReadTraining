@@ -32,7 +32,11 @@ export default function SkillSaverLevels({ levels: l }) {
                   <span className="rt-ss__levelLabel">Skill Saver Level {x.level}</span>
                   <b className="rt-ss__levelWho">{x.who}</b>
                 </div>
-                <div className="rt-ss__levelOff">{x.upTo && <span>up to</span>}<b>{x.discount}</b><span>discount</span></div>
+                {x.discount ? (
+                  <div className="rt-ss__levelOff">{x.upTo && <span>up to</span>}<b>{x.discount}</b><span>discount</span></div>
+                ) : (
+                  <div className="rt-ss__levelOff"><span>No discount at this level</span></div>
+                )}
               </div>
               {x.stats.length > 0 && (
                 <ul className="rt-ss__stats">

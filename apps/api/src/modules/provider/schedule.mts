@@ -5,11 +5,11 @@ import { and, asc, cohorts, courses, eq, gte, inArray, isNull, lte, ne, organisa
 import { awaitingApproval, can, canTutor, PROVIDER_ROLES } from '@readtraining/permissions'
 
 import { logActivity } from '../../lib/activity.mjs'
-import { hasOrders, placesBooked, placesBookedSql, unlinkDeadOrders } from '../../lib/bookings.mjs'
+import { hasOrders, placesBooked, placesBookedSql, sameSessions, unlinkDeadOrders } from '../../lib/bookings.mjs'
 import { formatPostcode, lookupDown, placeVenue, POSTCODE, townName } from '../../lib/postcode.mjs'
 import { createTRPCRouter, notBeforeApproval, notForStaff, orgProcedure, refuse } from '../../trpc/trpc.mjs'
 import { isDated, ownCourse, ukToday as today } from './courses.mjs'
-import { cheapest, usablePlan } from './plans.mjs'
+import { cheapest, siaFirstAidProblem, usablePlan } from './plans.mjs'
 import type { Tier } from './plans.mjs'
 
 // a date's prices (adding dates sets them) need the right to change prices: never ReadTraining staff, prices are the provider's own
@@ -412,8 +412,6 @@ async function refuseArchivedNow(tx: Tx, venueId: string) {
 }
 
 // the sessions as compared (a stored session's keys may come back in another order)
-const sameSessions = (a: Session[], b: Session[]) => a.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join() === b.map((x) => `${x.date}|${x.end}|${x.from}|${x.to}`).join()
-
 // A date on a price plan has the plan's cheapest package as its price: read again inside the transaction (shared, so a plan saved
 // at the same moment waits, or is waited for), so a date never keeps a price its plan no longer has, nor takes an archived plan
 async function planPriceNow(tx: Tx, planId: string, keepPlanId: string | null) {
@@ -441,6 +439,14 @@ async function refuseStopped(db: Parameters<typeof ownCourse>[0], closedMethods:
   if (!closedMethods.includes(method)) return
   const [m] = await db.execute<{ name: string }>(sql`select name from public.delivery_methods where slug = ${method}`)
   throw bad(`${m?.name ?? method} isn’t taking bookings. Take bookings again first.`, 'method')
+}
+
+// an SIA licence course's date put on a price plan whose packages include first aid not taught in a classroom (plan B11)
+async function refuseSiaPlan(db: Parameters<typeof ownCourse>[0], planId: string | null, courseId: number) {
+  if (!planId) return
+  const [p] = await db.select({ tiers: pricePlans.tiers }).from(pricePlans).where(eq(pricePlans.id, planId))
+  const problem = await siaFirstAidProblem(db, (p?.tiers as Tier[] | undefined) ?? null, [courseId])
+  if (problem) throw bad(problem, 'planId')
 }
 
 // checks a cohort against its course and provider; returns the values to save
@@ -651,6 +657,7 @@ export const providerCohortsRouter = createTRPCRouter({
       if (way && !way.active) throw bad(`${way.name} has been retired from the catalogue, so no new dates can be added for it.`, 'method')
       const values = await cohortValues(ctx.db, input.organisationId, method, input)
       if (values.startsOn < today()) throw bad('New dates can’t start in the past.', 'sessions')
+      await refuseSiaPlan(ctx.db, values.planId ?? null, course.id)
       const made = await ctx.db.transaction(async (tx) => {
         // (the plan first: locks are always taken plan, course, date, tutor, so two saves never wait on each other)
         if (values.planId) Object.assign(values, await planPriceNow(tx, values.planId, null))
@@ -682,6 +689,7 @@ export const providerCohortsRouter = createTRPCRouter({
       if (cohort.cancelledAt) throw new TRPCError({ code: 'CONFLICT', message: 'These dates are cancelled.' })
       // dates keep the way they are taught (an option turned off since keeps its finished and cancelled dates as they were)
       const values = await cohortValues(ctx.db, input.organisationId, cohort.method, input, { venueId: cohort.venueId, planId: cohort.planId, tutorUserId: cohort.tutorUserId, bookable: cohort.bookable })
+      if ((values.planId ?? null) !== (cohort.planId ?? null)) await refuseSiaPlan(ctx.db, values.planId ?? null, course.id)
       // a different price, was-price or plan needs the right to change prices (never ReadTraining staff)
       // (a date on a plan keeps the plan's price, which may have moved since: only choosing another plan counts there)
       const repriced = (values.planId ?? null) !== (cohort.planId ?? null) || (!values.planId && (values.pricePence !== cohort.pricePence || (values.wasPricePence ?? null) !== (cohort.wasPricePence ?? null)))
@@ -780,6 +788,21 @@ export const providerCohortsRouter = createTRPCRouter({
       return ctx.db.transaction(async (tx) => {
         const { date: now } = await lockDate(tx, course.id, cohort.id)
         if (now.cancelledAt) throw new TRPCError({ code: 'CONFLICT', message: 'These dates are already cancelled.' })
+        // M4-54 (plan A13): a date with places taken is never cancelled here. Its learners' moves or refunds are arranged by our
+        // team first (learners choosing for themselves is Milestone 5); a place being paid for right now (its hold still running)
+        // counts too, so nobody pays for a date that was just cancelled. Read under the date's lock, which every booking takes.
+        // Staff working on the provider's dates (the admin's Dates page) use this same call, so the rule is the same for them.
+        const taken = await placesBooked(tx, cohort.id)
+        if (taken > 0) {
+          const [{ paid }] = await tx.execute<{ paid: number }>(sql`
+            select coalesce(sum(quantity), 0)::int paid from public.orders where cohort_id = ${cohort.id}::uuid and status in ('paid', 'part_refunded')`)
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: paid > 0
+              ? 'Learners have booked places on these dates, so they can’t be cancelled. Contact us: we’ll arrange a move or a refund for each learner.'
+              : 'Someone is paying for a place on these dates right now. Try again in 15 minutes.',
+          })
+        }
         await tx.update(cohorts).set({ cancelledAt: new Date(), cancelReason: input.reason, bookable: false, updatedAt: new Date() }).where(eq(cohorts.id, cohort.id))
         await log(tx, ctx, input.organisationId, 'cohort.cancelled', 'cohort', cohort.id, { courseId: course.id, reason: input.reason })
         return { ok: true }

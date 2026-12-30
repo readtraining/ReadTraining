@@ -20,9 +20,12 @@ import { DisputeForm, RefundRequestForm, toPence, useMoneyRefresh } from "./mone
 import { CancelForm } from "./AdminOrder";
 import { AdminStatus } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
+import BookLearners, { BLANK_LEARNER, learnerErrors, sizedLearners } from "./BookLearners";
 
 const copy = A.orders;
 const d = copy.detail;
+// the checkout's own postcode rule (lib/checkout.js validPostcode), for the optional billing postcode
+const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 const TABS = Object.keys(copy.tabs);
 // the order page's own forms, opened from a row's ⋯ menu
 const SHEETS = { refund: [A.refunds.requestTitle, RefundRequestForm], dispute: [A.disputes.openTitle, DisputeForm], cancel: [d.cancelTitle, CancelForm] };
@@ -44,6 +47,7 @@ export default function AdminOrders() {
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
+  const [channel, setChannel] = useState(""); // "", online or staff
   const [booking, setBooking] = useState(false);
   const paging = usePaging({ key: "booked", dir: -1 });
   // opened from the admin search's "See all", already searching for its words
@@ -60,26 +64,27 @@ export default function AdminOrders() {
     setTab(t);
     paging.restart();
   };
-  const list = api.admin.orders.list.useQuery({ q: search || undefined, status: tab === "all" ? undefined : tab, ...paging.input }, { enabled: paging.ready, placeholderData: (prev) => prev });
+  const list = api.admin.orders.list.useQuery({ q: search || undefined, status: tab === "all" ? undefined : tab, channel: channel || undefined, ...paging.input }, { enabled: paging.ready, placeholderData: (prev) => prev });
   const counts = list.data?.counts;
   const rows = list.data?.orders ?? [];
   const s = paging.sorter;
   const c = copy.columns;
-  // the order page's buttons: only on an order still open, a refund or dispute only while money is left on it
+  // the order page's buttons: only on an order that took money and is still open (paid or part refunded: never a pending or failed
+  // checkout, QA AR-2), a refund or dispute only while money is left on it, a cancel only while no refund request or dispute is open
   const menu = (o) => {
-    const open = !["cancelled", "refunded"].includes(o.status);
+    const open = ["paid", "part_refunded"].includes(o.status);
     const act = (kind) => () => setActing({ order: o, kind });
     return [
       { label: d.open, href: `/admin/orders/${o.ref}` },
       ...(open && o.left > 0 && o.method !== "free" ? [{ label: d.requestRefund, onClick: act("refund") }] : []),
       ...(open && o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) ? [{ label: d.openDispute, onClick: act("dispute") }] : []),
-      ...(open && perms.includes("refunds") ? [{ label: d.cancel, onClick: act("cancel"), danger: true }] : []),
+      ...(open && !o.openCase && perms.includes("refunds") ? [{ label: d.cancel, onClick: act("cancel"), danger: true }] : []),
     ];
   };
   const [sheetTitle, SheetForm] = acting ? SHEETS[acting.kind] : ["", null];
 
   // nothing at all yet: the empty state has the button, so the toolbar doesn't repeat it
-  const blank = Boolean(list.data) && !rows.length && !search && tab === "all";
+  const blank = Boolean(list.data) && !rows.length && !search && tab === "all" && !channel;
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
@@ -87,6 +92,7 @@ export default function AdminOrders() {
         <Tabs tabs={TABS.map((key) => ({ key, label: copy.tabs[key], count: counts?.[key] }))} value={tab} onChange={pick} label="Show orders" />
         <div className="rt-adm-toolbar__end">
           <Search value={q} onChange={(v) => { setQ(v); paging.restart(); }} label={copy.search} />
+          <FieldSelect id="rt-adm-ord-channel" label={copy.channel.label} value={channel} onChange={(v) => { setChannel(v); paging.restart(); }} options={[{ value: "", label: copy.channel.all }, { value: "online", label: copy.channel.online }, { value: "staff", label: copy.channel.staff }]} compact />
           {canBook && !blank && <HeaderAction><button type="button" className="button -md -purple-1 text-white" onClick={() => setBooking(true)}>{copy.book}</button></HeaderAction>}
         </div>
       </div>
@@ -98,17 +104,17 @@ export default function AdminOrders() {
       ) : rows.length ? (
         <>
           <div className="rt-acc__card rt-biz__tablecard" aria-busy={list.isFetching}>
-            <table className="rt-biz__table rt-adm-table">
+            <table className="rt-biz__table rt-adm-table rt-adm-orders">
               <ColWidths widths={["14%", "17%", "19%", "20%", "8%", null, "64px"]} />
               <thead><tr><SortTh label={c.ref} col="booked" sorter={s} numeric /><SortTh label={c.buyer} col="buyer" sorter={s} /><th scope="col">{c.course}</th><th scope="col">{c.provider}</th><SortTh label={c.total} col="total" sorter={s} numeric right /><SortTh label={c.state} col="status" sorter={s} /><th scope="col"><span className="rt-sr">Actions</span></th></tr></thead>
               <tbody>
                 {rows.map((o) => (
                   <tr key={o.id}>
-                    <td data-label={c.ref}><Link href={link(`/admin/orders/${o.ref}`)} className="rt-adm-strong">{o.ref}</Link><small>{formatWhen(Date.parse(o.at))}</small></td>
-                    <td data-label={c.buyer}>{o.buyer.name}<small>{o.buyer.company || o.buyer.email}</small></td>
-                    <td data-label={c.course}>{o.course}<small>{o.startsOn ? `${formatDate(o.startsOn)} · ` : ""}{o.quantity} {o.quantity === 1 ? "place" : "places"}</small></td>
-                    <td data-label={c.provider}>{o.provider}{o.bookedBy && <small>{copy.staff.replace("{name}", o.bookedBy)}</small>}</td>
-                    <td data-label={c.total} className="rt-adm-num-cell"><span className="rt-adm-num-cell">{formatPrice(o.gross)}</span><small>{copy.methods[o.method]}</small></td>
+                    <td data-label={c.ref}><Link href={link(`/admin/orders/${o.ref}`)} className="rt-adm-strong rt-adm-ref">{o.ref}</Link><small>{formatWhen(Date.parse(o.at))}</small></td>
+                    <td data-label={c.buyer} className="rt-adm-wrap"><span className="rt-adm-clamp">{o.buyer.name}</span>{o.buyer.company ? <small><span className="rt-adm-clamp">{o.buyer.company}</span></small> : <small className="rt-adm-clip">{o.buyer.email}</small>}</td>
+                    <td data-label={c.course} className="rt-adm-wrap"><span className="rt-adm-clamp">{o.course}</span><small>{o.startsOn ? `${formatDate(o.startsOn)} · ` : ""}{o.quantity} {o.quantity === 1 ? "place" : "places"}</small></td>
+                    <td data-label={c.provider} className="rt-adm-wrap"><span className="rt-adm-clamp">{o.provider}</span><small>{o.paymentRef ? <>{copy.online.split("{ref}")[0]}<span className="rt-adm-ref">{o.paymentRef}</span>{copy.online.split("{ref}")[1]}</> : o.bookedBy ? copy.staff.replace("{name}", o.bookedBy) : copy.channel.staff}</small></td>
+                    <td data-label={c.total} className="rt-adm-num-cell"><span className="rt-adm-num-cell">{formatPrice(o.paid)}</span><small>{copy.methods[o.method]}</small></td>
                     <td data-label={c.state}><AdminStatus kind="order" status={o.status}>{copy.statuses[o.status]}</AdminStatus></td>
                     <td className="rt-biz__act"><RowMenu label={`Actions for ${o.ref}`} items={menu(o)} /></td>
                   </tr>
@@ -118,8 +124,8 @@ export default function AdminOrders() {
             <Pager paging={paging} total={list.data.total} label="orders" />
           </div>
         </>
-      ) : search || tab !== "all" ? (
-        <Empty kind="none" title={copy.none} action={search ? { label: copy.clear, onClick: () => setQ("") } : undefined} />
+      ) : search || tab !== "all" || channel ? (
+        <Empty kind="none" title={copy.none} action={search || channel ? { label: copy.clear, onClick: () => { setQ(""); setChannel(""); } } : undefined} />
       ) : (
         <Empty title={copy.empty} text={copy.emptyText} action={canBook ? { label: copy.book, onClick: () => setBooking(true) } : undefined} />
       )}
@@ -142,7 +148,10 @@ function BookForm() {
   const refresh = useMoneyRefresh();
   const providers = api.admin.providers.list.useQuery({ tab: "active", limit: 100, sort: "name", dir: "asc" });
   const book = api.admin.orders.book.useMutation();
-  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", providerId: "", courseId: "", cohortId: "", quantity: "1", unit: "", method: "invoice", note: "" });
+  const [v, setV] = useState({ buyerName: "", buyerEmail: "", buyerCompany: "", buyerPhone: "", billingLine1: "", billingCity: "", billingPostcode: "", providerId: "", courseId: "", cohortId: "", package: "", quantity: "1", unit: "", method: "invoice", received: false, note: "" });
+  // one key per opening of the form (architecture review G5): Book pressed twice, or again after a timeout, makes one booking
+  const [key] = useState(() => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`));
+  const [learners, setLearners] = useState([{ ...BLANK_LEARNER }]);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState("");
   const ref = useRef(null);
@@ -156,15 +165,59 @@ function BookForm() {
   const openDates = (dates.data ?? []).filter((d) => d.placesLeft > 0);
   const dateLabel = (d) => [formatDate(d.startsOn) + (d.endsOn !== d.startsOn ? ` to ${formatDate(d.endsOn)}` : ""), WAY[d.method] || d.method, d.place, `${d.placesLeft} ${d.placesLeft === 1 ? "place" : "places"} left`].filter(Boolean).join(" · ");
   const dateHint = !v.courseId ? null : dates.isLoading ? b.datesLoading : openDates.length ? b.dateHint : b.noDates;
+  // with no date: the course's self-paced option (its price and packages), or else a date to be arranged
+  const selfPaced = api.admin.orders.bookingSelfPaced.useQuery({ courseId: Number(v.courseId) }, { enabled: Boolean(v.courseId) });
+  // the price a place starts from (15 Dec 2026): the chosen date's own price (on a plan, its cheapest package, the course page's "From"),
+  // or the course's lowest price with no date chosen; staff may change it to a price agreed with the customer
+  const priceOf = (pence, fallback) => (pence != null ? (pence / 100).toFixed(2) : fallback);
   const pickCourse = (id) => {
     const course = courses.find((x) => String(x.id) === id);
-    setV((x) => ({ ...x, courseId: id, cohortId: x.courseId === id ? x.cohortId : "", unit: x.method === "free" ? "0" : course?.fromPence != null ? (course.fromPence / 100).toFixed(2) : x.unit }));
+    setV((x) => (x.courseId === id ? x : { ...x, courseId: id, cohortId: "", package: "", unit: priceOf(course?.fromPence, x.unit) }));
+  };
+  const pickDate = (id) => {
+    const date = openDates.find((d) => d.id === id);
+    const course = courses.find((x) => String(x.id) === v.courseId);
+    setV((x) => ({ ...x, cohortId: id, package: "", unit: priceOf(date ? date.pricePence : selfPaced.data?.pricePence ?? course?.fromPence, x.unit) }));
+    setErrors((x) => ({ ...x, quantity: undefined, unitPence: undefined, package: undefined }));
   };
   const free = v.method === "free";
   const qty = /^\d+$/.test(v.quantity) ? Number(v.quantity) : 0;
+  // the chosen date's places left: said under Places, and more than that is refused here before Book, as soon as it is typed
+  // (QA: an admin learnt it only from the server's refusal); none chosen (self-paced, a date to be arranged) has no limit here
+  const chosen = openDates.find((d) => d.id === v.cohortId) ?? null;
+  // a date or self-paced course sold in packages (decided 15 Dec 2026): the package is chosen, its price fills in (staff may change
+  // it), and one that includes first aid isn't asked about it, as at the checkout
+  const packages = chosen ? chosen.packages : !v.cohortId && selfPaced.data?.selfPaced ? selfPaced.data.packages : null;
+  const pack = packages?.find((p) => p.name === v.package) ?? null;
+  const pickPackage = (name) => {
+    const p = packages?.find((x) => x.name === name);
+    setV((x) => ({ ...x, package: name, unit: p ? (p.pricePence / 100).toFixed(2) : x.unit }));
+    setErrors((x) => ({ ...x, package: undefined, unitPence: undefined }));
+  };
+  const placesHint = chosen ? b.placesLeft(chosen.placesLeft) : null;
+  const overPlaces = chosen && qty > chosen.placesLeft ? b.tooMany(chosen.placesLeft) : "";
+  const quantityError = errors.quantity || overPlaces;
   const unit = free ? 0 : toPence(v.unit);
   const input = (k, props = {}) => <input id={`rt-bk-${k}`} value={v[k]} onChange={set(k)} aria-invalid={errors[k] ? true : undefined} aria-describedby={describedBy(`rt-bk-${k}`, props.hint, errors[k])} {...props} hint={undefined} />;
 
+  // first aid (decided 14–15 Dec 2026): an SIA course's classroom date asks each learner's answer; those who need it are charged the
+  // provider's first aid price on top, unless the provider doesn't sell it or the booking is free (then they take it themselves)
+  // no date picked and no self-paced option: a date to be arranged, which on an SIA classroom course asks too (decided 15 Dec 2026)
+  const arranged = !v.cohortId && selfPaced.data && !selfPaced.data.selfPaced ? selfPaced.data.arranged : null;
+  const aidSource = chosen ?? arranged;
+  const asksAid = Boolean(aidSource?.firstAid) && !pack?.firstAid;
+  const aidPrice = asksAid && aidSource.firstAidPence != null && !free ? aidSource.firstAidPence : null;
+  const aidNeed = aidPrice != null ? learners.filter((l) => l.firstAid === "need").length : 0;
+  const aidTotal = aidNeed * (aidPrice ?? 0);
+  const aidNote = aidSource?.firstAid && pack?.firstAid ? b.firstAidInPackage : !asksAid ? null : free ? b.firstAidFree : aidSource.firstAidPence == null ? b.firstAidNotSold : b.firstAidBought(formatPrice(aidSource.firstAidPence / 100));
+  // the learner blocks follow the places typed (1 to 500): new ones empty, the last ones dropped
+  const setQuantity = (e) => {
+    const raw = e.target.value;
+    setV((x) => ({ ...x, quantity: raw }));
+    setErrors((x) => ({ ...x, quantity: undefined }));
+    if (/^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500) setLearners((list) => sizedLearners(list, Number(raw)));
+  };
+  const clearError = (k) => setErrors((x) => (x[k] || x.learners ? { ...x, [k]: undefined, learners: undefined } : x));
   const submit = async (e) => {
     e.preventDefault();
     setGeneral("");
@@ -173,13 +226,22 @@ function BookForm() {
     if (!/^\S+@\S+\.\S+$/.test(v.buyerEmail.trim())) found.buyerEmail = "Enter a valid email address.";
     if (!v.providerId) found.providerId = "Choose a training provider.";
     if (!v.courseId) found.courseId = "Choose a course.";
+    if (v.buyerPhone.trim() && v.buyerPhone.replace(/\D/g, "").length < 10) found.buyerPhone = b.errPhone;
+    if (v.billingPostcode.trim() && !POSTCODE.test(v.billingPostcode.trim())) found.billingPostcode = b.errPostcode;
+    if (packages?.length && !pack) found.package = b.choosePackage;
     if (!qty || qty > 500) found.quantity = "Enter a whole number from 1 to 500.";
+    else if (overPlaces) found.quantity = overPlaces;
     if (!free && !unit) found.unitPence = "Enter the price a place, like 96.50.";
+    if (v.method === "invoice" && !v.received) found.received = "Book it once the customer has paid, and tick that they have.";
+    Object.assign(found, learnerErrors(learners, asksAid));
     setErrors(found);
     if (Object.keys(found).length) return focusFirstError(ref.current);
     const course = courses.find((x) => String(x.id) === v.courseId);
     try {
-      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, method: v.method, note: v.note.trim() || undefined });
+      const r = await book.mutateAsync({ buyerName: v.buyerName.trim(), buyerEmail: v.buyerEmail.trim(), buyerCompany: v.buyerCompany.trim() || undefined, providerId: v.providerId, courseId: course.id, cohortId: v.cohortId || null, quantity: qty, unitPence: unit, method: v.method, key,
+        ...(pack ? { package: pack.name } : {}),
+        ...Object.fromEntries(["buyerPhone", "billingLine1", "billingCity", "billingPostcode"].flatMap((k) => (v[k].trim() ? [[k, v[k].trim()]] : []))),
+        learners: learners.map((l) => ({ firstName: l.firstName.trim(), lastName: l.lastName.trim(), email: l.email.trim(), ...(l.phone.trim() ? { phone: l.phone.trim() } : {}), ...(asksAid ? { firstAid: l.firstAid } : {}) })), received: v.method === "invoice" ? v.received : undefined, note: v.note.trim() || undefined });
       await refresh();
       router.push(`/admin/orders/${r.ref}`);
     } catch (err) {
@@ -192,10 +254,17 @@ function BookForm() {
 
   return (
     <form className="rt-q__form rt-biz__sheetform rt-adm-couponform" onSubmit={submit} noValidate ref={ref}>
-      <p className="rt-acc__note">{b.note}</p>
+      <p className="rt-acc__note">{b.intro}</p>
       {field("rt-bk-buyerName", <>{b.buyerName}<Req /></>, null, errors.buyerName, input("buyerName", { type: "text", autoComplete: "off" }))}
       {field("rt-bk-buyerEmail", <>{b.buyerEmail}<Req /></>, b.buyerEmailHint, errors.buyerEmail, input("buyerEmail", { type: "email", autoComplete: "off", hint: b.buyerEmailHint }))}
       {field("rt-bk-buyerCompany", b.buyerCompany, null, errors.buyerCompany, input("buyerCompany", { type: "text" }))}
+      {/* optional (decided 15 Dec 2026): saved where the online checkout keeps them, and printed on the receipt when given */}
+      {field("rt-bk-buyerPhone", b.buyerPhone, null, errors.buyerPhone, input("buyerPhone", { type: "tel", autoComplete: "off" }))}
+      {field("rt-bk-billingLine1", b.billingLine1, null, errors.billingLine1, input("billingLine1", { type: "text", autoComplete: "off" }))}
+      <div className="rt-adm-couponform__two">
+        {field("rt-bk-billingCity", b.billingCity, null, errors.billingCity, input("billingCity", { type: "text", autoComplete: "off" }))}
+        {field("rt-bk-billingPostcode", b.billingPostcode, null, errors.billingPostcode, input("billingPostcode", { type: "text", autoComplete: "off" }))}
+      </div>
       {field("rt-bk-providerId", <>{b.provider}<Req /></>, b.providerHint, errors.providerId, (
         <FieldSelect id="rt-bk-providerId" label={b.provider} value={v.providerId} onChange={(id) => setV((x) => ({ ...x, providerId: id, courseId: x.providerId === id ? x.courseId : "", cohortId: x.providerId === id ? x.cohortId : "" }))} options={(providers.data?.providers ?? []).map((p) => ({ value: p.id, label: p.name }))} invalid={Boolean(errors.providerId)} describedBy={describedBy("rt-bk-providerId", b.providerHint, errors.providerId)} />
       ))}
@@ -203,16 +272,37 @@ function BookForm() {
         <FieldSelect id="rt-bk-courseId" label={b.course} value={v.courseId} onChange={pickCourse} options={courses.map((x) => ({ value: String(x.id), label: x.title }))} disabled={!courses.length} invalid={Boolean(errors.courseId)} describedBy={describedBy("rt-bk-courseId", v.providerId ? (courses.length ? null : b.noCourses) : b.courseFirst, errors.courseId)} />
       ))}
       {field("rt-bk-cohortId", b.startsOn, dateHint, errors.cohortId, (
-        <FieldSelect id="rt-bk-cohortId" label={b.startsOn} value={v.cohortId} onChange={(id) => setV((x) => ({ ...x, cohortId: id }))} placeholder={b.noDate}
+        <FieldSelect id="rt-bk-cohortId" label={b.startsOn} value={v.cohortId} onChange={pickDate} placeholder={b.noDate}
           options={[{ value: "", label: b.noDate }, ...openDates.map((d) => ({ value: d.id, label: dateLabel(d) }))]} disabled={!v.courseId || !openDates.length}
           invalid={Boolean(errors.cohortId)} describedBy={describedBy("rt-bk-cohortId", dateHint, errors.cohortId)} />
       ))}
-      <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m, unit: m === "free" ? "0" : x.unit === "0" ? "" : x.unit }))} options={["invoice", "payment_link", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
+      {packages?.length > 0 && (
+        <Choice name="rt-bk-package" legend={<>{b.package}<Req /></>} hint={b.packageHint} value={v.package} onChange={pickPackage} error={errors.package}
+          options={packages.map((p) => ({ value: p.name, label: <>{p.name} · {formatPrice(p.pricePence / 100)}{p.includes.length > 0 && <small className="rt-adm-book__inc">{b.packageIncludes(p.includes.join(", "))}</small>}</> }))} />
+      )}
+      <Choice name="rt-bk-method" legend={b.method} value={v.method} onChange={(m) => setV((x) => ({ ...x, method: m }))} options={["invoice", ...(canFree ? ["free"] : [])].map((m) => ({ value: m, label: b.methods[m] }))} />
+      {v.method === "invoice" && (
+        <div className="rt-field">
+          {errors.received && <p className="rt-q__err" id="rt-bk-received-e"><span className="rt-sr">Error: </span>{errors.received}</p>}
+          <label className="rt-bk__check" htmlFor="rt-bk-received">
+            <input id="rt-bk-received" type="checkbox" checked={v.received} onChange={(e) => { setV((x) => ({ ...x, received: e.target.checked })); setErrors((x) => ({ ...x, received: undefined })); }} aria-invalid={errors.received ? true : undefined} aria-describedby={`rt-bk-received-hint${errors.received ? " rt-bk-received-e" : ""}`} />
+            <span>{b.received}<Req /></span>
+          </label>
+          <small className="rt-field__hint" id="rt-bk-received-hint">{b.receivedHint}</small>
+        </div>
+      )}
+      {/* a free booking has no price to show: the box goes, and the total says Free */}
       <div className="rt-adm-couponform__two">
-        {field("rt-bk-quantity", <>{b.quantity}<Req /></>, null, errors.quantity, input("quantity", { type: "text", inputMode: "numeric", className: "rt-adm-num" }))}
-        {field("rt-bk-unit", <>{b.unit}{!free && <Req />}</>, null, errors.unitPence, <input id="rt-bk-unit" type="text" inputMode="decimal" className="rt-adm-num" value={free ? "0.00" : v.unit} readOnly={free} onChange={set("unit")} aria-invalid={errors.unitPence ? true : undefined} aria-describedby={describedBy("rt-bk-unit", null, errors.unitPence)} />)}
+        {/* the places left go under the box (15 Dec 2026), so Places and Price start on one line whatever the hint says */}
+        {field("rt-bk-quantity", <>{b.quantity}<Req /></>, null, quantityError, <>
+          <input id="rt-bk-quantity" type="text" inputMode="numeric" className="rt-adm-num" value={v.quantity} onChange={setQuantity} aria-invalid={quantityError ? true : undefined} aria-describedby={describedBy("rt-bk-quantity", placesHint, quantityError)} />
+          {placesHint && <small className="rt-field__hint" id="rt-bk-quantity-hint">{placesHint}</small>}
+        </>)}
+        {!free && field("rt-bk-unit", <>{b.unit}<Req /></>, null, errors.unitPence, <input id="rt-bk-unit" type="text" inputMode="decimal" className="rt-adm-num" value={v.unit} onChange={set("unit")} aria-invalid={errors.unitPence ? true : undefined} aria-describedby={describedBy("rt-bk-unit", null, errors.unitPence)} />)}
       </div>
-      <p className="rt-adm-book__total"><span>{b.total}</span> <strong>{qty && (unit || free) ? formatPrice(((unit || 0) * qty) / 100) : "–"}</strong></p>
+      <BookLearners learners={learners} onChange={setLearners} errors={errors} clearError={clearError} buyer={{ name: v.buyerName, email: v.buyerEmail }} firstAid={aidNote} />
+      {aidNeed > 0 && <p className="rt-adm-book__aid">{b.firstAidLine(aidNeed, formatPrice(aidPrice / 100))} <span>{formatPrice(aidTotal / 100)}</span></p>}
+      <p className="rt-adm-book__total"><span>{b.total}</span> <strong>{free ? b.free : qty && unit ? formatPrice((unit * qty + aidTotal) / 100) : "–"}</strong></p>
       {field("rt-bk-note", b.note, null, errors.note, <TextArea id="rt-bk-note" rows={2} maxLength={500} value={v.note} onChange={set("note")} />)}
       {general && <p className="rt-q__err rt-acc__formerr" role="alert">{general}</p>}
       <button type="submit" className="button -md -purple-1 text-white rt-btn-block" disabled={book.isPending}>{b.submit}</button>

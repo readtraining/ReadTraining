@@ -33,8 +33,8 @@ export default function SkillSaverFunding({ funding: f }) {
             </div>
             <ul className="fb-darkRows">
               {e.discounts.map((d, i) => (
-                <li key={d}>
-                  <div><b>Level {i + 1} learner pays {formatPrice(e.price - (e.price * d) / 100)}</b><span>{d}% discount · {formatPrice((e.price * d) / 100)} funded by ReadTraining</span></div>
+                <li key={i}>
+                  <div><b>Level {i + 1} learner pays {formatPrice(e.price - (e.price * d) / 100)}</b><span>{d > 0 ? `${d}% discount · ${formatPrice((e.price * d) / 100)} funded by ReadTraining` : "No discount at this level"}</span></div>
                   <span className="rt-ss__paid">Paid on {formatPrice(e.price)}</span>
                 </li>
               ))}

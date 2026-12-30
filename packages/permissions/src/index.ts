@@ -135,7 +135,11 @@ export const ADMIN_PERMISSIONS = [
   'refunds',
   'wallet',
   'disputes',
-  'payouts',
+  'payouts', // make the month's payouts, hold, release and send them
+  // approve a payout (decided 11 Dec 2026): the person who prepares a payment isn't the one who signs it off, so Finance makes the
+  // payouts and a Full admin approves them (the Full preset has it, Finance's doesn't); never a payout they made themselves,
+  // except the super admin (the owner), whose approval of their own is logged as their own request
+  'payouts.approve',
   'adjustments', // ledger adjustments and charges
   'finance.settings',
   'coupons',
@@ -148,7 +152,7 @@ export const ADMIN_PERMISSIONS = [
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number]
 
 // Support: no refund power (the brief), so no wallet credit either, and none of Finance's money work
-const SUPPORT_EXCLUDES: AdminPermission[] = ['refunds', 'wallet', 'payouts', 'adjustments', 'finance.settings', 'admins', 'platform.settings']
+const SUPPORT_EXCLUDES: AdminPermission[] = ['refunds', 'wallet', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings', 'admins', 'platform.settings']
 export const ADMIN_PRESETS: Record<'full' | 'support' | 'finance', AdminPermission[]> = {
   full: [...ADMIN_PERMISSIONS],
   support: ADMIN_PERMISSIONS.filter((p) => !SUPPORT_EXCLUDES.includes(p)),
@@ -173,7 +177,11 @@ const ADMIN_RULES = {
   'admin.content.view': { permission: ['content', 'platform.settings'] }, // site content and its history (the SEO words are a platform setting)
   'admin.customerReviews.view': { permission: 'content' },
   'admin.platform.view': { permission: 'platform.settings' },
-  'admin.approvals.decide': { permission: 'approve', notOwnRequest: true },
+  'admin.approvals.decide': { permission: 'approve', notOwnRequest: true, superMayOwn: true }, // courses and changes to them (the super
+  // admin decides their own at any time, decided 11 Dec 2026; other Full admins only as the sole approver, lib/soleApprover.mts)
+  // a provider account: any admin with the approve switch, their own request too (decided 11 Dec 2026: no money moves, and a
+  // wrong decision can be undone by suspending it)
+  'admin.providers.decide': { permission: 'approve' },
   'admin.providers.staff': { permission: ['approve', 'pricing'] }, // open a provider's work from the admin, as ReadTraining staff
   'admin.providers.remove': { permission: 'approve' }, // delete a provider that wasn't approved (rejected) and holds no records
   'admin.catalogue.edit': { permission: 'catalogue' },
@@ -184,8 +192,10 @@ const ADMIN_RULES = {
   'admin.refunds.decide': { permission: 'refunds', limited: true, notOwnRequest: true },
   'admin.wallet.credit': { permission: 'wallet', limited: true },
   'admin.disputes.manage': { permission: 'disputes' },
+  'admin.payouts.view': { permission: ['payouts', 'payouts.approve'] }, // the Payouts page's reads (preview, list, one payout): its own switch, as the page (QA FT-1)
+  'admin.ledger.view': { permission: ['adjustments', 'payouts'] }, // Transactions, as its page
   'admin.payouts.manage': { permission: 'payouts' },
-  'admin.payouts.approve': { permission: 'payouts', notOwnRequest: true },
+  'admin.payouts.approve': { permission: 'payouts.approve', notOwnRequest: true, superMayOwn: true },
   'admin.adjustments.create': { permission: 'adjustments' },
   'admin.finance.settings': { permission: 'finance.settings' },
   'admin.coupons.manage': { permission: 'coupons' },
@@ -194,7 +204,7 @@ const ADMIN_RULES = {
   'admin.data.export': { permission: 'export' },
   'admin.admins.manage': { permission: 'admins' },
   'admin.platform.settings': { permission: 'platform.settings' },
-} satisfies Record<string, { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean }>
+} satisfies Record<string, { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean; superMayOwn?: boolean }>
 
 export type ProviderAction = keyof typeof PROVIDER_RULES
 export type BusinessAction = keyof typeof BUSINESS_RULES
@@ -272,15 +282,15 @@ export function can(actor: Actor | null, action: Action, target: Target = {}): b
   if (!actor) return false
 
   if (action in ADMIN_RULES) {
-    const rule: { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean } = ADMIN_RULES[action as AdminAction]
+    const rule: { permission: AdminPermission | readonly AdminPermission[] | null; limited?: boolean; notOwnRequest?: boolean; superMayOwn?: boolean } = ADMIN_RULES[action as AdminAction]
     const admin = actor.admin
     if (!admin || !admin.active) return false
     // a Full admin, and any admin who has set up an authenticator, must have completed two-step sign-in
     if (needsTwoStep(admin) && actor.aal !== 'aal2') return false
     const held = adminPermissions(admin)
     if (rule.permission && !(Array.isArray(rule.permission) ? rule.permission : [rule.permission]).some((p) => held.includes(p))) return false
-    // nobody approves their own request
-    if (rule.notOwnRequest && target.createdBy && target.createdBy === actor.userId) return false
+    // nobody approves their own request (the super admin may approve their own payout: `superMayOwn`)
+    if (rule.notOwnRequest && target.createdBy && target.createdBy === actor.userId && !(rule.superMayOwn && admin.isSuper)) return false
     // refunds and credit above the admin's limit need a Full admin. The request gate has no amount yet, so procedures for
     // these actions must call can() again with `amountPence` before acting.
     if (rule.limited && admin.preset !== 'full' && target.amountPence !== undefined && target.amountPence > admin.refundLimitPence) return false
@@ -331,4 +341,109 @@ export function identitiesOf(actor: Actor | null) {
       .map((m) => ({ kind: m.type, organisationId: m.organisationId, role: m.role })),
     ...(actor.admin?.active ? [{ kind: 'admin' as const }] : []),
   ]
+}
+
+// Skill Saver, the learner loyalty programme: its settings and the maths for a learner's level, one copy for the API (the
+// discount at checkout) and the website (the admin's settings form, the Skill Saver pages), so they can never disagree.
+// Plain data and pure functions, no I/O.
+//
+// An admin sets the programme in Financial settings (the Part B brief: "how many completed courses unlock each level, and the
+// discount percentage at each one, and the provider-facing opt-in default"). The defaults are placeholders taken from Hurak's
+// Skill Saver page until the client chooses their own: 10% once signed in, 15% after 3 completed courses in 1 year, 20% after
+// 5 in 2 years. Level 1 is every signed-in learner; it may be 0%, so signing in alone gives nothing.
+
+export type SkillSaverLevel = { percent: number; courses?: number; years?: number }
+export type SkillSaverSettings = {
+  on: boolean // the whole programme: off means no discount and no badge anywhere
+  newCourses: boolean // whether a provider's new course starts with Skill Saver switched on (the provider can change it)
+  minPence: number // a course whose price per place is under this doesn't count towards a level (0: every paid course counts), so cheap courses can't unlock a level
+  levels: [SkillSaverLevel, Required<SkillSaverLevel>, Required<SkillSaverLevel>]
+}
+
+export const SKILL_SAVER_DEFAULTS: SkillSaverSettings = {
+  on: true,
+  newCourses: false,
+  minPence: 0,
+  levels: [{ percent: 10 }, { percent: 15, courses: 3, years: 1 }, { percent: 20, courses: 5, years: 2 }],
+}
+export const SKILL_SAVER_LIMITS = { percent: [0, 50], courses: [1, 50], years: [1, 5], minPence: [0, 100_000] } as const
+
+/** Stored settings over the defaults, so a setting saved before a field existed still reads whole. */
+export function skillSaverSettings(stored: unknown): SkillSaverSettings {
+  const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<SkillSaverSettings>
+  const d = SKILL_SAVER_DEFAULTS
+  const levels = Array.isArray(s.levels) && s.levels.length === 3 ? s.levels : d.levels
+  return {
+    on: typeof s.on === 'boolean' ? s.on : d.on,
+    newCourses: typeof s.newCourses === 'boolean' ? s.newCourses : d.newCourses,
+    minPence: Number.isInteger(s.minPence) ? s.minPence! : d.minPence,
+    levels: [{ percent: levels[0].percent }, { ...d.levels[1], ...levels[1] }, { ...d.levels[2], ...levels[2] }] as SkillSaverSettings['levels'],
+  }
+}
+
+/**
+ * What is wrong with these settings, by field (`level1`, `level2`, `level2Courses`, `level2Years`, `level3`…), in the admin's
+ * words; empty when they can be saved. Only impossible or mistyped values are refused: any real business choice is allowed
+ * (a level costing more than the commission is a warning, `costsMoney`, not a refusal).
+ */
+export function skillSaverProblems(s: SkillSaverSettings): Record<string, string> {
+  const out: Record<string, string> = {}
+  const whole = (v: unknown, [min, max]: readonly [number, number]) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max
+  const [p0, p1] = SKILL_SAVER_LIMITS.percent
+  s.levels.forEach((l, i) => {
+    if (!whole(l.percent, SKILL_SAVER_LIMITS.percent)) out[`level${i + 1}`] = `Enter a whole number from ${p0} to ${p1}.`
+    if (i === 0) return
+    if (!whole(l.courses, SKILL_SAVER_LIMITS.courses)) out[`level${i + 1}Courses`] = `Enter a whole number of courses from ${SKILL_SAVER_LIMITS.courses[0]} to ${SKILL_SAVER_LIMITS.courses[1]}.`
+    if (!whole(l.years, SKILL_SAVER_LIMITS.years)) out[`level${i + 1}Years`] = `Enter a whole number of years from ${SKILL_SAVER_LIMITS.years[0]} to ${SKILL_SAVER_LIMITS.years[1]}.`
+  })
+  for (const i of [1, 2]) {
+    if (!out[`level${i + 1}`] && !out[`level${i}`] && s.levels[i].percent < s.levels[i - 1].percent) out[`level${i + 1}`] = `Level ${i + 1} can’t give less than Level ${i}.`
+  }
+  if (!whole(s.minPence, SKILL_SAVER_LIMITS.minPence) || s.minPence % 100) out.minPence = 'Enter a whole number of pounds from £0 to £1,000.'
+  if (!out.level2Courses && !out.level3Courses && s.levels[2].courses! <= s.levels[1].courses!) out.level3Courses = 'Level 3 must need more courses than Level 2.'
+  return out
+}
+
+/** Whether a level's discount is more than Read Training keeps from a booking (its commission after the card fee), in percent. */
+export const costsMoney = (percent: number, keptPercent: number) => percent > keptPercent
+
+// ---- a learner's level -------------------------------------------------------------------------------------------------------
+// `done` is the day each completed course finished, as "YYYY-MM-DD" (UK dates), one per course (the API counts a course once).
+const DAY = 86_400_000
+const dayOf = (d: string) => Date.parse(`${d}T00:00:00Z`)
+// how many courses finished in the window of `years` ending on `end` (that day included, a year counted as 365 days)
+const inWindow = (days: number[], end: number, years: number) => days.filter((d) => d <= end && d > end - years * 365 * DAY).length
+
+/** The highest level these completions have ever reached (1 to 3): a window ending on any completion day counts. */
+export function levelReached(done: string[], s: SkillSaverSettings): 1 | 2 | 3 {
+  const days = done.map(dayOf).filter((d) => !Number.isNaN(d))
+  let level: 1 | 2 | 3 = 1
+  for (const i of [1, 2] as const) {
+    const l = s.levels[i]
+    if (days.some((end) => inWindow(days, end, l.years) >= l.courses)) level = (i + 1) as 2 | 3
+  }
+  return level
+}
+
+export type SkillSaverStatus = {
+  level: 1 | 2 | 3
+  percent: number // the discount at that level
+  completed: number // courses completed in all
+  next: { level: 2 | 3; percent: number; courses: number; years: number; have: number } | null // progress in the window ending today
+}
+
+/**
+ * A signed-in learner's status: the higher of the level stored for them (`stored`: a level once reached is kept for life, even
+ * if the rules change later) and what their completions reach under today's rules; and their progress to the next level.
+ */
+export function skillSaverStatus(done: string[], s: SkillSaverSettings, today: string, stored = 1): SkillSaverStatus {
+  const level = Math.max(stored, levelReached(done, s)) as 1 | 2 | 3
+  const days = done.map(dayOf).filter((d) => !Number.isNaN(d) && d <= dayOf(today))
+  const n = level < 3 ? s.levels[level as 1 | 2] : null
+  return {
+    level,
+    percent: s.levels[level - 1].percent,
+    completed: days.length,
+    next: n ? { level: (level + 1) as 2 | 3, percent: n.percent, courses: n.courses!, years: n.years!, have: Math.min(inWindow(days, dayOf(today), n.years!), n.courses!) } : null,
+  }
 }

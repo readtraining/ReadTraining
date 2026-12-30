@@ -6,7 +6,7 @@ import { TEAM } from "@/lib/teamTraining";
 import { formatPrice } from "@/lib/format";
 import DatesDialog from "./DatesDialog";
 import { Check } from "./Icon";
-import { NO_DATES, hasDates, modeLabel } from "@/lib/courseModes";
+import { ALL_FULL, NO_DATES, allFull, hasDates, isOpen, modeLabel } from "@/lib/courseModes";
 import { EmptyState } from "@/components/states/States";
 
 
@@ -25,7 +25,8 @@ const BULLETS = {
 export default function LearningSection() {
   const { course, modes, mode, setMode } = useBooking();
 
-  const fromFor = (m) => Math.min(...course.sessions.filter((s) => s.mode === m).map((s) => s.price));
+  // the lowest price that can be booked: a full date (no places left) sets none (as the booking card)
+  const fromFor = (m) => Math.min(...course.sessions.filter((s) => s.mode === m && isOpen(s)).map((s) => s.price));
   // "Most popular" means something only between study methods (classroom, live online, self-paced), not against team training
   const compare = modes.filter((m) => m !== "inhouse").length > 1;
 
@@ -58,7 +59,7 @@ export default function LearningSection() {
                 <h3 className="rt-lc__name" id={`rt-lc-${m}`}>{m === "inhouse" ? TEAM.cardTitle : modeLabel(m)}</h3>
                 <ul className="rt-lc__list">{list.map((b) => <li key={b}><Check /> <span>{b}</span></li>)}</ul>
                 <span className="rt-lc__price">
-                  {m === "inhouse" ? <span className="rt-lc__quote">{TEAM.quoteText}</span> : hasDates(course, m) ? <><span>From</span> <strong>{formatPrice(fromFor(m))}</strong></> : <span className="rt-lc__quote">{NO_DATES}</span>}
+                  {m === "inhouse" ? <span className="rt-lc__quote">{TEAM.quoteText}</span> : !hasDates(course, m) ? <span className="rt-lc__quote">{NO_DATES}</span> : allFull(course, m) ? <span className="rt-lc__quote">{ALL_FULL}</span> : <><span>From</span> <strong>{formatPrice(fromFor(m))}</strong></>}
                 </span>
               </div>
             );

@@ -36,8 +36,12 @@ console.log(`Keeping: ${keep.join(', ') || 'nobody'}. Deleting ${going.length} a
 
 await db.transaction(async (tx) => {
   // orders before payments (an order points to its payment); an order's delegates go with it
-  for (const t of ['disputes', 'refunds', 'orders', 'payments', 'payouts', 'stripe_events']) await tx.execute(sql.raw(`delete from public.${t}`))
-  for (const t of ['ledger_entries', 'wallet_entries', 'activity_log']) {
+  // what each payout paid goes before the payouts and the ledger entries it points to (M4-47)
+  for (const t of ['disputes', 'refunds', 'payout_items', 'orders', 'payments', 'payouts']) await tx.execute(sql.raw(`delete from public.${t}`))
+  // what the kept accounts hold from bookings (a Skill Saver level reached through deleted orders would otherwise stay, for life)
+  for (const t of ['skill_saver_levels', 'saved_baskets', 'notifications', 'stripe_customers', 'stripe_accounts']) await tx.execute(sql.raw(`delete from public.${t}`))
+  // the append-only records: their lock is switched off for this dev clean-up only, and back on in the same transaction
+  for (const t of ['ledger_entries', 'wallet_entries', 'activity_log', 'stripe_events']) {
     await tx.execute(sql.raw(`alter table public.${t} disable trigger user`))
     await tx.execute(sql.raw(`delete from public.${t}`))
     await tx.execute(sql.raw(`alter table public.${t} enable trigger user`))

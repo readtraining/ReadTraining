@@ -47,6 +47,8 @@ export default function AdminContent() {
   const reset = api.content.reset.useMutation();
   const site = api.content.site.useQuery();
   const changes = api.content.changes.useQuery();
+  // the Skill Saver pages' built-in questions quote the admin's levels (Financial settings), as the pages do
+  const saver = api.content.skillSaver.useQuery(undefined, { enabled: tab === "faqs" && faqKey.includes("skill-saver") });
   useEffect(() => {
     const t = getQuery("tab");
     if (TABS.includes(t)) setTab(t);
@@ -60,7 +62,7 @@ export default function AdminContent() {
   const legal = LEGAL.find((d) => d.slug === docSlug);
   // the key this tab edits, and what it shows when nothing was saved
   const contentKey = tab === "faqs" ? `faq:${faqKey}` : tab === "legal" ? legalContentKey(docSlug) : tab;
-  const builtIn = tab === "faqs" ? { items: faq.defaults() } : tab === "legal" ? builtInLegal(docSlug) : contentDefaults[tab];
+  const builtIn = tab === "faqs" ? { items: faq.defaults(saver.data) } : tab === "legal" ? builtInLegal(docSlug) : contentDefaults[tab];
   const here = loaded?.key === contentKey ? loaded : null;
   const value = here ? here.value : site.data[contentKey] ?? builtIn;
   const when = changes.data?.[contentKey];

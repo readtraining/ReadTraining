@@ -1,11 +1,13 @@
 import React from "react";
 import Image from "next/image";
+import Link from "next/link";
 import HeroParallax from "@/components/marketing/HeroParallax";
 import { CtaLink, Eyebrow } from "@/components/marketing/parts";
 
 // Skill Saver hero in the /for-providers masthead (.bz-masthead: copy left, product visual right with the background shape, a
 // floating card and cursor parallax). Shared by both Skill Saver pages: the provider page shows a course listing as a Skill
-// Saver learner sees it (SkillSaverListing), the learner page a learner's level (SaverStatus). `float` is the small card.
+// Saver learner sees it (SkillSaverListing), the learner page a learner's level (SaverStatus). `float` is the small card;
+// `hero.other` an optional line under the points pointing to the other page (the provider page's "Booking a course?").
 export default function SkillSaverHero({ hero: h, id, visual, float }) {
   return (
     <section id={id} className="masthead -type-3 bg-light-6 bz-masthead" aria-labelledby={`${id}-h`}>
@@ -22,6 +24,7 @@ export default function SkillSaverHero({ hero: h, id, visual, float }) {
                 <CtaLink link={h.secondary} variant="outline" />
               </div>
               <div className="bz-hero2__note mt-15">{h.points.join(" · ")}</div>
+              {h.other && <p className="bz-hero2__note mt-10">{h.other.text} <Link href={h.other.href} className="fb-textlink">{h.other.label}</Link></p>}
             </div>
           </div>
 
