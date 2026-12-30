@@ -21,6 +21,7 @@ import { afterPayoutSent, payoutSentBell } from './payoutEmails.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
 import { unrecordedOn } from '../../lib/unrecordedRefund.mjs'
+import { errorKind } from '../../lib/stripeErrors.mjs'
 
 // Payouts, the ledger and the fee settings (Part B, B4; M4-47). A payout run pays each provider for what has been delivered: each
 // ledger entry (a booking's purchase, a refund, cancellation or lost dispute on it, an adjustment or a charge) goes into one payout
@@ -286,6 +287,46 @@ export async function scheduledPayoutPreview(db: typeof Db): Promise<string[]> {
   return [`draft the run up to ${periodEnd} (its payout day was ${payoutDayOf(periodEnd, f.payoutDay, h.days)})`]
 }
 
+// ---- the transfer at Stripe (send's Stripe step, apart so it can be tested without a key; system review S3) ----------------------------
+export type TransferApi = Pick<Stripe, 'transfers'>
+/** The attempt's idempotency key, always the same for the same attempt, never from the clock: `payout-<id>` first; after each refusal a
+ *  new one (`-<refusals>`, QA 47-1: Stripe keeps a refusal for its key for a day); after a Stripe server error since the last refusal,
+ *  one named by that error's log line (`-again-<log id>`), so two presses after one error still send one key. */
+export function transferKey(payoutId: string, last: { refusals: number; unsureLogId: string | null }): string {
+  if (last.unsureLogId) return `payout-${payoutId}-again-${last.unsureLogId}`
+  return last.refusals ? `payout-${payoutId}-${last.refusals}` : `payout-${payoutId}`
+}
+type TransferStop = { stop: 'unchecked' | 'refused' | 'unsure' | 'later'; reason: string; message?: string }
+/** Look first, then make one: a transfer Stripe already made for this payout (ours by its metadata, never reversed) is used; when Stripe
+ *  can't be asked, it stops (`unchecked`, never "none found"); otherwise one transfer under `key`. Stripe's error sorted by errorKind:
+ *  `refused` (it answered no: no money moved), `unsure` (its own 5xx: it may have acted), `later` (no answer: the same key next time). */
+export async function transferStep(api: TransferApi, w: { id: string; ref: string; amountPence: number; account: string }, key: string): Promise<{ transfer: Stripe.Transfer; found: boolean } | TransferStop> {
+  let made: Stripe.Transfer | undefined
+  try {
+    made = (await api.transfers.list({ transfer_group: w.ref, limit: 10 })).data.find((t) => t.metadata?.payout_id === w.id && !t.reversed)
+  } catch (e) {
+    return { stop: 'unchecked', reason: errorKind(e).reason }
+  }
+  if (made) return { transfer: made, found: true }
+  try {
+    const transfer = await api.transfers.create(
+      { amount: w.amountPence, currency: 'gbp', destination: w.account, transfer_group: w.ref, description: `ReadTraining payout ${w.ref}`, metadata: { payout_id: w.id, payout_ref: w.ref } },
+      { idempotencyKey: key },
+    )
+    return { transfer, found: false }
+  } catch (e) {
+    const k = errorKind(e)
+    return { stop: k.kind === 'refused' ? 'refused' : k.server ? 'unsure' : 'later', reason: k.reason, message: (e as { message?: string })?.message }
+  }
+}
+// what our admin is told for each stop
+const STOP_WORDS: Record<TransferStop['stop'], (stripe?: string) => string> = {
+  unchecked: () => 'We couldn’t check with Stripe whether this payout was already sent. Try again in a few minutes: it will be sent once.',
+  refused: (m) => `Stripe didn’t send it: ${m ?? 'refused'}. Fix that, then send it again.`,
+  unsure: () => 'Stripe didn’t confirm this transfer. Send it again in a few minutes: we’ll check with Stripe first, so it is never sent twice.',
+  later: () => 'We couldn’t reach Stripe. Try again in a moment: it will be sent once.',
+}
+
 export const payoutsRouter = createTRPCRouter({
   // What a run up to `periodEnd` would pay each provider, by kind: payable now, held back for an open refund request or dispute,
   // not delivered yet; what is already waiting in unsent payouts; and whether its payout account can be sent transfers.
@@ -457,6 +498,11 @@ export const payoutsRouter = createTRPCRouter({
   //     and is logged (admin.payout_send_failed), so the next send is a new attempt with a new key: Stripe keeps a key's answer,
   //     refusals included, for 24 hours, so reusing it would refuse every retry for a day even once the cause is fixed (QA 47-1).
   //     A send that never got Stripe's answer (the network) keeps its key, so a retry can't make a second transfer.
+  //   - a Stripe server error (5xx) is neither (system review S3; Stripe: "treat the outcome as indeterminate"): the transfer may have
+  //     been made. The claim is kept, so nothing can take the payout apart meanwhile, and it is logged (admin.payout_send_unsure). The
+  //     next send looks first and adopts a transfer Stripe made; only when Stripe says there is none does it try again, with a key named
+  //     by that log line (Stripe keeps the error for the old key), so two presses after one error still send one key.
+  //   - the look-up must succeed: when Stripe can't be asked, the send stops (never "none found", which could send twice).
   send: adminProcedure('admin.payouts.manage')
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
@@ -489,27 +535,25 @@ export const payoutsRouter = createTRPCRouter({
         return 'claimed' as const
       })
       if (claim === 'sent') return { ok: true, already: true }
-      let transfer: Stripe.Transfer
-      const [made] = (await s.transfers.list({ transfer_group: w.ref, limit: 10 }).catch(() => ({ data: [] as Stripe.Transfer[] }))).data.filter((t) => t.metadata?.payout_id === w.id && !t.reversed)
-      if (made) transfer = made
-      else {
-        const [f] = await ctx.db.execute<{ n: number }>(sql`select count(*)::int n from public.activity_log where target_type = 'payout' and target_id = ${w.ref} and action = 'admin.payout_send_failed'`)
-        try {
-          transfer = await s.transfers.create(
-            { amount: w.amount_pence, currency: 'gbp', destination: w.account, transfer_group: w.ref, description: `ReadTraining payout ${w.ref}`, metadata: { payout_id: w.id, payout_ref: w.ref } },
-            { idempotencyKey: f.n ? `payout-${w.id}-${f.n}` : `payout-${w.id}` },
-          )
-        } catch (e) {
-          const err = e as Stripe.errors.StripeError
-          // Stripe answered with a refusal: the next send is a new attempt (a new key). No answer at all: the same key, kept.
-          if (err?.type !== 'StripeConnectionError') {
-            // refused by Stripe: no money moved, so the payout is no longer being sent (a refund or dispute may take it apart again)
-            await ctx.db.execute(sql`update ${payouts} set sending_at = null where id = ${w.id}::uuid and status <> 'sent'`)
-            await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_send_failed', targetType: 'payout', targetId: w.ref, metadata: { reason: (err?.message ?? 'refused').slice(0, 200), attempt: f.n + 1 }, ip: ctx.ip })
-          }
-          throw new TRPCError({ code: 'BAD_REQUEST', message: err?.type === 'StripeConnectionError' ? 'We couldn’t reach Stripe. Try again in a moment: it will be sent once.' : `Stripe didn’t send it: ${err?.message ?? 'refused'}. Fix that, then send it again.` })
+      // the attempt's key (transferKey), read before Stripe is asked
+      const [f] = await ctx.db.execute<{ n: number; unsure: string | null }>(sql`
+        select count(*) filter (where action = 'admin.payout_send_failed')::int n,
+          (select max(u.id)::text from public.activity_log u where u.target_type = 'payout' and u.target_id = ${w.ref} and u.action = 'admin.payout_send_unsure'
+            and u.id > coalesce((select max(x.id) from public.activity_log x where x.target_type = 'payout' and x.target_id = ${w.ref} and x.action = 'admin.payout_send_failed'), 0)) unsure
+        from public.activity_log where target_type = 'payout' and target_id = ${w.ref}`)
+      const step = await transferStep(s, { id: w.id, ref: w.ref, amountPence: w.amount_pence, account: w.account }, transferKey(w.id, { refusals: f.n, unsureLogId: f.unsure }))
+      if ('stop' in step) {
+        if (step.stop === 'refused') {
+          // Stripe answered no: no money moved, so the payout is no longer being sent (a refund or dispute may take it apart again),
+          // and the next send is a new attempt (a new key)
+          await ctx.db.execute(sql`update ${payouts} set sending_at = null where id = ${w.id}::uuid and status <> 'sent'`)
+          await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_send_failed', targetType: 'payout', targetId: w.ref, metadata: { reason: step.reason.slice(0, 200), attempt: f.n + 1 }, ip: ctx.ip })
         }
+        // Stripe's own error (5xx): it may have made the transfer; the claim stays and the next send looks first
+        if (step.stop === 'unsure') await logActivity(ctx.db, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_send_unsure', targetType: 'payout', targetId: w.ref, metadata: { reason: step.reason.slice(0, 200), pounds: (w.amount_pence / 100).toFixed(2) }, ip: ctx.ip })
+        throw new TRPCError({ code: 'BAD_REQUEST', message: STOP_WORDS[step.stop](step.message) })
       }
+      const transfer = step.transfer
       return ctx.db.transaction(async (tx) => {
         const now = await lockPayout(tx, w.id)
         // sent already (another admin, or a second press, got here first with the same transfer)

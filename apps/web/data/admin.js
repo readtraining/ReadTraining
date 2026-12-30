@@ -556,6 +556,7 @@ export const admin = {
       "admin.payout_withdrawn": "Withdrew a payout (its only booking was cancelled)",
       "admin.payout_sent": "Marked a payout as sent",
       "admin.payout_send_failed": "Stripe refused a payout (it can be sent again)",
+      "admin.payout_send_unsure": "Stripe didn’t confirm a payout transfer (checked before it is sent again)",
       "admin.balance_adjusted": "Adjusted a provider's balance",
       "admin.provider_charged": "Charged a provider",
       "admin.fees_changed": "Changed the booking fees",
