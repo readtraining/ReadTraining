@@ -1551,8 +1551,10 @@ export async function recordStripeRefund(ctx: { db: typeof Db; user: { id: strin
     if (match.some((id) => live.has(id))) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Stripe already has a refund of ours for a refund you ticked, so it can’t be matched: it went to the customer too. Untick it and ask our finance lead.' })
   }
   const saved = await ctx.db.transaction(async (tx) => {
-    // the refunds ticked, then the bookings (theirs and the parts') locked in their own order, as every other path locks them
-    const ticked = match.length ? await tx.execute<{ id: string; order_id: string }>(sql`select id, order_id from ${refunds} where id in (${sql.join(match.map((id) => sql`${id}::uuid`), sql`, `)})`) : []
+    // the refunds ticked first (by id), then the bookings (theirs and the parts') in their own order: a refund before its booking, as
+    // decide, the learner's withdraw and the provider's answer lock them, so none of them waits crosswise with a Record (the architect,
+    // S5 review)
+    const ticked = match.length ? await tx.execute<{ id: string; order_id: string }>(sql`select id, order_id from ${refunds} where id in (${sql.join(match.map((id) => sql`${id}::uuid`), sql`, `)}) order by id for update`) : []
     if (ticked.length !== match.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'One of the refunds you ticked no longer exists.' })
     const ids = [...new Set([...partsIn.map((p) => p.orderId), ...ticked.map((t) => t.order_id)])]
     const order = ids.length ? await tx.execute<{ id: string }>(sql`select id from ${orders} where id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) order by created_at, id`) : []
