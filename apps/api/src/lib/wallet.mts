@@ -32,14 +32,26 @@ export async function walletOf(db: Writer, userId: string): Promise<{ balancePen
  * The wallet's share of `amount` given back on an order (pence): the order took `walletPence` of the `paidPence` the buyer paid from
  * the wallet, `returnedPence` of it has come back already and `givenPence` of the whole has been given back before. In the same
  * share as the wallet paid; the last piece (everything paid now given back) takes all the wallet part still out, so the pennies
- * rounded on the way always come home. Never more than is still out.
+ * rounded on the way always come home.
+ *
+ * The card part keeps its own "left" (system review S6, 30 Dec): what was given back besides the wallet's returns was card money (a
+ * lost dispute is all card, a refund recorded from Stripe's dashboard too), so the wallet takes at least what the card can no longer
+ * cover, and never more than is still out nor more than `amount`. So card + wallet never get back more than was paid. `clamped`: the
+ * two bounds crossed, which only inconsistent figures can do (a dispute reinstated after it was lost, say); the upper wins, never
+ * over-returning, and the caller logs it (the architect's R5).
  */
-export function walletShareOf(walletPence: number, returnedPence: number, paidPence: number, givenPence: number, amount: number): number {
+export function walletShare(walletPence: number, returnedPence: number, paidPence: number, givenPence: number, amount: number): { pence: number; clamped: boolean } {
   const out = Math.max(0, walletPence - returnedPence)
-  if (!out || amount <= 0 || paidPence <= 0) return 0
-  if (givenPence + amount >= paidPence) return out
-  return Math.min(out, Math.round((amount * walletPence) / paidPence))
+  if (!out || amount <= 0 || paidPence <= 0) return { pence: 0, clamped: false }
+  const cardLeft = Math.max(0, paidPence - walletPence - Math.max(0, givenPence - returnedPence))
+  const lower = Math.max(0, amount - cardLeft)
+  const upper = Math.min(out, amount)
+  if (lower > upper) return { pence: upper, clamped: true }
+  const share = givenPence + amount >= paidPence ? out : Math.round((amount * walletPence) / paidPence)
+  return { pence: Math.min(upper, Math.max(lower, share)), clamped: false }
 }
+export const walletShareOf = (walletPence: number, returnedPence: number, paidPence: number, givenPence: number, amount: number): number =>
+  walletShare(walletPence, returnedPence, paidPence, givenPence, amount).pence
 
 /**
  * How `amount` (pence) given back on an order reaches the buyer (admin money: howBack, which reads the order). The wallet's share
@@ -68,7 +80,9 @@ export async function returnWalletShare(tx: Tx, orderId: string, paidPence: numb
     from public.orders o left join public.wallet_entries s on s.payment_id = o.payment_id and s.kind = 'spend'
     where o.id = ${orderId}::uuid`)
   if (!o?.user_id || !o.payment_id || !o.wallet_pence) return 0
-  const back = walletShareOf(o.wallet_pence, o.returned, paidPence, givenPence, amount)
+  const { pence: back, clamped } = walletShare(o.wallet_pence, o.returned, paidPence, givenPence, amount)
+  // figures that can't all be true (R5): the share was capped, never over-returned; our team looks at the order
+  if (clamped) await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'refund.wallet_share_clamped', targetType: 'order', targetId: o.ref, metadata: { pounds: (back / 100).toFixed(2), amount: (amount / 100).toFixed(2), wallet: (o.wallet_pence / 100).toFixed(2), returned: (o.returned / 100).toFixed(2), paid: (paidPence / 100).toFixed(2), given: (givenPence / 100).toFixed(2), ...(refundId ? { refund: refundId } : {}) }, ip: null })
   if (back > 0 && !o.alive) {
     await logActivity(tx, { actorUserId: null, actorIdentity: 'system', organisationId: o.provider_id, action: 'refund.wallet_lost', targetType: 'order', targetId: o.ref, metadata: { pounds: (back / 100).toFixed(2), ...(refundId ? { refund: refundId } : {}) }, ip: null })
     return 0

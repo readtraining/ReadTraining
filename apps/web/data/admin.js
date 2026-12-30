@@ -522,6 +522,7 @@ export const admin = {
       "admin.late_refund_paid_another_way": "Marked a failed refund of a booking not made paid back another way",
       "refund.settled_by_dispute": "A refund was settled by the customer’s bank (dispute lost)",
       "refund.wallet_lost": "A refund’s wallet share went with a closed account",
+      "refund.wallet_share_clamped": "A refund’s wallet share was capped: the booking’s money figures disagree",
       "refund.overdue_skipped_again": "Refund reminders skipped again: no bank holiday list",
       "email.admin_refund_paid_twice_sent": "Told the refunds team a customer was paid twice",
       "email.admin_late_refund_failed_sent": "Told the refunds team a refund of a booking not made failed",

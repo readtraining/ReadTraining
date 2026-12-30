@@ -111,6 +111,7 @@ const ABOUT_ENQUIRY = ['enquiry.sent', 'admin.enquiry_passed', 'email.enquiry_re
 export const NOT_ABOUT_PERSON: Record<string, string> = {
   'refund.not_sent': 'our own working step: a card refund held back (an open dispute) or not reached (a server error); its outcome lines are listed',
   'refund.paid_twice': 'an alert for our team that Stripe holds a second refund for one of ours, to sort out with Stripe',
+  'refund.wallet_share_clamped': 'an alert for our team: a booking whose money figures disagree, its wallet share capped; the refund’s own lines are listed',
   'refund.event_ignored': 'a message from Stripe we did not act on',
   'refund.overdue_skipped': 'the daily job noting it could not run (no bank holiday list); about no one',
   'refund.overdue_skipped_again': 'the same note on a second night in a row; about no one',
