@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { account } from "@/data/account";
 import { api } from "@/lib/trpc/react";
 import { formatDay, ukDay } from "@/lib/format";
 import { METHOD, pounds, purchaseStatus } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
-import { RowMenu } from "@/components/admin/adminParts";
+import CataloguePagination from "@/components/courses/CataloguePagination";
+import { RowMenu, getQuery, setQuery } from "@/components/admin/adminParts";
 import { RefundDialog } from "./RefundRequest";
 
 const copy = account.purchases;
@@ -19,13 +20,27 @@ const copy = account.purchases;
 // booking; a staff booking, made by our team, has none: ask us for its paperwork), Request a refund while any of its courses can be asked for (M5-12;
 // the brief: the student asks from Purchase History with a reason), and the choice of a refund or another date when a provider
 // cancelled its date (M5-41). The words of where each course's refund stands are on the booking's page and in the pop-up's choice.
+// 10 bookings a page (the server pages them, a booking never split), the page in the address (?page=2) as on Notifications, so a
+// refresh or the booking page's back link returns to it; a refund asked on page 2 refreshes page 2 (the pop-ups invalidate the list).
 export default function AccountPurchases() {
-  const list = api.me.bookings.purchases.useQuery(undefined, { staleTime: 30_000 });
+  const [page, setPage] = useState(null); // null until the address is read, so page 1 isn't fetched first on ?page=2
+  useEffect(() => {
+    const n = Math.floor(Number(getQuery("page")));
+    setPage(n > 1 ? n : 1);
+  }, []);
+  const list = api.me.bookings.purchases.useQuery({ page: page ?? 1 }, { enabled: page !== null, staleTime: 30_000, placeholderData: (prev) => prev });
   const [asking, setAsking] = useState(null); // { booking, course }: the refund pop-up (course null: its choice of course)
   const [said, setSaid] = useState("");
-  if (list.isLoading) return <p className="rt-acc__note" role="status">{copy.loading}</p>;
+  const goTo = (n) => { setPage(n); setQuery("page", n > 1 ? String(n) : ""); };
+  // a page past the last (an old ?page=99) is answered with the last page: the address follows it
+  const sent = list.data?.page;
+  useEffect(() => {
+    if (sent && page && sent !== page && !list.isPlaceholderData) goTo(sent);
+  }, [sent, page, list.isPlaceholderData]); // eslint-disable-line react-hooks/exhaustive-deps -- follows the page the server sent
+  if (page === null || list.isPending) return <p className="rt-acc__note" role="status">{copy.loading}</p>;
   if (list.error) return <ErrorState title={copy.failed} onRetry={() => list.refetch()} />;
-  const purchases = list.data.purchases;
+  const { purchases, total, perPage } = list.data;
+  const pages = Math.max(1, Math.ceil(total / perPage));
   if (!purchases.length) {
     return <EmptyState large icon="icon-document" headingLevel={2} title={copy.empty.title} text={copy.empty.text} action={{ href: account.dashboard.next.cta.href, label: account.dashboard.next.cta.label }} />;
   }
@@ -55,6 +70,7 @@ export default function AccountPurchases() {
         </tbody>
       </table>
     </div>
+    {pages > 1 && <div className="rt-acc__pages"><CataloguePagination page={Math.min(list.data.page, pages)} totalPages={pages} hrefFor={(p) => `?page=${p}`} onNavigate={goTo} /></div>}
     </div>
   );
 }

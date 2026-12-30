@@ -6981,6 +6981,9 @@ button.rt-pws-course-mediaph:disabled { cursor: default; }
 .rt-pws-coh__fav.is-on { color: var(--color-yellow-1); }
 .rt-pws-coh__fav:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 2px; }
 .rt-pws-coh__pages { --pg-border-strong: var(--color-light-5); --pg-text: var(--rt-c-text); --pg-muted: var(--rt-c-muted); --pg-brand: var(--color-purple-1); --pg-brand-hover: #5230E0; display: flex; justify-content: center; padding: 16px 0 4px; border-top: 1px solid var(--rt-c-line); }
+/* the same page numbers below a card in an account page's stack (Purchase history): the stack's gap is their space above */
+.rt-acc__pages { --pg-border-strong: var(--color-light-5); --pg-text: var(--rt-c-text); --pg-muted: var(--rt-c-muted); --pg-brand: var(--color-purple-1); --pg-brand-hover: #5230E0; }
+.rt-acc__pages .rt-pg { margin-top: 0; }
 
 /* Manage cohort: the details grid, actions, students table (scrolls sideways on narrow screens), the register row, notes */
 .rt-pws-coh__details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 0; }

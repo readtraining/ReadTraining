@@ -41,6 +41,8 @@ const SHOWN = sql.raw(`('paid', 'part_refunded', 'refunded', 'cancelled')`)
 const BUYER_SEES = sql`(o.status in ${SHOWN} or (o.status = 'failed' and p.status = 'refunded'))`
 const lateRefunded = (rows: MoneyRow[]) => rows.every((r) => r.status === 'failed' && r.payment_status === 'refunded')
 const LEARNING = sql.raw(`('paid', 'part_refunded')`)
+// Purchase history's bookings a page (as Notifications')
+const PURCHASES_PAGE = 10
 // a self-paced course stays under Upcoming for a year from the day it was bought (we don't run the learning platform, so we can't
 // know when it is finished)
 const SELF_PACED_DAYS = 365
@@ -383,22 +385,42 @@ export const bookingsRouter = createTRPCRouter({
     return { places: rows.map((r) => placeOf(r, today, email)), emailConfirmed: email !== null }
   }),
 
-  // Purchase history: what the person bought (never a booking they are only a learner on), newest first
-  purchases: protectedProcedure.query(async ({ ctx }) => {
+  // Purchase history: what the person bought (never a booking they are only a learner on), newest first, PURCHASES_PAGE bookings a
+  // page with the total. A booking is its payment (BK-…), or the order itself for one with none (a staff booking): it is paged as one,
+  // so its courses are never split across two pages. A page past the last gives the last page (`page` says which was sent).
+  purchases: protectedProcedure.input(z.object({ page: z.number().int().min(1).max(10000).default(1) })).query(async ({ ctx, input }) => {
     const email = await confirmedEmail(ctx.db, ctx.user.id)
+    const mine = sql`w.bought and ${BUYER_SEES}`
+    // the page's bookings, in the list's order (a booking takes the place of its newest course, as the list groups them), with the total
+    const keys = await ctx.db.execute<{ k: string; total: number; page: number }>(sql`
+      with ${whose(ctx.user.id, email)},
+      bought as (
+        select coalesce(o.payment_id, o.id) k, coalesce(p.paid_at, o.created_at) at, o.created_at, o.ref
+        from who w join public.orders o on o.id = w.order_id left join public.payments p on p.id = o.payment_id
+        where ${mine}
+      ),
+      booking as (select k, max(at) at, min(created_at) first_at, min(ref) first_ref from bought group by k),
+      n as (select count(*)::int total from booking),
+      shown as (select least(${input.page}::int, greatest(1, ceil(total / ${PURCHASES_PAGE}::numeric)::int)) page from n)
+      select b.k, n.total, s.page from booking b cross join n cross join shown s
+      order by b.at desc, b.first_at, b.first_ref, b.k
+      limit ${PURCHASES_PAGE}::int offset (select (page - 1) * ${PURCHASES_PAGE}::int from shown)`)
+    if (!keys.length) return { purchases: [], total: 0, page: 1, perPage: PURCHASES_PAGE }
     const rows = await ctx.db.execute<MoneyRow>(sql`
       with ${whose(ctx.user.id, email)}
       select ${MONEY} from ${PLACE_FROM}
-      where w.bought and ${BUYER_SEES}
+      where ${mine} and coalesce(o.payment_id, o.id) in (${sql.join(keys.map((x) => sql`${x.k}::uuid`), sql`, `)})
       order by coalesce(p.paid_at, o.created_at) desc, o.created_at, o.ref`)
-    const groups = new Map<string, MoneyRow[]>()
-    for (const r of rows) {
-      const key = r.payment_id ?? r.id
-      groups.set(key, [...(groups.get(key) ?? []), r])
-    }
-    // each course's refund answer (M5-12): the Request a refund button, or why not, and the request's state
+    const groups = new Map<string, MoneyRow[]>(keys.map((x) => [x.k, []]))
+    for (const r of rows) groups.get(r.payment_id ?? r.id)?.push(r)
+    // each course's refund answer (M5-12): the Request a refund button, or why not, and the request's state; only the page's courses
     const refunds = new Map((await refundFacts(ctx.db, rows.map((r) => r.id))).map((f) => [f.id, refundOf(f, ctx.user.id)]))
-    return { purchases: [...groups.values()].map((g) => ({ ...purchaseOf(g), refunds: g.map((r) => refunds.get(r.id)!).filter(Boolean) })) }
+    return {
+      purchases: [...groups.values()].filter((g) => g.length).map((g) => ({ ...purchaseOf(g), refunds: g.map((r) => refunds.get(r.id)!).filter(Boolean) })),
+      total: keys[0].total,
+      page: keys[0].page,
+      perPage: PURCHASES_PAGE,
+    }
   }),
 
   // One booking, by its reference: an online booking (BK-…) or one course of it or a staff booking (RT-…). The buyer gets the whole

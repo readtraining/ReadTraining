@@ -28,7 +28,7 @@ export function Greeting() {
 // learning shows them).
 export default function AccountDashboard() {
   const learning = api.me.bookings.learning.useQuery(undefined, { staleTime: 30_000 });
-  const purchases = api.me.bookings.purchases.useQuery(undefined, { staleTime: 30_000 });
+  const purchases = api.me.bookings.purchases.useQuery({ page: 1 }, { staleTime: 30_000 }); // page 1, for its total (the list's first page shares it)
   // saved courses still live, as the Saved courses page counts them
   const { ids: savedIds } = useSavedCourses();
   const listings = api.catalogue.listings.useQuery(undefined, { enabled: savedIds.length > 0 });
@@ -45,7 +45,7 @@ export default function AccountDashboard() {
   const stats = [
     { label: s.upcoming.label, value: coming.length, icon: "icon-calendar", href: "/account/learning", hint: s.upcoming.hint(next?.startsOn ? formatDay(next.startsOn) : "", coming.length) },
     { label: s.completed.label, value: places.filter((p) => p.state === "completed").length, icon: "icon-check", href: "/account/learning?tab=completed", hint: s.completed.hint },
-    { label: s.purchases.label, value: purchases.data ? purchases.data.purchases.length : "–", icon: "icon-document", href: "/account/purchases", hint: s.purchases.hint },
+    { label: s.purchases.label, value: purchases.data ? purchases.data.total : "–", icon: "icon-document", href: "/account/purchases", hint: s.purchases.hint },
     { label: s.saved.label, value: savedCount, icon: "icon-bookmark", href: "/account/saved", hint: s.saved.hint(savedCount) },
   ];
   const ics = next ? calendarFile(next) : null;
