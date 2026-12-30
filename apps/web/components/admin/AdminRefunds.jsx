@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ErrorState } from "@/components/states/States";
 import Sheet from "@/components/testPrep/runner/Sheet";
 import { admin as A } from "@/data/admin";
@@ -57,7 +57,9 @@ export function AdminRefunds() {
   const pick = (t) => { setTab(t); setQuery("tab", t === "decide" ? "" : t); paging.restart(); };
   const chooseType = (v) => { setType(v); setQuery("type", v); paging.restart(); };
   const chooseOrder = (v) => { setOrder(v); setQuery("order", v); paging.restart(); };
-  const clear = () => { setQ(""); setSearch(""); chooseType(""); };
+  // Clear filters goes with the empty list it sits in: the focus goes to the search box, the control it cleared (never the page itself)
+  const searchBox = useRef(null);
+  const clear = () => { setQ(""); setSearch(""); chooseType(""); searchBox.current?.focus(); };
   const list = api.admin.refunds.list.useQuery({ tab, q: search || undefined, type: type || undefined, order: order || undefined, page: paging.page, limit: paging.limit }, { enabled: paging.ready, placeholderData: (prev) => prev });
   const c = A.refunds;
   const filtered = Boolean(search || type);
@@ -78,7 +80,7 @@ export function AdminRefunds() {
       <div className="rt-adm-toolbar">
         <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: tabLabel(key), count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
         <div className="rt-adm-toolbar__end">
-          <Search value={q} onChange={(v) => { setQ(v); paging.restart(); }} label={c.search} />
+          <Search value={q} onChange={(v) => { setQ(v); paging.restart(); }} label={c.search} inputRef={searchBox} />
           {tab !== "stripe" && <FieldSelect id="rt-adm-ref-type" label={c.type.label} value={type} onChange={chooseType} options={typeOptions} compact />}
           {/* "Sort by" as on Approvals: its orders in a menu, the current one ticked */}
           {tab !== "stripe" && (
@@ -231,6 +233,7 @@ export function AdminDisputes() {
   // the search (the user, 29 Dec), as on Refunds: its words never in the address (a link's ?q= is read on open and taken out)
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
+  const searchBox = useRef(null);
   useEffect(() => {
     const words = (getQuery("q") || "").trim().slice(0, 120);
     setQ(words);
@@ -265,7 +268,7 @@ export function AdminDisputes() {
       <div className="rt-adm-toolbar">
         <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show disputes" />
         <div className="rt-adm-toolbar__end">
-          <Search value={q} onChange={setQ} label={c.search} />
+          <Search value={q} onChange={setQ} label={c.search} inputRef={searchBox} />
         </div>
       </div>
       {list.error ? (
@@ -299,7 +302,7 @@ export function AdminDisputes() {
           ))}
         </ul>
       ) : search ? (
-        <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: () => { setQ(""); setSearch(""); } }} />
+        <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: () => { setQ(""); setSearch(""); searchBox.current?.focus(); } }} />
       ) : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}

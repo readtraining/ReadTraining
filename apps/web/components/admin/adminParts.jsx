@@ -53,14 +53,22 @@ export const FirstAidMark = ({ value, booked = null }) => (value === "need" ? <P
 // An action's confirmation ("Credit saved", "Approved: …"): read out by screen readers and shown as the site's toast for a few
 // seconds, so a change made from a menu or a sheet is never silent.
 export function Said({ text }) {
+  // `text`: the words, or { message, error, focus } from an action whose button has gone (a decided refund leaves its list): `error`
+  // shows a refusal as one (no tick, longer), `focus` moves the keyboard focus here, so it never falls to the page itself. A new
+  // object each time, so the same words twice are said twice.
+  const said = text && typeof text === "object" ? text : { message: text || "" };
   const [toast, setToast] = React.useState(null);
+  const here = React.useRef(null);
   const done = React.useCallback(() => setToast(null), []);
   React.useEffect(() => {
-    if (text) setToast({ message: text });
-  }, [text]);
+    if (!said.message) return;
+    setToast({ message: said.message, error: Boolean(said.error) });
+    if (said.focus) here.current?.focus();
+  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps -- `said` is made from `text`
   return (
     <>
-      <p className="rt-sr" aria-live="polite">{text}</p>
+      {/* focused, it is read out as the focus lands, so it isn't also a live region then (said once, not twice) */}
+      <p className="rt-sr" ref={here} tabIndex={-1} aria-live={said.focus ? undefined : "polite"}>{said.message}</p>
       <Toast toast={toast} onDone={done} quiet />
     </>
   );
@@ -250,11 +258,11 @@ export function Tabs({ tabs, value, onChange, label, sections = false }) {
 }
 
 // A search box in the site's field style, with a label for screen readers.
-export function Search({ value, onChange, label }) {
+export function Search({ value, onChange, label, inputRef }) {
   return (
     <div className="rt-adm-search">
       <i className="icon-search text-14" aria-hidden="true"></i>
-      <input type="search" name="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={label} aria-label={label} />
+      <input type="search" name="search" ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} placeholder={label} aria-label={label} />
     </div>
   );
 }

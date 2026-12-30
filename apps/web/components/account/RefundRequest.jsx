@@ -70,8 +70,10 @@ export function RefundDialog({ open, onClose, bookingRef, courseRef = null, onDo
     setReason("");
     setError("");
   }, [open, courseRef]);
-  // one course to ask about: straight to it
-  const chosen = refunds.find((r) => r.ref === (picked ?? (askable.length === 1 ? askable[0].ref : null))) ?? null;
+  // one course to ask about, or a booking of one course (asked about or not: its state, never a choice of one): straight to it
+  // (QA 30 Dec: "This booking has more than one course" on a booking of one)
+  const only = askable.length === 1 ? askable[0] : refunds.length === 1 ? refunds[0] : null;
+  const chosen = refunds.find((r) => r.ref === (picked ?? only?.ref)) ?? null;
   const send = api.me.bookings.requestRefund.useMutation({
     onSuccess: () => {
       utils.me.bookings.invalidate();

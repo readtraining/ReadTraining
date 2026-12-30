@@ -247,14 +247,23 @@ export function RefundDecision({ refund: r, limitPence, onDone }) {
     if (Object.keys(found).length) return focusFirstError(ref.current);
     try {
       const res = await decide.mutateAsync({ id: r.id, decision, ...(note ? { note } : {}), ...(rule.own ? { ownReason: v.own.trim() } : {}), ...(amountPence && amountPence !== most ? { amountPence } : {}) });
+      // the card may leave the list: the page's own message says what happened and takes the focus (never the page itself)
       setMode(null);
-      onDone(decision === "approve" ? sentSaid(res, "approved", c.approved) : c.declined);
+      onDone({ message: decision === "approve" ? sentSaid(res, "approved", c.approved) : c.declined, focus: true });
       refresh().catch(() => {});
     } catch (err) {
-      // the pop-up is open for every decision: the server's words (a stale card, another admin first) show in it
       const { fields, general } = errorsFrom(err);
-      setErrors({ ...fields, form: general });
-      focusFirstError(ref.current);
+      // the server refused the decision itself (another admin decided first, the card is out of date): the pop-up closes and the
+      // page's own message says why, as a refusal, so it stays when the refresh takes the card away (QA 30 Dec, finding 1). A field
+      // to fix (the amount, the reason), or no answer at all (offline, a server failure), stays in the pop-up with what was typed.
+      const refused = Boolean(err?.data?.code) && err.data.code !== "INTERNAL_SERVER_ERROR" && !Object.keys(fields).length;
+      if (refused) {
+        setMode(null);
+        onDone({ message: general, error: true, focus: true });
+      } else {
+        setErrors({ ...fields, form: general });
+        focusFirstError(ref.current);
+      }
       refresh().catch(() => {});
     }
   };

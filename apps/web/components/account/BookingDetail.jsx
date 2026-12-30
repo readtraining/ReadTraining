@@ -7,7 +7,7 @@ import { account } from "@/data/account";
 import { topBar } from "@/data/home";
 import { api } from "@/lib/trpc/react";
 import { formatDay, formatWeekdayDate, ukDay } from "@/lib/format";
-import { METHOD, calendarFile, courseDays, directionsHref, goingAhead, pounds, purchaseStatus, refundInProgress, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
+import { METHOD, bookingQuery, calendarFile, courseDays, directionsHref, goingAhead, pounds, purchaseStatus, refundInProgress, statusOf, timeText, venueAddress, whenText, whereText } from "@/lib/myBookings";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { contactHref } from "@/lib/forms";
 import { includedList } from "@/lib/packages";
@@ -24,7 +24,7 @@ const rcopy = account.receipt;
 // RefundRequest.jsx; whether they can, and where a request stands, come from the server); `refund` (?refund=) opens it for one course.
 // The page (the user, 29 Dec): the booking's summary, a card per course (its refund at the bottom of its own card), one Payment card
 // for the whole booking, then Manage your booking with the booking's own actions.
-export default function BookingDetail({ reference, from, refund = null }) {
+export default function BookingDetail({ reference, from, page = null, refund = null }) {
   const [asking, setAsking] = useState(null); // the course reference the pop-up is for ("all": its course choice)
   const [withdrawing, setWithdrawing] = useState(null);
   const [said, setSaid] = useState("");
@@ -55,8 +55,8 @@ export default function BookingDetail({ reference, from, refund = null }) {
   const lineOf = new Map((money?.lines || []).map((l) => [l.ref, l]));
   const toCome = b.places.some(goingAhead);
   // back where it was opened from: My learning or Notifications (?from=), a learner who didn't buy it My learning, otherwise
-  // Purchase history
-  const back = from === "notifications" ? ["/account/notifications", copy.backNotifications] : from === "learning" || !money ? ["/account/learning", copy.backLearning] : ["/account/purchases", copy.back];
+  // Purchase history, on the page it was opened from (?page=)
+  const back = from === "notifications" ? ["/account/notifications", copy.backNotifications] : from === "learning" || !money ? ["/account/learning", copy.backLearning] : [`/account/purchases${bookingQuery({ page })}`, copy.back];
   const change = contactHref("booking", { reference: b.ref });
   const tel = topBar.phone.replace(/\s+/g, "");
   const [tone, words] = money ? purchaseStatus(money) : statusOf(b.places[0]);
@@ -93,7 +93,7 @@ export default function BookingDetail({ reference, from, refund = null }) {
         <h2 className="rt-acc__h2" id="rt-acc-manage-h">{copy.manage}</h2>
         <div className="rt-acc__actions">
           {/* the booking's own actions, information first: [View receipt] [Request a date change] (a refund is asked on its course) */}
-          {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt${from ? `?from=${from}` : ""}`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
+          {money?.receipt && <Link href={`/account/bookings/${b.ref}/receipt${bookingQuery({ from, page })}`} className="button -md -outline-purple-1 text-purple-1">{copy.actions.receipt}</Link>}
           {toCome && <Link href={change} className="button -md -outline-purple-1 text-purple-1">{copy.actions.change}</Link>}
         </div>
         {/* our team's booking with no receipt (a free place; an invoice booking has one, QA STF-2) */}

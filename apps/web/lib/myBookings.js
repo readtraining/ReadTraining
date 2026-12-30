@@ -81,6 +81,12 @@ export function attendingShort(learners = []) {
   return me ? `you and ${others.length} others` : `${learners.length} learners`;
 }
 
+// Purchase history's page (?page=2), carried to a booking's page and its receipt so their back links return to it (QA 30 Dec): a
+// whole number from 2 up to the list's own most (10,000, me.bookings.purchases); anything else is page 1, and needs nothing. A page
+// past the last is answered with the last by the list itself.
+export const purchasesPage = (v) => (typeof v === "string" && /^[1-9]\d{0,4}$/.test(v) && Number(v) >= 2 && Number(v) <= 10000 ? Number(v) : null);
+// the query a booking's own pages carry: where it was opened from (My learning, Notifications), or else Purchase history's page
+export const bookingQuery = ({ from = null, page = null } = {}) => (from ? `?from=${from}` : page ? `?page=${page}` : "");
 export const bookingHref = (p) => `/account/bookings/${p.bought && p.paymentRef ? p.paymentRef : p.ref}`;
 
 // The UK's time zone as a calendar file describes it (GMT, and BST from the last Sunday of March to the last Sunday of October),
