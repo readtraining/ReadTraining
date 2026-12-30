@@ -107,3 +107,25 @@ describe('S3: Stripe answers 500 on a transfer it made', () => {
     assert.deepEqual(s.creates, [{ key: 'payout-po-1-again-981' }])
   })
 })
+
+// System review S7 with the system check's C3: a payout claimed after a 5xx whose provider is then suspended only looks; it never makes one
+describe('C3: a suspended provider’s claimed payout only looks', () => {
+  it('found: the transfer Stripe made is recorded, nothing is made', async () => {
+    const s = stripe({ list: [ours] })
+    const out = await transferStep(s.api, w, 'payout-po-1-again-981', { create: false })
+    assert.ok('transfer' in out && out.found)
+    assert.equal(s.creates.length, 0)
+  })
+  it('none: nothing is made (the router holds it as suspended)', async () => {
+    const s = stripe({ list: [] })
+    const out = await transferStep(s.api, w, 'payout-po-1-again-981', { create: false })
+    assert.ok('stop' in out && out.stop === 'none')
+    assert.equal(s.creates.length, 0)
+  })
+  it('the look-up failing: stopped, nothing made', async () => {
+    const s = stripe({ list: err('StripeConnectionError') })
+    const out = await transferStep(s.api, w, 'payout-po-1-again-981', { create: false })
+    assert.ok('stop' in out && out.stop === 'unchecked')
+    assert.equal(s.creates.length, 0)
+  })
+})

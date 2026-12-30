@@ -190,6 +190,21 @@ const lockPayout = async (tx: Tx, id: string) => {
   return row
 }
 
+// A suspended provider's payouts (system review S7, 30 Dec): suspending holds the ones made (admin/providers.mts), and approve,
+// release, mark as sent and send refuse while it isn't active. Read after the payout's lock and without locking the provider, so it never
+// waits crosswise with a suspension (which locks the provider, then its payouts).
+export const PROVIDER_SUSPENDED = 'The provider is suspended.'
+// the words for a provider that isn't active: suspended (the usual case), or not approved at all (never paid)
+const notActive = (status: string | null) => new TRPCError({ code: 'BAD_REQUEST', message: status === 'suspended' ? 'This provider is suspended. Reinstate them first.' : 'This provider isn’t approved, so its payouts can’t be paid.' })
+const providerStatus = async (db: typeof Db | Tx, providerId: string) => {
+  const [g] = await db.execute<{ status: string }>(sql`select status::text status from ${organisations} where id = ${providerId}::uuid`)
+  return g?.status ?? null
+}
+const refuseUnlessActive = async (db: typeof Db | Tx, providerId: string) => {
+  const status = await providerStatus(db, providerId)
+  if (status !== 'active') throw notActive(status)
+}
+
 // ---- the run (M5-26: one function for our admin's run by hand and the daily job's scheduled run) ------------------------------------
 const MARKER = 'payout.run_made'
 const markerOf = (db: typeof Db | Tx, periodEnd: string) => db.execute(sql`select 1 from public.activity_log where action = ${MARKER} and target_type = 'payout_period' and target_id = ${periodEnd} limit 1`)
@@ -211,7 +226,7 @@ export async function makePayoutRun(db: typeof Db, o: { periodEnd: string; by: s
       for (const kind of KINDS) {
         const d = r[kind]
         if (d.payable <= 0) continue
-        const hold = r.status === 'suspended' ? 'The provider is suspended.' : kind === 'transfer' && !r.account_ready ? (r.account ? 'The provider hasn’t finished setting up payouts with Stripe yet.' : 'The provider hasn’t set up payouts yet (Settings › Payouts).') : null
+        const hold = r.status === 'suspended' ? PROVIDER_SUSPENDED : kind === 'transfer' && !r.account_ready ? (r.account ? 'The provider hasn’t finished setting up payouts with Stripe yet.' : 'The provider hasn’t set up payouts yet (Settings › Payouts).') : null
         const ref = await newRef(tx, 'PO')
         const [w] = await tx.insert(payouts).values({ ref, providerId: r.id, periodEnd: o.periodEnd, amountPence: d.payable, heldBackPence: Math.max(0, d.held), kind, createdBy: o.by, status: hold ? 'held' : 'draft', holdReason: hold }).returning({ id: payouts.id })
         await tx.execute(sql`
@@ -296,11 +311,12 @@ export function transferKey(payoutId: string, last: { refusals: number; unsureLo
   if (last.unsureLogId) return `payout-${payoutId}-again-${last.unsureLogId}`
   return last.refusals ? `payout-${payoutId}-${last.refusals}` : `payout-${payoutId}`
 }
-type TransferStop = { stop: 'unchecked' | 'refused' | 'unsure' | 'later'; reason: string; message?: string }
+type TransferStop = { stop: 'unchecked' | 'refused' | 'unsure' | 'later' | 'none'; reason: string; message?: string }
 /** Look first, then make one: a transfer Stripe already made for this payout (ours by its metadata, never reversed) is used; when Stripe
  *  can't be asked, it stops (`unchecked`, never "none found"); otherwise one transfer under `key`. Stripe's error sorted by errorKind:
  *  `refused` (it answered no: no money moved), `unsure` (its own 5xx: it may have acted), `later` (no answer: the same key next time). */
-export async function transferStep(api: TransferApi, w: { id: string; ref: string; amountPence: number; account: string }, key: string): Promise<{ transfer: Stripe.Transfer; found: boolean } | TransferStop> {
+// `create: false` (a suspended provider's payout claimed before, C3): only look; none found is `none`, and nothing is made
+export async function transferStep(api: TransferApi, w: { id: string; ref: string; amountPence: number; account: string }, key: string, o: { create: boolean } = { create: true }): Promise<{ transfer: Stripe.Transfer; found: boolean } | TransferStop> {
   let made: Stripe.Transfer | undefined
   try {
     made = (await api.transfers.list({ transfer_group: w.ref, limit: 10 })).data.find((t) => t.metadata?.payout_id === w.id && !t.reversed)
@@ -308,6 +324,7 @@ export async function transferStep(api: TransferApi, w: { id: string; ref: strin
     return { stop: 'unchecked', reason: errorKind(e).reason }
   }
   if (made) return { transfer: made, found: true }
+  if (!o.create) return { stop: 'none', reason: 'no transfer at Stripe' }
   try {
     const transfer = await api.transfers.create(
       { amount: w.amountPence, currency: 'gbp', destination: w.account, transfer_group: w.ref, description: `ReadTraining payout ${w.ref}`, metadata: { payout_id: w.id, payout_ref: w.ref } },
@@ -325,6 +342,7 @@ const STOP_WORDS: Record<TransferStop['stop'], (stripe?: string) => string> = {
   refused: (m) => `Stripe didn’t send it: ${m ?? 'refused'}. Fix that, then send it again.`,
   unsure: () => 'Stripe didn’t confirm this transfer. Send it again in a few minutes: we’ll check with Stripe first, so it is never sent twice.',
   later: () => 'We couldn’t reach Stripe. Try again in a moment: it will be sent once.',
+  none: () => 'This provider is suspended, and Stripe has no transfer for this payout, so nothing was sent. It is now held until they are reinstated.',
 }
 
 export const payoutsRouter = createTRPCRouter({
@@ -430,6 +448,7 @@ export const payoutsRouter = createTRPCRouter({
           })
         }
         if (w.status !== 'draft') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only a payout waiting for approval can be approved.' })
+        await refuseUnlessActive(tx, w.provider_id)
         await refuseOpenCase(tx, w.id)
         await tx.execute(sql`update ${payouts} set status = 'approved', approved_by = ${ctx.user.id}::uuid, approved_at = now() where id = ${w.id}::uuid`)
         const own = w.created_by === ctx.user.id // only the super admin gets here (packages/permissions `superMayOwn`)
@@ -460,6 +479,7 @@ export const payoutsRouter = createTRPCRouter({
       return ctx.db.transaction(async (tx) => {
         const w = await lockPayout(tx, input.id)
         if (w.status !== 'held') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This payout is not held.' })
+        await refuseUnlessActive(tx, w.provider_id)
         await refuseOpenCase(tx, w.id)
         await tx.execute(sql`update ${payouts} set status = ${w.approved_by ? 'approved' : 'draft'}, hold_reason = null where id = ${w.id}::uuid`)
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_released', targetType: 'payout', targetId: w.ref, metadata: {}, ip: ctx.ip })
@@ -476,6 +496,7 @@ export const payoutsRouter = createTRPCRouter({
         const w = await lockPayout(tx, input.id)
         if (w.kind === 'transfer') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This payout is paid with Stripe: use Send with Stripe.' })
         if (w.status !== 'approved') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an approved payout can be marked as sent.' })
+        await refuseUnlessActive(tx, w.provider_id)
         await refuseOpenCase(tx, w.id)
         await tx.execute(sql`update ${payouts} set status = 'sent', sent_by = ${ctx.user.id}::uuid, sent_at = now() where id = ${w.id}::uuid`)
         await tx.insert(ledgerEntries).values({ type: 'payout', providerId: w.provider_id, payoutId: w.id, providerPence: -w.amount_pence, note: `Payout ${w.ref}`, createdBy: ctx.user.id })
@@ -507,20 +528,27 @@ export const payoutsRouter = createTRPCRouter({
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const s = requireStripe()
-      const [w] = await ctx.db.execute<{ id: string; ref: string; provider_id: string; status: string; kind: Kind; amount_pence: number; account: string | null }>(sql`
-        select w.id, w.ref, w.provider_id, w.status, w.kind, w.amount_pence, a.stripe_account_id account
+      const [w] = await ctx.db.execute<{ id: string; ref: string; provider_id: string; status: string; kind: Kind; amount_pence: number; account: string | null; sending_at: string | null; provider_status: string | null }>(sql`
+        select w.id, w.ref, w.provider_id, w.status, w.kind, w.amount_pence, a.stripe_account_id account, w.sending_at,
+          (select g.status::text from ${organisations} g where g.id = w.provider_id) provider_status
         from ${payouts} w left join public.stripe_accounts a on a.organisation_id = w.provider_id where w.id = ${input.id}::uuid`)
       if (!w) throw new TRPCError({ code: 'NOT_FOUND', message: 'That payout no longer exists.' })
       if (w.kind !== 'transfer') throw new TRPCError({ code: 'BAD_REQUEST', message: 'This payout is recorded, not sent with Stripe: mark it as sent once it is paid.' })
       if (w.status === 'sent') return { ok: true, already: true }
       if (w.status !== 'approved') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an approved payout can be sent.' })
       if (!w.account) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The provider hasn’t set up payouts yet.' })
+      // a suspended provider (S7): nothing new is sent. Only a payout claimed before (a Stripe server error left it unsure, S3) goes on,
+      // to look for the transfer Stripe may have made and record it (the system check's C3); it never makes one
+      const active = w.provider_status === 'active'
+      if (!active && !w.sending_at) throw notActive(w.provider_status)
       await refuseOpenCase(ctx.db, w.id)
-      const account = await s.v2.core.accounts.retrieve(w.account, { include: ['configuration.recipient'] }).catch(() => null)
-      // what Stripe says now is kept, so a restricted account shows as such everywhere (Next payout, the run)
-      if (account) await syncStripeAccount(ctx.db, account)
-      if (account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status !== 'active') {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: account ? 'Stripe can’t send transfers to this provider yet: they need to finish setting up payouts.' : 'We couldn’t reach Stripe. Try again in a moment.' })
+      if (active) {
+        const account = await s.v2.core.accounts.retrieve(w.account, { include: ['configuration.recipient'] }).catch(() => null)
+        // what Stripe says now is kept, so a restricted account shows as such everywhere (Next payout, the run)
+        if (account) await syncStripeAccount(ctx.db, account)
+        if (account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status !== 'active') {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: account ? 'Stripe can’t send transfers to this provider yet: they need to finish setting up payouts.' : 'We couldn’t reach Stripe. Try again in a moment.' })
+        }
       }
       // claimed before Stripe is asked (architecture review M1): under the payout's lock it is still approved for the same amount, then
       // marked as being sent, so a refund or dispute opened during Stripe's call leaves it as it is (takeOutOfPayouts) and it can't be
@@ -530,9 +558,12 @@ export const payoutsRouter = createTRPCRouter({
         if (now.status === 'sent') return 'sent' as const
         if (now.status !== 'approved') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an approved payout can be sent.' })
         if (now.amount_pence !== w.amount_pence) throw new TRPCError({ code: 'CONFLICT', message: 'This payout changed while you were sending it. Open it again to see it as it is now.' })
+        // checked again under the payout's lock: a provider suspended since may only finish a claim already made (C3)
+        const status = await providerStatus(tx, w.provider_id)
+        if (status !== 'active' && !now.sending_at) throw notActive(status)
         await refuseOpenCase(tx, w.id)
         await tx.execute(sql`update ${payouts} set sending_at = coalesce(sending_at, now()) where id = ${w.id}::uuid`)
-        return 'claimed' as const
+        return status === 'active' ? ('claimed' as const) : ('look' as const)
       })
       if (claim === 'sent') return { ok: true, already: true }
       // the attempt's key (transferKey), read before Stripe is asked
@@ -541,8 +572,18 @@ export const payoutsRouter = createTRPCRouter({
           (select max(u.id)::text from public.activity_log u where u.target_type = 'payout' and u.target_id = ${w.ref} and u.action = 'admin.payout_send_unsure'
             and u.id > coalesce((select max(x.id) from public.activity_log x where x.target_type = 'payout' and x.target_id = ${w.ref} and x.action = 'admin.payout_send_failed'), 0)) unsure
         from public.activity_log where target_type = 'payout' and target_id = ${w.ref}`)
-      const step = await transferStep(s, { id: w.id, ref: w.ref, amountPence: w.amount_pence, account: w.account }, transferKey(w.id, { refusals: f.n, unsureLogId: f.unsure }))
+      const step = await transferStep(s, { id: w.id, ref: w.ref, amountPence: w.amount_pence, account: w.account }, transferKey(w.id, { refusals: f.n, unsureLogId: f.unsure }), { create: claim === 'claimed' })
       if ('stop' in step) {
+        // C3: the provider is suspended and Stripe has no transfer for this payout, so no money went: no longer being sent, and held with
+        // the other payouts of a suspended provider until they are reinstated and an admin releases it
+        if (step.stop === 'none') {
+          await ctx.db.transaction(async (tx) => {
+            const now = await lockPayout(tx, w.id)
+            if (now.status === 'sent') return
+            await tx.execute(sql`update ${payouts} set sending_at = null, status = 'held', hold_reason = ${PROVIDER_SUSPENDED} where id = ${w.id}::uuid`)
+            await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason: PROVIDER_SUSPENDED, noTransfer: true }, ip: ctx.ip })
+          })
+        }
         if (step.stop === 'refused') {
           // Stripe answered no: no money moved, so the payout is no longer being sent (a refund or dispute may take it apart again),
           // and the next send is a new attempt (a new key)
