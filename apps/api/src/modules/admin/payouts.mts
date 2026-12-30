@@ -337,9 +337,10 @@ export async function transferStep(api: TransferApi, w: { id: string; ref: strin
   }
 }
 // what our admin is told for each stop
-const STOP_WORDS: Record<TransferStop['stop'], (stripe?: string) => string> = {
+export const STOP_WORDS: Record<TransferStop['stop'], (stripe?: string) => string> = {
   unchecked: () => 'We couldn’t check with Stripe whether this payout was already sent. Try again in a few minutes: it will be sent once.',
-  refused: (m) => `Stripe didn’t send it: ${m ?? 'refused'}. Fix that, then send it again.`,
+  // Stripe's own message usually ends with a full stop: dropped, so the sentence never reads ".." (QA, S3)
+  refused: (m) => `Stripe didn’t send it: ${(m ?? 'refused').trim().replace(/[.\s]+$/, '')}. Fix that, then send it again.`,
   unsure: () => 'Stripe didn’t confirm this transfer. Send it again in a few minutes: we’ll check with Stripe first, so it is never sent twice.',
   later: () => 'We couldn’t reach Stripe. Try again in a moment: it will be sent once.',
   none: () => 'This provider is suspended, and Stripe has no transfer for this payout, so nothing was sent. It is now held until they are reinstated.',

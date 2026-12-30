@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
-import { transferKey, transferStep, type TransferApi } from './payouts.mjs'
+import { STOP_WORDS, transferKey, transferStep, type TransferApi } from './payouts.mjs'
 
 // System review S3 (30 Dec): a payout is sent once whatever Stripe answers. Stripe stands in here, so nothing reaches it.
 const w = { id: 'po-1', ref: 'PO-2027-000001', amountPence: 120000, account: 'acct_1' }
@@ -127,5 +127,14 @@ describe('C3: a suspended provider’s claimed payout only looks', () => {
     const out = await transferStep(s.api, w, 'payout-po-1-again-981', { create: false })
     assert.ok('stop' in out && out.stop === 'unchecked')
     assert.equal(s.creates.length, 0)
+  })
+})
+
+// QA (S3): Stripe's own message ends with a full stop; the sentence never reads ".."
+describe('the refusal words', () => {
+  it('drop Stripe’s trailing full stop', () => {
+    assert.equal(STOP_WORDS.refused('Insufficient funds in your Stripe balance.'), 'Stripe didn’t send it: Insufficient funds in your Stripe balance. Fix that, then send it again.')
+    assert.equal(STOP_WORDS.refused('No such destination'), 'Stripe didn’t send it: No such destination. Fix that, then send it again.')
+    assert.equal(STOP_WORDS.refused(undefined), 'Stripe didn’t send it: refused. Fix that, then send it again.')
   })
 })
