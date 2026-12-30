@@ -161,6 +161,8 @@ function MadeInStripe({ made: m, onDone }) {
   const [settling, setSettling] = useState({});
   const [splits, setSplits] = useState({});
   const [closing, setClosing] = useState(false);
+  // settling a request this admin raised: only as the sole approver, with why (the same rule as Approve)
+  const [own, setOwn] = useState("");
   const [why, setWhy] = useState("");
   const [error, setError] = useState("");
   const c = A.refunds;
@@ -170,6 +172,7 @@ function MadeInStripe({ made: m, onDone }) {
   const waiting = m.waiting ?? [];
   const requests = m.requests ?? [];
   const settledIds = Object.keys(settling);
+  const ownTicked = requests.some((q) => q.mine && settledIds.includes(q.id));
   // what Stripe's amount is made of, as the server adds it up: our refunds it paid (their card part), the bookings' parts, what is closed
   const matched = waiting.filter((w) => ticked.includes(w.id)).reduce((n, w) => n + Math.round(w.amount * 100), 0);
   const entered = m.bookings.reduce((n, b) => n + (toPence(amounts[b.id]) ?? 0), 0);
@@ -189,6 +192,7 @@ function MadeInStripe({ made: m, onDone }) {
     setTicked([]);
     setSettling({});
     setSplits({});
+    setOwn("");
     setClosing(false);
     setWhy("");
     // one booking and nothing of ours waiting: all of it there; otherwise left for our team to share
@@ -212,10 +216,11 @@ function MadeInStripe({ made: m, onDone }) {
     const over = parts.find((p) => p.pence > Math.round(p.b.left * 100));
     if (over) return setError(fill(c.made.tooMuch, { left: formatPrice(over.b.left), ref: over.b.ref }));
     if (settledIds.some((id) => !(toPence(settling[id]) > 0))) return setError(c.amountError);
+    if (ownTicked && own.trim().length < 10) return setError(c.ownReasonError);
     if (closePence && why.trim().length < 10) return setError(c.made.closeReasonError);
     if (!adds) return setError(fill(c.made.notAddUp, { amount: formatPrice(m.amount), entered: formatPrice(sum / 100) }));
     try {
-      const out = await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })), match: ticked, settle: settledIds.map((id) => ({ refundId: id, amountPence: toPence(settling[id]) })), ...(closePence ? { close: { pence: closePence, reason: why.trim() } } : {}) });
+      const out = await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })), match: ticked, settle: settledIds.map((id) => ({ refundId: id, amountPence: toPence(settling[id]) })), ...(ownTicked ? { ownReason: own.trim() } : {}), ...(closePence ? { close: { pence: closePence, reason: why.trim() } } : {}) });
       setOpen(false);
       onDone(out.refs.length ? fill(c.made.done, { refs: out.refs.join(", ") }) : fill(c.made.closed, { amount: formatPrice(closePence / 100) }));
       refresh().catch(() => {});
@@ -261,6 +266,13 @@ function MadeInStripe({ made: m, onDone }) {
                 <SettleRow key={q.id} q={q} stripeId={m.stripeId} on={q.id in settling} amount={settling[q.id] ?? ""} onToggle={() => toggleSettle(q)}
                   onAmount={(v) => { setSettling((x) => ({ ...x, [q.id]: v })); setError(""); }} onSplit={onSplit} />
               ))}
+              {ownTicked && (
+                <>
+                  <label htmlFor={`rt-made-own-${m.stripeId}`}>{c.ownReason}<Req /></label>
+                  <small className="rt-field__hint" id={`rt-made-own-${m.stripeId}-h`}>{c.ownHint}</small>
+                  <TextArea id={`rt-made-own-${m.stripeId}`} rows={3} maxLength={500} value={own} aria-describedby={`rt-made-own-${m.stripeId}-h`} onChange={(e) => { setOwn(e.target.value); setError(""); }} />
+                </>
+              )}
             </fieldset>
           )}
           {m.bookings.map((b) => {
