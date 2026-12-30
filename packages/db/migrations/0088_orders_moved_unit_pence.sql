@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "moved_unit_pence" integer;

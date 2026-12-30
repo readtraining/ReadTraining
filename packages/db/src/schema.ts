@@ -1012,6 +1012,9 @@ export const orders = pgTable(
     // its date's days, times and venue as the buyer saw them at Pay (F2, 16 Dec 2026): a payment arriving after its hold is booked only
     // onto the same ones (checkout/paid.mts); null for self-paced, a date to be arranged, a staff booking or an order made before it
     dateSeen: jsonb('date_seen').$type<{ sessions: { date: string; end: string; from: string; to: string }[]; venueId: string | null }>(),
+    // the price a place of the date it was moved to, as it was at the move (system review S4, the architect's R4, 30 Dec): a later move of
+    // the same booking compares with this, never a price changed since (checkout/dateChoice.mts moveMoney); null when never moved
+    movedUnitPence: integer('moved_unit_pence'),
     buyerPhone: text('buyer_phone'),
     billingLine1: text('billing_line1'),
     billingCity: text('billing_city'),
