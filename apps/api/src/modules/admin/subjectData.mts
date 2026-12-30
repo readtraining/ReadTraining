@@ -90,7 +90,7 @@ const ABOUT_BOOKING = [
   // Milestone 5: refunds and cancellations (J2). The refund emails are logged against the refund (target_type 'refund'), the rest
   // against the order or payment; never our internal note, a Stripe reason or who on our team did it (H1)
   'provider.refund_accepted', 'provider.refund_rejected', 'admin.refund_asked_for_customer', 'admin.refund_paid_by_transfer',
-  'admin.refund_paid_another_way', 'admin.refund_recorded', 'admin.refund_matched', 'admin.refund_retried', 'refund.sent', 'refund.failed', 'refund.settled_by_dispute',
+  'admin.refund_paid_another_way', 'admin.refund_recorded', 'admin.refund_matched', 'admin.refund_settled_by_stripe', 'admin.refund_retried', 'refund.sent', 'refund.failed', 'refund.settled_by_dispute',
   'refund.wallet_lost', 'checkout.late_refund_failed', 'admin.late_refund_paid_another_way', 'email.refund_request_received_sent',
   'email.refund_decision_sent', 'email.refund_done_sent', 'email.booking_cancelled_sent', 'email.booking_place_cancelled_sent',
   // an order taken by phone with a payment link (M5-37, M5-38): made, resent, cancelled, the learners filled in, cards refused, and
@@ -254,6 +254,8 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'admin.refund_paid_another_way': return `Our team paid your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} back to you another way`
     case 'admin.refund_recorded': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was made to the card or account you paid with`
     // S5: a refund of ours that a refund made in Stripe's dashboard paid: the money reached them that way
+    // C7: their open request, paid by a refund made in Stripe's dashboard and settled by our team
+    case 'admin.refund_settled_by_stripe': return `Your refund request on booking${r} was refunded${amount(m) ? ` (${amount(m)})` : ''} to the card or account you paid with`
     case 'admin.refund_matched': return `Your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was made to the card or account you paid with`
     case 'admin.refund_retried': return `Our team tried your card refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} again`
     case 'refund.sent': return `Your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was sent to the card or account you paid with`

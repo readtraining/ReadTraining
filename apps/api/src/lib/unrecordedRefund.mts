@@ -14,7 +14,7 @@ export function unrecordedFrom(alias: string): SQL {
   const a = sql.raw(alias)
   return sql`public.activity_log ${a} where ${a}.action = 'stripe.refund_unrecorded'
     and not exists (select 1 from public.refunds ux where ux.stripe_refund_id = ${a}.target_id)
-    and not exists (select 1 from public.activity_log ui where ui.action in ('admin.refund_recorded', 'admin.refund_matched', 'admin.refund_unrecorded_closed') and ui.metadata->>'stripe' = ${a}.target_id)
+    and not exists (select 1 from public.activity_log ui where ui.action in ('admin.refund_recorded', 'admin.refund_matched', 'admin.refund_settled_by_stripe', 'admin.refund_unrecorded_closed') and ui.metadata->>'stripe' = ${a}.target_id)
     and not exists (select 1 from public.activity_log uc where uc.action = 'stripe.refund_unrecorded_cleared' and uc.target_id = ${a}.target_id)`
 }
 

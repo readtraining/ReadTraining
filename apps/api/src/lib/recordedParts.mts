@@ -8,7 +8,9 @@ import { sql, type SQL } from '@readtraining/db'
 
 // S5 (30 Dec): Record settles the whole Stripe refund in one step: approved refunds of ours it paid are matched (admin.refund_matched),
 // numbered before the bookings' parts. The first part carries Stripe's id; a matched refund that is a later part is never sent either.
-const PART_LINES = `('admin.refund_recorded', 'admin.refund_matched')`
+// C7: a customer's open request settled by the same Stripe refund is a part too (the architect's P1: a later settled part, Stripe pending,
+// has no Stripe id, so only this keeps it from being sent)
+const PART_LINES = `('admin.refund_recorded', 'admin.refund_matched', 'admin.refund_settled_by_stripe')`
 
 /** The rule as plain SQL text (for a field list built as text): the refund row `alias` is a second or later part of a recorded Stripe refund */
 export const recordedPartText = (alias: string) =>

@@ -157,6 +157,9 @@ function MadeInStripe({ made: m, onDone }) {
   const [amounts, setAmounts] = useState({});
   // S5 (30 Dec): the refunds of ours this Stripe refund paid (ticked), and what none of the bookings can take, closed with why
   const [ticked, setTicked] = useState([]);
+  // C7: the open requests settled with this refund (id → the amount typed) and what each gives back (id → card and wallet, from the server)
+  const [settling, setSettling] = useState({});
+  const [splits, setSplits] = useState({});
   const [closing, setClosing] = useState(false);
   const [why, setWhy] = useState("");
   const [error, setError] = useState("");
@@ -165,20 +168,27 @@ function MadeInStripe({ made: m, onDone }) {
   const toPence = (v) => (/^\d+(\.\d{1,2})?$/.test((v || "").trim()) ? Math.round(Number(v.trim()) * 100) : null);
   const target = Math.round(m.amount * 100);
   const waiting = m.waiting ?? [];
+  const requests = m.requests ?? [];
+  const settledIds = Object.keys(settling);
   // what Stripe's amount is made of, as the server adds it up: our refunds it paid (their card part), the bookings' parts, what is closed
   const matched = waiting.filter((w) => ticked.includes(w.id)).reduce((n, w) => n + Math.round(w.amount * 100), 0);
   const entered = m.bookings.reduce((n, b) => n + (toPence(amounts[b.id]) ?? 0), 0);
-  const rest = target - matched - entered;
+  // a settled request counts its card part (what this Stripe refund paid), as the server works it out (P3)
+  const settledCard = settledIds.reduce((n, id) => n + (splits[id]?.cardPence ?? 0), 0);
+  const splitsReady = settledIds.every((id) => splits[id]);
+  const rest = target - matched - settledCard - entered;
   // only what none of the bookings can take, and only once every refund of ours waiting on it is ticked (the server checks both again)
   const full = m.bookings.every((b) => (toPence(amounts[b.id]) ?? 0) >= Math.round(b.left * 100));
   const allTicked = waiting.every((w) => w.sending || ticked.includes(w.id));
-  const mayClose = rest > 0 && full && allTicked && !waiting.some((w) => w.sending);
+  const mayClose = rest > 0 && full && allTicked && !waiting.some((w) => w.sending) && requests.every((q) => settledIds.includes(q.id)) && !requests.some((q) => q.disputed);
   const closePence = closing && mayClose ? rest : 0;
-  const sum = matched + entered + closePence;
-  const adds = sum === target;
+  const sum = matched + settledCard + entered + closePence;
+  const adds = splitsReady && sum === target;
   const start = () => {
     setError("");
     setTicked([]);
+    setSettling({});
+    setSplits({});
     setClosing(false);
     setWhy("");
     // one booking and nothing of ours waiting: all of it there; otherwise left for our team to share
@@ -186,6 +196,14 @@ function MadeInStripe({ made: m, onDone }) {
     setOpen(true);
   };
   const tick = (id) => { setTicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id])); setError(""); };
+  const toggleSettle = (q) => {
+    setSettling((x) => {
+      if (q.id in x) { const { [q.id]: _gone, ...others } = x; return others; }
+      return { ...x, [q.id]: (q.fixed ? q.amount : q.asked).toFixed(2) };
+    });
+    setError("");
+  };
+  const onSplit = (id, v) => setSplits((x) => (x[id] === v ? x : { ...x, [id]: v }));
   const go = async (e) => {
     e.preventDefault();
     const parts = m.bookings.filter((b) => (amounts[b.id] || "").trim()).map((b) => ({ b, pence: toPence(amounts[b.id]) }));
@@ -193,10 +211,11 @@ function MadeInStripe({ made: m, onDone }) {
     if (bad) return setError(c.amountError);
     const over = parts.find((p) => p.pence > Math.round(p.b.left * 100));
     if (over) return setError(fill(c.made.tooMuch, { left: formatPrice(over.b.left), ref: over.b.ref }));
+    if (settledIds.some((id) => !(toPence(settling[id]) > 0))) return setError(c.amountError);
     if (closePence && why.trim().length < 10) return setError(c.made.closeReasonError);
     if (!adds) return setError(fill(c.made.notAddUp, { amount: formatPrice(m.amount), entered: formatPrice(sum / 100) }));
     try {
-      const out = await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })), match: ticked, ...(closePence ? { close: { pence: closePence, reason: why.trim() } } : {}) });
+      const out = await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })), match: ticked, settle: settledIds.map((id) => ({ refundId: id, amountPence: toPence(settling[id]) })), ...(closePence ? { close: { pence: closePence, reason: why.trim() } } : {}) });
       setOpen(false);
       onDone(out.refs.length ? fill(c.made.done, { refs: out.refs.join(", ") }) : fill(c.made.closed, { amount: formatPrice(closePence / 100) }));
       refresh().catch(() => {});
@@ -232,6 +251,16 @@ function MadeInStripe({ made: m, onDone }) {
                   </label>
                 );
               })}
+            </fieldset>
+          )}
+          {requests.length > 0 && (
+            <fieldset className="rt-field">
+              <legend>{c.made.requestsLegend}</legend>
+              <small className="rt-field__hint">{c.made.requestsHint}</small>
+              {requests.map((q) => (
+                <SettleRow key={q.id} q={q} stripeId={m.stripeId} on={q.id in settling} amount={settling[q.id] ?? ""} onToggle={() => toggleSettle(q)}
+                  onAmount={(v) => { setSettling((x) => ({ ...x, [q.id]: v })); setError(""); }} onSplit={onSplit} />
+              ))}
             </fieldset>
           )}
           {m.bookings.map((b) => {
@@ -277,6 +306,37 @@ function MadeInStripe({ made: m, onDone }) {
         </form>
       </Sheet>
     </li>
+  );
+}
+
+// C7: one open refund request in Record, ticked to settle it with the Stripe refund. Its amount is fixed for one the provider accepted
+// (RQ4) or a first aid refund (its price); what it gives back (card, wallet) is the server's own rule, asked as the amount changes (P3).
+function SettleRow({ q, stripeId, on, amount, onToggle, onAmount, onSplit }) {
+  const c = A.refunds;
+  const fill = (s, v) => Object.entries(v).reduce((t, [k, x]) => t.replaceAll(`{${k}}`, x), s);
+  const typed = /^\d+(\.\d{1,2})?$/.test((amount || "").trim()) ? Math.round(Number(amount.trim()) * 100) : null;
+  const ok = on && typed > 0;
+  const split = api.admin.refunds.settleSplit.useQuery({ refundId: q.id, amountPence: ok ? typed : 1 }, { enabled: Boolean(ok), retry: false });
+  const data = ok ? split.data ?? null : null;
+  useEffect(() => { onSplit(q.id, data); }, [q.id, data]); // eslint-disable-line react-hooks/exhaustive-deps -- onSplit only sets state
+  const id = `rt-made-s-${stripeId}-${q.id}`;
+  return (
+    <div>
+      <label htmlFor={id} className="rt-po__check">
+        <input id={id} type="checkbox" className="rt-fp__check" checked={on} disabled={q.disputed} onChange={onToggle} />
+        <span>{q.disputed ? fill(c.made.requestDisputed, { ref: q.ref }) : fill(c.made.requestItem, { ref: q.ref, status: c.made.requestStatus[q.status] ?? q.status, asked: formatPrice(q.asked) })}</span>
+      </label>
+      {on && (
+        <div className="rt-field">
+          <label htmlFor={`${id}-a`}>{c.made.settleAmount}</label>
+          <small className="rt-field__hint" id={`${id}-h`}>{q.fixed ? fill(c.made.settleFixed, { amount: formatPrice(q.amount), why: q.firstAid ? c.made.settleFirstAid : c.made.settleAccepted }) : fill(c.made.settleHint, { asked: formatPrice(q.asked) })}</small>
+          <input id={`${id}-a`} type="text" inputMode="decimal" className="rt-adm-num" value={amount} readOnly={q.fixed} aria-describedby={`${id}-h ${id}-s`} onChange={(e) => onAmount(e.target.value)} />
+          <small className="rt-field__hint" id={`${id}-s`} aria-live="polite">
+            {data ? fill(data.walletPence ? c.made.splitBoth : c.made.splitCard, { card: formatPrice(data.cardPence / 100), wallet: formatPrice(data.walletPence / 100) }) : split.error ? errorText(split.error) : ""}
+          </small>
+        </div>
+      )}
+    </div>
   );
 }
 
