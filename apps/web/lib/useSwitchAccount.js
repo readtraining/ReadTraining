@@ -10,9 +10,9 @@ const c = account.switchAccount;
 const initialsOf = (s = "") => s.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
 // Switch account (one login, several identities). The entries are the identities this login really has (from
-// the API), the current one marked, then "Become a provider" / "Create a business account" for the ones it hasn't got. A
-// provider who is also on our team (an active admin whose invite is accepted: the API's `admin` identity) gets "Admin panel"
-// first; it opens /admin, which asks for the admin sign-in and two-step as usual and shows only their own areas.
+// the API), the current one marked, then "Become a provider" / "Create a business account" for the ones it hasn't got.
+// Anyone on our team (an active admin whose invite is accepted: the API's `admin` identity), with a provider account or not, gets
+// "Admin panel" first; it opens /admin, which asks for the admin sign-in and two-step as usual and shows only their own areas.
 // `current`: { kind: "student" | "admin" } or { kind: "provider" | "business", organisationId }. go(entry) logs the switch, then
 // opens it.
 export function useSwitchAccount(current) {
@@ -22,7 +22,7 @@ export function useSwitchAccount(current) {
   const ids = data?.identities ?? [];
   const myInitials = data ? initialsOf(`${data.profile.firstName} ${data.profile.lastName}`) : "";
   const isCurrent = (i) => i.kind === current?.kind && (i.kind === "student" || i.organisationId === current?.organisationId);
-  const admin = ids.some((i) => i.kind === "admin") && ids.some((i) => i.kind === "provider");
+  const admin = ids.some((i) => i.kind === "admin");
   const entries = [
     ...(admin ? [{ key: "admin", kind: "admin", label: c.admin.label, sub: c.admin.sub, href: c.admin.href, current: current?.kind === "admin" }] : []),
     ...ids

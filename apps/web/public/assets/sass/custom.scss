@@ -5893,7 +5893,8 @@ html:has(.rt-adm--platform) { scrollbar-gutter: stable; }
 .rt-hauth__menu a i { color: var(--color-light-1); }
 .rt-hauth__menu a:hover { background: var(--color-light-4); }
 .rt-hauth__signout { width: 100%; padding: 10px 12px; border: 0; border-top: 1px solid var(--color-light-5); background: none; font-size: 14px; font-weight: 600; text-align: left; color: var(--color-red-3); cursor: pointer; }
-.rt-hauth-mobile { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+/* the phone menu's row: the links wrap, and the right edge stays clear for the menu's close button */
+.rt-hauth-mobile { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; min-height: 24px; padding-right: 48px; }
 .rt-hauth__out { padding: 0; border: 0; background: none; font-size: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .rt-hauth__menu { animation: none; } .rt-hauth__btn { transition: none; } }
 /* ---------- end HEADER ACCOUNT MENU ---------- */
@@ -8610,6 +8611,16 @@ button.header-menu-close { padding: 0; border: 0; background: none; cursor: poin
 .rt-datefield__pop .react-calendar__tile--now { background: none; box-shadow: inset 0 0 0 1px var(--rt-c-brand); }
 .rt-datefield__pop .react-calendar__tile--active, .rt-datefield__pop .react-calendar__tile--active:enabled:hover, .rt-datefield__pop .react-calendar__tile--active:enabled:focus { background: var(--rt-c-brand); color: #fff; }
 .rt-datefield__pop .react-calendar__tile:disabled { background: none; color: var(--color-light-5); }
+// the calendar's arrows and title: no grey boxes from react-calendar's own styles (a disabled arrow, the title after a click), a
+// brand ring for the keyboard; the month, year and decade views keep the day view's compact tiles, the chosen month or year tinted
+.rt-datefield__pop .react-calendar__navigation { height: 40px; gap: 4px; }
+.rt-datefield__pop .react-calendar__navigation button:enabled:focus:not(:hover), .rt-datefield__pop .react-calendar__navigation button:disabled { background: none; }
+.rt-datefield__pop .react-calendar__navigation button:disabled { color: var(--color-light-5); cursor: default; }
+.rt-datefield__pop .react-calendar__navigation button.react-calendar__navigation__label:disabled { color: var(--rt-c-text); } // the title at the widest view (it can't zoom out further) still reads as the title
+.rt-datefield__pop .react-calendar__navigation__arrow { display: flex; align-items: center; justify-content: center; }
+.rt-datefield__pop .react-calendar__navigation button:focus-visible, .rt-datefield__pop .react-calendar__tile:focus-visible { outline: 2px solid var(--rt-c-brand); outline-offset: 1px; }
+.rt-datefield__pop .react-calendar__year-view .react-calendar__tile, .rt-datefield__pop .react-calendar__decade-view .react-calendar__tile, .rt-datefield__pop .react-calendar__century-view .react-calendar__tile { padding: 14px 4px; }
+.rt-datefield__pop .react-calendar__tile--hasActive { background: var(--rt-c-brand-soft); color: var(--rt-c-brand); font-weight: 600; }
 .rt-datefield__clear { display: block; margin: 8px auto 0; }
 @media (max-width: 575px) { .rt-datefield__pop { width: min(300px, calc(100vw - 32px)); } }
 /* table headings and sidebar page names stay on one line */
