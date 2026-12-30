@@ -21,12 +21,24 @@ const ROUTINE = [
   // signing in and looking after one's own account (the Sign-ins and Accounts tabs)
   'auth.signup', 'auth.email_confirmed', 'auth.login', 'auth.logout', 'auth.two_step_verified', 'admin.login',
   'auth.password_reset_requested', 'auth.password_changed', 'auth.email_change_requested', 'auth.email_changed', 'account.password_set', 'skill_saver.level_reached',
+  // the 24-month wipe of old enquiries' details (M5-44, Phase 6 Q2): a count only
+  'enquiry.details_wiped',
   'profile.basic_updated', 'profile.address_updated', 'profile.photo_updated', 'profile.photo_removed',
   'consent.marketing_given', 'consent.marketing_withdrawn', 'identity.switched',
   // the auth trigger's copy of an admin's block, unblock or account closure (each logged as the admin's own action)
   'auth.banned', 'auth.unbanned', 'auth.account_deleted',
   // a staff session ending, resending an invite, a test email
   'admin.staff_access_ended', 'admin.invite_resent', 'admin.email_test_sent',
+  // a refund that went to Stripe as planned (M5-15): one that failed or couldn't be sent stays Important
+  'refund.sent',
+  // a Stripe refund message that changed nothing (an older refund of the row, the checkout's own late-payment refund, not our payment)
+  'refund.event_ignored',
+  // a refund made in Stripe's dashboard that then failed, so no longer one to record (M16-2)
+  'stripe.refund_unrecorded_cleared',
+  // Stripe's dispute fee noted (M5-19): a match with a hand record and a fee charged to a provider stay Important
+  'stripe.dispute_fee',
+  // the overdue step skipped a night with no bank holiday list (M5-18); it catches up the next
+  'refund.overdue_skipped',
   // an event from Stripe arriving (what it changes, a payment or a refund, is logged by its own entry)
   'stripe.event_received',
   // Pay pressed (a booking started, its places held) and a learner's earlier attempt given up for a new one: everyday; the booking
@@ -38,6 +50,11 @@ const ROUTINE = [
   'account.created_from_booking', 'checkout.booking_linked',
   // a learner's own saved cards (M4-43): added, removed, made default
   'account.card_added', 'account.card_removed', 'account.card_default',
+  // a team training enquiry arriving (M5-28): everyday, it waits in its own list
+  'enquiry.sent', 'admin.enquiry_updated',
+  // a payment link's customer filling in their learners, and its Stripe payment made at Pay (M5-38): everyday; making, resending,
+  // cancelling a link and its refused cards are important
+  'checkout.link_learners', 'checkout.link_intent',
 ]
 // a provider's everyday work on its own courses, dates, venues, plans and profile (important when our staff do it: metadata.staff)
 const PROVIDER_ROUTINE = [
@@ -46,7 +63,7 @@ const PROVIDER_ROUTINE = [
   'venue.created', 'venue.updated', 'venue.archived', 'venue.restored', 'venue.deleted',
   'plan.created', 'plan.updated', 'plan.archived', 'plan.restored', 'plan.deleted', 'addon.created',
   'provider.profile_updated', 'provider.terms_updated', 'provider.logo_updated', 'provider.logo_removed', 'provider.faqs_updated', 'provider.notice_emails_updated',
-  'provider.member_invite_resent', 'provider.member_invite_cancelled',
+  'provider.member_invite_resent', 'provider.member_invite_cancelled', 'provider.enquiry_updated',
 ]
 const inList = (list: string[]) => sql.join(list.map((a) => sql`${a}`), sql`, `)
 const IMPORTANT = sql`(not (
@@ -94,9 +111,12 @@ const AREAS: [AdminPermission[], SQL][] = [
   [['catalogue'], actions('admin.catalogue_%', 'admin.shared_course_%', 'email.shared_page_paused_sent')],
   [['content', 'platform.settings'], actions('admin.content_%', 'admin.review_%', 'admin.email_test_sent')],
   [['coupons'], actions('admin.coupon_%')],
-  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings'], sql`(${ownDecided('order', 'payout')} or ${actions('admin.order_%', 'admin.refund_%', 'admin.dispute_%', 'admin.payout_%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
+  [['orders.view', 'orders.book', 'refunds', 'disputes', 'payouts', 'payouts.approve', 'adjustments', 'finance.settings'], sql`(${ownDecided('order', 'payout')} or ${actions('admin.order_%', 'admin.refund_%', 'refund.%', 'provider.refund_%', 'provider.order_%', 'admin.dispute_%', 'admin.payout_%', 'payout.%', 'admin.balance_adjusted', 'admin.provider_charged', 'admin.provider_commission_changed', 'admin.commission_default_changed', 'admin.fees_changed', 'admin.skill_saver_changed', 'stripe.%',
     // the learners' checkout and its booking emails, for whoever works on orders and money (QA review: Finance and Support saw none)
-    'checkout.%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent')})`],
+    'checkout.%', 'email.date_cancelled_sent', 'email.date_cancelled_learner_sent', 'email.payment_link_ended_date_sent', 'email.booking_moved_sent', 'email.booking_closed_date_sent', 'email.cohort_changed_sent', 'email.course_reminder_sent', 'email.admin_refund_failed_sent', 'email.admin_refund_accepted_sent', 'email.admin_refunds_overdue_sent', 'email.admin_payout_run_ready_sent', 'email.admin_dispute_opened_sent', 'email.admin_dispute_won_after_lost_sent', 'email.admin_refund_check_sent', 'email.admin_refund_paid_twice_sent', 'email.admin_late_refund_failed_sent', 'email.refund_%', 'email.booking_confirmation_sent', 'email.booking_set_password_sent', 'email.joining_instructions_sent', 'email.payment_failed_sent', 'email.payment_refunded_sent', 'email.provider_booking_sent',
+    // bookings moved or closed on a cancelled date, payment links, disputes and payouts (outside review #4, #19)
+    'order.%', 'email.payment_link_%', 'email.dispute_%', 'email.payout_sent_sent', 'email.admin_dispute_already_lost_sent', 'email.admin_link_%')})`],
+  [['orders.book'], actions('enquiry.%', 'admin.enquiry_%', 'email.enquiry_%', 'email.new_enquiry_sent', 'email.admin_new_enquiry_sent')],
   [['wallet', 'orders.view', 'refunds'], actions('admin.wallet_%')],
   [['export'], actions('admin.data_exported')],
 ]
@@ -154,7 +174,7 @@ end`
 // An account that has since been deleted is named as such, never by its raw id; an order or payout by its reference; anything
 // else without a name of its own by its provider or business.
 const ACCOUNT = ['account', 'profile', 'user']
-const REFERENCE = ['order', 'payout']
+const REFERENCE = ['order', 'payout', 'enquiry']
 function targetLabel(r: Row) {
   if (r.target_email ?? r.target_name) return r.target_email ?? r.target_name
   if (ACCOUNT.includes(r.target_type ?? '')) return 'Deleted account'

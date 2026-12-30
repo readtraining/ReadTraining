@@ -40,7 +40,7 @@ export default function AdminRequest({ reference }) {
   const at = steps.indexOf(r.status);
   const to = nextStatus(r);
   const needsDocs = r.status === "documents" && r.docs && r.checked.length < r.docs.length;
-  const sendsQuote = r.status === "new" && ["quote", "inhouse", "training"].includes(r.kind);
+  const sendsQuote = r.status === "new" && r.kind === "training";
 
   const next = () => {
     if (sendsQuote) return setQuoteOpen(true);

@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { IN_HOUSE_NOTE, enquireHref, quoteHref, useBooking } from "./BookingProvider";
+import { IN_HOUSE_NOTE, enquireHref, useBooking } from "./BookingProvider";
+import TeamQuoteButton from "./TeamQuoteButton";
 import { TEAM } from "@/lib/teamTraining";
 import { toItem, trackEvent } from "@/lib/analytics";
 import { SAVED_HREF, useWishlist } from "@/lib/wishlist";
@@ -187,7 +188,7 @@ export default function BookingCard() {
           </ul>}
 
           {isInHouse ? (
-            <Link ref={cardButtonRef} href={quoteHref(course)} className="button -md -purple-1 text-white rt-btn-block">{TEAM.cta}</Link>
+            <TeamQuoteButton ref={cardButtonRef} className="button -md -purple-1 text-white rt-btn-block" />
           ) : undated || full ? (
             <Link ref={cardButtonRef} href={enquireHref()} className="button -md -purple-1 text-white rt-btn-block">Enquire</Link>
           ) : (

@@ -10,9 +10,9 @@ import { contactHref } from "@/lib/forms";
 import { formatShortDate } from "@/lib/format";
 import { lineFor } from "@/lib/basket";
 import { TEAM } from "@/lib/teamTraining";
-import { QUOTE_HREF } from "@/lib/routes";
 import PackageDialog from "./PackageChooser";
 import AddedPanel from "@/components/basket/AddedPanel";
+import EnquiryDialog from "@/components/enquiry/EnquiryDialog";
 
 // how long a booking pop-up takes to fade out (PopShell), before the "Added to your basket" panel opens
 const POPUP_FADE = 300;
@@ -20,7 +20,6 @@ const POPUP_FADE = 300;
 const BookingContext = createContext(null);
 export const useBooking = () => useContext(BookingContext);
 export const IN_HOUSE_NOTE = TEAM.note;
-export const quoteHref = (course) => `${QUOTE_HREF}?course=${course.slug}`;
 // Enquire, for a learning option with no dates yet: the contact form about choosing a course (or, while it is off, our phone,
 // WhatsApp and email)
 export const enquireHref = () => contactHref("course");
@@ -233,6 +232,10 @@ export default function BookingProvider({ course, initialMode, initialSession, c
     [course],
   );
   const closePackages = useCallback(() => setPkgFor((x) => ({ ...x, open: false })), []);
+  // "Get a team quote": the enquiry form in a pop-up on this page, about this course (components/enquiry)
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const openQuote = useCallback(() => (course.preview ? notify({ message: "This is a preview, so enquiries are off. Learners can send one once the course is live." }) : setQuoteOpen(true)), [course.preview, notify]);
+  const closeQuote = useCallback(() => setQuoteOpen(false), []);
   const pkgSession = course.sessions.find((s) => s.id === pkgFor.id) ?? null;
 
   // The booking card's button, observed by the mobile buy bar.
@@ -262,7 +265,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
   const value = {
     course, modes, mode, isInHouse, undated, full, setMode, city, setCity, session, selectSession,
     status, inBasket, addToBasket, book, notify, cardButtonRef, barOn, setBarOn, flash, defaultMode, datesOpen, openDates, closeDates,
-    price, wasPrice, fromPrice, bookNow, summaryFor,
+    price, wasPrice, fromPrice, bookNow, summaryFor, openQuote,
   };
 
   return (
@@ -270,6 +273,7 @@ export default function BookingProvider({ course, initialMode, initialSession, c
       {children}
       <PackageDialog open={pkgFor.open} onClose={closePackages} course={course} session={pkgSession} quantity={pkgFor.qty}
         onDone={(key) => { closePackages(); book(pkgFor.id, pkgFor.qty, key); }} />
+      <EnquiryDialog open={quoteOpen} onClose={closeQuote} course={course} kind="onsite" />
       <AddedPanel added={added} onClose={() => setAdded(null)} />
       <Toast toast={toast} onDone={() => setToast(null)} duration={2600} />
     </BookingContext.Provider>

@@ -100,6 +100,7 @@ export function CloseAccountSheet({ request, onClose, onDone }) {
         <div className="rt-q__form rt-biz__sheetform">
           {c.sheet.what.map((w) => <p key={w} className="rt-acc__note">{w}</p>)}
           {credit > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.wallet.replace("{amount}", formatPrice(credit / 100))}</p>}
+          {wallet.data?.refundWalletPence > 0 && <p className="rt-acc__notice -warn" role="status">{c.sheet.refundWallet.replace("{amount}", formatPrice(wallet.data.refundWalletPence / 100))}</p>}
           {error && <p className="rt-q__err rt-acc__formerr" role="alert">{error}</p>}
           {/* the site's pop-up button row: on the right, the main action last (first in the markup) */}
           <div className="rt-pws-set__actions">

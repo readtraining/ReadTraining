@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { IN_HOUSE_NOTE, enquireHref, quoteHref, useBooking } from "./BookingProvider";
+import { IN_HOUSE_NOTE, enquireHref, useBooking } from "./BookingProvider";
+import TeamQuoteButton from "./TeamQuoteButton";
 import { ALL_FULL, NO_DATES, modeLabel } from "@/lib/courseModes";
 import { TEAM } from "@/lib/teamTraining";
 import { formatPrice, formatWeekdayDate } from "@/lib/format";
@@ -58,7 +59,7 @@ export default function MobileBuyBar() {
             <strong>{TEAM.barTitle}</strong>
             <span>{IN_HOUSE_NOTE}</span>
           </div>
-          <Link href={quoteHref(course)} className="button -md -purple-1 text-white rt-bar__btn" tabIndex={visible ? 0 : -1}>{TEAM.cta}</Link>
+          <TeamQuoteButton className="button -md -purple-1 text-white rt-bar__btn" tabIndex={visible ? 0 : -1} />
         </>
       ) : (
         <>

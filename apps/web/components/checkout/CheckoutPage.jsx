@@ -25,6 +25,7 @@ import { useMe } from "@/lib/useMe";
 import { api } from "@/lib/trpc/react";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { AUTH_ROUTES, BASKET_HREF, CHECKOUT_HREF } from "@/lib/routes";
+import Button from "@/components/common/Button";
 
 const FORM_ID = "rt-ck-form";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -235,6 +236,25 @@ function CheckoutForm() {
       return still.length === keys.length && still.every((k) => now[k] === shown[k]) ? shown : Object.fromEntries(still.map((k) => [k, now[k]]));
     });
   }, [values, delegates, delegateList]);
+  // which card holds the buyer's billing email on each date: that date's other cards don't offer "Copy from billing details", which
+  // could only give the same email twice on one date (refused: validate). Another date still offers it (the buyer can go to both).
+  // Compared as the check compares (trimmed, any case); a card cleared or changed brings the buttons back.
+  const billingHolder = useMemo(() => {
+    const email = values.email.trim().toLowerCase();
+    const held = new Map();
+    if (!email) return held;
+    delegateList.forEach(({ key, date }) => {
+      if (!held.has(date) && { ...NO_DELEGATE, ...delegates[key] }.email.trim().toLowerCase() === email) held.set(date, key);
+    });
+    return held;
+  }, [values.email, delegates, delegateList]);
+  // "Clear details" on the card holding the billing details: its four fields and their messages emptied, the cursor in its first
+  // name, and "Copy from billing details" back on that date's cards
+  const clearCard = (key) => {
+    setDelegate(key, { firstName: "", lastName: "", email: "", phone: "" });
+    setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`d-${key}-`))));
+    requestAnimationFrame(() => document.getElementById(`ck-d-${key}-firstName`.replace(/[^\w-]/g, "-"))?.focus());
+  };
   // the brief's "Copy from billing details": the billing name, email and phone into this one block (they can be changed after)
   const copyBilling = (key) => {
     setDelegate(key, { firstName: values.firstName.trim(), lastName: values.lastName.trim(), email: values.email.trim(), phone: values.phone.trim() });
@@ -423,10 +443,9 @@ function CheckoutForm() {
   const head = (
     <section className="rt-bk__head">
       <div className="container">
-        <div className="rt-bk__headrow">
-          <h1 className="rt-bk__h1">{copy.title}</h1>
-          <Link href={copy.back.href} className="fb-textlink"><i className="icon-arrow-left text-12" aria-hidden="true"></i>{copy.back.label}</Link>
-        </div>
+        {/* the site's back link, above the heading on the left, where every "Back" sits (as the booking and basket pages) */}
+        <Link href={copy.back.href} className="rt-pws__back"><i className="icon-arrow-left text-10" aria-hidden="true"></i>{copy.back.label}</Link>
+        <h1 className="rt-bk__h1">{copy.title}</h1>
         <BasketSteps steps={bookingSteps(lines.some((i) => i.packages?.length))} current={2} />
       </div>
     </section>
@@ -514,14 +533,21 @@ function CheckoutForm() {
                       {includesNote(priced.lineOf(item)?.includes, item.provider) && <p className="rt-ck__meta">{includesNote(priced.lineOf(item)?.includes, item.provider)}</p>}
                       {(() => {
                         const mine = delegateList.filter((d) => d.line === lineKey(item));
-                        // one learner's card, numbered in the order shown
+                        // one learner's card, numbered by its place on the line (the basket's numbers), whatever group it shows in
                         const card = (d, n) => (
                           <fieldset key={d.key} className="rt-ck__delegate">
-                            {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS */}
+                            {/* the legend first in its fieldset, so it names the block for screen readers ("Delegate 1"); the button sits beside it by CSS,
+                                only where it can be used (billingHolder) */}
                             <legend>Delegate {n}<span className="rt-sr"> on {item.title}</span></legend>
-                            <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => copyBilling(d.key)}>
-                              {copy.delegates.copy}<span className="rt-sr"> to delegate {n} on {item.title}</span>
-                            </button>
+                            {/* the card holding the billing details offers to clear them (the same button, its words changed, so the focus
+                                stays on it); that date's other cards offer nothing; otherwise each offers to copy them */}
+                            {(!billingHolder.has(d.date) || billingHolder.get(d.date) === d.key) && (
+                              <button type="button" className="button -sm -outline-purple-1 text-purple-1 rt-ck__copy" onClick={() => (billingHolder.get(d.date) === d.key ? clearCard(d.key) : copyBilling(d.key))}>
+                                {billingHolder.get(d.date) === d.key
+                                  ? <>{copy.delegates.clear}<span className="rt-sr"> for delegate {n} on {item.title}</span></>
+                                  : <>{copy.delegates.copy}<span className="rt-sr"> to delegate {n} on {item.title}</span></>}
+                              </button>
+                            )}
                             <div className="rt-ck__fields">
                               <div className="rt-contact__pair">
                                 {delegateField(d.key, "firstName", "First name", { type: "text", autoComplete: "off", maxLength: 80 })}
@@ -547,14 +573,14 @@ function CheckoutForm() {
                           need.length > 0 && { key: "need", list: need, title: fa.needTitle, text: each != null ? null : fa.needOwn },
                           have.length > 0 && { key: "have", list: have, title: fa.haveTitle, text: null },
                         ].filter(Boolean);
-                        let n = 0;
                         return (
                           <>
                             {groups.map((g) => (
                               <div key={g.key} className={`rt-ck__group -${g.key}`} role="group" aria-labelledby={`ck-g-${g.key}-${lineKey(item)}`.replace(/[^\w-]/g, "-")}>
                                 <h4 className="rt-ck__grouphead" id={`ck-g-${g.key}-${lineKey(item)}`.replace(/[^\w-]/g, "-")}>{g.title} <span className="rt-ck__count">{g.list.length}</span></h4>
                                 {g.text && <p className="rt-ck__grouptext">{g.text}</p>}
-                                {g.list.map((d) => card(d, ++n))}
+                                {/* each card keeps its place's number, as the basket's ticks (Delegate 4 there is Delegate 4 here) */}
+                                {g.list.map((d) => card(d, d.n))}
                               </div>
                             ))}
                             <p className="rt-ck__groupfix">{fa.wrong} <Link href={BASKET_HREF}>{fa.change}</Link></p>
@@ -606,12 +632,12 @@ function CheckoutForm() {
                     <CardPayment ref={cardRef} amountPence={Math.round(payable * 100)} method={payWith} />
                   </>}
                   <TermsSentence lines={lines} lineOf={priced.lineOf} />
-                  <button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" disabled={status === "paying" || status === "done" || priced.updating || (method === "card" && !cardPaymentReady)} aria-busy={status === "paying" || priced.updating}>
+                  <Button type="submit" className="button -md -purple-1 text-white rt-ck__paybtn" busy={status === "paying" || status === "done" || priced.updating} disabled={method === "card" && !cardPaymentReady}>
                     {status === "paying" || status === "done" ? copy.paying : priced.updating ? copy.updating : payable === 0 ? copy.complete : `${copy.pay} ${formatPrice(payable)}`}
-                  </button>
+                  </Button>
                 </section>
               </form>
-              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry, updating: priced.updating }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} formId={FORM_ID} paying={status === "paying" || status === "done"} />
+              <CheckoutSummary lines={lines} sums={sums} lineOf={priced.lineOf} state={{ loading: priced.loading, error: priced.error, retry: priced.retry, updating: priced.updating }} walletUse={walletPence / 100} covered={coveredPence / 100} payable={payable} />
             </div>
           )}
         </div>

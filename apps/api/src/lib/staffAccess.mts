@@ -62,6 +62,7 @@ const DONE: Record<string, string> = {
   'course.option_reopened': 'Reopened bookings for a learning option of',
   'cohort.updated': 'Changed a date of',
   'cohort.cancelled': 'Cancelled a date of',
+  'cohort.cancelled_with_bookings': 'Cancelled a date with bookings of',
   'cohort.moved': 'Moved a date to another course from',
   'cohort.bookings_off': 'Stopped bookings on a date of',
   'cohort.bookings_on': 'Reopened bookings on a date of',

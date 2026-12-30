@@ -50,17 +50,17 @@ for (let i = 0; i < 20; i++) {
   const [o] = await db
     .insert(orders)
     // orders have no default status (migration 0066): these made-up bookings are paid
-    .values({ status: 'paid', ref: `RT-${at.getUTCFullYear()}-${String(200000 + i * 7919).slice(0, 6)}`, buyerName: buyer, buyerEmail: `${buyer.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`, buyerCompany: company, providerId, courseId, courseTitle: title, startsOn: new Date(at.getTime() + 21 * DAY).toISOString().slice(0, 10), quantity: qty, unitPence: method === 'free' ? 0 : unit, grossPence: gross, method, feeBps, commissionBps: 3000, note: 'Test data (seed:money)', createdAt: at })
+    .values({ status: 'paid', channel: 'staff', ref: `RT-${at.getUTCFullYear()}-${String(200000 + i * 7919).slice(0, 6)}`, buyerName: buyer, buyerEmail: `${buyer.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`, buyerCompany: company, providerId, courseId, courseTitle: title, startsOn: new Date(at.getTime() + 21 * DAY).toISOString().slice(0, 10), quantity: qty, unitPence: method === 'free' ? 0 : unit, grossPence: gross, method, feeBps, commissionBps: 3000, note: 'Test data (seed:money)', createdAt: at })
     .returning({ id: orders.id })
   await db.insert(ledgerEntries).values({ type: 'purchase', providerId, orderId: o.id, ...splitOf(gross, feeBps, 3000), note: 'Test data', at })
   made.push({ id: o.id, providerId, gross, feeBps, at, method })
 }
 // an approved part refund, a waiting refund, an open dispute
 const part = made[2]
-const [r1] = await db.insert(refunds).values({ orderId: part.id, amountPence: 5000, reason: 'Could only attend the first day', status: 'approved', decidedAt: new Date(), decisionNote: 'Agreed with the provider', createdAt: new Date(part.at.getTime() + 3 * DAY) }).returning({ id: refunds.id })
+const [r1] = await db.insert(refunds).values({ orderId: part.id, kind: 'refund', askedBy: 'staff', askedPence: 5000, amountPence: 5000, reason: 'Could only attend the first day', status: 'approved', decidedAt: new Date(), decisionNote: 'Agreed with the provider', createdAt: new Date(part.at.getTime() + 3 * DAY) }).returning({ id: refunds.id })
 await db.insert(ledgerEntries).values({ type: 'refund', providerId: part.providerId, orderId: part.id, refundId: r1.id, ...reversalOf({ ...splitOf(part.gross, part.feeBps, 3000), discountPence: 0 }, 5000), note: 'Test data' })
 await db.execute(sql`update ${orders} set status = 'part_refunded' where id = ${part.id}::uuid`)
-await db.insert(refunds).values({ orderId: made[15].id, amountPence: made[15].gross, reason: 'Booked the wrong date and the provider has no other date this month' })
+await db.insert(refunds).values({ orderId: made[15].id, kind: 'refund', askedBy: 'staff', askedPence: made[15].gross, amountPence: made[15].gross, reason: 'Booked the wrong date and the provider has no other date this month' })
 await db.insert(disputes).values({ orderId: made[18].id, amountPence: made[18].gross, reason: 'Card holder says they did not make this payment', evidenceDue: new Date(Date.now() + 5 * DAY).toISOString().slice(0, 10) })
 // last month's payout for the first provider, already sent
 const cutoff = new Date(Date.now() - 20 * DAY)

@@ -60,7 +60,10 @@ export function errorsFrom(error) {
         ? PLAIN[data.code]
         : error?.message && !/fetch|network/i.test(error.message) && data.code !== "INTERNAL_SERVER_ERROR"
           ? error.message
-          : "We couldn't save that. Check your connection and try again.";
+          // the browser says it's offline (G2): say so, rather than a generic failure
+          : typeof navigator !== "undefined" && navigator.onLine === false
+            ? "You’re offline. Check your connection and try again."
+            : "We couldn't save that. Check your connection and try again.";
   return { fields, general };
 }
 

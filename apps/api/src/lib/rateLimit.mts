@@ -10,8 +10,12 @@ import { Redis } from '@upstash/redis'
 // send emails, create records or hand out upload links.
 type Window = `${number} ${'s' | 'm' | 'h' | 'd'}`
 export const LIMITS = {
+  // a learner asking for or withdrawing a refund (M5-11): enough for real use, too few to flood a provider with bells
+  refundRequest: { requests: 10, window: '1 h', message: 'Too many refund requests in a short time. Please wait and try again later.' },
   api: { requests: 300, window: '1 m', message: 'Too many requests. Please wait a minute and try again.' },
   publicForm: { requests: 5, window: '10 m', message: 'Too many messages from this connection. Please wait a few minutes and try again.' },
+  // the "we have your enquiry" email, per address it goes to (M5-31): the form takes any address, so nobody's inbox can be flooded
+  enquiryEmail: { requests: 5, window: '1 d', message: 'Too many enquiries from this email address today.' },
   providerApply: { requests: 5, window: '1 h', message: 'Too many applications in a short time. Please wait and try again later.' },
   businessCreate: { requests: 5, window: '1 h', message: 'Too many business accounts in a short time. Please wait and try again later.' },
   adminInvite: { requests: 20, window: '1 h', message: 'Too many invites in a short time. Please wait and try again later.' },
@@ -29,6 +33,14 @@ export const LIMITS = {
   // starting a payment (checkout.start), per connection: its own count, not the public forms' 5, so a learner trying another card
   // or an office behind one connection isn't stopped, while a script trying cards still is (plan B16)
   checkoutStart: { requests: 20, window: '10 m', message: 'Too many payment attempts from this connection. Please wait a few minutes and try again.' },
+  // the pay page's writes (M5-38: filling in learners, Pay), per connection: a customer retrying a card isn't stopped, a script is
+  payLink: { requests: 20, window: '10 m', message: 'Too many tries from this connection. Please wait a few minutes and try again.' },
+  // a payment link resent (per booking, the payment-links plan) and orders taken by hand (per person: the provider's New order, our
+  // team's payment link and Book for a customer): outside review #4, 22 Dec
+  linkResend: { requests: 5, window: '1 d', message: 'This link has been resent 5 times today. Try again tomorrow, or cancel it and take the order again.' },
+  orderCreate: { requests: 30, window: '1 h', message: 'Too many orders in a short time. Please wait a little and try again.' },
+  // the cancelled date's choice page (M5-41): reading it and choosing
+  dateChoice: { requests: 20, window: '10 m', message: 'Too many tries from this connection. Please wait a few minutes and try again.' },
   // "Set your password" on a guest's booking page (M4-55): each sends an email, so a few an hour per connection
   bookingPassword: { requests: 3, window: '1 h', message: 'We’ve sent this email a few times already. Check your inbox (and spam), or try again in an hour.' },
   // a lapsed booking's page asking for it to be settled (F5), per booking: Stripe is asked about it at most once a minute
@@ -40,6 +52,10 @@ const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
 const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
 const redis = url && token ? new Redis({ url, token }) : null
 const deployment = process.env.VERCEL_ENV ?? (process.env.NODE_ENV === 'production' ? 'production' : 'development')
+/** The same Upstash store and per-deployment key prefix, for other short-lived shared state (the daily job's lease, M5-48). Null
+ *  when no store is set up (local, a test copy). */
+export const kv = redis
+export const kvPrefix = `rt:${deployment}`
 
 const MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }
 const windowMs = (w: Window) => {

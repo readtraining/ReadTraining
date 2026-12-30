@@ -125,7 +125,13 @@ export default function ProviderCohortDetail({ cohortId }) {
             </div>
           )}
         </div>
-        {cancelled && <p className="rt-acc__notice -warn" role="status">This cohort is cancelled{k.cancelReason ? `: ${k.cancelReason}` : "."}</p>}
+        {/* our own sentence, then the provider's reason on a line of its own, in quotes as typed (never run into our words) */}
+        {cancelled && (
+          <div className="rt-acc__notice -warn rt-pws-cohd__cancelled" role="status">
+            <p>This cohort is cancelled.{k.waiting > 0 ? ` ${k.waiting === 1 ? "1 booking is waiting for its customer’s choice" : `${k.waiting} bookings are waiting for their customers’ choice`}: a full refund or another date.` : ""}</p>
+            {k.cancelReason && <p>Reason given to customers: “{k.cancelReason}”</p>}
+          </div>
+        )}
         {/* its learning option isn't taking bookings on the course: these dates can't be booked until it takes them again */}
         {!cancelled && k.optionClosed && (
           <p className="rt-acc__notice -warn" role="status">{methodName(k.method)} isn’t taking new bookings on this course, so nobody can book these dates.{can("provider.courses.edit") && <> <Link href={link(`/provider/courses/${k.courseId}?tab=mode`)} className="rt-cd__link">Take bookings again in Learning options</Link></>}</p>

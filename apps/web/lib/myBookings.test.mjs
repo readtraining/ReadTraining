@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { calendarFile } from "@/lib/myBookings";
+import { bookingQuery, calendarFile, purchasesPage } from "@/lib/myBookings";
 
 const ics = (p) => decodeURIComponent(calendarFile(p).split(",")[1]);
 const place = { ref: "RT-2026-123456", title: "First Aid, at Work", provider: "QA Training", mode: "live-online", joinUrl: "https://zoom.us/j/1", sessions: [{ date: "2026-12-14", end: "2026-12-15", from: "09:30", to: "16:30" }] };
@@ -44,5 +44,22 @@ describe("attendingShort: a place's learners on its My learning card (15 Dec)", 
   it("three or more as a count", () => {
     assert.equal(attendingShort([L("A"), L("B"), L("C"), L("D"), L("E"), L("F")]), "6 learners");
     assert.equal(attendingShort([L("A"), L("B", true), L("C"), L("D"), L("E"), L("F")]), "you and 5 others");
+  });
+});
+
+// Purchase history's page, carried to a booking's page and receipt so their back links return to it (QA 30 Dec)
+describe("Purchase history's page on a booking's pages", () => {
+  it("a whole number from 2 up to the list's most is kept", () => {
+    assert.equal(purchasesPage("2"), 2);
+    assert.equal(purchasesPage("10000"), 10000);
+  });
+  it("page 1 and anything that isn't a whole page number is page 1 (nothing carried)", () => {
+    for (const v of ["1", "0", "-1", "2.5", "1e3", "abc", "", " 2", "02", "10001", "999999", undefined, ["2", "3"]]) assert.equal(purchasesPage(v), null, String(v));
+  });
+  it("where it was opened from wins over the page; nothing when neither", () => {
+    assert.equal(bookingQuery({ page: 3 }), "?page=3");
+    assert.equal(bookingQuery({ from: "learning", page: 3 }), "?from=learning");
+    assert.equal(bookingQuery({}), "");
+    assert.equal(bookingQuery({ page: null }), "");
   });
 });

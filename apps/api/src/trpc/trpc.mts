@@ -33,6 +33,8 @@ const t = initTRPC.context<TRPCContext>().create({
 })
 
 export const createTRPCRouter = t.router
+// one router from two (a router whose procedures live in two files: admin.refunds, M5-15)
+export const mergeRouters = t.mergeRouters
 export const createCallerFactory = t.createCallerFactory
 
 // Hidden text-direction characters (bidi controls) make a title or name show differently from what is stored ("txt.exe" shown
@@ -88,6 +90,26 @@ export const checkoutProcedure = base
   .input(z.object({ humanCheck: z.string().min(1).max(2048) }))
   .use(async ({ ctx, input, next }) => {
     await limit(ctx, 'checkoutStart', 'ip')
+    if (!(await isHuman(input.humanCheck, ctx.ip))) throw new TRPCError({ code: 'FORBIDDEN', message: 'We couldn’t confirm you are a person. Please try again.' })
+    return next()
+  })
+
+// The pay page's writes (checkout.payLink, M5-38): a public form (Turnstile's one-use token, so it MUST stay on this check), counted
+// against its own limit (payLink), as the checkout's start is.
+export const payLinkProcedure = base
+  .input(z.object({ humanCheck: z.string().min(1).max(2048) }))
+  .use(async ({ ctx, input, next }) => {
+    await limit(ctx, 'payLink', 'ip')
+    if (!(await isHuman(input.humanCheck, ctx.ip))) throw new TRPCError({ code: 'FORBIDDEN', message: 'We couldn’t confirm you are a person. Please try again.' })
+    return next()
+  })
+
+// A cancelled date's choice (checkout.dateChoice.refund, M5-41): a public form (Turnstile's one-use token, so it MUST stay on this
+// check), counted against its own limit (dateChoice).
+export const choiceProcedure = base
+  .input(z.object({ humanCheck: z.string().min(1).max(2048) }))
+  .use(async ({ ctx, input, next }) => {
+    await limit(ctx, 'dateChoice', 'ip')
     if (!(await isHuman(input.humanCheck, ctx.ip))) throw new TRPCError({ code: 'FORBIDDEN', message: 'We couldn’t confirm you are a person. Please try again.' })
     return next()
   })

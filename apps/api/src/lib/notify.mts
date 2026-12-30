@@ -12,7 +12,8 @@ import { siteUrl } from './supabase.mjs'
 // an admin's access changed. They are sent after the change is saved and never undo or hold it up: a failure is only reported,
 // and the caller gets false. Each email sent is written to the activity log (who it went to stays out of the log).
 
-type Log = Pick<NewActivityLogEntry, 'organisationId' | 'targetType' | 'targetId'> & { action: string }
+// `metadata`: more facts kept on the log line (what the email was for, so a caller can send one per thing: refundEmails.mts)
+type Log = Pick<NewActivityLogEntry, 'organisationId' | 'targetType' | 'targetId'> & { action: string; metadata?: Record<string, unknown> }
 type Person = { email: string; firstName: string }
 
 async function deliver(db: typeof Db, key: string, vars: Record<string, string>, to: Person) {
@@ -95,6 +96,6 @@ export async function notifyAdmins(db: typeof Db, permission: string, key: strin
     return 0
   }
   const sent = (await Promise.all(team.map((to) => deliver(db, key, vars, to)))).filter(Boolean).length
-  if (sent) await record(db, log, { email: key, sent, of: team.length })
+  if (sent) await record(db, log, { ...log.metadata, email: key, sent, of: team.length })
   return sent
 }

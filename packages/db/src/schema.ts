@@ -807,6 +807,53 @@ export const reviews = pgTable(
   ],
 ).enableRLS()
 
+// ---- enquiries (Milestone 5, M5-06) ----------------------------------------------------------------------------------------
+// A request for team training, sent from a course page, the basket or the home page (M5-28 makes them). kind: group (a group on
+// the course's dates) or onsite (training at the workplace) (plan T5). status: new, contacted, won or lost. kind and status are text
+// with checks, so a later change needs no enum value. course_id: the course it came from, emptied if that course is deleted (the
+// home page's band sends a subject, not a course); about: the course title or subject as sent, so every enquiry says what it is
+// about. provider_id: who it went to, null = Read Training's (client question C3: a shared page's go to Read Training until
+// answered); deleted with its provider, never handed to Read Training (architecture review A8). The sender's IP and browser are not
+// kept. Who changed the status, passed it on or wrote the note is the activity log's, not columns. Read and written by the API only.
+export const enquiries = pgTable(
+  'enquiries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // the reference the sender is given (M5-28)
+    ref: text('ref').notNull(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('new'),
+    courseId: integer('course_id').references(() => courses.id, { onDelete: 'set null' }),
+    about: text('about').notNull(),
+    providerId: uuid('provider_id').references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    // kept in lower case, as learners' emails are
+    email: text('email').notNull(),
+    phone: text('phone'),
+    company: text('company'),
+    people: integer('people'),
+    location: text('location'),
+    preferredDates: text('preferred_dates'),
+    message: text('message'),
+    // our team's or the provider's private note
+    note: text('note'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('enquiries_ref_key').on(t.ref),
+    index('enquiries_provider_idx').on(t.providerId, t.createdAt.desc()),
+    index('enquiries_status_idx').on(t.status),
+    index('enquiries_course_idx').on(t.courseId),
+    check('enquiries_kind', sql`${t.kind} in ('group', 'onsite')`),
+    check('enquiries_status', sql`${t.status} in ('new', 'contacted', 'won', 'lost')`),
+    check('enquiries_people', sql`${t.people} is null or ${t.people} between 1 and 1000`),
+    check('enquiries_email_lower', sql`${t.email} = lower(${t.email})`),
+    check('enquiries_filled', sql`length(trim(${t.name})) > 0 and length(trim(${t.about})) > 0 and length(trim(${t.email})) > 0`),
+    apiOnly('enquiries'),
+  ],
+).enableRLS()
+
 // ---- money (Part B, B4) ---------------------------------------------------------------------------------------------------
 // Orders, refunds, disputes and payouts, and the ledger every money movement is written to. No payment provider is connected
 // yet: orders come from staff bookings (invoice, payment link or free) and test data, and refunds and payouts are RECORDED
@@ -822,7 +869,14 @@ export const orderStatus = pgEnum('order_status', ['paid', 'part_refunded', 'ref
 // Added in a migration of their own (0063) and used by no migration in the same release: the migrations run in one transaction,
 // and Postgres can't use an enum value in the transaction that added it.
 export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'cancelled'])
-export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined'])
+// requested: asked for (by a learner or our team); approved / declined: our team's decision. Milestone 5's refund requests add:
+// accepted / rejected: the provider's decision on a learner's request (M5-13; accepted then waits for our team); refunded: the
+// money is back (Stripe confirmed, all of it to the wallet, or our team marked the bank transfer paid); failed: Stripe's refund
+// failed or was cancelled (M5-16). These four were added in a migration of their own (0081), and no migration in the same release
+// names them (the same reason as payment_status above). The rules tying each status to its columns are kept by the API.
+// withdrawn: the learner took back their own request while the provider hadn't answered (M5-11, the user's RQ3; 0086, on its own like
+// the four before it).
+export const refundStatus = pgEnum('refund_status', ['requested', 'approved', 'declined', 'accepted', 'rejected', 'refunded', 'failed', 'withdrawn'])
 export const disputeStatus = pgEnum('dispute_status', ['open', 'won', 'lost'])
 export const payoutStatus = pgEnum('payout_status', ['draft', 'approved', 'held', 'sent'])
 // seven transaction types
@@ -933,6 +987,15 @@ export const orders = pgTable(
     feeBps: integer('fee_bps').notNull(),
     commissionBps: integer('commission_bps').notNull(),
     bookedBy: uuid('booked_by').references(() => authUsers.id, { onDelete: 'set null' }), // a staff booking: the admin
+    // Who booked it (M5-47, plan T1): online (the learner at the checkout), staff (our team) or provider (the provider's own phone
+    // booking). Never worked out from payment_id or booked_by: our team's and providers' payment links have a payment too. Where the
+    // money is (a Stripe payment or not) stays payment_id's question (howBack, the payout kind, the learner's receipt). No default,
+    // like status: every insert says which it is.
+    channel: text('channel').notNull(),
+    // the hand-entered order's choices (M5-40): send the buyer the confirmation and receipt, and the learners their joining
+    // instructions; true = as every booking does today
+    sendReceipt: boolean('send_receipt').notNull().default(true),
+    sendJoining: boolean('send_joining').notNull().default(true),
     note: text('note'),
     // online checkout (Milestone 4); a staff booking and the orders made before it have none of these (pence fields 0)
     paymentId: uuid('payment_id').references(() => payments.id, { onDelete: 'restrict' }),
@@ -994,6 +1057,8 @@ export const orders = pgTable(
     // it holds for every new or changed order, and leaves the test orders made before M4-26 as they were
     check('orders_pending_has_payment', sql`${t.status} not in ('pending', 'failed') or ${t.paymentId} is not null`),
     check('orders_saver_wallet', sql`${t.saverPence} between 0 and ${t.discountPence} and ${t.walletPence} between 0 and ${t.grossPence} - ${t.discountPence}`),
+    // an online order always has its payment; not the reverse (a staff or provider payment link has one too)
+    check('orders_channel', sql`${t.channel} in ('online', 'staff', 'provider') and (${t.channel} <> 'online' or ${t.paymentId} is not null)`),
     apiOnly('orders'),
   ],
 ).enableRLS()
@@ -1079,15 +1144,53 @@ export const refunds = pgTable(
     decidedBy: uuid('decided_by').references(() => authUsers.id, { onDelete: 'set null' }),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decisionNote: text('decision_note'),
+    // Milestone 5 (0082). None of the three below has a default: every insert says what it is.
+    // kind: refund (asked for, then decided) or cancel (our team's cancellation of a booking, M5-15: always our team's, never one extra)
+    kind: text('kind').notNull(),
+    // who asked: learner (from their account, M5-11), staff (our team) or system (a refund our rules make, T7, M5-41)
+    askedBy: text('asked_by').notNull(),
+    // the amount first asked for; amount_pence is the one that counts everywhere (a provider's part accept lowers it, never raises it)
+    askedPence: integer('asked_pence').notNull(),
+    // the provider's decision on a learner's request (M5-13), kept apart from decided_by / decided_at, which are our team's
+    providerReply: text('provider_reply'),
+    providerDecidedBy: uuid('provider_decided_by').references(() => authUsers.id, { onDelete: 'set null' }),
+    providerDecidedAt: timestamp('provider_decided_at', { withTimezone: true }),
+    // How the money goes back, saved ONCE when the refund is approved (M5-15) and read by every retry, the webhook and the emails,
+    // never worked out again (what was already given back changes after approval). back_via: stripe (to the card), bank (a
+    // transfer our team makes) or none (all of it to the wallet, or nothing was charged); back_outside_pence: what goes back other
+    // than to the wallet (0 exactly when none). NULL on an approved refund = settled by hand before refunds were automatic (Milestone
+    // 4's rule M13): shown as refunded, and never picked by a retry, which takes only back_via 'stripe' with no stripe_refund_id.
+    backVia: text('back_via'),
+    backOutsidePence: integer('back_outside_pence'),
+    stripeRefundId: text('stripe_refund_id'),
+    // when the money was back, whichever the way: Stripe confirmed (M5-16), our team marked the bank transfer paid (the activity log
+    // says who), or at approval when nothing goes outside
+    refundedAt: timestamp('refunded_at', { withTimezone: true }),
+    // Stripe's reason when its refund failed or was cancelled (M5-16)
+    failureReason: text('failure_reason'),
     createdAt: createdAt(),
   },
+  // The checks name no refund status (the four added in 0081 can't be named in the same release); the rules tying a status to its
+  // columns are kept by the API, as is "one open request per order" (under the order's row lock).
   (t) => [
     index('refunds_order_idx').on(t.orderId),
     index('refunds_status_idx').on(t.status, t.createdAt.desc()),
     index('refunds_requested_by_idx').on(t.requestedBy),
     index('refunds_decided_by_idx').on(t.decidedBy),
+    index('refunds_provider_decided_by_idx').on(t.providerDecidedBy),
     index('refunds_extra_idx').on(t.extraId),
+    uniqueIndex('refunds_stripe_refund_key').on(t.stripeRefundId),
     check('refunds_amount_positive', sql`${t.amountPence} > 0`),
+    check('refunds_kind', sql`${t.kind} in ('refund', 'cancel')`),
+    check('refunds_asked_by', sql`${t.askedBy} in ('learner', 'staff', 'system')`),
+    check('refunds_asked', sql`${t.askedPence} > 0 and ${t.amountPence} <= ${t.askedPence}`),
+    check('refunds_cancel', sql`${t.kind} <> 'cancel' or (${t.extraId} is null and ${t.askedBy} = 'staff')`),
+    // only a learner's request goes to the provider; the reply and who decided only with when (who is set null when an account closes)
+    check('refunds_provider', sql`${t.providerDecidedAt} is null or ${t.askedBy} = 'learner'`),
+    check('refunds_provider_decision', sql`(${t.providerReply} is null and ${t.providerDecidedBy} is null) or ${t.providerDecidedAt} is not null`),
+    check('refunds_back', sql`(${t.backVia} is null) = (${t.backOutsidePence} is null) and (${t.backVia} is null or (${t.backVia} in ('stripe', 'bank', 'none') and ${t.backOutsidePence} between 0 and ${t.amountPence} and (${t.backVia} = 'none') = (${t.backOutsidePence} = 0)))`),
+    // coalesce: with back_via null, "= 'stripe'" is unknown, which a check lets through
+    check('refunds_stripe', sql`(${t.stripeRefundId} is null and ${t.failureReason} is null) or coalesce(${t.backVia} = 'stripe', false)`),
     apiOnly('refunds'),
   ],
 ).enableRLS()
@@ -1109,6 +1212,15 @@ export const disputes = pgTable(
     // Stripe's dispute (dp_…) when Stripe told us of it (architecture review M3, 15 Dec 2026): one Stripe dispute covers a whole
     // payment, so each of its orders gets a record with the same id; null for one our team recorded by hand
     stripeDisputeId: text('stripe_dispute_id'),
+    // Stripe's side of it (M5-05), only on a record with Stripe's id. stripe_status: Stripe's own status (needs_response, under_review,
+    // won, lost, warning_closed…: text, as Stripe can add more); our status above is the one our rules read. stripe_reason: Stripe's
+    // reason code (fraudulent, product_not_received…); reason above stays the readable sentence. stripe_fee_pence: Stripe's dispute fee,
+    // SHARED across the dispute's records like the amount (one Stripe dispute covers a whole payment, one record per order), so they add
+    // up to exactly Stripe's fee and each provider is charged only its share; filled when Stripe sends it (M5-19). Null on records made
+    // before these columns.
+    stripeStatus: text('stripe_status'),
+    stripeReason: text('stripe_reason'),
+    stripeFeePence: integer('stripe_fee_pence'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -1116,8 +1228,14 @@ export const disputes = pgTable(
     index('disputes_status_idx').on(t.status, t.evidenceDue),
     index('disputes_opened_by_idx').on(t.openedBy),
     index('disputes_closed_by_idx').on(t.closedBy),
-    index('disputes_stripe_idx').on(t.stripeDisputeId),
-    check('disputes_amount_positive', sql`${t.amountPence} > 0`),
+    // one record per order of a Stripe dispute; any number by hand (no Stripe id: nulls don't clash). Starts with the Stripe id, so a
+    // dispute is still found by it quickly. M5-19 attaches Stripe's id to an open hand record instead of making a second one
+    uniqueIndex('disputes_stripe_order_key').on(t.stripeDisputeId, t.orderId),
+    // a Stripe dispute is recorded on every booking it covers, at £0 when nothing was left to give back (J1-d, M19-b, 21 Dec 2026): so its
+    // fee is shared, our team's money buttons wait for it, and a lost one settles a refund still owed; one our team opens is never £0
+    check('disputes_amount', sql`${t.amountPence} > 0 or (${t.amountPence} = 0 and ${t.stripeDisputeId} is not null)`),
+    check('disputes_stripe_fields', sql`${t.stripeDisputeId} is not null or (${t.stripeStatus} is null and ${t.stripeReason} is null and ${t.stripeFeePence} is null)`),
+    check('disputes_stripe_fee', sql`${t.stripeFeePence} is null or ${t.stripeFeePence} >= 0`),
     apiOnly('disputes'),
   ],
 ).enableRLS()

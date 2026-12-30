@@ -13,11 +13,14 @@ import { errorsFrom } from "@/lib/useMe";
 import { useFromLink } from "@/lib/backLink";
 import { DetailSkeleton, Said, SortTh, formatWhen, Empty, FirstAidMark, PageLink, Req } from "./adminParts";
 import { describedBy, field } from "./contentParts";
-import { DisputeForm, HowBackNote, RefundDecision, RefundRequestForm, howBackSaid, useMoneyRefresh } from "./moneyParts";
+import { AskForCustomerForm, DisputeForm, HowBackNote, RefundDecision, OverdueTag, RefundLines, RefundMoneyActions, RefundRequestForm, orderWords, refundPill, sentSaid, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus, AdminTag } from "./AdminStatus";
 import TextArea from "@/components/forms/TextArea";
 import { FieldSelect } from "@/components/courses/CatalogueDropdown";
 import { includedList } from "@/lib/packages";
+import { isOpenRefund } from "@/lib/refunds";
+import PaymentLinkPanel from "@/components/providerWorkspace/PaymentLinkPanel";
+import { WAITING_CHECK_MS } from "@/components/providerWorkspace/PaymentLinkPanel";
 
 const copy = A.orders;
 const d = copy.detail;
@@ -27,11 +30,40 @@ const L = A.ledger;
 // rates of the day it was booked), what has been given back and what is left, then refunds and disputes with their decisions,
 // and the order's ledger. Start a refund, record a dispute (card payments) or cancel the booking from here; refunds and
 // cancellations are recorded only until a payment provider is connected, and the screen says so.
+// A payment link still waiting for its customer (M5-38): ours or a provider's, with Copy link, Resend and Cancel for whoever books for
+// customers. Cancelled, the order shows as ended (its booking failed, its places free).
+function WaitingLink({ payment, onChanged }) {
+  const input = { ref: payment.ref };
+  const link = api.admin.orders.linkOf.useQuery(input, { retry: false });
+  const resend = api.admin.orders.resendLink.useMutation();
+  const cancel = api.admin.orders.cancelLink.useMutation();
+  return (
+    <PaymentLinkPanel
+      waitingUntil={payment.holdUntil}
+      link={link}
+      act
+      busy={resend.isPending || cancel.isPending}
+      onResend={async (email) => { try { const r = await resend.mutateAsync({ ...input, ...(email ? { email } : {}) }); link.refetch(); onChanged(); return r; } catch (e) { onChanged(); throw e; } }}
+      onCancel={async () => { try { await cancel.mutateAsync(input); onChanged(); } catch (e) { onChanged(); throw e; } }}
+    />
+  );
+}
+
 export default function AdminOrder({ reference }) {
   const me = useAdminAccess();
   const perms = me?.permissions ?? [];
-  const order = api.admin.orders.get.useQuery({ ref: reference }, { retry: false });
-  const refunds = api.admin.refunds.list.useQuery({ status: "requested" });
+  // a payment link still waiting: the page asks again every 10 seconds (and when the tab is opened again), so it turns paid, or ends,
+  // by itself (WAITING_CHECK_MS, as the provider's order page); a refused Resend or Cancel reloads it at once (WaitingLink)
+  const order = api.admin.orders.get.useQuery({ ref: reference }, { retry: false, refetchOnWindowFocus: true, refetchInterval: (q) => (q.state.data?.method === "payment_link" && q.state.data.payment?.status === "pending" && Date.parse(q.state.data.payment.holdUntil ?? "") > Date.now() ? WAITING_CHECK_MS : false) });
+  // a booking on a date the provider cancelled (M5-41): our team chooses the full refund for the customer
+  const chooseRefund = api.admin.orders.chooseRefund.useMutation();
+  const [choiceError, setChoiceError] = useState(null);
+  // ... or moves it to another date for them (M5-42): the dates the server offers, at the same price or cheaper
+  const moveQ = api.admin.orders.moveOptions.useQuery({ orderId: order.data?.id ?? "" }, { enabled: Boolean(order.data?.choice && perms.includes("orders.book")), retry: false });
+  const chooseMove = api.admin.orders.chooseMove.useMutation();
+  const [moveTo, setMoveTo] = useState("");
+  // only for this admin's refund limit (the decision buttons say when a refund is above it)
+  const refunds = api.admin.refunds.list.useQuery({ tab: "decide", page: 1, limit: 1 });
   const [sheet, setSheet] = useState(null); // "refund" | "dispute" | "cancel" | "date"
   const [said, setSaid] = useState("");
   if (order.isLoading) return <DetailSkeleton />;
@@ -39,7 +71,7 @@ export default function AdminOrder({ reference }) {
   if (order.error) return <ErrorState onRetry={() => order.refetch()} />;
   const o = order.data;
   const open = !["cancelled", "refunded"].includes(o.status);
-  const openCase = o.refunds.some((r) => r.status === "requested") || o.disputes.some((x) => x.status === "open");
+  const openCase = o.refunds.some((r) => isOpenRefund(r.status)) || o.disputes.some((x) => x.status === "open");
   const done = (message) => {
     setSheet(null);
     setSaid(message);
@@ -52,18 +84,20 @@ export default function AdminOrder({ reference }) {
       <section className="rt-acc__card rt-adm-hero" aria-label="Order">
         <div>
           <div className="rt-adm-item__top">
-            <AdminStatus kind="order" status={o.status}>{copy.statuses[o.status]}</AdminStatus>
-            <span className="rt-adm-item__when">Booked {formatWhen(Date.parse(o.at))}{o.bookedBy ? ` · ${copy.staff.replace("{name}", o.bookedBy)}` : ""}</span>
+            <AdminStatus kind="order" status={o.status}>{orderWords(o, o.linkEnd)}</AdminStatus>
+            <span className="rt-adm-item__when">Booked {formatWhen(Date.parse(o.at))}{o.channel === "staff" && o.bookedBy ? ` · ${copy.staff.replace("{name}", o.bookedBy)}` : o.channel === "provider" ? ` · ${o.bookedBy ? copy.providerBooked.replace("{name}", o.bookedBy) : copy.providerFormer}` : ""}</span>
           </div>
           <h1 className="rt-adm__h1 rt-adm-hero__name">{o.ref}</h1>
           <p className="rt-acc__note">{o.buyer.name} · {formatPrice(o.paid)} · {copy.methods[o.method]}</p>
         </div>
         {open && o.tookMoney && (
           <div className="rt-adm-hero__actions">
-            {o.left > 0 && o.method !== "free" && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
-            {o.left > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
+            {o.left > 0 && o.method !== "free" && !o.choice && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("refund")}>{d.requestRefund}</button>}
+            {/* a customer who contacted us: their provider decides it, as one asked from their account (M5-15, Q2) */}
+            {o.left > 0 && o.method !== "free" && !openCase && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("ask")}>{A.refunds.ask}</button>}
+            {o.disputable > 0 && perms.includes("disputes") && ["card", "payment_link", "bnpl"].includes(o.method) && <button type="button" className="button -sm -outline-purple-1 text-purple-1" onClick={() => setSheet("dispute")}>{d.openDispute}</button>}
             {/* cancelling waits while a refund request or dispute is open (the API refuses it: QA AR-2) */}
-            {perms.includes("refunds") && !openCase && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
+            {perms.includes("refunds") && !openCase && !o.choice && <button type="button" className="rt-cd__link rt-adm-danger" onClick={() => setSheet("cancel")}>{d.cancel}</button>}
           </div>
         )}
         {/* a paid booking whose date is still to be arranged: its provider is paid once it has a date that has passed (decided 10 Dec) */}
@@ -73,7 +107,32 @@ export default function AdminOrder({ reference }) {
             {perms.includes("orders.book") && <button type="button" className="button -sm -outline-purple-1 text-purple-1" aria-haspopup="dialog" onClick={() => setSheet("date")}>{d.setDate}</button>}
           </div>
         )}
+        {/* its date was cancelled by the provider (M5-41): the customer chooses a refund or another date until the day shown; our team may choose for them */}
+        {o.choice && (
+          <div className="rt-acc__notice -warn rt-adm-mt rt-adm-arrange" role="status">
+            <p>{d.choosing.replace("{day}", o.choice.by ? formatDate(o.choice.by) : "")}</p>
+            {choiceError && <p className="rt-q__err" role="alert">{choiceError}</p>}
+            {perms.includes("refunds") && (
+              <button type="button" className="button -sm -outline-purple-1 text-purple-1" disabled={chooseRefund.isPending} aria-busy={chooseRefund.isPending || undefined}
+                onClick={async () => { setChoiceError(null); try { await chooseRefund.mutateAsync({ orderId: o.id }); order.refetch(); } catch (e) { setChoiceError(e?.message || d.choiceFailed); } }}>
+                {chooseRefund.isPending ? d.choiceBusy : d.chooseRefund}
+              </button>
+            )}
+            {perms.includes("orders.book") && (moveQ.data?.length ? (
+              <div className="rt-adm-arrange">
+                <FieldSelect id="rt-ord-move" label={d.moveTo} value={moveTo} onChange={setMoveTo} compact
+                  options={[{ value: "", label: d.moveTo }, ...moveQ.data.map((m) => ({ value: m.cohortId, label: `${formatDate(m.startsOn)}${Array.isArray(m.sessions) && m.sessions[0]?.from ? ` ${m.sessions[0].from}` : ""}${m.venue?.city ? `, ${m.venue.city}` : ""}${m.refundPence > 0 ? ` (refund ${formatPrice(m.refundPence / 100)})` : ""}` }))]} />
+                <button type="button" className="button -sm -outline-purple-1 text-purple-1" disabled={!moveTo || chooseMove.isPending} aria-busy={chooseMove.isPending || undefined}
+                  onClick={async () => { setChoiceError(null); try { await chooseMove.mutateAsync({ orderId: o.id, cohortId: moveTo }); setMoveTo(""); order.refetch(); } catch (e) { setChoiceError(e?.message || d.choiceFailed); } }}>
+                  {chooseMove.isPending ? d.moveBusy : d.move}
+                </button>
+              </div>
+            ) : moveQ.data ? <p className="rt-acc__note">{d.noMove}</p> : null)}
+          </div>
+        )}
       </section>
+
+      {o.method === "payment_link" && o.payment?.status === "pending" && o.payment.holdUntil && Date.parse(o.payment.holdUntil) > Date.now() && perms.includes("orders.book") && <WaitingLink payment={o.payment} onChanged={() => order.refetch()} />}
 
       <div className="rt-adm-grid2">
         <section className="rt-acc__card" aria-labelledby="rt-ord-split-h">
@@ -122,7 +181,7 @@ export default function AdminOrder({ reference }) {
 
       {(o.payment || o.learners.length > 0 || o.seller) && (
         <div className="rt-adm-grid2">
-          {o.payment && <PaymentCard payment={o.payment} />}
+          {o.payment && <PaymentCard payment={o.payment} linkEnd={o.linkEnd} />}
           <section className="rt-acc__card" aria-labelledby="rt-ord-lrn-h">
             <h2 className="rt-acc__h2" id="rt-ord-lrn-h">{d.learners}</h2>
             {o.learners.length ? (
@@ -153,17 +212,16 @@ export default function AdminOrder({ reference }) {
             {o.refunds.map((r) => (
               <li key={r.id}>
                 <div>
-                  <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={r.status}>{A.refunds.statuses[r.status]}</AdminStatus>
-                  <small>{r.reason} · {A.refunds.by.replace("{name}", r.requestedBy || "an admin")}, {formatWhen(Date.parse(r.at))}</small>
+                  <span className="rt-adm-strong">{formatPrice(r.amount)}</span> <AdminStatus kind="refund" status={refundPill(r)}>{A.refunds.statuses[refundPill(r)]}</AdminStatus> <OverdueTag refund={r} />
+                  <small>{r.reason}</small>
+                  <RefundLines refund={r} />
                   <HowBackNote back={r.back} kind="approve" />
-                  {r.decidedBy && <small>{A.refunds.decidedBy.replace("{status}", A.refunds.statuses[r.status]).replace("{name}", r.decidedBy)}{r.decisionNote ? `: ${r.decisionNote}` : ""}</small>}
                 </div>
-                <div className="rt-adm-list__side"><RefundDecision refund={r} limitPence={refunds.data?.limitPence} onDone={setSaid} /></div>
+                <div className="rt-adm-list__side"><RefundDecision refund={r} limitPence={refunds.data?.limitPence} onDone={setSaid} /><RefundMoneyActions refund={r} onDone={setSaid} /></div>
               </li>
             ))}
           </ul>
         ) : <p className="rt-acc__note">{d.noRefunds}</p>}
-        {o.refunds.length > 0 && <p className="rt-acc__notice rt-adm-mt" role="status">{A.recordOnly}</p>}
       </section>
 
       {o.disputes.length > 0 && (
@@ -172,7 +230,7 @@ export default function AdminOrder({ reference }) {
           <ul className="rt-adm-list">
             {o.disputes.map((x) => (
               <li key={x.id}>
-                <div><span className="rt-adm-strong">{formatPrice(x.amount)}</span> <AdminStatus kind="dispute" status={x.status}>{A.disputes.statuses[x.status]}</AdminStatus><small>{x.reason} · {A.disputes.columns.due}: {formatDate(x.evidenceDue)}</small></div>
+                <div><span className="rt-adm-strong">{x.amount === 0 ? A.disputes.zero : formatPrice(x.amount)}</span> <AdminStatus kind="dispute" status={x.status}>{A.disputes.statuses[x.status]}</AdminStatus><small>{x.reason} · {A.disputes.columns.due}: {formatDate(x.evidenceDue)}</small></div>
               </li>
             ))}
           </ul>
@@ -188,6 +246,9 @@ export default function AdminOrder({ reference }) {
 
       <Sheet open={sheet === "refund"} onClose={() => setSheet(null)} title={A.refunds.requestTitle} closeLabel="Close">
         {sheet === "refund" && <RefundRequestForm order={o} onDone={done} />}
+      </Sheet>
+      <Sheet open={sheet === "ask"} onClose={() => setSheet(null)} title={A.refunds.askTitle.replace("{provider}", o.provider.name)} closeLabel="Close">
+        {sheet === "ask" && <AskForCustomerForm order={o} onDone={done} />}
       </Sheet>
       <Sheet open={sheet === "dispute"} onClose={() => setSheet(null)} title={A.disputes.openTitle} closeLabel="Close">
         {sheet === "dispute" && <DisputeForm order={o} onDone={done} />}
@@ -296,7 +357,7 @@ export function CancelForm({ order, onDone }) {
     try {
       const res = await cancel.mutateAsync({ orderId: order.id, reason: reason.trim() });
       await refresh();
-      onDone(howBackSaid(res?.back, "cancelled", d.cancelled));
+      onDone(sentSaid(res, "cancelled", d.cancelled));
     } catch (err) {
       const { fields, general } = errorsFrom(err);
       setError(fields.reason || (err?.data?.code === "FORBIDDEN" ? "Above your refund limit: a Full admin cancels this booking." : general));
@@ -319,7 +380,7 @@ const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-dig
 // The online payment (M4-36): the whole basket's one payment, its reference and status, what the card was charged and the wallet
 // credit used, Stripe's ids with a link to them in Stripe's dashboard (test or live, as the payment was), a pending one's hold, and
 // the other courses (orders) in the same payment.
-function PaymentCard({ payment: pm }) {
+function PaymentCard({ payment: pm, linkEnd }) {
   const c = d.payment;
   const stripeUrl = (kind, id) => `https://dashboard.stripe.com/${pm.livemode ? "" : "test/"}${kind}/${id}`;
   const held = pm.status === "pending" && pm.holdUntil;
@@ -331,7 +392,7 @@ function PaymentCard({ payment: pm }) {
       {held && <p className={`rt-acc__notice${over ? "" : " -warn"}`} role="status">{(over ? c.holdOver : c.holdUntil).replace("{time}", clock.format(new Date(pm.holdUntil)))}</p>}
       <dl className={`rt-adm-dl${held ? " rt-adm-mt" : ""}`}>
         <div><dt>{c.ref}</dt><dd><strong>{pm.ref}</strong></dd></div>
-        <div><dt>{c.status}</dt><dd>{over ? c.expired : c.statuses[pm.status] || pm.status}{pm.paidAt && <small className="rt-adm-dl__sub">{c.paidAt} {formatWhen(Date.parse(pm.paidAt))}</small>}</dd></div>
+        <div><dt>{c.status}</dt><dd>{over ? c.expired : linkEnd ? A.orders.linkEnds[linkEnd] : c.statuses[pm.status] || pm.status}{pm.paidAt && <small className="rt-adm-dl__sub">{c.paidAt} {formatWhen(Date.parse(pm.paidAt))}</small>}</dd></div>
         {/* what the card was asked for, by the payment's state: charged (paid), charged then given back (refunded in full after a late
             payment, plan M15), otherwise never charged (being paid, failed, replaced or expired: QA AR-8) */}
         <div><dt>{pm.status === "paid" ? c.charged : pm.status === "refunded" ? c.chargedBack : c.toCharge}</dt><dd>{formatPrice(pm.charged)}{pm.charged === 0 && <small className="rt-adm-dl__sub">{c.none}</small>}</dd></div>
@@ -343,7 +404,7 @@ function PaymentCard({ payment: pm }) {
         <>
           <h3 className="rt-adm-h3 rt-adm-mt">{c.others}</h3>
           <dl className="rt-adm-dl">
-            {pm.others.map((x) => <div key={x.ref}><dt><PageLink href={`/admin/orders/${x.ref}`} className="rt-adm-strong">{x.ref}</PageLink></dt><dd>{x.course} · {x.provider}<small className="rt-adm-dl__sub">{formatPrice(x.paid)} · {copy.statuses[x.status]}</small></dd></div>)}
+            {pm.others.map((x) => <div key={x.ref}><dt><PageLink href={`/admin/orders/${x.ref}`} className="rt-adm-strong">{x.ref}</PageLink></dt><dd>{x.course} · {x.provider}<small className="rt-adm-dl__sub">{formatPrice(x.paid)} · {orderWords(x, linkEnd)}</small></dd></div>)}
           </dl>
         </>
       )}

@@ -14,8 +14,8 @@ const TABS = ["open", "mine", "done", "all"];
 
 const REQUEST_SORT = { when: (r) => r.at, who: (r) => r.name, kind: (r) => r.kind, status: (r) => r.status, due: (r) => (r.status === "new" ? -r.due : null) };
 
-// The requests inbox (admin plan module 9): every "apply for me", training request, group or in-house quote, HS&E test booking
-// and contact message, newest first. Tabs (Open, Assigned to me, Done, All, kept in the address), a search, and the table (cards
+// The requests inbox (admin plan module 9): every "apply for me", training request, HS&E test booking
+// and contact message, newest first (team training enquiries are real and have their own page, AdminEnquiries). Tabs (Open, Assigned to me, Done, All, kept in the address), a search, and the table (cards
 // on phones) with the kind, status, who has it and the reply-by date for new requests.
 export default function AdminRequests() {
   const data = useAdmin();

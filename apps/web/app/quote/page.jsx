@@ -1,29 +1,33 @@
 import React from "react";
+import Link from "next/link";
 import Preloader from "@/components/common/Preloader";
 import HomeHeader from "@/components/home/HomeHeader";
 import HomeFooter from "@/components/home/HomeFooter";
 import MarketingHero from "@/components/marketing/MarketingHero";
-import QuoteForm from "@/components/courseDetail/QuoteForm";
+import EnquiryForm from "@/components/enquiry/EnquiryForm";
 import { loadCoursePage } from "@/lib/catalogueServer";
-import { QUOTE_HREF, coursePath } from "@/lib/routes";
+import { CATALOGUE_HREF, QUOTE_HREF, coursePath } from "@/lib/routes";
 import { pageMetadata } from "@/lib/seo";
+import { enquiryFrom } from "@/lib/enquiries";
+import { categoryOptions } from "@/lib/taxonomy";
 import { loadTaxonomy } from "@/lib/taxonomyServer";
 import { TEAM } from "@/lib/teamTraining";
 
-// Team quote (/quote, ?course=<course address or number> from a course page or a basket line): the Contact page's layout (marketing hero, then how it works beside
-// the form in a frame), so it no longer stands out as a bare form. Its heading is the course page's button (TEAM.cta), so the
-// visitor lands where the button said. The form is QuoteForm, behind its switch in lib/forms.js (FormGate).
+// Team quote (/quote): the Contact page's layout (marketing hero, then how it works beside the form in a frame). Its heading is the
+// course page's button (TEAM.cta). The form is EnquiryForm, the same one the course page opens, behind its switch in lib/forms.js.
+// A link can fill it in: ?course= (its address or number: the basket, old links), ?about= (a catalogue subject's name: the home
+// page's band), ?kind=, ?people= and ?where= (lib/enquiries.js enquiryFrom). Only a real course or subject is ever shown.
 
 const copy = {
-  hero: { eyebrow: TEAM.cardTitle, title: [TEAM.cta], lead: "Tell us how many people need training and we will reply the same working day." },
+  hero: { eyebrow: TEAM.cardTitle, title: [TEAM.cta], lead: "Tell us how many people need training and where, and we’ll put you in touch with the right provider." },
   how: {
     eyebrow: "How it works",
     title: "Training for your whole team",
     text: "One quote for everyone, on our dates or at your workplace.",
     steps: [
       { icon: "icon-person-3", title: "Tell us about your team", text: "How many people, which course and any dates or places that suit you." },
-      { icon: "icon-wall-clock", title: "Get your quote the same day", text: "A fixed price per person, with the venue and dates we can offer." },
-      { icon: "icon-calendar", title: "Book and send your team", text: "Confirm by email. We send joining instructions to each learner." },
+      { icon: "icon-wall-clock", title: "Get your quote", text: "By email or phone, with the price and the dates and places on offer." },
+      { icon: "icon-calendar", title: "Book and send your team", text: "Agree the date, and your team gets the details they need." },
     ],
   },
   formTitle: "Your team's details",
@@ -31,7 +35,7 @@ const copy = {
 
 export const metadata = pageMetadata({
   title: `${TEAM.cta} | ReadTraining`,
-  description: "Tell us how many people need training and we will send a quote for your team the same working day.",
+  description: "Tell us how many people need training and where, and get a quote for your team.",
   path: QUOTE_HREF,
 });
 
@@ -39,7 +43,8 @@ export default async function QuotePage(props) {
   await loadTaxonomy(); // catalogue names (categories, methods) on the server
   const query = (await props.searchParams) || {};
   const course = query.course ? await loadCoursePage(String(query.course)) : null; // a live course, or none
-  const backHref = course ? coursePath(course.slug) : "/";
+  const subject = !course && typeof query.about === "string" ? categoryOptions().find((c) => c.label.toLowerCase() === query.about.trim().toLowerCase())?.label ?? null : null;
+  const topic = course?.title ?? subject;
   const hero = course ? { ...copy.hero, lead: `Training your team on ${course.title}? ${copy.hero.lead}` } : copy.hero;
 
   return (
@@ -71,8 +76,10 @@ export default async function QuotePage(props) {
                 </div>
                 <div className="fb-frame" id="quote-form">
                   <div className="fb-frame__body rt-contact__form">
-                    <h2 className="rt-contact__form-title">{course ? `${copy.formTitle}: ${course.title}` : copy.formTitle}</h2>
-                    <QuoteForm courseTitle={course?.title} backHref={backHref} />
+                    <h2 className="rt-contact__form-title">{topic ? `${copy.formTitle}: ${topic}` : copy.formTitle}</h2>
+                    <EnquiryForm key={`${course?.id ?? ""}|${subject ?? ""}`} course={course ? { id: course.id, title: course.title } : null} about={subject} start={enquiryFrom(query)}>
+                      <Link href={course ? coursePath(course.slug) : CATALOGUE_HREF} className="rt-cd__link">{course ? "Back to the course" : "See all courses"}</Link>
+                    </EnquiryForm>
                   </div>
                 </div>
               </div>

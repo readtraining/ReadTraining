@@ -8,6 +8,7 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { addNotice } from '../../lib/notifications.mjs'
 import { signedPhotoUrl, supabase } from '../../lib/supabase.mjs'
+import { closureWarnings } from '../../lib/closureBlockers.mjs'
 import { walletOf } from '../../lib/wallet.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
@@ -49,7 +50,7 @@ export const studentsRouter = createTRPCRouter({
   wallet: adminProcedure('admin.students.view')
     .input(id)
     // limitPence: how much this admin may add at once (null: no limit, a Full admin), the same limit as refunds
-    .query(async ({ ctx, input }) => ({ ...(await walletOf(ctx.db, input.userId)), limitPence: ctx.actor.admin?.preset === 'full' ? null : ctx.actor.admin?.refundLimitPence ?? 0 })),
+    .query(async ({ ctx, input }) => ({ ...(await walletOf(ctx.db, input.userId)), ...(await closureWarnings(ctx.db, input.userId)), limitPence: ctx.actor.admin?.preset === 'full' ? null : ctx.actor.admin?.refundLimitPence ?? 0 })),
 
   // Wallet credit (plan W1: only an admin adds it, as goodwill, with a note the learner sees as its reason; Read Training pays for it,
   // W2): with the wallet switch, a non-Full admin only up to their amount limit (the same limit as refunds); never on their own

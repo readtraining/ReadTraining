@@ -158,8 +158,8 @@ function OrderConfirmation() {
     );
   }
 
-  if (state === "not_completed" || state === "refunded") {
-    const words = state === "refunded" ? c.refunded : c.failed;
+  if (state === "not_completed" || state === "refunded" || state === "refund_in_progress") {
+    const words = state === "refunded" ? (data.refundedByHand ? { ...c.refunded, text: c.refundedByHand } : c.refunded) : state === "refund_in_progress" ? c.refundInProgress : c.failed;
     return (
       <>
         <title>{`${words.title} | ReadTraining`}</title>
@@ -173,7 +173,7 @@ function OrderConfirmation() {
                 </span>
                 <h1 className="rt-bk__h1" tabIndex={-1} ref={headRef}>{words.title}</h1>
                 <p className="rt-ck__ref">{c.reference}: <strong>{data.ref}</strong></p>
-                <p className="rt-ck__lead rt-ck__failtext">{state === "refunded" && data.refundReason ? `${data.refundReason} ${words.text}` : words.text}</p>
+                <p className="rt-ck__lead rt-ck__failtext">{state !== "not_completed" && data.refundReason ? `${data.refundReason} ${words.text}` : words.text}</p>
                 {actions(words.actions)}
               </div>
             </div>

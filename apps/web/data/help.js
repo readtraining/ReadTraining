@@ -5,6 +5,7 @@ import { provider } from "@/data/provider";
 import { testPrepPage } from "@/data/testPrep";
 import { terms } from "@/data/legal/terms";
 import { CATALOGUE_HREF } from "@/lib/routes";
+import { quoteLink } from "@/lib/enquiries";
 import { contactHref, formReady } from "@/lib/forms";
 import { TEAM } from "@/lib/teamTraining";
 
@@ -76,7 +77,7 @@ export const helpTopics = [
         summary: "Group places, in-house courses, quotes and business accounts.",
         blocks: [
           fromAbout("Can I book training for my team?"),
-          `In-house training: ${TEAM.note.toLowerCase()}. [Ask for a quote](${contactHref("business")}) and tell us the course, how many people and roughly when.`,
+          `In-house training: ${TEAM.note.toLowerCase()}. [Ask for a quote](${quoteLink({ kind: "onsite" })}) and tell us the course, how many people and roughly when.`,
           "To manage your team's places, learners and certificates in one place, see [Training for business](/for-business).",
         ],
       },
@@ -109,7 +110,8 @@ export const helpTopics = [
         summary: "Refunds follow the training provider's policy. Ask us before you book and we will tell you what it is.",
         blocks: [
           termsRefunds[0],
-          `To cancel, [send us a message](${contactHref("booking")}) with your booking reference. We will explain your options under the provider's policy and handle any refund due through us.`,
+          "To cancel, ask for a refund from your account: open [Purchase history](/account/purchases), or the booking's own page, and choose Request a refund. Tell the provider why; they decide under their policy, and you can follow your request there. Once the provider accepts, ReadTraining approves it and the money goes back by itself: to the card or account you paid with within 5 to 10 working days, and any wallet credit you used straight back to your wallet.",
+          `Once a course has ended, or if you booked without an account and can't sign in, [send us a message](${contactHref("booking")}) with your booking reference.`,
           "Read the full [refunds and cancellations terms](/terms-and-conditions#refunds-and-cancellations).",
         ],
       },
@@ -194,6 +196,16 @@ export const helpTopics = [
       },
       { slug: "invoices", title: "Invoices for marketplace bookings", summary: "Who invoices whom for each booking.", blocks: [fromProvider("Who issues invoices for marketplace bookings?")] },
       { slug: "refunds-you-approve", title: "Refunds you approve", summary: "What happens when you approve a full refund.", blocks: [fromProvider("What happens if I approve a full refund?")] },
+      {
+        slug: "answer-enquiries",
+        title: "Answer team training enquiries",
+        summary: "When a company or group asks for a quote on one of your courses.",
+        blocks: [
+          "When someone uses Get a team quote on one of your own course pages, the enquiry comes to you. An enquiry from a course page shared by several providers comes to our team, and we may pass it to you.",
+          "We email your order address (Settings, Emails) and it appears under [Enquiries](/provider/enquiries) in your workspace, with the person's contact details, the number of people and their message. Reply to them yourself by email or phone.",
+          "Mark each one Contacted, Won or Lost to keep track. Your private note is only for your team.",
+        ],
+      },
       { slug: "your-customers-and-policies", title: "Your customers and policies", summary: "Learners who book through us stay your customers.", blocks: [fromProvider("Are you a broker, reseller or agent?")] },
     ],
   },

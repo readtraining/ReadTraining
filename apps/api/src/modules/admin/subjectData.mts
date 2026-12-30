@@ -1,6 +1,7 @@
 import { sql } from '@readtraining/db'
 
 import type { db as Db } from '../../lib/db.mjs'
+import { DONE_WORDS, doneKeyOf } from '../../lib/refundDone.mjs'
 import { beforeClosure } from '../me/bookings.mjs'
 
 // Everything ReadTraining holds about one person, for a subject access request (UK GDPR Article 15; Admin › Learners › a learner ›
@@ -36,6 +37,29 @@ const PAID_BY: Record<string, string> = {
   card: 'Card', bnpl: 'Klarna', wallet: 'Wallet credit', free: 'No charge', invoice: 'Invoice', payment_link: 'Payment link',
 }
 const PAYMENT_STATUS: Record<string, string> = { pending: 'Being paid', paid: 'Paid', failed: 'Not completed', refunded: 'Refunded', cancelled: 'Replaced or expired' }
+// a refund's state in the customer's words (the same as their booking's page, apps/web data/account.js refund.states); a failure is our
+// team's to sort out, and its Stripe reason is never shown
+const REFUND_STATUS: Record<string, string> = {
+  accepted: 'Accepted by the training provider, being processed by ReadTraining', approved: 'Approved, being refunded', refunded: 'Refunded',
+  rejected: 'Not accepted by the training provider', declined: 'Not accepted by ReadTraining', failed: 'Being sorted out by our team', withdrawn: 'Withdrawn by you',
+  replaced: 'Replaced by the offer of a full refund or another date, as the date was cancelled',
+}
+const ENQUIRY_KIND: Record<string, string> = { group: 'A group on a course’s dates', onsite: 'Training at your workplace' }
+const ENQUIRY_STATUS: Record<string, string> = { new: 'Received', contacted: 'Contacted', won: 'Went ahead', lost: 'Didn’t go ahead' }
+
+/** What kind of refund a row is, in the customer's words: their own request (also one our team made for them, asked_by learner), our
+ *  own refund, or our cancellation of the booking. */
+export function refundKind(kind: string, askedBy: string): string {
+  if (kind === 'cancel') return 'Booking cancelled by ReadTraining'
+  return askedBy === 'learner' ? 'Refund you asked for' : 'Refund by ReadTraining'
+}
+/** A refund's state in words. An approved refund with no way back saved was settled by hand before refunds were automatic: refunded. */
+export function refundStatus(status: string, askedBy: string, backVia: string | null, replaced = false): string {
+  if (status === 'withdrawn' && replaced) return REFUND_STATUS.replaced
+  if (status === 'requested') return askedBy === 'learner' ? 'Waiting for the training provider' : 'Waiting for a decision'
+  if (status === 'approved' && !backVia) return 'Refunded'
+  return REFUND_STATUS[status] ?? 'Other'
+}
 
 // ---- the activity lines -------------------------------------------------------------------------------------------------------
 // What they did themselves, on their own account and bookings
@@ -45,7 +69,7 @@ const OWN = [
   'account.closure_requested', 'account.closure_withdrawn', 'account.password_set', 'profile.address_updated', 'profile.basic_updated',
   'profile.photo_removed', 'profile.photo_updated', 'consent.marketing_given', 'consent.marketing_withdrawn', 'identity.switched',
   'skill_saver.level_reached', 'checkout.started', 'checkout.replaced', 'admin.login', 'admin.invite_accepted', 'provider.member_joined',
-  'provider.created', 'provider.reapplied', 'business.created', 'business.deleted',
+  'provider.created', 'provider.reapplied', 'business.created', 'business.deleted', 'refund.requested', 'refund.withdrawn',
 ]
 // Done to their account (by our team, a provider, or the platform)
 const ABOUT_ACCOUNT = [
@@ -62,9 +86,77 @@ const ABOUT_BOOKING = [
   'admin.order_booked', 'admin.order_cancelled', 'admin.order_date_set', 'admin.refund_requested', 'admin.refund_approved',
   'admin.refund_declined', 'admin.dispute_opened', 'admin.dispute_won', 'admin.dispute_lost', 'stripe.dispute_opened',
   'stripe.dispute_won', 'stripe.dispute_lost', 'email.booking_confirmation_sent', 'email.payment_failed_sent',
-  'email.payment_refunded_sent', 'email.booking_set_password_sent',
+  'email.payment_refunded_sent', 'email.booking_set_password_sent', 'checkout.stripe_cancelled', 'checkout.booking_linked',
+  // Milestone 5: refunds and cancellations (J2). The refund emails are logged against the refund (target_type 'refund'), the rest
+  // against the order or payment; never our internal note, a Stripe reason or who on our team did it (H1)
+  'provider.refund_accepted', 'provider.refund_rejected', 'admin.refund_asked_for_customer', 'admin.refund_paid_by_transfer',
+  'admin.refund_paid_another_way', 'admin.refund_recorded', 'admin.refund_retried', 'refund.sent', 'refund.failed', 'refund.settled_by_dispute',
+  'refund.wallet_lost', 'checkout.late_refund_failed', 'admin.late_refund_paid_another_way', 'email.refund_request_received_sent',
+  'email.refund_decision_sent', 'email.refund_done_sent', 'email.booking_cancelled_sent', 'email.booking_place_cancelled_sent',
+  // an order taken by phone with a payment link (M5-37, M5-38): made, resent, cancelled, the learners filled in, cards refused, and
+  // the link emails that went to them
+  'provider.order_created', 'admin.order_link_sent', 'checkout.link_resent', 'checkout.link_learners', 'checkout.link_declined', 'checkout.link_stopped',
+  'provider.order_cancelled', 'admin.order_link_cancelled', 'email.payment_link_sent', 'email.payment_link_reminder_sent', 'email.payment_link_ended_sent', 'email.payment_link_cancelled_sent',
+  // a date the provider cancelled (M5-41): the refund the rule made, a request it replaced, a waiting link it ended, a £0 booking it closed
+  'refund.date_cancelled', 'refund.replaced_by_date_cancel', 'checkout.link_ended_by_date', 'order.cancelled_date_closed', 'order.moved',
+  // the emails about it to the person who booked (M5-43)
+  'email.date_cancelled_sent', 'email.payment_link_ended_date_sent', 'email.booking_moved_sent', 'email.booking_closed_date_sent', 'email.refund_started_sent',
 ]
-export const ACTIVITY_ACTIONS = { own: OWN, aboutAccount: ABOUT_ACCOUNT, aboutBooking: ABOUT_BOOKING }
+// Their team training enquiries (M5-28 to M5-32; stream 2 review #2): sent, the emails that went to them, and passed to a provider.
+// Logged against the enquiry (target_type 'enquiry', its reference); never our team's or the provider's private follow-up
+const ABOUT_ENQUIRY = ['enquiry.sent', 'admin.enquiry_passed', 'email.enquiry_received_sent', 'email.enquiry_passed_sent']
+// Logged about a booking or a refund but not about the person: our team's alerts and working steps, money between us, Stripe and the
+// provider, and emails to other people. subjectData.test.mts fails on any booking or refund action that is in none of the lists, so a
+// new one is decided here, never missed.
+export const NOT_ABOUT_PERSON: Record<string, string> = {
+  'refund.not_sent': 'our own working step: a card refund held back (an open dispute) or not reached (a server error); its outcome lines are listed',
+  'refund.paid_twice': 'an alert for our team that Stripe holds a second refund for one of ours, to sort out with Stripe',
+  'refund.event_ignored': 'a message from Stripe we did not act on',
+  'refund.overdue_skipped': 'the daily job noting it could not run (no bank holiday list); about no one',
+  'refund.overdue_skipped_again': 'the same note on a second night in a row; about no one',
+  'checkout.link_intent': 'our own working step: Stripe’s payment made when Pay is pressed on a payment link; the card’s outcome (paid or declined) is listed',
+  'checkout.coupon_over_limit': 'a discount code going over its use limit, for our team; about the code',
+  'stripe.dispute_amount_differs': 'a bookkeeping alert for our team: Stripe’s figure differs from ours',
+  'stripe.dispute_fee': 'the dispute fee between Stripe, ReadTraining and the provider; not the customer’s money',
+  'stripe.dispute_fee_charged': 'the dispute fee charged to the provider; not the customer’s money',
+  'stripe.dispute_matched': 'links a dispute our team recorded by hand to Stripe’s; the dispute’s own lines are listed',
+  'stripe.dispute_refund_open': 'a note telling our team to decline an open refund; the refund’s own lines are listed',
+  'stripe.dispute_unmatched': 'a dispute from Stripe that matches no booking of ours',
+  'stripe.dispute_unrecorded': 'an alert for our team: a dispute with no booking to record it on',
+  'stripe.refund_unrecorded': 'an alert for our team: a refund made in Stripe’s dashboard and not recorded with us',
+  'stripe.refund_unrecorded_cleared': 'the same alert closed (that Stripe refund failed or was cancelled)',
+  'stripe.refund_unknown': 'a Stripe refund naming a refund of ours we can’t find; an alert for our team',
+  'email.refund_requested_sent': 'emailed to the training provider',
+  'email.refund_update_sent': 'emailed to the training provider',
+  'email.refund_due_soon_sent': 'emailed to the training provider',
+  'email.refund_overdue_sent': 'emailed to the training provider',
+  'email.provider_booking_sent': 'emailed to the training provider',
+  'email.admin_refund_accepted_sent': 'emailed to our team',
+  'email.admin_refund_failed_sent': 'emailed to our team',
+  'email.admin_refund_check_sent': 'emailed to our team',
+  'email.admin_payout_run_ready_sent': 'emailed to our team',
+  'email.admin_dispute_opened_sent': 'emailed to our team',
+  'email.new_enquiry_sent': 'emailed to the training provider',
+  'email.admin_new_enquiry_sent': 'emailed to our team',
+  'admin.enquiry_updated': 'our team’s private follow-up on an enquiry (its status and note); not shared',
+  'provider.enquiry_updated': 'the training provider’s private follow-up on an enquiry (its status and note); not shared',
+  'email.payout_sent_sent': 'emailed to the training provider',
+  'email.date_cancelled_learner_sent': 'emailed to a learner on the booking, not the person who booked it',
+  'email.admin_dispute_already_lost_sent': 'emailed to our team',
+  'email.course_reminder_sent': 'emailed to a learner on the booking (the course reminder), not the person who booked it',
+  'enquiry.details_wiped': 'a count of old enquiries whose details were removed after 24 months; names nobody',
+  'email.cohort_changed_sent': 'emailed to a learner on the booking, not the person who booked it',
+  'email.admin_dispute_won_after_lost_sent': 'emailed to our team',
+  'stripe.dispute_won_after_lost': 'an alert for our team: Stripe ruled differently from what we recorded',
+  'stripe.dispute_already_lost': 'an alert for our team: Stripe reported a dispute we had already marked lost',
+  'email.dispute_opened_sent': 'emailed to the training provider',
+  'email.dispute_closed_sent': 'emailed to the training provider',
+  'email.admin_refunds_overdue_sent': 'emailed to our team',
+  'email.admin_refund_paid_twice_sent': 'emailed to our team',
+  'email.admin_late_refund_failed_sent': 'emailed to our team',
+  'email.joining_instructions_sent': 'emailed to each learner named on the booking, often other people (the person’s own places are under Courses you were booked on)',
+}
+export const ACTIVITY_ACTIONS = { own: OWN, aboutAccount: ABOUT_ACCOUNT, aboutBooking: ABOUT_BOOKING, aboutEnquiry: ABOUT_ENQUIRY }
 
 type Meta = Record<string, unknown>
 const str = (m: Meta, k: string) => (typeof m[k] === 'string' && (m[k] as string).trim() ? (m[k] as string).trim() : null)
@@ -112,6 +204,9 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'provider.reapplied': return 'You applied again to become a training provider'
     case 'business.created': return 'You set up a business account'
     case 'business.deleted': return 'You deleted your business account'
+    // their own reason, so it is quoted
+    case 'refund.requested': return `You asked for a refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r}${quoted(str(m, 'reason'))}`
+    case 'refund.withdrawn': return `You withdrew your refund request on booking${r}`
     // done to their account
     case 'admin.account_blocked': return `Our team blocked your account${quoted(str(m, 'reason'))}`
     case 'admin.account_unblocked': return 'Our team unblocked your account'
@@ -144,9 +239,27 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'admin.order_booked': return `Our team booked${r} for you${amount(m) ? ` (${amount(m)}${str(m, 'method') ? `, ${PAID_BY[str(m, 'method')!]?.toLowerCase() ?? ''}` : ''})` : ''}`
     case 'admin.order_cancelled': return `Our team cancelled booking${r}${quoted(str(m, 'reason'))}`
     case 'admin.order_date_set': return `Our team set the date of booking${r}${str(m, 'startsOn') ? `: it starts on ${ukDay(str(m, 'startsOn')!)}` : ''}`
-    case 'admin.refund_requested': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was asked for${quoted(str(m, 'reason'))}`
+    case 'admin.refund_requested': return `Our team started a refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r}${quoted(str(m, 'reason'))}`
     case 'admin.refund_approved': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was approved`
     case 'admin.refund_declined': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was declined${quoted(str(m, 'reason'))}`
+    case 'admin.refund_asked_for_customer': return `Our team asked the training provider for a refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} for you${quoted(str(m, 'reason'))}`
+    // the provider's reply is sent to the customer, so it is quoted
+    case 'provider.refund_accepted': return `The training provider accepted your refund request on booking${r}${amount(m) ? ` (${amount(m)})` : ''}${quoted(str(m, 'reason'))}`
+    case 'provider.refund_rejected': return `The training provider didn’t accept your refund request on booking${r}${quoted(str(m, 'reason'))}`
+    case 'admin.refund_paid_by_transfer': return `Our team paid your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} by bank transfer`
+    // its note is our team's own record, never shown
+    case 'admin.refund_paid_another_way': return `Our team paid your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} back to you another way`
+    case 'admin.refund_recorded': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was made to the card or account you paid with`
+    case 'admin.refund_retried': return `Our team tried your card refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} again`
+    case 'refund.sent': return `Your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was sent to the card or account you paid with`
+    // never Stripe's reason
+    case 'refund.failed': return `Your card refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} didn’t go through, so our team took it on`
+    case 'refund.settled_by_dispute': return `The refund on booking${r} was closed, as your bank had already given the money back in the dispute`
+    case 'refund.wallet_lost': return `${amount(m) ? `${amount(m)} of the refund` : 'Part of the refund'} on booking${r} was wallet credit, which closed with your account`
+    case 'checkout.late_refund_failed': return `The refund of your payment for booking${r}${amount(m) ? ` (${amount(m)})` : ''} didn’t go through, so our team took it on`
+    case 'admin.late_refund_paid_another_way': return `Our team paid back your payment for booking${r} another way`
+    case 'checkout.stripe_cancelled': return `Booking${r} ended unpaid, as its payment was cancelled, and its places were released`
+    case 'checkout.booking_linked': return `Booking${r}, made with your email address, was added to your account`
     case 'admin.dispute_opened':
     case 'stripe.dispute_opened': return `A payment for booking${r} was disputed with the card issuer`
     case 'admin.dispute_won':
@@ -154,9 +267,41 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     case 'admin.dispute_lost':
     case 'stripe.dispute_lost': return `The dispute on booking${r} was closed in your favour, and the money given back`
     case 'email.booking_confirmation_sent': return `We emailed you the confirmation and receipt for booking${r}`
+    // an order taken by phone with a payment link (M5-37, M5-38)
+    case 'provider.order_created': return `The training provider took booking${r} for you by phone${amount(m) ? ` (${amount(m)})` : ''}`
+    case 'admin.order_link_sent': return `Our team took booking${r} for you and sent a payment link${amount(m) ? ` (${amount(m)})` : ''}`
+    case 'checkout.link_resent': return `The payment link for booking${r} was sent again`
+    case 'checkout.link_learners': return `The learners for booking${r} were filled in on its payment page`
+    case 'checkout.link_declined': return `A card payment for booking${r} was declined`
+    case 'checkout.link_stopped': return `The payment link for booking${r} stopped taking cards after several declined cards`
+    case 'provider.order_cancelled': return `The training provider cancelled the unpaid booking${r}`
+    case 'admin.order_link_cancelled': return `Our team cancelled the unpaid booking${r}`
+    case 'email.payment_link_sent': return `We emailed you the payment link for booking${r}`
+    case 'email.payment_link_reminder_sent': return `We reminded you to pay for booking${r}`
+    case 'email.payment_link_ended_sent': return `We emailed you that the payment link for booking${r} ended`
+    case 'email.payment_link_cancelled_sent': return `We emailed you that the payment link for booking${r} was cancelled`
     case 'email.payment_failed_sent': return `We emailed you that booking${r} wasn’t completed`
     case 'email.payment_refunded_sent': return `We emailed you that the payment for booking${r} was refunded`
     case 'email.booking_set_password_sent': return 'We emailed you a link to set your password'
+    case 'email.refund_request_received_sent': return `We emailed you that the refund request on booking${r} was passed to the training provider`
+    case 'email.refund_decision_sent': return `We emailed you the decision on the refund request for booking${r}`
+    case 'email.refund_done_sent': return `We emailed you that the refund on booking${r} was paid back`
+    case 'email.booking_cancelled_sent': return `We emailed you that booking${r} was cancelled`
+    case 'email.booking_place_cancelled_sent': return `We emailed you that a place on booking${r} was cancelled`
+    case 'enquiry.sent': return `You sent team training enquiry${r}`
+    case 'refund.date_cancelled': return `Booking${r} was refunded in full because its date was cancelled`
+    case 'refund.replaced_by_date_cancel': return `Your refund request on booking${r} was replaced by the offer of a full refund or another date, as the date was cancelled`
+    case 'checkout.link_ended_by_date': return `The payment link for booking${r} ended because the date was cancelled`
+    case 'order.moved': return `Booking${r} was moved to another date${str(m, 'startsOn') ? ` (${ukDay(str(m, 'startsOn')!)})` : ''} after its date was cancelled`
+    case 'email.date_cancelled_sent': return `We emailed you that the date of booking${r} was cancelled, with your choice of a refund or another date`
+    case 'email.payment_link_ended_date_sent': return `We emailed you that the payment link for booking${r} ended because the date was cancelled`
+    case 'email.refund_started_sent': return `We emailed you that the refund on booking${r} had started`
+    case 'email.booking_closed_date_sent': return `We emailed you that booking${r} was closed after its date was cancelled`
+    case 'email.booking_moved_sent': return `We emailed you that booking${r} moved to another date`
+    case 'order.cancelled_date_closed': return str(m, 'why') === 'dispute_lost' ? `Booking${r} was closed: its date was cancelled, and your bank returned the payment through your dispute` : `Booking${r} was closed because its date was cancelled and no other date was chosen`
+    case 'admin.enquiry_passed': return `Our team passed enquiry${r} to ${str(m, 'passedTo') ?? str(m, 'provider') ?? 'a training provider'}, who will reply to you`
+    case 'email.enquiry_received_sent': return `We emailed you that we received enquiry${r}`
+    case 'email.enquiry_passed_sent': return `We emailed you that enquiry${r} was passed to a training provider`
   }
   return identity ? `${by(identity)} made a change about your account` : null
 }
@@ -173,7 +318,7 @@ export async function subjectData(db: Writer, userId: string) {
     select first_name, last_name, date_of_birth::text, phone, address_line1, address_line2, city, postcode, marketing_opt_in, marketing_opt_in_at, avatar_url is not null has_photo
     from public.profiles where id = ${userId}::uuid`)
   const email = (account?.email ?? '').toLowerCase()
-  const [organisations, orders, learner, payments, wallet, basket, notifications, skillSaver, stripe] = await Promise.all([
+  const [organisations, orders, learner, payments, wallet, basket, notifications, skillSaver, stripe, refunds, enquiries] = await Promise.all([
     db.execute<{ type: string; name: string; role: string; job_title: string | null; joined_at: string }>(sql`
       select o.type, o.name, m.role::text role, m.job_title, m.created_at joined_at
       from public.organisation_members m join public.organisations o on o.id = m.organisation_id where m.user_id = ${userId}::uuid order by m.created_at`),
@@ -195,19 +340,42 @@ export async function subjectData(db: Writer, userId: string) {
     db.execute<{ title: string; read_at: string | null; created_at: string }>(sql`select title, read_at, created_at from public.notifications where user_id = ${userId}::uuid order by created_at`),
     db.execute<{ level: number; reached_at: string }>(sql`select level, reached_at from public.skill_saver_levels where user_id = ${userId}::uuid`),
     db.execute(sql`select 1 from public.stripe_customers where user_id = ${userId}::uuid`),
+    // every refund and cancellation on the bookings they bought (J2): never our internal notes, Stripe's ids or reasons, or who on our
+    // team acted; a failure only as a fact, for where the money went
+    db.execute<{ ref: string; course_title: string; extra: string | null; kind: string; asked_by: string; asked_pence: number; amount_pence: number; status: string; reason: string; provider_reply: string | null; decision_note: string | null; back_via: string | null; back_outside_pence: number | null; card_failed: boolean; created_at: string; provider_decided_at: string | null; decided_at: string | null; refunded_at: string | null; by_dispute: boolean; wallet_lost: boolean; replaced: boolean }>(sql`
+      select o.ref, o.course_title, x.name extra, r.kind, r.asked_by, r.asked_pence, r.amount_pence, r.status::text status, r.reason, r.provider_reply, r.decision_note,
+             r.back_via, r.back_outside_pence, r.failure_reason is not null card_failed, r.created_at, r.provider_decided_at, r.decided_at, r.refunded_at,
+             exists (select 1 from public.activity_log s where s.action = 'refund.settled_by_dispute' and s.metadata->>'refund' = r.id::text) by_dispute,
+             exists (select 1 from public.activity_log s where s.action = 'refund.wallet_lost' and s.metadata->>'refund' = r.id::text) wallet_lost,
+             exists (select 1 from public.activity_log s where s.action = 'refund.replaced_by_date_cancel' and s.metadata->>'refund' = r.id::text) replaced
+      from public.refunds r join public.orders o on o.id = r.order_id left join public.order_extras x on x.id = r.extra_id
+      where o.buyer_user_id = ${userId}::uuid order by r.created_at`),
+    // team training enquiries sent from their email (J2; architecture review A8), with the same rule as their places: one sent before an
+    // earlier account with this email was closed is that person's. Never the provider's or our team's private note
+    email
+      ? db.execute<{ ref: string; kind: string; status: string; about: string; name: string; email: string; phone: string | null; company: string | null; people: number | null; location: string | null; preferred_dates: string | null; message: string | null; created_at: string; provider: string | null }>(sql`
+          select e.ref, e.kind, e.status, e.about, e.name, e.email, e.phone, e.company, e.people, e.location, e.preferred_dates, e.message, e.created_at, g.name provider
+          from public.enquiries e left join public.organisations g on g.id = e.provider_id
+          where lower(e.email) = ${email} and not ${beforeClosure(email, sql`e.created_at`)} order by e.created_at`)
+      : Promise.resolve([]),
   ])
 
   // the activity lines about them (see the top of the file), each with its booking reference when it is about a booking; the IP
   // address only where they did it themselves
-  const lines = await db.execute<{ at: string; action: string; identity: string; self: boolean; target_type: string; target_id: string | null; metadata: Meta | null; ip: string | null }>(sql`
+  // a refund's lines (its emails) are logged against the refund (target_type 'refund', its id), and shown with its booking's reference;
+  const lines = await db.execute<{ at: string; action: string; identity: string; self: boolean; target_type: string; target_id: string | null; refund_ref: string | null; metadata: Meta | null; ip: string | null }>(sql`
     select l.at, l.action, l.actor_identity identity, coalesce(l.actor_user_id = ${userId}::uuid, false) self, l.target_type, l.target_id, l.metadata,
+           case when l.target_type = 'refund' then (select o.ref from public.refunds r join public.orders o on o.id = r.order_id where r.id::text = l.target_id) end refund_ref,
            case when l.actor_user_id = ${userId}::uuid then l.ip end ip
     from public.activity_log l
     where (l.actor_user_id = ${userId}::uuid and l.action in (${sql.join(OWN.map((a) => sql`${a}`), sql`, `)}))
        or (l.target_id = ${userId}::text and l.action in (${sql.join(ABOUT_ACCOUNT.map((a) => sql`${a}`), sql`, `)}))
        or (l.action in (${sql.join(ABOUT_BOOKING.map((a) => sql`${a}`), sql`, `)}) and (
             (l.target_type = 'order' and l.target_id in (select ref from public.orders where buyer_user_id = ${userId}::uuid))
-         or (l.target_type = 'payment' and l.target_id in (select ref from public.payments where buyer_user_id = ${userId}::uuid))))
+         or (l.target_type = 'payment' and l.target_id in (select ref from public.payments where buyer_user_id = ${userId}::uuid))
+         or (l.target_type = 'refund' and l.target_id in (select r.id::text from public.refunds r join public.orders o on o.id = r.order_id where o.buyer_user_id = ${userId}::uuid))))
+       or (${email !== ''} and l.action in (${sql.join(ABOUT_ENQUIRY.map((a) => sql`${a}`), sql`, `)}) and l.target_type = 'enquiry'
+           and l.target_id in (select e.ref from public.enquiries e where lower(e.email) = ${email} and not ${beforeClosure(email, sql`e.created_at`)}))
     order by l.id`)
   const blocks = lines.filter((l) => l.action === 'admin.account_blocked').map((l) => Date.parse(l.at))
   // pages and actions their account couldn't open: one summary line, not hundreds
@@ -254,6 +422,35 @@ export async function subjectData(db: Writer, userId: string) {
       firstAid: x.first_aid === 'have' ? 'Has a certificate' : x.first_aid === 'need' ? 'Needs first aid' : null,
     })),
     payments: payments.map((p) => ({ reference: p.ref, date: iso(p.created_at), byCard: pounds(p.amount_pence), fromWallet: pounds(p.wallet_pence) || null, status: PAYMENT_STATUS[p.status] ?? 'Other' })),
+    refunds: refunds.map((x) => {
+      const learnerAsked = x.asked_by === 'learner'
+      return {
+        reference: x.ref,
+        course: x.extra ? `${x.course_title}: ${x.extra}` : x.course_title,
+        kind: refundKind(x.kind, x.asked_by),
+        asked: pounds(x.asked_pence),
+        amount: pounds(x.amount_pence),
+        status: refundStatus(x.status, x.asked_by, x.back_via, x.replaced),
+        // where the money went once it is back: the refund-done email's words
+        paidBack: x.status === 'refunded'
+          ? DONE_WORDS[doneKeyOf({ backVia: x.back_via, outsidePence: x.back_outside_pence, amountPence: x.amount_pence, failureReason: x.card_failed ? 'failed' : null, byDispute: x.by_dispute, walletLost: x.wallet_lost })] ?? null
+          : null,
+        requested: iso(x.created_at),
+        providerDecided: iso(x.provider_decided_at),
+        decided: iso(x.decided_at),
+        refunded: iso(x.refunded_at),
+        // their own reason; our team's reasons on every refund (the person's own data: the user 21 Dec; H1 is about providers): our
+        // reason for a refund or cancellation of ours, and our decision note
+        yourReason: learnerAsked ? x.reason : null,
+        providerReply: x.provider_reply,
+        ourReason: [learnerAsked ? null : x.reason, x.decision_note].filter(Boolean).join(' ') || null,
+      }
+    }),
+    enquiries: enquiries.map((e) => ({
+      reference: e.ref, sent: iso(e.created_at), about: e.about, kind: ENQUIRY_KIND[e.kind] ?? 'Team training', sentTo: e.provider ?? 'ReadTraining',
+      status: ENQUIRY_STATUS[e.status] ?? 'Other', name: e.name, email: e.email, phone: e.phone, company: e.company, people: e.people,
+      location: e.location, preferredDates: e.preferred_dates, message: e.message,
+    })),
     wallet: {
       balance: pounds(wallet.reduce((n, w) => n + w.amount_pence, 0)),
       entries: wallet.map((w) => ({ date: iso(w.at), amount: pounds(w.amount_pence), note: w.note })),
@@ -263,7 +460,7 @@ export async function subjectData(db: Writer, userId: string) {
     skillSaver: skillSaver[0] ? { level: skillSaver[0].level, reached: iso(skillSaver[0].reached_at) } : null,
     activity: [
       ...lines.flatMap((l) => {
-        const ref = l.target_type === 'order' || l.target_type === 'payment' ? l.target_id : null
+        const ref = l.target_type === 'order' || l.target_type === 'payment' || l.target_type === 'enquiry' ? l.target_id : l.target_type === 'refund' ? l.refund_ref : null
         // a sign-out within a minute of our team blocking the account is the block ending their sessions (it is logged a moment
         // before the block's own line)
         const byBlock = l.action === 'auth.logout' && blocks.some((at) => Math.abs(at - Date.parse(l.at)) <= 60_000)

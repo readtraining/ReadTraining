@@ -10,10 +10,17 @@ import type { db as Db } from '../../lib/db.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { DEFAULT_FEES, FEES_KEY, fees, newRef } from './money.mjs'
+import { CANCELLED_DATE_FEE } from '../../lib/cancelledDateFee.mjs'
+import { DISPUTE_FEE } from '../../lib/disputes.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
-import { refreshPayoutAccounts } from '../provider/payouts.mjs'
+import { refreshPayoutAccounts, syncStripeAccount } from '../provider/payouts.mjs'
 import { ukToday } from '../provider/courses.mjs'
-import { bankHolidays, nextPayoutDay, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
+import { latestDuePeriod, nextPayoutDay, payoutDayOf, payoutPeriodEnd } from '../../lib/payoutSchedule.mjs'
+import { notifyAdmins } from '../../lib/notify.mjs'
+import { afterPayoutSent, payoutSentBell } from './payoutEmails.mjs'
+import { bankHolidays } from '../../lib/workingDays.mjs'
+import { refundIsOpen, disputeOpenOn } from '../../lib/refundOpen.mjs'
+import { unrecordedOn } from '../../lib/unrecordedRefund.mjs'
 
 // Payouts, the ledger and the fee settings (Part B, B4; M4-47). A payout run pays each provider for what has been delivered: each
 // ledger entry (a booking's purchase, a refund, cancellation or lost dispute on it, an adjustment or a charge) goes into one payout
@@ -44,12 +51,22 @@ const KINDS: Kind[] = ['transfer', 'recorded']
 // course is delivered once its last day has passed (plan M10): by the run's day, never on that day itself (QA: a run up to today
 // paid a course still running today). A self-paced place 14 days after it was bought; a "date to be arranged" booking only once it
 // is given a date that has passed (decided 10 Dec), so a provider is never paid for training not given.
-const DUE = (periodEnd: string) => sql`
-  select l.id, l.provider_id, l.provider_pence,
+// why a booking's lines wait (M5-25 says each): an open refund request, an open dispute (a £0 one too), or a refund made in Stripe not
+// recorded yet on its payment (the impact map row, lib/unrecordedRefund.mts)
+const REFUND_OPEN = sql`exists (select 1 from public.refunds r where r.order_id = l.order_id and ${refundIsOpen('r')})`
+const DUE = (periodEnd: string, providerId?: string) => sql`
+  select l.id, l.provider_id, l.provider_pence, o.ref, o.course_title,
+    (l.order_id is not null and ${REFUND_OPEN}) refund_open,
+    (l.order_id is not null and ${disputeOpenOn('l.order_id')}) dispute_open,
+    (l.order_id is not null and ${unrecordedOn('l.order_id')}) unrecorded,
+    -- the course's last day, as delivered reads it (null: a date to be arranged)
+    (case when o.cohort_id is not null then (select k.ends_on from public.cohorts k where k.id = o.cohort_id and k.cancelled_at is null)
+          when o.starts_on is not null then o.starts_on
+          when o.self_paced then (o.created_at at time zone 'Europe/London')::date + 13 end)::text last_day,
     (case when l.order_id is null then (case when exists (select 1 from public.stripe_accounts s where s.organisation_id = l.provider_id) then 'transfer' else 'recorded' end)
+          -- where the money is, not who booked it (M5-47, A4): Stripe holds a payment link's money too, so payment_id, never channel
           when o.payment_id is not null then 'transfer' else 'recorded' end) kind,
-    (l.order_id is not null and (exists (select 1 from public.refunds r where r.order_id = l.order_id and r.status = 'requested')
-                                 or exists (select 1 from public.disputes d where d.order_id = l.order_id and d.status = 'open'))) open_case,
+    (l.order_id is not null and (${REFUND_OPEN} or ${disputeOpenOn('l.order_id')} or ${unrecordedOn('l.order_id')})) open_case,
     (l.order_id is null or o.status in ('refunded', 'cancelled')
       or coalesce(case when o.cohort_id is not null then (select case when k.cancelled_at is null then k.ends_on end from public.cohorts k where k.id = o.cohort_id)
                        when o.starts_on is not null then o.starts_on
@@ -58,17 +75,22 @@ const DUE = (periodEnd: string) => sql`
           <= least(${periodEnd}::date, (now() at time zone 'Europe/London')::date - 1)) delivered
   from ${ledgerEntries} l left join public.orders o on o.id = l.order_id
   where l.type <> 'payout' and l.at < ${endOf(periodEnd)}
+    ${providerId ? sql`and l.provider_id = ${providerId}::uuid` : sql``}
     and not exists (select 1 from public.payout_items i where i.ledger_entry_id = l.id)`
 
 type Due = { payable: number; held: number; later: number; entries: { id: number; pence: number }[] }
 // What each provider can be paid up to `periodEnd`, by kind: payable now, held back (an open case), not delivered yet
-async function due(db: typeof Db | Tx, periodEnd: string) {
-  const rows = await db.execute<{ id: number; provider_id: string; provider_pence: number; kind: Kind; open_case: boolean; delivered: boolean }>(DUE(periodEnd))
+export type DueLine = { id: number; provider_id: string; provider_pence: number; kind: Kind; open_case: boolean; delivered: boolean; ref: string | null; course_title: string | null; refund_open: boolean; dispute_open: boolean; unrecorded: boolean; last_day: string | null }
+/** The lines of what is due up to `periodEnd` (one provider's with `providerId`): the provider's Next payout reads them (M5-25) */
+export const dueLines = (db: typeof Db | Tx, periodEnd: string, providerId?: string) => db.execute<DueLine>(DUE(periodEnd, providerId))
+export async function due(db: typeof Db | Tx, periodEnd: string, providerId?: string) {
+  const rows = await dueLines(db, periodEnd, providerId)
   const orgs = await db.execute<{ id: string; name: string; slug: string; status: string; account: string | null; account_ready: boolean | null; waiting: number }>(sql`
     select g.id, g.name, g.slug, g.status, s.stripe_account_id account, s.payouts_enabled account_ready,
       (select coalesce(sum(amount_pence), 0) from ${payouts} w where w.provider_id = g.id and w.status <> 'sent')::int waiting
     from ${organisations} g left join public.stripe_accounts s on s.organisation_id = g.id
     where g.type = 'provider' and exists (select 1 from ${ledgerEntries} l where l.provider_id = g.id)
+      ${providerId ? sql`and g.id = ${providerId}::uuid` : sql``}
     order by g.name`)
   const empty = (): Due => ({ payable: 0, held: 0, later: 0, entries: [] })
   const by = new Map(orgs.map((g) => [g.id, { ...g, transfer: empty(), recorded: empty() }]))
@@ -96,20 +118,23 @@ async function due(db: typeof Db | Tx, periodEnd: string) {
 const accountOf = (g: { account: string | null; account_ready: boolean | null }) => (!g.account ? 'none' : g.account_ready ? 'ready' : 'started')
 
 // A booking in this payout with a refund request or dispute open (plan M12: it waits until that is decided), or none
+// a booking with a case still open: a refund request, a dispute, or a refund made in Stripe not recorded yet (ONE rule for the run's
+// holding back and the send's and release's refusal)
+const caseOpenOn = (o: string) => sql`(exists (select 1 from public.refunds r where r.order_id = ${sql.raw(o)}.id and ${refundIsOpen('r')})
+      or ${disputeOpenOn(`${o}.id`)} or ${unrecordedOn(`${o}.id`)})`
 const OPEN_CASE = (payoutId: string) => sql`
   select o.ref from public.payout_items i join ${ledgerEntries} l on l.id = i.ledger_entry_id join public.orders o on o.id = l.order_id
-  where i.payout_id = ${payoutId}::uuid
-    and (exists (select 1 from public.refunds r where r.order_id = o.id and r.status = 'requested')
-      or exists (select 1 from public.disputes d where d.order_id = o.id and d.status = 'open'))
+  where i.payout_id = ${payoutId}::uuid and ${caseOpenOn('o')}
   limit 1`
+
 const refuseOpenCase = async (db: typeof Db | Tx, payoutId: string) => {
   const [c] = await db.execute<{ ref: string }>(OPEN_CASE(payoutId))
-  if (c) throw new TRPCError({ code: 'BAD_REQUEST', message: `${c.ref} in this payout has a refund awaiting approval or an open dispute. Decide it first: the booking then goes into a later payout.` })
+  if (c) throw new TRPCError({ code: 'BAD_REQUEST', message: `${c.ref} in this payout has a refund awaiting approval, an open dispute, or a refund made in Stripe not recorded yet. Decide or record it first: the booking then goes into a later payout.` })
 }
 
 /** A refund request or dispute was just opened on `order` (plan M12: only that booking waits). Every payout not sent yet that pays
  * it lets go of its lines and pays the rest: lowered by them (back to waiting for approval if it was approved, as its amount
- * changed), or held with the reason when nothing would be left. The booking goes into a later payout once its case is decided.
+ * changed), or withdrawn when nothing would be left. The booking goes into a later payout once its case is decided.
  * Called inside the transaction that opens the case (QA AR-6: a drafted or approved payout was still sent after a case opened). */
 // `actor.userId` null: Stripe told us (a dispute from Stripe's webhook), logged as the system
 export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string }, actor: { userId: string | null; ip: string | null }, what: 'refund' | 'dispute' | 'cancel') {
@@ -126,14 +151,16 @@ export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string 
       where i.payout_id = ${w.id}::uuid and l.order_id = ${order.id}::uuid`)
     const left = w.amount_pence - out
     const why = what === 'refund' ? `A refund was started on ${order.ref}` : what === 'dispute' ? `A dispute was opened on ${order.ref}` : `${order.ref} was cancelled`
-    // a cancelled booking is over (nothing to wait for): when it was all an unsent payout held, the payout is withdrawn, so it can
-    // never pay for the cancelled booking; the booking's purchase and its cancellation, both unpaid again, cancel each other out in
-    // the next run (QA, 15 Dec 2026). A refund request or a dispute waits for its outcome, so that payout is held instead.
-    if (what === 'cancel' && left <= 0) {
+    // when the booking was all an unsent payout held, the payout is withdrawn, so it can never pay for money that may go back: a
+    // cancelled booking's purchase and its cancellation, both unpaid again, cancel each other out in the next run (QA, 15 Dec 2026); a
+    // refund request's or dispute's booking goes back to waiting, and the next run keeps it back while its case is open (caseOpenOn) and
+    // pays what is left once it is decided. Never held with its amount and approval kept (outside review #4, 1: released, it went back
+    // to approved and paid the provider's whole share of a booking refunded in full)
+    if (left <= 0) {
       await tx.execute(sql`delete from public.payout_items where payout_id = ${w.id}::uuid`)
       await tx.execute(sql`delete from ${payouts} where id = ${w.id}::uuid`)
       await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_withdrawn', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2), order: order.ref, reason: why }, ip: actor.ip })
-    } else if (left > 0) {
+    } else {
       // its amount changed, so any approval goes, a held one's too (released, it waits for a Full admin again); a cancelled
       // booking's share isn't held back (nothing is waiting on it)
       const wasApproved = Boolean(w.approved_by)
@@ -142,10 +169,6 @@ export async function takeOutOfPayouts(tx: Tx, order: { id: string; ref: string 
         status = (case when status = 'approved' then 'draft' else status end), approved_by = null, approved_at = null
         where id = ${w.id}::uuid`)
       await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_reduced', targetType: 'payout', targetId: w.ref, metadata: { from: (w.amount_pence / 100).toFixed(2), to: (left / 100).toFixed(2), order: order.ref, reason: why, ...(wasApproved ? { approval: 'needed again' } : {}) }, ip: actor.ip })
-    } else if (w.status !== 'held') {
-      const reason = `${why}: decide it, then release this payout.`
-      await tx.execute(sql`update ${payouts} set status = 'held', hold_reason = ${reason} where id = ${w.id}::uuid`)
-      await logActivity(tx, { actorUserId: actor.userId, actorIdentity: actor.userId ? 'admin' : 'system', organisationId: w.provider_id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason }, ip: actor.ip })
     }
   }
 }
@@ -156,6 +179,103 @@ const lockPayout = async (tx: Tx, id: string) => {
   const [row] = await tx.execute<PayoutRow>(sql`select id, ref, provider_id, status, created_by, approved_by, amount_pence, kind, sending_at from ${payouts} where id = ${id}::uuid for update`)
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That payout no longer exists.' })
   return row
+}
+
+// ---- the run (M5-26: one function for our admin's run by hand and the daily job's scheduled run) ------------------------------------
+const MARKER = 'payout.run_made'
+const markerOf = (db: typeof Db | Tx, periodEnd: string) => db.execute(sql`select 1 from public.activity_log where action = ${MARKER} and target_type = 'payout_period' and target_id = ${periodEnd} limit 1`)
+
+/** Drafts the payouts due up to `periodEnd` (never approves or sends: D5). `by` null: the daily job, logged as the system. `marker`: this
+ *  run is the period's own (the usual period, on or after its payout day): it writes `payout.run_made` in the same transaction, and a
+ *  run that finds the marker already there (the job after an admin's run, or two at once) makes nothing. Under the run's lock, so two
+ *  runs at once go one after the other and the second finds the lines taken. */
+export async function makePayoutRun(db: typeof Db, o: { periodEnd: string; by: string | null; identity: 'admin' | 'system'; ip: string | null; reason: string | null; marker: boolean }) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('readtraining.payouts.run'))`)
+    // checked again under the lock: the job and an admin at the same moment make one run for the period
+    if (o.marker && o.identity === 'system' && (await markerOf(tx, o.periodEnd)).length) return { created: 0, totalPence: 0, held: 0, already: true }
+    let created = 0
+    let totalPence = 0
+    let held = 0
+    for (const r of await due(tx, o.periodEnd)) {
+      if (r.status === 'rejected') continue
+      for (const kind of KINDS) {
+        const d = r[kind]
+        if (d.payable <= 0) continue
+        const hold = r.status === 'suspended' ? 'The provider is suspended.' : kind === 'transfer' && !r.account_ready ? (r.account ? 'The provider hasn’t finished setting up payouts with Stripe yet.' : 'The provider hasn’t set up payouts yet (Settings › Payouts).') : null
+        const ref = await newRef(tx, 'PO')
+        const [w] = await tx.insert(payouts).values({ ref, providerId: r.id, periodEnd: o.periodEnd, amountPence: d.payable, heldBackPence: Math.max(0, d.held), kind, createdBy: o.by, status: hold ? 'held' : 'draft', holdReason: hold }).returning({ id: payouts.id })
+        await tx.execute(sql`
+          insert into public.payout_items (payout_id, ledger_entry_id, provider_pence)
+          select ${w.id}::uuid, e.id, e.pence from unnest(${`{${d.entries.map((e) => e.id).join(',')}}`}::bigint[], ${`{${d.entries.map((e) => e.pence).join(',')}}`}::int[]) as e(id, pence)`)
+        await logActivity(tx, { actorUserId: o.by, actorIdentity: o.identity, organisationId: r.id, action: 'admin.payout_created', targetType: 'payout', targetId: ref, metadata: { pounds: (d.payable / 100).toFixed(2), kind, entries: d.entries.length, ...(hold ? { held: hold } : {}), ...(o.reason ? { upTo: o.periodEnd, reason: o.reason } : {}), ...(o.identity === 'system' ? { scheduled: true } : {}) }, ip: o.ip })
+        created++
+        totalPence += d.payable
+        if (hold) held++
+      }
+    }
+    // the period's marker, in the same transaction as its payouts (a lost answer can't leave one without the other); a run that pays
+    // nobody still writes it, so the job doesn't try every night
+    if (o.marker && !(await markerOf(tx, o.periodEnd)).length)
+      await logActivity(tx, { actorUserId: o.by, actorIdentity: o.identity, action: MARKER, targetType: 'payout_period', targetId: o.periodEnd, metadata: { payouts: created, pounds: (totalPence / 100).toFixed(2), held, by: o.identity }, ip: o.ip })
+    return { created, totalPence, held, already: false }
+  })
+}
+
+/** Our team's email that the period's run is ready to approve (M5-26, Q1 the user 21 Dec: once per period, whoever made the run; "no
+ *  payouts" when there were none), after the commit. notifyAdmins logs only what it sent, so the next night sends one refused. */
+export async function runReadyEmail(db: typeof Db, periodEnd: string): Promise<void> {
+  try {
+    const [m] = await db.execute<{ metadata: { payouts?: number; pounds?: string; held?: number } }>(sql`select metadata from public.activity_log where action = ${MARKER} and target_type = 'payout_period' and target_id = ${periodEnd} order by id limit 1`)
+    if (!m) return
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`email.admin_payout_run_ready_sent:${periodEnd}`}))`)
+      const [had] = await tx.execute(sql`select 1 from public.activity_log where action = 'email.admin_payout_run_ready_sent' and target_type = 'payout_period' and target_id = ${periodEnd} limit 1`)
+      if (had) return
+      const n = m.metadata.payouts ?? 0
+      const upTo = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${periodEnd}T00:00:00Z`))
+      const summary = n === 0 ? 'No payouts to make for this period.' : `${n === 1 ? '1 payout' : `${n} payouts`} worth £${m.metadata.pounds ?? '0.00'}${m.metadata.held ? `, ${m.metadata.held} held` : ''}, ready for a second admin to approve and send.`
+      await notifyAdmins(db, 'payouts', 'admin-payout-run-ready', { upTo, summary }, { action: 'email.admin_payout_run_ready_sent', organisationId: null, targetType: 'payout_period', targetId: periodEnd }, null)
+    })
+  } catch (e) {
+    console.error(`payout run email for ${periodEnd}: ${(e as Error)?.message ?? 'error'}`)
+  }
+}
+
+/** The daily job's step (M5-26, D5): the not-ready payout accounts are refreshed every night; on or after a period's payout day with no
+ *  run for it yet, every account is refreshed and the period's run is drafted, then our team is emailed. Nothing on a night with no bank
+ *  holiday list (the payout day could be a substitute holiday). It never approves or sends. */
+export async function scheduledPayoutRun(db: typeof Db, until?: Date) {
+  const [f, h] = await Promise.all([fees(db), bankHolidays()])
+  const today = ukToday()
+  if (!h.known) {
+    await logActivity(db, { actorUserId: null, actorIdentity: 'system', action: 'payout.run_skipped', targetType: 'day', targetId: today, metadata: { why: 'no bank holiday list' }, ip: null })
+    return { skipped: true, created: 0 }
+  }
+  // a provider who finished Stripe's onboarding without coming back shows as ready (Next payout, the run)
+  await refreshPayoutAccounts(db, false, until)
+  const periodEnd = latestDuePeriod(today, f.payoutDay, h.days)
+  let created = 0
+  if (!(await markerOf(db, periodEnd)).length) {
+    await refreshPayoutAccounts(db, true, until)
+    created = (await makePayoutRun(db, { periodEnd, by: null, identity: 'system', ip: null, reason: null, marker: true })).created
+  }
+  await runReadyEmail(db, periodEnd)
+  return { skipped: false, created }
+}
+/** What the step would do tonight (the job's script without --confirm) */
+export async function scheduledPayoutPreview(db: typeof Db): Promise<string[]> {
+  const [f, h] = await Promise.all([fees(db), bankHolidays()])
+  if (!h.known) return ['no bank holiday list: nothing tonight']
+  const today = ukToday()
+  const periodEnd = latestDuePeriod(today, f.payoutDay, h.days)
+  if ((await markerOf(db, periodEnd)).length) {
+    // the next period: the end of the month after this one
+    const d = new Date(`${periodEnd}T00:00:00Z`)
+    const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 0)).toISOString().slice(0, 10)
+    return [`up to ${periodEnd}: already run; the next run (up to ${next}) is on ${payoutDayOf(next, f.payoutDay, h.days)}`]
+  }
+  return [`draft the run up to ${periodEnd} (its payout day was ${payoutDayOf(periodEnd, f.payoutDay, h.days)})`]
 }
 
 export const payoutsRouter = createTRPCRouter({
@@ -186,9 +306,10 @@ export const payoutsRouter = createTRPCRouter({
       const where = [sql`true`]
       if (input.status) where.push(sql`w.status = ${input.status}`)
       if (input.providerId) where.push(sql`w.provider_id = ${input.providerId}::uuid`)
-      const rows = await ctx.db.execute<{ id: string; ref: string; amount_pence: number; held_back_pence: number; status: string; hold_reason: string | null; period_end: string; created_at: string; approved_at: string | null; sent_at: string | null; kind: Kind; stripe_transfer_id: string | null; provider: string; slug: string; created_by_id: string | null; created_by: string | null; approved_by: string | null; sent_by: string | null }>(sql`
+      const rows = await ctx.db.execute<{ id: string; ref: string; amount_pence: number; held_back_pence: number; status: string; hold_reason: string | null; period_end: string; created_at: string; approved_at: string | null; sent_at: string | null; kind: Kind; stripe_transfer_id: string | null; provider: string; slug: string; created_by_id: string | null; created_by: string | null; approved_by: string | null; sent_by: string | null; scheduled: boolean }>(sql`
         select w.id, w.ref, w.amount_pence, w.held_back_pence, w.status, w.hold_reason, to_char(w.period_end, 'YYYY-MM-DD') period_end, w.created_at, w.approved_at, w.sent_at, w.kind, w.stripe_transfer_id,
-               g.name provider, g.slug, w.created_by created_by_id, ${who('w.created_by')} created_by, ${who('w.approved_by')} approved_by, ${who('w.sent_by')} sent_by
+               g.name provider, g.slug, w.created_by created_by_id, ${who('w.created_by')} created_by, ${who('w.approved_by')} approved_by, ${who('w.sent_by')} sent_by,
+               exists (select 1 from public.activity_log c where c.action = 'admin.payout_created' and c.target_id = w.ref and c.actor_identity = 'system') scheduled
         from ${payouts} w join ${organisations} g on g.id = w.provider_id
         where ${sql.join(where, sql` and `)}
         order by (w.status = 'sent'), w.created_at desc limit 300`)
@@ -197,7 +318,7 @@ export const payoutsRouter = createTRPCRouter({
                count(*) filter (where status = 'held')::int held, count(*) filter (where status = 'sent')::int sent from ${payouts}`)
       return {
         counts,
-        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, mine: w.created_by_id === ctx.user.id, canApprove: w.status === 'draft' && can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by_id ?? undefined }), approvedBy: w.approved_by, sentBy: w.sent_by })),
+        payouts: rows.map((w) => ({ id: w.id, ref: w.ref, amount: p(w.amount_pence), heldBack: p(w.held_back_pence), status: w.status, kind: w.kind, transferId: w.stripe_transfer_id, holdReason: w.hold_reason, periodEnd: w.period_end, at: new Date(w.created_at).toISOString(), approvedAt: w.approved_at && new Date(w.approved_at).toISOString(), sentAt: w.sent_at && new Date(w.sent_at).toISOString(), provider: w.provider, providerSlug: w.slug, createdBy: w.created_by, scheduled: w.scheduled, mine: w.created_by_id === ctx.user.id, canApprove: w.status === 'draft' && can(ctx.actor, 'admin.payouts.approve', { createdBy: w.created_by_id ?? undefined }), approvedBy: w.approved_by, sentBy: w.sent_by })),
       }
     }),
 
@@ -237,26 +358,12 @@ export const payoutsRouter = createTRPCRouter({
       // each payout account as Stripe has it now, before the transaction (no Stripe call inside one): ready ones are not held for a
       // switch we never updated, and one Stripe has restricted since is held
       await refreshPayoutAccounts(ctx.db, true)
-      return ctx.db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('readtraining.payouts.run'))`)
-        let created = 0
-        for (const r of await due(tx, input.periodEnd)) {
-          if (r.status === 'rejected') continue
-          for (const kind of KINDS) {
-            const d = r[kind]
-            if (d.payable <= 0) continue
-            const hold = r.status === 'suspended' ? 'The provider is suspended.' : kind === 'transfer' && !r.account_ready ? (r.account ? 'The provider hasn’t finished setting up payouts with Stripe yet.' : 'The provider hasn’t set up payouts yet (Settings › Payouts).') : null
-            const ref = await newRef(tx, 'PO')
-            const [w] = await tx.insert(payouts).values({ ref, providerId: r.id, periodEnd: input.periodEnd, amountPence: d.payable, heldBackPence: Math.max(0, d.held), kind, createdBy: ctx.user.id, status: hold ? 'held' : 'draft', holdReason: hold }).returning({ id: payouts.id })
-            await tx.execute(sql`
-              insert into public.payout_items (payout_id, ledger_entry_id, provider_pence)
-              select ${w.id}::uuid, e.id, e.pence from unnest(${`{${d.entries.map((e) => e.id).join(',')}}`}::bigint[], ${`{${d.entries.map((e) => e.pence).join(',')}}`}::int[]) as e(id, pence)`)
-            await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: r.id, action: 'admin.payout_created', targetType: 'payout', targetId: ref, metadata: { pounds: (d.payable / 100).toFixed(2), kind, entries: d.entries.length, ...(hold ? { held: hold } : {}), ...(override ? { upTo: input.periodEnd, reason: input.reason } : {}) }, ip: ctx.ip })
-            created++
-          }
-        }
-        return { created }
-      })
+      // the period's marker (M5-26) only for the usual period run on or after its payout day: an early run or an override never stops
+      // the scheduled one
+      const marker = !override && today >= payoutDayOf(input.periodEnd, f.payoutDay, h.days)
+      const out = await makePayoutRun(ctx.db, { periodEnd: input.periodEnd, by: ctx.user.id, identity: 'admin', ip: ctx.ip, reason: override ? input.reason ?? null : null, marker })
+      if (marker) await runReadyEmail(ctx.db, input.periodEnd)
+      return { created: out.created }
     }),
 
   // The approval: the approve-payouts switch (Full admins), never the admin who made the payout, except the super admin (logged as
@@ -324,7 +431,12 @@ export const payoutsRouter = createTRPCRouter({
         await tx.execute(sql`update ${payouts} set status = 'sent', sent_by = ${ctx.user.id}::uuid, sent_at = now() where id = ${w.id}::uuid`)
         await tx.insert(ledgerEntries).values({ type: 'payout', providerId: w.provider_id, payoutId: w.id, providerPence: -w.amount_pence, note: `Payout ${w.ref}`, createdBy: ctx.user.id })
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_sent', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2) }, ip: ctx.ip })
+        // the provider's money roles: the bell with the change (M5-27); the email after the commit
+        await payoutSentBell(tx, w)
         return { ok: true }
+      }).then(async (out) => {
+        await afterPayoutSent(ctx.db, input.id)
+        return out
       })
     }),
 
@@ -351,6 +463,8 @@ export const payoutsRouter = createTRPCRouter({
       if (!w.account) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The provider hasn’t set up payouts yet.' })
       await refuseOpenCase(ctx.db, w.id)
       const account = await s.v2.core.accounts.retrieve(w.account, { include: ['configuration.recipient'] }).catch(() => null)
+      // what Stripe says now is kept, so a restricted account shows as such everywhere (Next payout, the run)
+      if (account) await syncStripeAccount(ctx.db, account)
       if (account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status !== 'active') {
         throw new TRPCError({ code: 'BAD_REQUEST', message: account ? 'Stripe can’t send transfers to this provider yet: they need to finish setting up payouts.' : 'We couldn’t reach Stripe. Try again in a moment.' })
       }
@@ -395,7 +509,12 @@ export const payoutsRouter = createTRPCRouter({
         await tx.execute(sql`update ${payouts} set status = 'sent', sending_at = null, stripe_transfer_id = ${transfer.id}, hold_reason = null, sent_by = ${ctx.user.id}::uuid, sent_at = now() where id = ${w.id}::uuid`)
         await tx.insert(ledgerEntries).values({ type: 'payout', providerId: w.provider_id, payoutId: w.id, providerPence: -w.amount_pence, note: `Payout ${w.ref} (Stripe ${transfer.id})`, createdBy: ctx.user.id })
         await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: w.provider_id, action: 'admin.payout_sent', targetType: 'payout', targetId: w.ref, metadata: { pounds: (w.amount_pence / 100).toFixed(2), transfer: transfer.id, ...(now.status !== 'approved' ? { was: now.status } : {}) }, ip: ctx.ip })
+        // the provider's money roles: the bell with the change (M5-27); the email after the commit
+        await payoutSentBell(tx, w)
         return { ok: true, transfer: transfer.id }
+      }).then(async (out) => {
+        if (!('already' in out)) await afterPayoutSent(ctx.db, w.id)
+        return out
       })
     }),
 })
@@ -450,17 +569,17 @@ export const ledgerRouter = createTRPCRouter({
 export const feesRouter = createTRPCRouter({
   get: adminProcedure('admin.commission.view').query(async ({ ctx }) => {
     const f = await fees(ctx.db)
-    return { cardPercent: f.cardBps / 100, bnplPercent: f.bnplBps / 100, payoutDay: f.payoutDay, bnplOn: f.bnplOn, bnplMinPounds: f.bnplMinPence / 100, changedAt: f.changedAt }
+    return { cardPercent: f.cardBps / 100, bnplPercent: f.bnplBps / 100, payoutDay: f.payoutDay, bnplOn: f.bnplOn, bnplMinPounds: f.bnplMinPence / 100, disputeFee: f.disputeFee, cancelledDateFee: f.cancelledDateFee, changedAt: f.changedAt }
   }),
   // The payment fees taken from new orders, and the payout day; existing orders keep the fee they were booked with.
   set: adminProcedure('admin.finance.settings')
-    .input(z.object({ cardBps: z.number().int().min(0, 'Enter 0% to 10%.').max(1000, 'Enter 0% to 10%.'), bnplBps: z.number().int().min(0, 'Enter 0% to 15%.').max(1500, 'Enter 0% to 15%.'), payoutDay: z.number().int().min(1, 'Enter a day from 1 to 28.').max(28, 'Enter a day from 1 to 28.'), bnplOn: z.boolean(), bnplMinPence: z.number().int().min(100, 'Enter £1 to £8,000.').max(800000, 'Enter £1 to £8,000.') }))
+    .input(z.object({ cardBps: z.number().int().min(0, 'Enter 0% to 10%.').max(1000, 'Enter 0% to 10%.'), bnplBps: z.number().int().min(0, 'Enter 0% to 15%.').max(1500, 'Enter 0% to 15%.'), payoutDay: z.number().int().min(1, 'Enter a day from 1 to 28.').max(28, 'Enter a day from 1 to 28.'), bnplOn: z.boolean(), bnplMinPence: z.number().int().min(100, 'Enter £1 to £8,000.').max(800000, 'Enter £1 to £8,000.'), disputeFee: z.enum(DISPUTE_FEE).optional(), cancelledDateFee: z.enum(CANCELLED_DATE_FEE).optional() }))
     .mutation(async ({ ctx, input }) => {
       const before = await fees(ctx.db)
-      const value = { cardBps: input.cardBps, bnplBps: input.bnplBps, payoutDay: input.payoutDay, bnplOn: input.bnplOn, bnplMinPence: input.bnplMinPence }
+      const value = { cardBps: input.cardBps, bnplBps: input.bnplBps, payoutDay: input.payoutDay, bnplOn: input.bnplOn, bnplMinPence: input.bnplMinPence, disputeFee: input.disputeFee ?? before.disputeFee, cancelledDateFee: input.cancelledDateFee ?? before.cancelledDateFee }
       await ctx.db.transaction(async (tx) => {
         await tx.insert(platformSettings).values({ key: FEES_KEY, value, updatedBy: ctx.user.id }).onConflictDoUpdate({ target: platformSettings.key, set: { value, updatedBy: ctx.user.id, updatedAt: new Date() } })
-        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.fees_changed', targetType: 'setting', targetId: FEES_KEY, metadata: { from: { card: before.cardBps / 100, bnpl: before.bnplBps / 100, payoutDay: before.payoutDay, klarna: before.bnplOn, klarnaFrom: before.bnplMinPence / 100 }, to: { card: input.cardBps / 100, bnpl: input.bnplBps / 100, payoutDay: input.payoutDay, klarna: input.bnplOn, klarnaFrom: input.bnplMinPence / 100 } }, ip: ctx.ip })
+        await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', action: 'admin.fees_changed', targetType: 'setting', targetId: FEES_KEY, metadata: { from: { card: before.cardBps / 100, bnpl: before.bnplBps / 100, payoutDay: before.payoutDay, klarna: before.bnplOn, klarnaFrom: before.bnplMinPence / 100, disputeFee: before.disputeFee, cancelledDateFee: before.cancelledDateFee }, to: { card: input.cardBps / 100, bnpl: input.bnplBps / 100, payoutDay: input.payoutDay, klarna: input.bnplOn, klarnaFrom: input.bnplMinPence / 100, disputeFee: value.disputeFee, cancelledDateFee: value.cancelledDateFee } }, ip: ctx.ip })
       })
       return { ok: true, defaults: DEFAULT_FEES }
     }),

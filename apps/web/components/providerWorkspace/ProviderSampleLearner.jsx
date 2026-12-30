@@ -7,7 +7,9 @@ import { learnerName, timeRange, useProvider, editorHref } from "@/lib/providerW
 import { useFromLink } from "@/lib/backLink";
 import { CanLink, Empty, Loading, ORDER_TONE, Pill, RowMenu, Stats } from "./providerParts";
 import { dayRange } from "./ProviderCohorts";
-import { money } from "./charts";
+import { formatPrice } from "@/lib/format";
+
+const money = (v) => formatPrice(v).replace(/\.00$/, "");
 
 // A SAMPLE learner (the demo records: lib/providerWorkspace.js), linked from the sample cohort, requests and New order pages;
 // real learners are ProviderLearner.jsx (M4-35). Student profile: details (name, phone, town, email) and its booking cards (course, dates and times, venue's full address,

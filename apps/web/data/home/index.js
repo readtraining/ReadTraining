@@ -169,10 +169,10 @@ export const contentDefaults = {
 export const teamBooking = {
   eyebrow: "For employers",
   title: "Training for teams, arranged in one go.",
-  text: "Book several employees at once, ask us for a group quote by phone or email, and choose a training centre, your workplace or live online.",
+  text: "Book several employees at once, ask us for a group quote, and choose a training centre, your workplace or live online.",
   features: [
     { id: 1, title: "Book multiple employees", text: "Book several employees without repeating the booking process." },
-    { id: 2, title: "Group quotes", text: "Call or email us about a group, repeat or larger booking and we will put a quote together." },
+    { id: 2, title: "Group quotes", text: "Tell us about a group, repeat or larger booking and we’ll find a provider to quote for it." },
     { id: 3, title: "Flexible training locations", text: "Arrange training at your workplace, a training centre or another suitable venue for your team." },
   ],
   button: "Book for your team",
@@ -181,7 +181,7 @@ export const teamBooking = {
   next: [
     { title: "We check availability", text: "Dates, venues and providers near you." },
     { title: "You get one quote", text: "Group pricing, clearly itemised." },
-    { title: "Book in one go", text: "One invoice, certificates to each learner." },
+    { title: "Book in one go", text: "Agree the date, and your team gets the details." },
   ],
   secondaryHref: QUOTE_HREF,
   // Illustrative team booking shown in the card (example figures).

@@ -125,9 +125,9 @@ function Changes({ review, onSent }) {
             <Field id="rt-pws-reply" label={c.reply} hint={c.hint} error={error} count={<Counter value={reply} max={REPLY_MAX} />}>
               <TextArea {...aria("rt-pws-reply", error, true)} rows={4} maxLength={REPLY_MAX} autoComplete="off" value={reply} onChange={(e) => setReply(e.target.value)} />
             </Field>
-            <div className="rt-pws-rev__foot">
-              <button type="submit" className="button -md -purple-1 text-white" disabled={resubmit.isPending} aria-busy={resubmit.isPending || undefined}>{resubmit.isPending ? c.busy : c.button}</button>
+            <div className="rt-pws-set__foot rt-pws-rev__foot">
               <p className="rt-acc__note">{c.after}</p>
+              <button type="submit" className="button -md -purple-1 text-white" disabled={resubmit.isPending} aria-busy={resubmit.isPending || undefined}>{resubmit.isPending ? c.busy : c.button}</button>
             </div>
           </form>
         ) : <p className="rt-acc__note">{c.onlyManagers}</p>}

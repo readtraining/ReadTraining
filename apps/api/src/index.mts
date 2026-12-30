@@ -4,7 +4,7 @@ import express from 'express'
 
 import { clientIp } from './lib/clientIp.mjs'
 import { allowed, LIMITS } from './lib/rateLimit.mjs'
-import { tidyHoldsCron } from './modules/checkout/tidy.mjs'
+import { dailyJobCron } from './modules/jobs/daily.mjs'
 import { stripeWebhook } from './modules/stripe/webhook.mjs'
 import { createTRPCContext } from './trpc/context.mjs'
 import { appRouter } from './trpc/router.mjs'
@@ -34,8 +34,9 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY')
   // An answer to a signed-in request is that person's own (their Skill Saver price, their account), so it is never kept by a
   // browser or anything in between. Signed-out answers (the public catalogue the website's server reads) are left as they are.
-  // A booking's confirmation (checkout.booking) is personal even signed out (read with its view code), so it is never kept either.
-  if (req.headers.authorization || req.path.includes('checkout.booking')) res.setHeader('Cache-Control', 'private, no-store')
+  // A booking's confirmation (checkout.booking) is personal even signed out (read with its view code), so it is never kept either;
+  // nor is a payment link's pay page (checkout.payLink, read with its pay code: M5-38).
+  if (req.headers.authorization || req.path.includes('checkout.booking') || req.path.includes('checkout.payLink')) res.setHeader('Cache-Control', 'private, no-store')
   next()
 })
 
@@ -53,7 +54,7 @@ app.use('/api/stripe/webhook', (error: Error & { status?: number }, _req: expres
 
 // The daily tidy-up of bookings whose hold ran out unpaid (M4-31, modules/checkout/tidy.mts): Vercel Cron calls it once a day on
 // Production (vercel.json `crons`) with the CRON_SECRET; anything else is refused, and it is off when no secret is set.
-app.get('/api/cron/tidy-holds', tidyHoldsCron)
+app.get('/api/cron/tidy-holds', (req, res) => dailyJobCron(req, res))
 
 // A request body over 100 KB is refused straight away (413), before anything else runs: no form or editor sends that much
 // (pictures go straight to storage). tRPC's own maxBodySize below catches a body that doesn't say its size up front.

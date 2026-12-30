@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { extraReversalOf, payable, providerShareOf, reversalOf, splitOf, type Money, type Split } from './money.mjs'
+import { extraReversalOf, leftOf, payable, providerShareOf, reversalOf, splitOf, type Money, type Split } from './money.mjs'
 
 // a split as plain numbers (-0, which a reversal of a zero part gives, reads as 0)
 const plain = (s: Split) => [s.grossPence + 0, s.feePence + 0, s.commissionPence + 0, s.providerPence + 0]
@@ -225,5 +225,16 @@ describe('extraReversalOf: one learner’s first aid refunded on its own (QA FA1
     const last = extraReversalOf(order, 7000, places)
     assert.equal(order.grossPence + places.grossPence + last.grossPence, 0)
     assert.equal(order.discountPence + places.discountPence + last.discountPence, 0)
+  })
+})
+
+describe('leftOf: what can still be asked for (the one rule, architecture review L2)', () => {
+  const o = { status: 'paid', paid: 10000, given: 0, openRefunds: 0, openDisputes: 0 }
+  it('all of what was paid, when nothing was given back or is open', () => assert.equal(leftOf(o), 10000))
+  it('less what was given back, an open refund and an open dispute', () => assert.equal(leftOf({ ...o, status: 'part_refunded', given: 2500, openRefunds: 1000, openDisputes: 500 }), 6000))
+  it('a part accept lowers an open refund, so what is left rises to match', () => assert.equal(leftOf({ ...o, openRefunds: 4000 }), 6000))
+  it('never below 0 (a chargeback recorded in full with a request open)', () => assert.equal(leftOf({ ...o, openRefunds: 10000, openDisputes: 10000 }), 0))
+  it('nothing for an order that holds no money', () => {
+    for (const status of ['refunded', 'cancelled', 'pending', 'failed']) assert.equal(leftOf({ ...o, status }), 0)
   })
 })

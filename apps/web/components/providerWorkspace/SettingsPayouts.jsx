@@ -76,7 +76,7 @@ export function PayoutsTab() {
       </div>
       {error && <p className="rt-acc__notice -critical" role="alert">{error}</p>}
       {canManage && !waiting && (
-        <div className="rt-pws-set__actions">
+        <div className="rt-pws-set__foot">
           {state === "enabled"
             ? <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={openDashboard} disabled={busy} aria-busy={dashboard.isPending || undefined}>{dashboard.isPending ? copy.opening : s.action}</button>
             : <button type="button" className="button -md -purple-1 text-white" onClick={go} disabled={busy} aria-busy={connect.isPending || undefined}>{connect.isPending ? copy.opening : s.action}</button>}

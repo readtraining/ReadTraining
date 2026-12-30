@@ -71,7 +71,7 @@ type Course = { title: string; provider: string; providerSlug: string; pageId: n
 // (QA M4-16 #4: a provider may change a date nobody has booked)
 export type DateSession = { date: string; end: string; from: string; to: string }
 export type DateVenue = { name: string; street: string | null; city: string | null; postcode: string | null }
-export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number; held?: number; sessions?: DateSession[]; venue?: DateVenue | null }
+export type QuoteDate = DateState & Course & { pricePence: number; wasPricePence: number | null; tiers: Tier[] | null; booked: number; held?: number; linkHeld?: number; sessions?: DateSession[]; venue?: DateVenue | null }
 export type QuoteSelfPaced = Course & { id: number; open: boolean; offered: boolean; closed: boolean; methodName: string | null; pricePence: number | null; tiers: Tier[] | null }
 export type QuoteCoupon = {
   code: string
@@ -148,7 +148,7 @@ export async function loadQuote(db: Writer, lines: QuoteLineInput[], code: strin
     saverStart: settings.levels[0].percent,
     saver: status ? { level: status.level, percent: status.percent } : null,
     dates: new Map(
-      dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: (booked.get(d.id) ?? 0) - (held.get(d.id)?.own ?? 0), held: (held.get(d.id)?.held ?? 0) - (held.get(d.id)?.own ?? 0), venue: d.venue_name ? { name: d.venue_name, street: d.venue_street, city: d.venue_city, postcode: d.venue_postcode } : null }]),
+      dateRows.map((d) => [d.id, { ...d, ...course(d), pricePence: d.price_pence, wasPricePence: d.was_price_pence, booked: (booked.get(d.id) ?? 0) - (held.get(d.id)?.own ?? 0), held: (held.get(d.id)?.held ?? 0) - (held.get(d.id)?.own ?? 0), linkHeld: held.get(d.id)?.link ?? 0, venue: d.venue_name ? { name: d.venue_name, street: d.venue_street, city: d.venue_city, postcode: d.venue_postcode } : null }]),
     ),
     selfPaced: new Map(
       courseRows.map((r) => [r.id, { ...course(r), id: r.id, open: r.open, offered: r.offered, closed: r.closed, methodName: r.method_name, pricePence: r.price_pence, tiers: r.tiers }]),
@@ -234,6 +234,8 @@ export const PACKAGE_WORDS = {
 const NO_PLACES = 'No places left'
 // the last places held by someone paying now, not sold: they come back if that payment isn't finished within its hold (M4-32)
 const HELD_PLACES = 'No places left right now. Someone is paying for the last place; if they don’t finish, it frees up within 15 minutes.'
+// the last places held by a payment link (M5-38): until it is paid or the link ends, which can be up to a day
+const LINK_HELD_PLACES = 'No places left right now. The last places are held for a customer paying by payment link; they free up if the link ends unpaid.'
 // a coupon that can't be used: one that doesn't exist, is turned off or hasn't started yet isn't valid; one past its last day or
 // used up has expired; one for other courses doesn't apply
 export const COUPON_WORDS = {
@@ -295,8 +297,10 @@ export function shareOut(amount: number, totals: number[]): number[] {
   return parts.map((p) => Number(p.share))
 }
 
-/** The quote for these lines, from what loadQuote read; `code` is the coupon code typed (couponCode), or null. */
-export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null): Quote {
+/** The quote for these lines, from what loadQuote read; `code` is the coupon code typed (couponCode), or null.
+ *  `startedOk`: a date already under way can be sold (an order taken by hand, M5-36: the provider or our team decides who joins
+ *  late, with a 30-minute payment link); the public quote and the checkout never pass it, so learners can't book one. */
+export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: string | null = null, { startedOk = false } = {}): Quote {
   const courses: ((Course & { id: number }) | null)[] = []
   const lines: QuoteLine[] = input.map((l) => {
     const base: QuoteLine = { cohortId: l.cohortId ?? null, courseId: l.courseId ?? null, title: null, provider: null, providerSlug: null, method: null, startsOn: null, endsOn: null, sessions: null, venue: null, packageName: null, includes: null, firstAid: false, firstAidPence: null, firstAidNeed: 0, extrasPence: 0, quantity: l.quantity, unitPence: null, wasPence: null, totalPence: null, vatPence: 0, vatPaidPence: 0, discountPence: 0, skillSaver: false, saverPence: 0, placesLeft: null, problem: null }
@@ -308,7 +312,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
       if (!d) return { ...base, problem: 'This date is no longer available.' }
       if (!d.course_open) return { ...base, problem: DATE_WORDS.course_closed('') }
       const known = { ...base, courseId: d.course_id, title: d.title, provider: d.provider, providerSlug: d.providerSlug, method: d.method, startsOn: d.starts_on, endsOn: d.ends_on, sessions: d.sessions ?? null, venue: d.venue ?? null, skillSaver: data.saverOn && d.skillSaver, placesLeft: Math.max(0, d.capacity - d.booked) }
-      const problem = dateProblem(d, data.today)
+      const problem = dateProblem(d, data.today, { startedOk })
       if (problem) return { ...known, problem: DATE_WORDS[problem](d.method_name ?? d.method) }
       const price = priceOf(d.tiers, d, l.package, data.included)
       if ('problem' in price) return { ...known, problem: price.problem }
@@ -341,7 +345,7 @@ export function priceQuote(input: QuoteLineInput[], data: QuoteData, code: strin
     const asked = wanted.get(l.cohortId)!
     if (asked <= left) continue
     l.problem = left === 0
-      ? ((data.dates.get(l.cohortId)?.held ?? 0) > 0 ? HELD_PLACES : NO_PLACES)
+      ? ((data.dates.get(l.cohortId)?.held ?? 0) > 0 ? ((data.dates.get(l.cohortId)?.held ?? 0) <= (data.dates.get(l.cohortId)?.linkHeld ?? 0) ? LINK_HELD_PLACES : HELD_PLACES) : NO_PLACES)
       : `Only ${left} ${left === 1 ? 'place is' : 'places are'} left on this date${asked > l.quantity ? `, and your basket has ${asked} on it` : ''}.`
   }
 

@@ -92,3 +92,15 @@ export function payable(balancePence: number, heldPence: number) {
 }
 
 export const pounds = (pence: number) => (pence / 100).toFixed(2)
+
+/** An order that holds money to give back: paid, or part refunded. */
+export const PAID = ['paid', 'part_refunded'] as const
+/**
+ * What can still be asked for on an order (pence): what the buyer paid, less what was given back, less what is already asked for (an
+ * open refund) or held by an open dispute; nothing for an order that holds no money, never below 0 (a Stripe chargeback is recorded in
+ * full even with a request open, STR-1). The ONE copy (architecture review L2): our team's money (admin moneyOf: refund, decide,
+ * cancel) and the learner's refund rules (refundStanding) both use it, with the sums read by admin money's moneySums.
+ */
+export function leftOf(o: { status: string; paid: number; given: number; openRefunds: number; openDisputes: number }): number {
+  return (PAID as readonly string[]).includes(o.status) ? Math.max(0, o.paid - o.given - o.openRefunds - o.openDisputes) : 0
+}

@@ -9,16 +9,19 @@ import { useNav } from "@/lib/navContext";
 import { formatDateRange, formatPrice } from "@/lib/format";
 import SaverBadge from "@/components/skillSaver/SaverBadge";
 import { RowMenu } from "@/components/admin/adminParts";
-import { QUOTE_HREF, coursePath } from "@/lib/routes";
+import { coursePath } from "@/lib/routes";
+import { quoteLink } from "@/lib/enquiries";
 import { fixFor, linePrice } from "@/lib/quoteLines";
 import { providerHref } from "@/lib/providers";
 import { includesNote } from "@/lib/packages";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
+import { Req } from "@/components/providerWorkspace/settingsForm";
 
 // One course on one date. Top: the picture, the title, when and where it runs, the package chosen when the date is sold in
 // packages. On the right the delegates counter, the line's price and two icon buttons under it: Edit (a pencil: a
 // small menu of what this line can change: the date, `onDates`; the package, `onPackage`; or straight to
-// the dates when that is all it can change) and Remove (a bin; Undo follows on the page). Under it, on a course whose SIA licence needs first aid: each
-// learner's answer to the first aid question (FirstAidBox, always open to change); a package that includes first aid says so instead. The tick box beside the title puts the course
+// the dates when that is all it can change) and Remove (a bin; Undo follows on the page). Under it, on a course whose SIA licence needs first aid: the first
+// aid question for its learners (FirstAidBox: one dropdown, always open to change); a package that includes first aid says so instead. The tick box beside the title puts the course
 // in this booking or leaves it in the basket for later.
 // The price is the server's (`quoted`: the line of API checkout.quote, lib/useQuote.js lineOf), for a ticked line: "…" until its
 // first answer, faded while a change is re-priced (`stale`); a line the server says can't be bought shows why, with the way to
@@ -45,7 +48,8 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
   // the server's reason this line can't be bought, unless the line already asks for the same thing itself (a package to choose)
   const blocked = problem && !(pickPackage && fixFor(problem) === "package") ? problem : null;
   const fix = fixFor(blocked);
-  // the first aid question, one answer per learner (decided 14 Dec 2026): on an SIA classroom date whose package doesn't include it
+  // the first aid question (one dropdown for the line's learners, saved per learner; 29 Dec 2026): on an SIA classroom date whose
+  // package doesn't include it
   const asks = asksFirstAid(item);
   // the line's own reasons come before first aid (lib/basket.js lineIssues): a date to choose, a changed date, a package
   const lineFirst = !hasDate(item) || Boolean(item.changed) || needsPackage(item);
@@ -161,90 +165,105 @@ export default function BasketLine({ item, tried = false, quoted = null, asked =
 
       {/* not under the server's own reason ("Only 2 places are left on this date."): its count is the one that holds (QA B3-2) */}
       {quantity >= max && !problem && (
-        <p className="rt-bk__note">{max < MAX_DELEGATES ? `This date has ${max} ${max === 1 ? "place" : "places"} left. Need more?` : `Need more than ${MAX_DELEGATES} places?`} <Link href={`${QUOTE_HREF}?course=${item.id}`} className="fb-textlink">Ask for a group quote</Link></p>
+        <p className="rt-bk__note">{max < MAX_DELEGATES ? `This date has ${max} ${max === 1 ? "place" : "places"} left. Need more?` : `Need more than ${MAX_DELEGATES} places?`} <Link href={quoteLink({ course: item.slug || item.id, kind: "group", people: quantity })} className="fb-textlink">Ask for a group quote</Link></p>
       )}
 
       {dated && needsFirstAid(item) && firstAidInBundle(item) && (
         <p className="rt-bk__note rt-bk__inpkg"><i className="icon-check text-10" aria-hidden="true"></i>Emergency First Aid at Work is included in your {/package$/i.test(bundle?.name || "") ? bundle.name : `${bundle?.name || "chosen"} package`}.</p>
       )}
 
-      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} waiting={waiting} href={aidHref} onChange={onChange} needed={on && !lineFirst} tried={tried} />}
+      {asks && <FirstAidBox item={item} id={id} price={server?.firstAid ?? null} href={aidHref} onChange={onChange} needed={on && !lineFirst} tried={tried} />}
     </article>
   );
 }
 
-// The first aid question on an SIA classroom line (decided 14 Dec 2026). One short line per learner with its two answers as compact
-// radio buttons (one place too: the two answers alone), so 15 learners are 15 lines; several places add plus "everyone" shortcuts and how many are answered (decided 14 Dec 2026, option A;
-// radios, not a switch, so it reads as a question with two answers). "Needs first aid" adds
-// the provider's own price for that learner (the server's: `price.each`); a provider who doesn't sell it gets the learner told to
-// take it first. The SIA rule is one line with "Read the rule" for the rest. Every learner answers before payment (lineIssues).
-// `needed`: the line is ticked, so its answers stop payment; `tried`: Proceed was pressed, so a missing answer says so in red.
-function FirstAidBox({ item, id, price, waiting, href, onChange, needed = true, tried = false }) {
+// First aid (the user's decision, 29 Dec 2026, replacing 14 Dec's radios per learner): one required dropdown for the line's
+// learners (everyone needs it, everyone has a certificate, or some), the "some" ticks one learner at a time, and the line's first aid
+// total. Still saved one answer per learner (item.firstAidAnswers), so the checkout's groups, the quote and the server are as before.
+// The dropdown is worked out from the saved answers (an old or account-saved basket opens as it was); "Some" is kept here while it is
+// chosen. Choosing "Some" never answers for anyone unasked: it starts from the saved "need"s, or from nothing until the first tick;
+// ticking every box is "everyone needs", unticking the last is "everyone has". More places: asked again (the new ones unanswered,
+// QA FA14-1). One field (label, dropdown, ticks, total), so a second required course later is another copy.
+function FirstAidBox({ item, id, price, href, onChange, needed = true, tried = false }) {
   const fa = copy.firstAid;
   const [rule, setRule] = React.useState(false);
   const answers = firstAidAnswers(item);
-  const set = (i, answer) => onChange({ firstAidAnswers: withFirstAid(item, i, answer) });
+  const n = answers.length;
+  const many = n > 1;
+  const derived = answers.some((a) => !a) ? "" : answers.every((a) => a === "need") ? "need" : answers.every((a) => a === "have") ? "have" : "some";
+  const [some, setSome] = React.useState(derived === "some");
+  // places changed: back to what the answers say (more places leave the new learners unanswered, so it asks again; one place has no
+  // "Some")
+  const places = React.useRef(n);
+  React.useEffect(() => {
+    if (places.current !== n) setSome(false);
+    places.current = n;
+  }, [n]);
+  const mode = many && some ? "some" : derived;
+  const save = (next) => onChange({ firstAidAnswers: next });
+  const choose = (v) => {
+    if (v === "need" || v === "have") {
+      setSome(false);
+      return save(answers.map(() => v));
+    }
+    setSome(true);
+    const ticked = answers.map((a) => a === "need");
+    save(ticked.some(Boolean) ? ticked.map((t) => (t ? "need" : "have")) : answers.map(() => null));
+  };
+  const tick = (i, on) => {
+    const next = answers.map((a, k) => (k === i ? on : a === "need")).map((t) => (t ? "need" : "have"));
+    if (next.every((a) => a === "need") || next.every((a) => a === "have")) setSome(false);
+    save(next);
+  };
   const each = price?.each ?? null;
   // the server priced the line and the provider sells no first aid (not: a line the server couldn't price, which says why itself)
   const noPrice = Boolean(price) && each === null;
-  const done = answers.filter(Boolean).length;
-  // Proceed was pressed with an answer missing: one line, no names or counts, as each unanswered learner has its "Required" tag
-  // (the user's wording, 15 Dec); focus still goes to the first unanswered learner (firstGap, BasketPage goToFirst)
-  const missing = tried && needed && done < answers.length;
-  const firstGap = answers.findIndex((a) => !a);
-  const many = answers.length > 1;
-  const cost = each !== null ? `+${formatPrice(each)}` : waiting ? "…" : "";
+  const cost = each !== null ? formatPrice(each) : "";
+  const done = derived !== "";
+  const missing = tried && needed && !done;
+  const fieldId = `${id}-fa`;
+  const options = [
+    { value: "need", label: many ? (cost ? fa.needEach.replace("{each}", cost) : fa.need) : cost ? fa.needOneEach.replace("{each}", cost) : fa.needOne },
+    { value: "have", label: many ? fa.have : fa.haveOne },
+    ...(many ? [{ value: "some", label: fa.some }] : []),
+  ];
   return (
-    <fieldset className={`rt-bk__fs rt-bk__req${done < answers.length ? " is-open" : ""}`} data-rt-needs={needed && done < answers.length ? "" : undefined}>
-      <legend>{fa.title}</legend>
-      <p className="rt-bk__reqtext">
+    // one field on the line, as the checkout's (DESIGN-SYSTEM.md §5): the label with the required mark, the hint with "Read the rule",
+    // an error above the dropdown, then for "Some" the site's checkboxes and the note, and the total when someone needs first aid.
+    // Proceed brings this field into view and focuses its dropdown (BasketPage goToFirst: [data-rt-needs], then [data-rt-gap]'s button).
+    <div className="rt-field rt-bk__fa" data-rt-needs={needed && !done ? "" : undefined}>
+      <label htmlFor={fieldId}>{fa.title}<Req /></label>
+      <small className="rt-field__hint" id={`${fieldId}-h`}>
         {fa.short}{" "}
-        <button type="button" className="rt-bk__more" aria-expanded={rule} aria-controls={`${id}-fa-rule`} onClick={() => setRule((x) => !x)}>{rule ? fa.hideRule : fa.readRule}</button>
-      </p>
+        <button type="button" className="rt-bk__rulelink" aria-expanded={rule} aria-controls={`${id}-fa-rule`} onClick={() => setRule((x) => !x)}>{rule ? fa.hideRule : fa.readRule}</button>
+      </small>
       {rule && <ul className="rt-bk__farule" id={`${id}-fa-rule`}>{[fa.text, ...fa.haveRules].map((r) => <li key={r}>{r}</li>)}</ul>}
-      {/* several learners: how many are answered, and from 3 up the "mark all" shortcuts as quiet links over the two answer columns
-          (on phones, one line under the count) */}
-      {many && (
-        <div className="rt-bk__fahead">
-          <span className="rt-bk__faprog" role="status">{fa.progress.replace("{done}", done).replace("{n}", answers.length)}</span>
-          {answers.length >= 3 && (
-            <>
-              <span className="rt-bk__faall-label" aria-hidden="true">{fa.markAll}</span>
-              {/* "Select all" over its own column on a computer; the answer's name in the phone's one line */}
-              <button type="button" className="rt-bk__faall" aria-label={`${fa.markAll} ${fa.allNeed}`} onClick={() => set(null, "need")}><span className="-col">{fa.selectAll}</span><span className="-row">{fa.allNeed}</span></button>
-              <button type="button" className="rt-bk__faall" aria-label={`${fa.markAll} ${fa.allHave}`} onClick={() => set(null, "have")}><span className="-col">{fa.selectAll}</span><span className="-row">{fa.allHave}</span></button>
-            </>
-          )}
+      {missing && <p className="rt-q__err" id={`${fieldId}-e`}><span className="rt-sr">Error: </span>{mode === "some" ? fa.tickSome : fa.chooseOne}</p>}
+      <div data-rt-gap="">
+        <FieldSelect id={fieldId} label={fa.title} placeholder={fa.placeholder} value={mode} onChange={choose} options={options} invalid={missing} describedBy={[`${fieldId}-h`, missing ? `${fieldId}-e` : null].filter(Boolean).join(" ")} />
+      </div>
+      {mode === "some" && (
+        <div className="rt-bk__faticks" role="group" aria-label={fa.who}>
+          <ul>
+            {answers.map((a, i) => (
+              <li key={i}>
+                {/* the site's one checkbox (the catalogue's .rt-fp__opt / .rt-fp__check, as AuthCheck) */}
+                <label className="rt-fp__opt rt-bk__fatick">
+                  <input type="checkbox" className="rt-fp__check" checked={a === "need"} onChange={(e) => tick(i, e.target.checked)} />
+                  <span>{fa.learner.replace("{n}", i + 1)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <small className="rt-field__hint">{fa.someNote}</small>
         </div>
       )}
-      <ol className={`rt-bk__falist${many ? "" : " -one"}`}>
-        {answers.map((a, i) => (
-          <li key={i} className="rt-bk__farow" data-rt-gap={i === firstGap ? "" : undefined}>
-            {/* one learner: the two answers alone (the box's title asks); several: each learner's name first */}
-            <span className={many ? "rt-bk__faname" : "rt-sr"} id={`${id}-fa-${i}`}>{many ? fa.learner.replace("{n}", i + 1) : fa.title}{many && !a && needed && <span className="rt-bk__required">{fa.required}</span>}</span>
-            <span className="rt-bk__faopts" role="radiogroup" aria-labelledby={`${id}-fa-${i}`}>
-              <label className={`rt-bk__opt -compact${a === "need" ? " is-on" : ""}`}>
-                <input type="radio" name={`${id}-fa-${i}`} value="need" checked={a === "need"} onChange={() => set(i, "need")} />
-                <span><b>{fa.needShort}</b></span>
-                {cost && <span className="rt-bk__optprice">{cost}</span>}
-              </label>
-              <label className={`rt-bk__opt -compact${a === "have" ? " is-on" : ""}`}>
-                <input type="radio" name={`${id}-fa-${i}`} value="have" checked={a === "have"} onChange={() => set(i, "have")} />
-                <span><b>{fa.haveShort}</b></span>
-              </label>
-            </span>
-          </li>
-        ))}
-      </ol>
       {noPrice && answers.includes("need") && (
         <p className="rt-bk__note">{fa.noPrice}{href && <> <Link href={href} className="fb-textlink">{fa.findCourse}</Link></>}</p>
       )}
-      {price?.total > 0 && (
+      {price?.total > 0 && answers.includes("need") && (
         <p className="rt-bk__faline"><span>{fa.line.replace("{n}", price.need).replace("{learners}", price.need === 1 ? "learner" : "learners")}<small>{fa.arranged}</small></span><b>{formatPrice(price.total)}</b></p>
       )}
-      {done < answers.length && needed && (missing
-        ? <p className="rt-bk__reqnote" role="alert">{many ? fa.chooseEach : fa.chooseOne}</p>
-        : <p className="rt-bk__reqwarn" role="status">{many ? fa.answerEach : fa.chooseOne}</p>)}
-    </fieldset>
+    </div>
   );
 }

@@ -1,61 +1,224 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ErrorState } from "@/components/states/States";
+import Sheet from "@/components/testPrep/runner/Sheet";
 import { admin as A } from "@/data/admin";
 import { useAdminAccess } from "@/lib/adminContext";
 import { formatDate, formatPrice } from "@/lib/format";
 import { api } from "@/lib/trpc/react";
 import { errorText } from "@/lib/useMe";
-import { Said, TableSkeleton, Tabs, formatWhen, Empty, PageLink } from "./adminParts";
-import { HowBackNote, RefundDecision, useMoneyRefresh } from "./moneyParts";
+import { FieldSelect } from "@/components/courses/CatalogueDropdown";
+import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, Req, RowMenu, Search, formatWhen, usePaging, getQuery, setQuery } from "./adminParts";
+import { HowBackNote, LateRefund, OverdueTag, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
 
-// Refunds (Part B, B4; API admin.refunds): every refund asked for, the ones to decide first. Each shows the order, who asked and
-// why; Approve and Decline appear only where this admin may decide (not their own request, within their limit), and say why
-// not otherwise. Approving records the refund in the ledger and moves no money: each request still to decide says how our team pays
-// it back (HowBackNote).
+// Refunds (Part B, B4; M5-15; API admin.refunds): every refund by where it stands, in tabs with counts: to decide (oldest first),
+// with the provider (a customer's request while its provider has time to answer), being refunded, failed, done. Each row says who
+// asked, where it stands with its provider, how its money goes back, and offers only what the server allows (`may`, the same rule
+// as its decide: refundDecision.mts).
+const REFUND_TABS = ["decide", "provider", "refunding", "failed", "done", "stripe"];
+// the Type dropdown's values (money.mts REFUND_TYPES) and Sort by's orders (REFUND_ORDERS; Overdue first only where a tab has an
+// overdue rule, OVERDUE_TABS)
+const TYPES = ["accepted", "unanswered", "refused", "ours", "system", "cancel"];
+const ORDERS = ["oldest", "newest", "overdue"];
+const OVERDUE_TABS = ["decide", "refunding"];
 export function AdminRefunds() {
-  const [tab, setTab] = useState("requested");
+  const [tab, setTab] = useState("decide");
   const [said, setSaid] = useState("");
-  const list = api.admin.refunds.list.useQuery({ status: tab });
+  // the toolbar (the user, 29 Dec): search, Type and Sort by. Type and Sort by are kept in the address as the tab is, so a back link
+  // returns to them; the search words never are (a link's ?q=, the admin search's See all, is read on open and taken out)
+  const [q, setQ] = useState("");
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState("");
+  const [order, setOrder] = useState(""); // "": the tab's own order (To decide oldest first, the rest newest first)
+  const paging = usePaging({ key: "asked", dir: -1 });
+  useEffect(() => {
+    const t = getQuery("tab");
+    if (REFUND_TABS.includes(t)) setTab(t);
+    const words = (getQuery("q") || "").trim().slice(0, 120);
+    setQ(words);
+    setSearch(words);
+    setQuery("q", "");
+    if (TYPES.includes(getQuery("type"))) setType(getQuery("type"));
+    else setQuery("type", "");
+    if (!ORDERS.includes(getQuery("order"))) setQuery("order", "");
+    if (ORDERS.includes(getQuery("order"))) setOrder(getQuery("order"));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      // at most the server's 120 characters: a longer paste searches its start instead of an error. Never written to the address:
+      // customers' names and emails stay out of browser history, back links and request logs (UK GDPR minimisation)
+      setSearch(q.trim().slice(0, 120));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const pick = (t) => { setTab(t); setQuery("tab", t === "decide" ? "" : t); paging.restart(); };
+  const chooseType = (v) => { setType(v); setQuery("type", v); paging.restart(); };
+  const chooseOrder = (v) => { setOrder(v); setQuery("order", v); paging.restart(); };
+  // Clear filters goes with the empty list it sits in: the focus goes to the search box, the control it cleared (never the page itself)
+  const searchBox = useRef(null);
+  const clear = () => { setQ(""); setSearch(""); chooseType(""); searchBox.current?.focus(); };
+  const list = api.admin.refunds.list.useQuery({ tab, q: search || undefined, type: type || undefined, order: order || undefined, page: paging.page, limit: paging.limit }, { enabled: paging.ready, placeholderData: (prev) => prev });
   const c = A.refunds;
+  const filtered = Boolean(search || type);
+  // the orders this tab offers, and the one the server used (an order a tab doesn't have falls back to its own)
+  const orders = ORDERS.filter((o) => o !== "overdue" || OVERDUE_TABS.includes(tab));
+  const shownOrder = list.data?.order ?? (tab === "decide" ? "oldest" : "newest");
+  // only the types this tab has under the search, and the one chosen (as Orders offers only the channels it has)
+  const typeOptions = [{ value: "", label: c.type.all }, ...TYPES.filter((t) => t === type || list.data?.types?.includes(t)).map((t) => ({ value: t, label: c.type[t] }))];
   const limit = list.data?.limitPence;
+  // To decide names its overdue requests, Refunding its bank refunds not sent in time: together the Dashboard's overdue figure
+  const tabLabel = (key) => {
+    const late = key === "decide" ? list.data?.counts?.overdue : key === "refunding" ? list.data?.counts?.overdueRefunding : 0;
+    return late ? c.tabOverdue.replace("{label}", c.tabs[key]).replace("{n}", late) : c.tabs[key];
+  };
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
       <div className="rt-adm-toolbar">
-        <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show refunds" />
+        <Tabs tabs={REFUND_TABS.map((key) => ({ key, label: tabLabel(key), count: list.data?.counts?.[key] }))} value={tab} onChange={pick} label="Show refunds" />
+        <div className="rt-adm-toolbar__end">
+          <Search value={q} onChange={(v) => { setQ(v); paging.restart(); }} label={c.search} inputRef={searchBox} />
+          {tab !== "stripe" && <FieldSelect id="rt-adm-ref-type" label={c.type.label} value={type} onChange={chooseType} options={typeOptions} compact />}
+          {/* "Sort by" as on Approvals: its orders in a menu, the current one ticked */}
+          {tab !== "stripe" && (
+            <RowMenu label={`Sort by, ${c.orders[shownOrder].toLowerCase()}`} triggerClass="rt-adm-sortbtn" trigger={<><i className="icon-list-sort text-16" aria-hidden="true"></i><span aria-hidden="true">Sort by</span></>}
+              items={orders.map((o) => ({ key: o, label: c.orders[o], svg: <i className={`icon-check text-12 rt-adm-sortbtn__tick${shownOrder === o ? "" : " -off"}`} aria-hidden="true"></i>, onClick: () => chooseOrder(o) }))} />
+          )}
+        </div>
       </div>
-      <p className="rt-acc__notice" role="status">{A.recordOnly}{list.data && ` ${limit === null ? c.noLimit : c.yourLimit.replace("{limit}", formatPrice((limit ?? 0) / 100))}`}</p>
+      {/* a late or stray payment's refund Stripe failed (OR-4, Q1): no refund row, listed first in Failed until paid back by hand */}
+      {list.data && tab === "failed" && list.data.late?.length > 0 && (
+        <>
+          <h2 className="rt-acc__h2">{c.late.heading}</h2>
+          <ul className="rt-adm-items">{list.data.late.map((l) => <LateRefund key={l.stripeRefundId} late={l} onDone={setSaid} />)}</ul>
+        </>
+      )}
       {list.error ? (
         <ErrorState onRetry={() => list.refetch()} />
-      ) : list.isLoading ? (
+      ) : list.isLoading || !paging.ready ? (
         <TableSkeleton rows={4} />
+      ) : tab === "stripe" ? (
+        list.data.made.length ? (
+          <>
+            <p className="rt-acc__note">{c.made.lead}</p>
+            <ul className="rt-adm-items">
+              {list.data.made.map((m) => <MadeInStripe key={m.stripeId} made={m} onDone={setSaid} />)}
+            </ul>
+            <div className="rt-acc__card"><Pager paging={paging} total={list.data.total} label="refunds made in Stripe" /></div>
+          </>
+        ) : search ? (
+          <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: clear }} />
+        ) : (
+          <Empty title={c.emptyTabs.stripe[0]} text={c.emptyTabs.stripe[1]} />
+        )
       ) : list.data.refunds.length ? (
-        <ul className="rt-adm-items">
-          {list.data.refunds.map((r) => (
-            <li key={r.id} className="rt-acc__card rt-adm-item">
-              <div className="rt-adm-item__body">
-                <div className="rt-adm-item__top">
-                  <AdminStatus kind="refund" status={r.status}>{c.statuses[r.status]}</AdminStatus>
-                  <span className="rt-adm-item__when">{c.by.replace("{name}", r.requestedBy || "an admin")} · {formatWhen(Date.parse(r.at))}</span>
+        <>
+          <ul className="rt-adm-items">
+            {list.data.refunds.map((r) => (
+              <li key={r.id} className="rt-acc__card rt-adm-item">
+                <div className="rt-adm-item__body">
+                  <div className="rt-adm-item__top">
+                    <AdminStatus kind="refund" status={refundPill(r)}>{c.statuses[refundPill(r)]}</AdminStatus>
+                    <OverdueTag refund={r} />
+                  </div>
+                  <p className="rt-adm-strong rt-adm-review__title">{formatPrice(r.amount)} <span className="rt-adm-muted">of {formatPrice(r.order.paid)}</span></p>
+                  <p className="rt-acc__note"><PageLink href={`/admin/orders/${r.order.ref}`} className="rt-adm-strong">{r.order.ref}</PageLink> · {r.order.buyer} · {r.order.course} · {r.provider}</p>
+                  <p className="rt-adm-item__reason">{r.reason}</p>
+                  <RefundLines refund={r} />
+                  <HowBackNote back={r.back} kind="approve" />
                 </div>
-                <p className="rt-adm-strong rt-adm-review__title">{formatPrice(r.amount)} <span className="rt-adm-muted">of {formatPrice(r.order.paid)}</span></p>
-                <p className="rt-acc__note"><PageLink href={`/admin/orders/${r.order.ref}`} className="rt-adm-strong">{r.order.ref}</PageLink> · {r.order.buyer} · {r.order.course} · {r.provider}</p>
-                <p className="rt-adm-item__reason">{r.reason}</p>
-                <HowBackNote back={r.back} kind="approve" />
-                {r.decidedBy && <p className="rt-acc__note">{c.decidedBy.replace("{status}", c.statuses[r.status]).replace("{name}", r.decidedBy)}{r.decisionNote ? `: ${r.decisionNote}` : ""}</p>}
-              </div>
-              <div className="rt-adm-item__actions"><RefundDecision refund={r} limitPence={limit} onDone={setSaid} /></div>
-            </li>
-          ))}
-        </ul>
+                <div className="rt-adm-item__actions"><RefundDecision refund={r} limitPence={limit} onDone={setSaid} /><RefundMoneyActions refund={r} onDone={setSaid} /></div>
+              </li>
+            ))}
+          </ul>
+          <div className="rt-acc__card"><Pager paging={paging} total={list.data.total} label="refunds" /></div>
+        </>
+      ) : tab === "failed" && list.data.late?.length ? null : filtered ? (
+        <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: clear }} />
       ) : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}
     </div>
+  );
+}
+
+// A refund made in Stripe's dashboard, not in our books yet (M5-16, S3): our team records it on the booking it was for. The server asks
+// Stripe about it again and checks it fits the booking; nothing more is sent to Stripe.
+function MadeInStripe({ made: m, onDone }) {
+  const me = useAdminAccess();
+  const record = api.admin.refunds.record.useMutation();
+  const refresh = useMoneyRefresh();
+  const [open, setOpen] = useState(false);
+  // the amount on each booking (M1: a refund across the payment's bookings), in pounds as typed
+  const [amounts, setAmounts] = useState({});
+  const [error, setError] = useState("");
+  const c = A.refunds;
+  const fill = (s, v) => Object.entries(v).reduce((t, [k, x]) => t.replaceAll(`{${k}}`, x), s);
+  const toPence = (v) => (/^\d+(\.\d{1,2})?$/.test((v || "").trim()) ? Math.round(Number(v.trim()) * 100) : null);
+  const target = Math.round(m.amount * 100);
+  const entered = m.bookings.reduce((n, b) => n + (toPence(amounts[b.id]) ?? 0), 0);
+  const adds = entered === target;
+  const start = () => {
+    setError("");
+    // one booking: all of it there; several: left for our team to share
+    setAmounts(m.bookings.length === 1 ? { [m.bookings[0].id]: (target / 100).toFixed(2) } : {});
+    setOpen(true);
+  };
+  const go = async (e) => {
+    e.preventDefault();
+    const parts = m.bookings.filter((b) => (amounts[b.id] || "").trim()).map((b) => ({ b, pence: toPence(amounts[b.id]) }));
+    const bad = parts.find((p) => p.pence === null || p.pence <= 0);
+    if (bad) return setError(c.amountError);
+    const over = parts.find((p) => p.pence > Math.round(p.b.left * 100));
+    if (over) return setError(fill(c.made.tooMuch, { left: formatPrice(over.b.left), ref: over.b.ref }));
+    if (!adds) return setError(fill(c.made.notAddUp, { amount: formatPrice(m.amount), entered: formatPrice(entered / 100) }));
+    try {
+      await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })) });
+      setOpen(false);
+      onDone(fill(c.made.done, { refs: parts.map((p) => p.b.ref).join(", ") }));
+      refresh().catch(() => {});
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+  return (
+    <li className="rt-acc__card rt-adm-item">
+      <div className="rt-adm-item__body">
+        <p className="rt-adm-strong rt-adm-review__title">{formatPrice(m.amount)}</p>
+        <p className="rt-acc__note">{fill(c.made.line, { amount: formatPrice(m.amount), payment: m.payment, when: formatWhen(Date.parse(m.at)) })}</p>
+        <small className="rt-adm-refund__line">{m.stripeId}{m.stripeStatus === "pending" ? ` · ${c.made.pending}` : ""}</small>
+      </div>
+      {me?.permissions?.includes("refunds") && (
+        <div className="rt-adm-item__actions">
+          <button type="button" className="button -sm -purple-1 text-white" onClick={start}>{c.made.record}</button>
+        </div>
+      )}
+      <Sheet open={open} onClose={() => setOpen(false)} title={c.made.title} closeLabel="Close" busy={record.isPending}
+        description={fill(c.made.text, { amount: formatPrice(m.amount), payment: m.payment, id: m.stripeId })}>
+        <form className="rt-q__form rt-biz__sheetform" noValidate onSubmit={go}>
+          {m.bookings.map((b) => {
+            const id = `rt-made-${m.stripeId}-${b.id}`;
+            return (
+              <div className="rt-field" key={b.id}>
+                <label htmlFor={id}>{fill(c.made.partLabel, { ref: b.ref, buyer: b.buyer, course: b.course })}</label>
+                <small className="rt-field__hint" id={`${id}-h`}>{fill(c.made.partHint, { left: formatPrice(b.left) })}</small>
+                <input id={id} type="text" inputMode="decimal" className="rt-adm-num" value={amounts[b.id] ?? ""} aria-describedby={`${id}-h`} aria-invalid={error ? true : undefined}
+                  onChange={(e) => { setAmounts((x) => ({ ...x, [b.id]: e.target.value })); setError(""); }} />
+              </div>
+            );
+          })}
+          <p className={`rt-adm-strong${adds ? "" : " rt-adm-muted"}`} role="status" aria-live="polite">{fill(c.made.total, { entered: formatPrice(entered / 100), amount: formatPrice(m.amount) })}</p>
+          {error && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
+          <div className="rt-pws-set__actions">
+            <button type="submit" className="button -md -purple-1 text-white" disabled={record.isPending || !adds}>{c.made.save}</button>
+            <button type="button" className="button -md -outline-purple-1 text-purple-1" onClick={() => setOpen(false)} disabled={record.isPending}>Cancel</button>
+          </div>
+        </form>
+      </Sheet>
+    </li>
   );
 }
 
@@ -67,7 +230,25 @@ export function AdminDisputes() {
   const [tab, setTab] = useState("open");
   const [said, setSaid] = useState("");
   const [losing, setLosing] = useState(null); // the dispute waiting for "Mark as lost?" (it reverses money and can't be undone)
-  const list = api.admin.disputes.list.useQuery({ status: tab });
+  // the search (the user, 29 Dec), as on Refunds: its words never in the address (a link's ?q= is read on open and taken out)
+  const [q, setQ] = useState("");
+  const [search, setSearch] = useState("");
+  const searchBox = useRef(null);
+  useEffect(() => {
+    const words = (getQuery("q") || "").trim().slice(0, 120);
+    setQ(words);
+    setSearch(words);
+    setQuery("q", "");
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      // at most the server's 120 characters: a longer paste searches its start instead of an error. Never written to the address:
+      // customers' names and emails stay out of browser history, back links and request logs (UK GDPR minimisation)
+      setSearch(q.trim().slice(0, 120));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const list = api.admin.disputes.list.useQuery({ status: tab, q: search || undefined }, { placeholderData: (prev) => prev });
   const close = api.admin.disputes.close.useMutation();
   const refresh = useMoneyRefresh();
   const c = A.disputes;
@@ -84,7 +265,12 @@ export function AdminDisputes() {
   return (
     <div className="rt-acc__stack">
       <Said text={said} />
-      <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show disputes" />
+      <div className="rt-adm-toolbar">
+        <Tabs tabs={Object.keys(c.tabs).map((key) => ({ key, label: c.tabs[key], count: list.data?.counts?.[key] }))} value={tab} onChange={setTab} label="Show disputes" />
+        <div className="rt-adm-toolbar__end">
+          <Search value={q} onChange={setQ} label={c.search} inputRef={searchBox} />
+        </div>
+      </div>
       {list.error ? (
         <ErrorState onRetry={() => list.refetch()} />
       ) : list.isLoading ? (
@@ -98,11 +284,13 @@ export function AdminDisputes() {
                   <AdminStatus kind="dispute" status={x.status}>{c.statuses[x.status]}</AdminStatus>
                   {x.status === "open" && <AdminStatus kind="due" status={x.evidenceDue < today ? "late" : "warn"}>{c.columns.due}: {formatDate(x.evidenceDue)}</AdminStatus>}
                 </div>
-                <p className="rt-adm-strong rt-adm-review__title">{formatPrice(x.amount)}</p>
+                <p className="rt-adm-strong rt-adm-review__title">{x.amount === 0 ? c.zero : formatPrice(x.amount)}</p>
                 <p className="rt-acc__note"><PageLink href={`/admin/orders/${x.order.ref}`} className="rt-adm-strong">{x.order.ref}</PageLink> · {x.order.buyer} · {x.order.course} · {x.provider}</p>
                 <p className="rt-adm-item__reason">{x.reason}</p>
                 {x.status === "lost" && <p className="rt-acc__note">{c.lostNote}</p>}
                 {x.status === "open" && x.stripe && <p className="rt-acc__note">{c.stripeNote}</p>}
+                {x.stripe && x.stripeStatus && <small className="rt-adm-refund__line">{c.stripeLine.replace("{step}", c.steps[x.stripeStatus] || x.stripeStatus.replace(/_/g, " ")).replace("{reason}", c.bankReasons[x.stripeReason] || (x.stripeReason || "").replace(/_/g, " "))}</small>}
+                {x.fee !== null && x.fee !== undefined && <small className="rt-adm-refund__line">{c.feeLine.replace("{fee}", formatPrice(x.fee)).replace("{charged}", x.chargedToProvider > 0 ? c.feeCharged.replace("{amount}", formatPrice(x.chargedToProvider)) : c.feeNotCharged)}</small>}
               </div>
               {canManage && x.status === "open" && !x.stripe && (
                 <div className="rt-adm-item__actions">
@@ -113,6 +301,8 @@ export function AdminDisputes() {
             </li>
           ))}
         </ul>
+      ) : search ? (
+        <Empty kind="none" title={c.none} action={{ label: c.clear, onClick: () => { setQ(""); setSearch(""); searchBox.current?.focus(); } }} />
       ) : (
         <Empty title={c.emptyTabs[tab][0]} text={c.emptyTabs[tab][1]} />
       )}

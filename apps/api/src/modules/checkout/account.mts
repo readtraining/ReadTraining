@@ -77,7 +77,8 @@ export async function accountForBooking(db: typeof Db, paymentId: string): Promi
  *  is none. After the commit; true when an account was made or linked by this call (the caller then rings the bell). */
 export async function accountForOrder(db: typeof Db, orderId: string): Promise<string | null> {
   const [o] = await db.execute<{ ref: string; email: string; name: string }>(sql`
-    select ref, buyer_email email, buyer_name name from public.orders where id = ${orderId}::uuid and payment_id is null and buyer_user_id is null and status = 'paid'`)
+    select ref, buyer_email email, buyer_name name from public.orders
+    where id = ${orderId}::uuid and channel = 'staff' and payment_id is null and buyer_user_id is null and status = 'paid'`)
   if (!o?.email) return null
   let userId = await existingAccount(db, o.email)
   let made = false

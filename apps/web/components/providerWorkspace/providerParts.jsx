@@ -51,11 +51,13 @@ export function Toggle({ id, checked, onChange, label, hint, disabled = false })
 }
 
 // A select for a toolbar (course, status, date range), labelled for screen readers.
-export function ToolSelect({ id, label, value, onChange, options }) {
+// `named`: once something other than the first ("All…") choice is picked, the button says the filter's name before it
+// ("Booked by: Online", "Payment method: Card"), so a short choice still says what it filters
+export function ToolSelect({ id, label, value, onChange, options, named = false }) {
   return (
     <div className="rt-field rt-adm-select -inline">
       <label htmlFor={id} className="rt-sr">{label}</label>
-      <FieldSelect id={id} label={label} value={value} onChange={onChange} options={options} compact />
+      <FieldSelect id={id} label={label} value={value} onChange={onChange} options={options} compact prefix={named && value ? `${label}:` : undefined} />
     </div>
   );
 }

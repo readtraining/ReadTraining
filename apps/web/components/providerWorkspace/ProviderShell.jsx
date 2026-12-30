@@ -38,7 +38,7 @@ const initials = (name) => name.split(" ").filter(Boolean).map((w) => w[0]).join
 // "Demo data" tag beside the title was removed at the owner's request, 2 Dec 2026); the made-up records themselves show on the
 // development and test copies only (lib/demo.js).
 // the pages outside the menu and what opens them (the menu's pages carry their own `can`)
-const PAGE_NEEDS = { requests: "provider.refunds.decide", profile: "provider.settings.view" };
+const PAGE_NEEDS = { profile: "provider.settings.view" };
 
 export default function ProviderShell({ current, need = null, title, actions = null, back = null, demo = false, children }) {
   const rootRef = useRef(null);
@@ -91,11 +91,11 @@ export default function ProviderShell({ current, need = null, title, actions = n
   // a menu link; one to this same page with another ?tab= or ?mode= loads the page again, so it opens on that view
   const pageLink = (href, props, inner) =>
     href.split("?")[0] === path && href !== `${path}${search}` ? <a href={href} {...props}>{inner}</a> : <Link href={href} {...props}>{inner}</Link>;
-  // the bell's unread number: the person's real provider notices (M4-45, me.notifications); the menu's badges still count DEMO
-  // records (lib/providerWorkspace.js), so they stay hidden until those records are real: a made-up "3" must not look like news
-  const counts = { unread: useNoticeCount("provider") };
-  // the real provider (from the server check in the layout) and the signed-in person; the pages' records are still DEMO data
+  // the bell's unread number: the person's real provider notices (M4-45, me.notifications); and the menu's new enquiries (M5-30).
   const workspace = useWorkspace();
+  const enquiries = api.provider.enquiries.newCount.useQuery({ organisationId: workspace?.id }, { enabled: Boolean(workspace?.id && access.can("provider.leads.view")), refetchInterval: 60_000, retry: false });
+  const counts = { unread: useNoticeCount("provider"), enquiries: enquiries.data ?? 0 };
+  // the real provider (from the server check in the layout) and the signed-in person
   // the status can change while the page is open (approved, changes asked for, not approved, suspended), and so can the person's
   // role (the owner or an admin changed it in Team): check quietly every minute and when the tab is used again, and reload the
   // page from the server when either changed or the workspace closed, so the menu, pages and buttons follow the new role

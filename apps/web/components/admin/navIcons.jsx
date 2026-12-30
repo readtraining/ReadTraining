@@ -16,6 +16,7 @@ const P = {
   ledger: <><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M9 12h7M9 16h7" /></>,
   changes: <><path d="M17 3l4 4-4 4" /><path d="M3 7h18M7 21l-4-4 4-4" /><path d="M21 17H3" /></>,
   requests: <><path d="M4 5h16v11H8l-4 4z" /></>,
+  enquiries: <><path d="M3 4h12v8H8l-3 3v-3H3z" /><path d="M18 9h3v8h-2v3l-3-3h-5v-2" /></>,
   coupons: <><path d="M3 12V5a2 2 0 0 1 2-2h7l9 9-9 9z" /><circle cx="8" cy="8" r="1.5" /></>,
   learners: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-2.5-5" /></>,
   businesses: <><rect x="4" y="3" width="16" height="18" rx="1.5" /><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-4h4v4" /></>,

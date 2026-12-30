@@ -1,19 +1,18 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 
-import type { Request, Response } from 'express'
 import type Stripe from 'stripe'
 
 import { sql } from '@readtraining/db'
 
 import { db } from '../../lib/db.mjs'
 import { stripe } from '../../lib/stripe.mjs'
-import { afterPayment, catchUpAfterPayment } from './after.mjs'
+import { afterPayment } from './after.mjs'
 import { endBooking, GRACE_MINUTES } from './holds.mjs'
 import { paymentSucceeded } from './paid.mjs'
 
-// The daily tidy-up of bookings whose hold ran out (M4-31): Vercel Cron calls GET /api/cron/tidy-holds with the CRON_SECRET (vercel.json;
+// The daily tidy-up of bookings whose hold ran out (M4-31): the daily job's first step (modules/jobs/daily.mts, M5-48: Vercel Cron,
 // Production only, once a day on the Hobby plan); on dev and Preview it is run by hand (pnpm --filter @readtraining/api tidy:holds
-// [--confirm]). It takes bookings still pending whose hold ended over GRACE_MINUTES ago (the hour lets a slow bank check that started
+// [--confirm], or daily:job for every step). It takes bookings still pending whose hold ended over GRACE_MINUTES ago (the hour lets a slow bank check that started
 // inside the hold finish and reach the webhook) and asks Stripe about each one's payment, outside any transaction:
 //   - still waiting for a card: cancelled in Stripe first, so no money can arrive later; then the booking ends (holds.mts endBooking);
 //   - no Stripe payment, or already cancelled: the booking ends;
@@ -131,22 +130,4 @@ export async function tidyHolds(conn: typeof db = db): Promise<Tidied> {
     if (done !== 'none') out[done]++
   }
   return out
-}
-
-/** GET /api/cron/tidy-holds: Vercel Cron's daily call (vercel.json). Refused without the CRON_SECRET; off when none is set. */
-export async function tidyHoldsCron(req: Request, res: Response) {
-  res.setHeader('Cache-Control', 'no-store')
-  const secret = process.env.CRON_SECRET
-  if (!secret) return void res.status(503).json({ error: 'Not set up.' })
-  if (!cronAllowed(req.headers.authorization, secret)) return void res.status(401).json({ error: 'Not allowed.' })
-  try {
-    const done = await tidyHolds()
-    // then any booking email or notice that couldn't be sent when its payment changed (the email service down at that moment)
-    const checked = await catchUpAfterPayment(db)
-    console.log(`tidy-holds: ${done.ended} ended, ${done.settled} paid at Stripe and settled, ${done.left} still being paid, ${done.skipped} skipped${done.more ? ', more for the next run' : ''}; ${checked} recent bookings' emails checked`)
-    res.json({ ...done, checked })
-  } catch (e) {
-    console.error(`tidy-holds: ${(e as Error)?.message ?? 'error'}`)
-    res.status(500).json({ error: 'Could not tidy up.' })
-  }
 }

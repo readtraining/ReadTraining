@@ -20,7 +20,7 @@ export default async function Page(props) {
   const { ref } = await props.params;
   const real = !SAMPLE.test(ref);
   return (
-    <ProviderShell demo={real ? false : pw.demo.orders} current="orders" title={p.title} back={{ label: "Orders", href: "/provider/orders" }}>
+    <ProviderShell demo={real ? false : pw.demo.orders} current="orders" need="provider.orders.view" title={p.title} back={{ label: "Orders", href: "/provider/orders" }}>
       {real ? <ProviderOrder reference={decodeURIComponent(ref)} /> : <ProviderSampleOrder reference={ref} />}
     </ProviderShell>
   );

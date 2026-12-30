@@ -133,8 +133,7 @@ export const pw = {
   },
 
   // the sidebar: our dashboard, then the sections in order. Courses and Cohorts open to show their pages (the group heading
-  // is a button, not a link); Orders and Performance are plain links because their pages already offer Create order and the
-  // Overview / Reviews / Leads tabs. Team, Settings and Help come last; Public profile is in the account menu
+  // is a button, not a link); Orders and Performance are plain links. Team, Settings and Help come last; Public profile is in the account menu
   nav: [
     { key: "dashboard", label: "Dashboard", icon: "icon-bar-chart", href: "/provider" },
     { key: "courses", label: "Courses", icon: "icon-book", can: "provider.courses.view", items: [
@@ -147,8 +146,15 @@ export const pw = {
     ] },
     { key: "venues", label: "Venues", href: "/provider/venues", can: "provider.venues.view" },
     { key: "learners", label: "Learners", icon: "icon-person-2", href: "/provider/learners", can: "provider.learners.view" },
-    { key: "orders", label: "Orders", icon: "icon-basket", href: "/provider/orders", can: "provider.orders.view" },
-    { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", badge: "reviews", can: "provider.performance.view" },
+    // the money pages with the bookings (Phase 5, Q1 decided 21 Dec): each by its own permission, the group for anyone with one of them
+    { key: "orders", label: "Orders", icon: "icon-basket", can: ["provider.orders.view", "provider.refunds.view", "provider.finance.view"], items: [
+      { label: "All orders", href: "/provider/orders", can: "provider.orders.view" },
+      { label: "Refunds and disputes", href: "/provider/requests", can: ["provider.refunds.view", "provider.finance.view"] },
+      { label: "Transactions", href: "/provider/transactions", can: "provider.finance.view" },
+      { label: "Payouts", href: "/provider/payouts", can: "provider.finance.view" },
+    ] },
+    { key: "enquiries", label: "Enquiries", href: "/provider/enquiries", navIcon: "requests", badge: "enquiries", can: "provider.leads.view" },
+    { key: "performance", label: "Performance", icon: "icon-bar-chart-2", href: "/provider/performance", can: "provider.performance.view" },
     // the provider's team and own account, then help, last
     { key: "team", label: "Team", href: "/provider/team", navIcon: "team", can: "provider.team.view" },
     { key: "settings", label: "Settings", href: "/provider/settings", navIcon: "gear", can: ["provider.settings.view", "provider.vat.view", "provider.emails.view"] },
@@ -158,9 +164,29 @@ export const pw = {
   // identities on this login, added by ProviderShell from the API) and log out
   accountMenu: [
     { label: "Account settings", href: "/account/settings" },
-    { label: "Refund requests", href: "/provider/requests", need: "provider.refunds.decide" },
     { label: "Public profile", href: "/provider/profile", need: "provider.settings.view" },
   ],
+
+  // Performance (M5-35): the totals, the days and how each compares with the days just before
+  performance: {
+    days: "Quick choices of days",
+    pick: "Choose the days",
+    quick: { month: "This month", lastMonth: "Last month", week: "Last 7 days" },
+    from: "From",
+    to: "To",
+    long: "Choose up to a year. Move the first or last day closer.",
+    totals: { revenue: "Revenue", earning: "Your earning", enrolments: "Enrolments", enquiries: "Enquiries" },
+    won: (n) => (n ? `${n.toLocaleString("en-GB")} won` : "None won yet"),
+    change: { up: "Up", down: "Down", new: "New", same: "No change", none: "No comparison" },
+    was: "was {v}",
+    compared: "Compared with {v}, the same number of days just before.",
+    refunds: "Revenue is your full prices. A refund comes off the day its booking was made.",
+    none: "No bookings or enquiries on these days.",
+    shown: "Showing",
+    failed: "We couldn't load your figures",
+  },
+  // team training enquiries (M5-30); the list's and page's own words are data/enquiries.js
+  enquiries: { none: { title: "No enquiries yet", text: "When a company or group asks for a quote on one of your course pages, it appears here." } },
 
   // the notes about a page's made-up records (development and test copies only, lib/demo.js); the "Demo data" tag that showed
   // them beside a page's title was removed at the owner's request (2 Dec 2026)
@@ -169,16 +195,14 @@ export const pw = {
     partly: { label: "Some demo data", note: "Some records on this page are made up for now. They become real when bookings and payments are connected." },
     orders: "These orders, customers and amounts are made up, to show how this page works. Your real orders show here once learners can book and pay.",
     learners: "These learners and their details are made up, to show how this page works. Your real learners show here once they book.",
-    performance: "These figures, reviews and leads are made up, to show how this page works. Your real ones show here once learners book and review.",
     notifications: "These notifications are made up, to show how this page works. Real ones show here once booking goes live.",
-    requests: "These refund requests and disputes are made up, to show how this page works. Real ones show here once booking goes live.",
     cohort: "This is a sample cohort with made-up learners, to show how the register and results work. Your real cohorts are in the Cohort list.",
   },
 
   pages: {
     dashboard: { title: "Dashboard", lead: "What needs you today, what is with our team and what is coming up." },
     review: { title: "Account review", lead: "Where your provider account stands, what our team needs from you, and what has happened so far." },
-    performance: { title: "Performance", lead: "Revenue, enrolments and enquiries over time, and what learners say about your courses." },
+    performance: { title: "Performance", lead: "Your revenue, enrolments and enquiries over any days you choose." },
     courses: { title: "Courses", lead: "Every course you run. New courses, and changes to a live course's wording, are reviewed before they go live." },
     packages: { title: "Price plans" },
     course: { title: "Edit course" },
@@ -189,6 +213,7 @@ export const pw = {
     learners: { title: "Learners", lead: "Everyone booked on your courses, with their bookings, results and certificates." },
     learner: { title: "Learner" },
     orders: { title: "Orders", lead: "Bookings from ReadTraining, your website and the orders you add yourself." },
+    enquiries: { title: "Enquiries", lead: "Companies and groups asking about team training on your courses." },
     newOrder: { title: "Create order", lead: "Book a customer onto a course yourself: by phone, for a company or for free." },
     order: { title: "Order details" },
     notifications: { title: "Notifications", lead: "Updates on your courses, orders and reviews." },
@@ -196,7 +221,9 @@ export const pw = {
     settings: { title: "Settings" },
     venues: { title: "Venues" },
     profile: { title: "Public profile", lead: "What learners see about you on ReadTraining." },
-    requests: { title: "Refund requests", lead: "Get all your learners' refund requests in one place." },
+    transactions: { title: "Transactions", lead: "Every sale, refund, fee and payout on your account." },
+    payouts: { title: "Payouts", lead: "What ReadTraining has paid you, and the bookings in each payout." },
+    requests: { title: "Refunds and disputes", lead: "Your learners' refund requests and the payments disputed with their bank, in one place." },
     team: { title: "Team", lead: "People who can use this workspace, and what each of them can do." },
     help: { title: "Help", lead: "Guides, help articles and a person to talk to when you need one." },
   },
@@ -269,13 +296,129 @@ export const pw = {
   cohortStatuses: { upcoming: "Upcoming", progress: "In progress", completed: "Completed", partial: "Partly certificated", certificated: "Certificated", cancelled: "Cancelled" },
   // the real orders and learners (M4-35; API provider.orders / provider.learners): statuses, how an order came in, how it was paid
   orders: {
+    // what went back to the customer; while a refund Stripe couldn't make is sorted out (OR-9), it is still on its way
+    refundedToCustomer: "Refunded to the customer",
+    beingRefunded: "Being refunded to the customer",
     statuses: { paid: "Paid", part_refunded: "Part refunded", refunded: "Refunded", cancelled: "Cancelled" },
     tones: { paid: "ok", part_refunded: "warn", refunded: "muted", cancelled: "muted" },
-    channels: { online: "Booked online", staff: "Booked by ReadTraining" },
+    // a refund on the order that Stripe couldn't make (OR-9): our team is sorting it out, so the pill says so instead of Refunded or
+    // Part refunded (the ledger already counts it as given back); info, as the history's "failed" is: nothing for the provider to do
+    inProgress: { label: "Refund in progress", tone: "info" },
+    // the list's flags under the status: the customer's own request (theirs to answer), our team's refund, an open bank dispute
+    flags: { asked: "Refund asked for", ours: "Refund in progress", disputed: "Payment disputed" },
+    // an order taken by phone with a payment link, still waiting for the customer (M5-38): not booked until it is paid
+    waiting: "Waiting for payment",
+    waitingTone: "info",
+    link: {
+      title: "Waiting for payment",
+      waiting: "The customer has a payment link until {date}. The places are held until then; the booking is made once it is paid.",
+      stopped: "Five cards were declined, so the link has stopped taking cards. Check with the customer, then resend it for them to try again.",
+      blocked: "The customer can’t pay it: {reason} Cancel it, or sort out the date and resend it.",
+      urlLabel: "Payment link",
+      copy: "Copy",
+      copied: "Copied",
+      copiedSaid: "Payment link copied",
+      copyFailed: "We couldn’t copy the link: it’s selected, so press Ctrl+C (⌘+C on a Mac) to copy it.",
+      resend: "Resend link",
+      resendFresh: "Resend a new link",
+      changeEmail: "Change email",
+      keepEmail: "Keep the same email",
+      newEmail: "The customer’s correct email",
+      sendTo: "Send to this email",
+      badEmail: "Enter an email address, like name@example.com.",
+      resent: "The link was sent again to {email}.",
+      cancel: "Cancel order",
+      cancelTitle: "Cancel this order?",
+      cancelText: "The payment link stops working and the places are released at once. Nothing has been charged.",
+      cancelConfirm: "Cancel order",
+      failed: "That didn’t work. Try again.",
+      ours: "ReadTraining sent this payment link. Contact us to change or cancel it.",
+      learnersLater: "The customer fills in who is going when they pay.",
+      cancelledTitle: "Order cancelled",
+      // a waiting order's page left open while its link ran out, or someone else cancelled it
+      endedTitle: "Payment link ended",
+      cancelledText: "The payment link has stopped working and the places are free again. Nothing was charged.",
+    },
+    // who booked it (orders.channel): online, ReadTraining (our team; never our staff member's name, P2-Q1), or the provider's own
+    // member by name, "A former team member" once their account is closed
+    bookedBy: { online: "Online", staff: "ReadTraining", former: "A former team member" },
+    // the Orders list's filter bar (M5-08): each control says what it is when nothing is chosen, as "All statuses" does; the two
+    // ranges keep their name in the box, and an error uses the boxes' own words
+    filters: {
+      bookedAny: "Booked by anyone",
+      teamAll: "Anyone on your team",
+      teamMember: "{name} (your team)",
+      // the payment filter: "Any payment method", then the methods by their plain names (methods below), as the table says them
+      paymentAny: "Any payment method",
+      matching: "{n} {orders} match",
+      // the two ranges, each one button with its own panel (FilterPop.jsx): the button says what is set, as the dropdowns do
+      price: {
+        label: "Price", any: "Any price", from: "From {amount}", upTo: "Up to {amount}", min: "From", max: "To", anyBox: "Any",
+        apply: "Apply", clear: "Clear price",
+        notAmount: "Enter an amount in pounds, like 85 or 85.50.", tooMuch: "Enter an amount up to £1,000,000.",
+        wrong: "‘From’ can’t be more than ‘To’.",
+      },
+      days: {
+        label: "Booking day", any: "Booked any time", anyOption: "Any time",
+        presets: { today: "Today", week: "Last 7 days", month: "This month", lastMonth: "Last month" },
+        presetsShown: { today: "Booked today", week: "Booked in the last 7 days", month: "Booked this month", lastMonth: "Booked last month" },
+        between: "Booked {from} – {to}", since: "Booked from {day}", until: "Booked up to {day}",
+        custom: "Or choose the days", from: "From", to: "To", anyDay: "Any day", apply: "Apply",
+      },
+    },
     methods: { card: "Card", bnpl: "Klarna", wallet: "Wallet credit", free: "Nothing to pay", invoice: "Invoice", payment_link: "Payment link" },
     none: { title: "No orders yet", text: "Bookings learners make on ReadTraining, and the ones our team makes for you, appear here." },
     noLearners: { title: "No learners yet", text: "Once people book your courses, you can see them and their bookings here." },
+    // the Learners page's courses column and course filter (M5-10)
+    learners: { courses: "Courses", allCourses: "All courses", otherCourse: "Another course", more: "+{n} more", refunded: "(refunded)", cancelled: "(cancelled)" },
     help: "To change, move or refund a booking, contact us: we look after payments and refunds for bookings made on ReadTraining.",
+    // the order page's refunds, cancellations and disputes (M5-09). Every refund state once, Phase 3's too, so no page keeps its own
+    // copy; "recorded": a refund approved before refunds were automatic (settled by hand). Our team's own refund or cancellation is one
+    // line with no reasons (our notes are never shown to providers)
+    history: {
+      title: "Refunds, cancellations and disputes",
+      refundAsked: "The customer asked for a refund",
+      firstAidAsked: "The customer asked for a refund of first aid ({ref})",
+      ourRefund: "ReadTraining refunded this booking",
+      ourFirstAid: "ReadTraining refunded first aid ({ref})",
+      systemRefund: "Refunded under ReadTraining's rules",
+      cancelled: "ReadTraining cancelled this booking",
+      disputed: "The customer disputed the payment with their bank",
+      states: {
+        requested: "Waiting for a decision",
+        accepted: "Accepted, waiting for ReadTraining",
+        rejected: "Not accepted",
+        approved: "Being refunded",
+        declined: "Declined by ReadTraining",
+        refunded: "Refunded",
+        failed: "Refund in progress",
+        recorded: "Refunded (recorded by ReadTraining)",
+        withdrawn: "Withdrawn by the customer",
+        replaced: "Replaced: the date was cancelled",
+      },
+      // "failed" needs nothing from the provider (our team is sorting it), so it is info, never the red "act now" tone
+      tones: { requested: "warn", accepted: "info", rejected: "muted", approved: "info", declined: "muted", refunded: "ok", failed: "info", recorded: "ok", withdrawn: "muted", replaced: "muted" },
+      disputeStates: { open: "Open", won: "Won", lost: "Lost" },
+      disputeTones: { open: "late", won: "ok", lost: "muted" },
+      reason: "Their reason: “{text}”",
+      reply: "Your reply: “{text}”",
+      // our team's reason on a learner's request (H1): a decline, or a decision made instead of you
+      ourNote: "ReadTraining’s reason: “{text}”",
+      disputeReason: "Reason: {text}",
+      // a Stripe dispute on a booking already refunded (J1-d): recorded at £0
+      disputeZero: "£0 (already refunded)",
+      asked: "Asked for {amount}",
+      askedOn: "Asked {date}",
+      answeredOn: "You answered {date}",
+      decidedOn: "Decided by ReadTraining {date}",
+      refundedOn: "Refunded {date}",
+      // how the money goes back, after its amount (refunds.back_via; wallet credit says nothing here)
+      via: { stripe: "to the card", bank: "by bank transfer" },
+      openedOn: "Opened {date}",
+      closedOn: "Closed {date}",
+      // our team answers the bank, not the provider (the notice above the card says we will contact them)
+      evidence: "Send your evidence by {date}",
+    },
   },
   orderStatuses: { paid: "Paid", incomplete: "Incomplete", cancelled: "Cancelled", refunded: "Refunded", partial: "Partially refunded", dispute: "In dispute", lost: "Disputed" },
   channels: { marketplace: "ReadTraining", website: "Website", manual: "Manual" },
@@ -291,6 +434,274 @@ export const pw = {
     { key: "reminder", label: "Course reminder", subject: "Reminder: {course} starts soon", body: ["Hello {name},", "A reminder that {course} starts on {date} at {where}."] },
     { key: "certificate", label: "Certificate ready", subject: "Your {course} certificate", body: ["Hello {name},", "Well done on completing {course}. Your certificate is ready."] },
   ],
+  // Refund requests (M5-14; API provider.refunds, M5-13): a learner's own requests only. The owner, admin and accounts roles answer
+  // them (a money decision, the user, 18 Dec); support reads them without amounts. Each request's state is worded by
+  // orders.history.states (one map, guarded by lib/refundWords.test.mjs). 3 working days to answer (D2).
+  // Next payout (M5-25; API provider.money.next): how much, when and why; never a reason our team typed (H1)
+  nextPayout: {
+    title: "Next payout",
+    headline: "{amount} on {day}",
+    headlineNone: "Nothing to be paid on {day}",
+    suspended: "Held: your account is suspended. Contact us.",
+    period: "For courses delivered up to {date}.",
+    see: "See what's in it",
+    failed: "We couldn't load your next payout.",
+    account: "Part of it goes to your Stripe account, which can't receive payouts yet.",
+    carried: "{amount} is taken off this payout: the card fee on refunds isn't given back.",
+    preparing: "An earlier payout is being prepared. We'll email you when it's sent.",
+    preparingAmount: "An earlier payout of {amount} is ready to send. We'll email you when it's sent.",
+    heldPayout: { account: "A payout is held until your Stripe account can receive payouts.", suspended: "Payouts are held while your account is suspended.", checking: "A payout is held while ReadTraining checks it." },
+    heldTitle: "Held back",
+    heldReasons: { refund_request: "A refund request is open", dispute: "The payment is disputed", checking: "Being checked by ReadTraining" },
+    laterTitle: "In a later payout",
+    // a booking whose lines net to nothing or less (its sale paid out before, a refund since): never a bare minus
+    refundedNothing: "Refunded: nothing to pay",
+    // L2: a course finishing inside the period: this payout pays it once it has run
+    finishingTitle: "In this payout once the course has run",
+    // L4: what waits for the payout account
+    accountHeld: "{amount} is held until your payout account is ready.",
+    finishes: "The course finishes {date}",
+    noDate: "Its date is still to be arranged",
+  },
+  // Payouts (M5-24; API provider.money.payouts / payout): sent payouts only (T4); the rest "being prepared", never our reasons
+  payoutsPage: {
+    preparing: "A payout is being prepared",
+    preparingNote: "We'll email you when it's sent. Its amount shows here once it's ready.",
+    preparingAmount: "{amount}, ready to send. We'll email you when it's sent.",
+    accountNeeded: "Part of it goes to your Stripe account, which can't receive payouts yet.",
+    finishSetup: "Finish setting up payouts",
+    head: { ref: "Payout", sent: "Sent", how: "How", period: "Covers", amount: "Amount", booking: "Booking" },
+    how: { transfer: "To your Stripe account", recorded: "Bank transfer from ReadTraining" },
+    upTo: "Bookings up to {date}",
+    lines: "{n} lines",
+    total: "Total",
+    none: "No payouts yet. Once a payout is sent, it shows here with the bookings in it.",
+    notFound: "Payout not found",
+    notFoundText: "It may not have been sent yet. Sent payouts are listed on your Payouts page.",
+    failed: "We couldn't load your payouts.",
+  },
+  // All transactions (M5-23; API provider.money.transactions): the brief's nine columns
+  transactions: {
+    lead: "Sales are shown at the full price: a ReadTraining discount (a coupon or Skill Saver) never lowers your earning. The card fee isn't given back on a refund.",
+    typeLabel: "Type",
+    types: { all: "All types", purchase: "Sales", refund: "Refunds", cancel: "Cancellations", dispute: "Disputes lost", charge: "Charges", adjust: "Adjustments", payout: "Payouts" },
+    typesOne: { purchase: "Sale", refund: "Refund", cancel: "Cancellation", dispute: "Dispute lost", charge: "Charge", adjust: "Adjustment", payout: "Payout" },
+    head: { type: "Type", gross: "Gross", fee: "Card fee", net: "Net", marketplace: "Marketplace fee", earning: "Your earning", description: "Description", reference: "Reference", date: "Date" },
+    totals: "Total ({n})",
+    none: "No transactions yet. Sales, refunds and payouts appear here.",
+    noneFiltered: "Nothing matches these filters.",
+    failed: "We couldn't load your transactions.",
+  },
+  // All refunds (M5-22; API provider.money.refunds): every refund, cancellation and lost dispute, from the ledger, for the finance roles
+  allRefunds: {
+    lead: "Every refund, cancellation and lost dispute on your bookings. Amounts given back are at the full price; the card fee isn't given back on a refund, so your earning goes down by a little more than your share.",
+    kindLabel: "Kind",
+    kinds: { all: "All kinds", refund: "Refunds", cancel: "Cancellations", dispute: "Disputes lost" },
+    kindsOne: { refund: "Refund", cancel: "Cancellation", dispute: "Dispute lost" },
+    by: { customer: "The customer asked", readtraining: "By ReadTraining", bank: "The customer’s bank" },
+    statusLabel: "Status",
+    statusFilter: { all: "Any status", in_progress: "In progress", done: "Done" },
+    statuses: { in_progress: "Refund in progress", done: "Refunded", lost: "Lost" },
+    tones: { in_progress: "late", done: "muted", lost: "muted" },
+    head: { day: "Date", order: "Booking", kind: "Kind", back: "Given back", off: "Off your earning", status: "Status" },
+    totals: "{n} shown · {back} given back · {off} off your earnings",
+    none: "Nothing refunded yet.",
+    noneFiltered: "Nothing matches these filters.",
+    failed: "We couldn't load your refunds.",
+    days: {
+      label: "Date", any: "Any date", anyOption: "Any time",
+      presets: { today: "Today", week: "Last 7 days", month: "This month", lastMonth: "Last month" },
+      presetsShown: { today: "Today", week: "Last 7 days", month: "This month", lastMonth: "Last month" },
+      between: "{from} – {to}", since: "From {day}", until: "Up to {day}",
+      custom: "Or choose the days", from: "From", to: "To", anyDay: "Any day", apply: "Apply",
+    },
+  },
+  // Disputes (M5-21; API provider.disputes.list): the finance roles' list. The bank's reasons and Stripe's steps are the same words as the
+  // dispute emails' and the admin's (apps/api lib/disputeMoney.mts; lib/disputeWords.test.mjs keeps them alike)
+  disputes: {
+    sections: { requests: "Refund requests", disputes: "Disputes", refunds: "All refunds" },
+    sectionsLabel: "Refunds and disputes",
+    statuses: { all: "All", open: "Open", won: "Won", lost: "Lost" },
+    statusesLabel: "Disputes by status",
+    evidenceNote: "A customer disputed these payments with their bank. Send your evidence to info@readtraining.co.uk with the booking reference in the subject: we send it to the bank for you.",
+    empty: { all: "No disputes. When a customer disputes a payment with their bank, it shows here.", open: "No open disputes.", won: "No disputes won.", lost: "No disputes lost." },
+    failed: "We couldn't load your disputes.",
+    head: { order: "Booking", course: "Course", amount: "Amount", reason: "Bank’s reason", evidence: "Your evidence", status: "Status" },
+    byHand: "raised with the customer’s bank",
+    evidenceBy: "Send by {date}",
+    evidenceLate: "Send it as soon as possible",
+    noEvidence: "Nothing to send",
+    step: "Stripe: {step}",
+    fee: "Stripe’s dispute fee charged to you: {amount}",
+    steps: { needs_response: "needs a response", warning_needs_response: "inquiry, needs a response", under_review: "under review", warning_under_review: "inquiry under review", won: "won", lost: "lost", warning_closed: "inquiry closed" },
+    bankReasons: { fraudulent: "fraud (the card holder didn’t make it)", unrecognized: "not recognised", duplicate: "charged twice", product_not_received: "course not received", product_unacceptable: "course not as described", credit_not_processed: "refund not given", subscription_canceled: "subscription cancelled", general: "other" },
+  },
+  requests: {
+    tabs: { waiting: "Waiting for you", accepted: "Accepted", rejected: "Rejected", done: "Done" },
+    tabsLabel: "Refund requests",
+    // what each tab holds, under the tabs
+    about: {
+      waiting: "Answer each request by its date. Oldest first.",
+      accepted: "You accepted these. ReadTraining is processing them.",
+      rejected: "You didn't accept these. The customer has been told why.",
+      done: "Refunded, withdrawn by the customer, or decided by ReadTraining.",
+    },
+    empty: {
+      waiting: "Nothing waiting for you. When a customer asks for a refund, it shows here.",
+      accepted: "No accepted requests.",
+      rejected: "No rejected requests.",
+      done: "Nothing here yet.",
+    },
+    failed: "We couldn't load your refund requests.",
+    // one request that couldn't be read (the pop-up says so, OR-13)
+    readFailed: "We couldn't load this refund request. Check your connection, then try again.",
+    tryAgain: "Try again",
+    notFound: "This refund request was not found.",
+    head: { request: "Request", learner: "Customer", course: "Course", amount: "Amount", reason: "Reason", answer: "Answer by", state: "Status" },
+    paid: "Paid {amount}",
+    asked: "Asked for {amount}",
+    askedOn: "Asked {date}",
+    answerBy: "Answer by {date}",
+    late: "Answer was due {date}",
+    lateNote: "Past the answer-by day: ReadTraining may now decide this request.",
+    more: "More",
+    less: "Less",
+    noDate: "No date: self-paced, or to be arranged",
+    answer: "Answer",
+    view: "View",
+    openOrder: "Open order",
+    // the pop-up
+    title: "Refund request {ref}",
+    readTitle: "Refund request {ref}",
+    theirReason: "Their reason",
+    yourReply: "Your reply",
+    ourNote: "ReadTraining’s reason",
+    left: "Left to refund",
+    leftNote: "What's left on the order after any earlier refund.",
+    choose: "Your answer",
+    nothingLeft: "Nothing is left to refund on this booking (it was refunded or disputed since), so this request can only be turned down.",
+    choices: {
+      full: { label: "Accept in full", hint: "Refund {amount}." },
+      part: { label: "Accept part", hint: "Refund less than they asked. Tell them why." },
+      reject: { label: "Reject", hint: "No refund. Tell them why." },
+    },
+    amount: "Amount to refund (£)",
+    amountHint: "Up to {amount}.",
+    reply: "Your reply",
+    replyHint: { full: "Optional. The customer sees this.", part: "The customer sees this.", reject: "The customer sees this." },
+    count: "{n} of 1,000 characters",
+    send: "Send answer",
+    sending: "Sending…",
+    cancel: "Cancel",
+    close: "Close",
+    errors: {
+      choose: "Choose your answer.",
+      amount: "Enter an amount in pounds, such as 25 or 25.50.",
+      tooMuch: "Enter {amount} or less.",
+      noAmount: "Enter more than £0.",
+      reply: "Tell the customer why, in at least 10 characters.",
+    },
+    done: { full: "Refund accepted. ReadTraining is now processing it.", part: "Part refund accepted. ReadTraining is now processing it.", reject: "Refund not accepted. The customer has been told why." },
+    // the Dashboard's to-do row (agreed by the user, 18 Dec)
+    todo: (n, date, late) => `${n === 1 ? "1 refund request" : `${n} refund requests`} waiting for your answer · ${late ? `the first was due ${date}` : `the first by ${date}`}`,
+    todoLabel: (n) => `${n === 1 ? "1 refund request" : `${n} refund requests`} waiting for your answer`,
+    todoCta: "Answer",
+    // the order page, while a refund on it is open
+    notice: {
+      waiting: "The customer asked for a refund on {date}.",
+      answerBy: "Answer by {date}.",
+      teamAnswers: "Waiting for your team to answer.",
+      accepted: "You accepted this refund. ReadTraining is processing it.",
+      ours: "ReadTraining is refunding this booking.",
+      answer: "Answer request",
+      view: "View request",
+    },
+  },
+
+  // the real New order page (M5-39, components/providerWorkspace/ProviderNewOrder.jsx; API provider.orders.*)
+  newOrder: {
+    steps: { customer: "Customer", courses: "Courses and learners", payment: "Payment and emails" },
+    customerLead: "The person or company paying. Their receipt goes to this email, and so does the payment link.",
+    coursesLead: "Add each course with the people going on it. A company can book several people at once.",
+    noCourses: "You have no live courses yet. An order can be taken once our team has approved a course and it has dates.",
+    courseN: (n) => `Course ${n}`,
+    chooseCourse: "Choose a course",
+    chooseDates: "Choose the dates",
+    noDates: "No dates with places left",
+    choosePackage: "Choose a package",
+    started: "These dates have already started: the payment link lasts 30 minutes, so the customer pays during your call.",
+    placesLeft: (n) => `${n} ${n === 1 ? "place" : "places"} left on these dates.`,
+    learners: "Learners",
+    learnerWord: "Learner ",
+    copyCustomer: (many) => (many ? "Add the customer as a learner" : "Copy from customer"),
+    laterTick: "The customer fills in who is going when they pay",
+    later: "The customer fills in who is going on the payment page, before paying.",
+    // more than 10 places on a payment link, with the tick above off
+    bigGroup: "Booking a big group? Tick the box above, and the customer adds who is going on the payment page.",
+    paste: {
+      open: "Paste a list",
+      label: "Paste the learners",
+      hint: "One learner per line, like “Abdul Wahab, abdul@example.com”, with a phone number if you have it. Rows copied from a spreadsheet work too.",
+      add: "Add learners",
+      cancel: "Cancel",
+      empty: "Paste at least one learner: a name and an email on each line.",
+      done: (n, places, unnamed) => `${n} ${n === 1 ? "learner" : "learners"} added.${places ? ` Places is now ${places}.` : ""}${unnamed ? ` ${unnamed === 1 ? "One needs its" : `${unnamed} need their`} first or last name typed in below.` : ""}`,
+      bad: (n) => `${n === 1 ? "This line has" : `These ${n} lines have`} no email address. Add one, or delete ${n === 1 ? "the line" : "them"}.`,
+      twice: (n) => `${n === 1 ? "This line has" : `These ${n} lines have`} more than one email address. Keep the learner’s own, or put each person on a line of their own.`,
+      full: "One course takes up to 500 learners: the lines left here didn’t fit.",
+    },
+    // the review's learner table
+    reviewLearners: (n) => (n === 1 ? "Learner" : `Learners (${n})`),
+    showAll: (n) => `Show all ${n} learners`,
+    showFewer: "Show fewer",
+    firstAidShort: { have: "Has a certificate", need: "Needs first aid" },
+    firstAidQuestion: "Do they have a valid Emergency First Aid at Work certificate?",
+    firstAid: { have: "Yes, they have one", need: "No, they need first aid" },
+    firstAidAsk: (price) => `An SIA licence needs first aid: ask each learner.${price ? ` Those who need it are charged your first aid price, ${price}.` : " You don’t sell first aid, so those who need it take it elsewhere before the course."}`,
+    firstAidFree: "A free place never includes first aid: learners who need it arrange it themselves.",
+    addCourse: "Add another course",
+    howPaid: "How does the customer pay?",
+    methods: {
+      payment_link: { label: "Card, by payment link", hint: "We email the customer a payment link. They type their card into our secure payment page: card details are never taken over the phone or typed here. Their places are held until the link ends." },
+      free: { label: "Free place", hint: "The customer pays nothing and you receive nothing for it. No first aid is included." },
+    },
+    linksOff: "Payment links are coming soon. Until then you can give a free place, or ask the customer to book on the website.",
+    nothingToChoose: "Only the owner and admins can give free places, so there is no way to take this order yet.",
+    receiptTick: "Email the booking confirmation and receipt to the customer",
+    joiningTick: "Email joining instructions to each learner",
+    // left off, learners get no email about the booking at all (M5-40; outside review #4, #4)
+    joiningHint: "With the dates, venue or joining link. Left off, learners aren’t emailed about this booking, nor if its date is cancelled, changed or moved.",
+    whenPaid: "Sent once they have paid.",
+    receipt: "Receipt to the customer",
+    joining: "Joining instructions to each learner",
+    noEmails: "None",
+    summary: {
+      title: "Order summary",
+      choose: "Choose each course’s dates and places to see the price.",
+      working: "Working out the price…",
+      failed: "We couldn’t work out the price. Check your connection.",
+      pays: "The customer pays",
+      free: "Free",
+      cardFee: "Comes off your share: card fee",
+      platformFee: "Comes off your share: ReadTraining’s commission",
+      receive: "You receive",
+      feesNote: "The fees come off your share, never on top of the customer’s price. Prices include any VAT you charge.",
+      vatNote: "The customer pays the course’s price, including any VAT you charge.",
+      freeNote: "A free place: the customer pays nothing and you receive nothing.",
+      lasts: "The payment link lasts until {date}.",
+      quick: "These dates are tomorrow, today or under way, so the link lasts 30 minutes, until {date}: the customer pays during your call.",
+    },
+    review: "Review order",
+    updatingPrice: "Updating price…",
+    reviewTitle: "Check the order, then place it",
+    backToEdit: "Back to edit",
+    placing: "Placing order…",
+    placeLink: "Place order and send link",
+    placeFree: "Place order",
+    cantBook: (n, title, why) => `Course ${n}${title ? `, ${title},` : ""} can’t be booked: ${why}`,
+    failed: "We couldn’t place the order. Try again.",
+    placed: { payment_link: "Order placed. The payment link is on its way to {email}.", free: "Order placed. The customer’s free place is booked." },
+  },
   payments: {
     card: { label: "Payment via card", hint: "Take the card details on the phone." },
     link: { label: "Payment via link", hint: "The customer pays by email. Places are held for 48 hours." },
@@ -325,7 +736,7 @@ export const pw = {
     { key: "tutor", label: "Tutor", can: "Their cohorts: students, learning records and results" },
     { key: "course_editor", label: "Course editor", can: "Courses, their dates and venues, and FAQs" },
     { key: "support", label: "Customer support", can: "Learners, orders and refund requests" },
-    { key: "sales", label: "Sales executive", can: "Orders, new orders and leads" },
+    { key: "sales", label: "Sales executive", can: "Orders, new orders and enquiries" },
     { key: "accounts", label: "Accounts analyst", can: "Orders, earnings and VAT" },
     { key: "marketing", label: "Marketing executive", can: "Course pages, SEO and reviews" },
     { key: "assistant", label: "Account assistant", can: "View everything, change nothing" },
@@ -344,13 +755,6 @@ export const pw = {
   ],
 
 
-  // Performance date ranges
-  ranges: [
-    { key: "7", label: "Last 7 days", days: 7 },
-    { key: "30", label: "Last 30 days", days: 30 },
-    { key: "12m", label: "Last 12 months", days: 365 },
-    { key: "all", label: "All time" },
-  ],
   fee: { commission: 30, card: 3 },
 };
 
@@ -582,21 +986,6 @@ export function seedProvider(now = Date.now()) {
   done("K2", true);
   done("K3", false);
 
-  const reviews = [
-    { id: "R1", courseId: "C1", name: "Aisha R.", rating: 5, text: "Mark made it really practical. I feel confident I could help someone now.", at: at(-31), reply: "Thank you Aisha, we'll pass this on to Mark." },
-    { id: "R2", courseId: "C1", name: "Tom W.", rating: 4, text: "Good course. The room was a bit cold in the morning.", at: at(-30), reply: "" },
-    { id: "R3", courseId: "C3", name: "Daniel H.", rating: 5, text: "Samira was brilliant, passed all my exams first time.", at: at(-8), reply: "" },
-    { id: "R4", courseId: "C3", name: "Priya N.", rating: 3, text: "Content was good but the days were long and the breaks short.", at: at(-7), reply: "" },
-    { id: "R5", courseId: "C4", name: "Ellie B.", rating: 5, text: "", at: at(-1), reply: "" },
-  ];
-
-  const leads = [
-    { id: "Q1", at: at(-12), name: "Harbour Logistics", email: "hr@harbourlogistics.example", courseId: "C2", text: "We need 8 staff trained on site in November. Can you quote?", status: "new" },
-    { id: "Q2", at: at(-9), name: "Lena Fischer", email: "lena.fischer@example.co.uk", courseId: "C1", text: "Do you run Saturday courses?", status: "replied" },
-    { id: "Q3", at: at(-5), name: "Westgate School", email: "office@westgate.example", courseId: "C4", text: "Could the fire marshal course run for 15 staff on an inset day?", status: "new" },
-    { id: "Q4", at: at(-2), name: "Omar Haddad", email: "omar.haddad@example.co.uk", courseId: "C3", text: "Is the exam fee included in the price?", status: "new" },
-  ];
-
   const refunds = [
     { id: "RR1", orderRef: "NF-24842", learnerId: "L104", at: at(-24), amount: 349, reason: "Can't attend: started a new job that week.", status: "approved", note: "Full refund, more than 10 days before.", decided: at(-23) },
     { id: "RR2", orderRef: "NF-24870", learnerId: "L112", at: at(-10), amount: 235, reason: "Staff member has left the company.", status: "approved", note: "One of three places refunded.", decided: at(-9) },
@@ -616,16 +1005,14 @@ export function seedProvider(now = Date.now()) {
 
   const notifications = [
     { id: "N1", at: at(-1, 15), text: "Priya Nair submitted a refund request for Emergency First Aid at Work", href: "/provider/orders/NF-24892", read: false },
-    { id: "N2", at: at(-1, 9), text: "Ellie B. left a 5 star review on Fire Marshal", href: "/provider/performance?tab=reviews", read: false },
     { id: "N3", at: at(-2), text: "Working at Height was sent for review", href: "/provider/courses/C6", read: true },
     { id: "N4", at: at(-6), text: "Order NF-24883 is in dispute. Send your evidence within 7 days.", href: "/provider/orders/NF-24883", read: false },
     { id: "N5", at: at(-9), text: "New order NF-24879 from Marek Nowak for SIA Door Supervisor", href: "/provider/orders/NF-24879", read: true },
   ];
-  // older ones, as the list keeps them: a note for each website or ReadTraining order and each review
+  // older ones, as the list keeps them: a note for each website or ReadTraining order
   const titleOf = (id) => courses.find((c) => c.id === id)?.title || "a course";
   notifications.push(
     ...orders.filter((o) => o.channel !== "manual" && o.at < at(-10)).map((o, i) => ({ id: `N${20 + i}`, at: o.at, text: `New order ${o.ref} from ${o.customer.first} ${o.customer.last} for ${titleOf(o.lines[0].courseId)}`, href: `/provider/orders/${o.ref}`, read: true })),
-    ...reviews.filter((r) => r.at < at(-10)).map((r, i) => ({ id: `N${60 + i}`, at: r.at + 3600000, text: `You got a ${r.rating} star review on ${titleOf(r.courseId)} by ${r.name}`, href: "/provider/performance?tab=reviews", read: true })),
   );
 
   return {
@@ -640,6 +1027,6 @@ export function seedProvider(now = Date.now()) {
       terms: "Bookings are confirmed when paid. Learners must bring photo ID. Certificates are issued once every assessment is passed. We may move a course to another date or venue if numbers are too low, and offer a full refund if the new date does not suit.",
     },
     me: { id: "T1", name: "Joanne Fielding", email: "joanne@northfieldsafety.co.uk", role: "Account owner" },
-    courses, cohorts, venues, faqs, packages, team, learners, orders, enrolments, reviews, leads, refunds, qa, notifications,
+    courses, cohorts, venues, faqs, packages, team, learners, orders, enrolments, refunds, qa, notifications,
   };
 }

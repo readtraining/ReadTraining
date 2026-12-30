@@ -1,5 +1,8 @@
 import { topBar } from "@/data/home";
 import { startCheckout } from "@/lib/checkout";
+import { sendEnquiry } from "@/lib/enquiries";
+import { payLinkSend } from "@/lib/payLink";
+import { dateChoiceSend } from "@/lib/dateChoice";
 import { getHumanCheck } from "@/lib/humanCheck";
 
 // The website's public forms, and whether each one really sends yet. This is the ONE switch for each form:
@@ -16,8 +19,13 @@ export const FORMS = {
   // Pay (M4-26, API checkout.start): on where online booking is (development and Preview, then the live site at launch: M4-27,
   // NEXT_PUBLIC_ONLINE_BOOKING in next.config.ts); elsewhere the "coming soon" panel
   checkout: { send: process.env.NEXT_PUBLIC_ONLINE_BOOKING === "on" ? startCheckout : null, title: "Online booking is coming soon", text: "To book a place now, call us or email {email} and we’ll arrange it for you." },
+  // a payment link's pay page (M5-38, API checkout.payLink): with online booking (decision E), so off on the live site until launch
+  payLink: { send: process.env.NEXT_PUBLIC_ONLINE_BOOKING === "on" ? payLinkSend : null, title: "Paying by link is coming soon", text: "To pay for your booking now, call us or email {email} and we’ll arrange it for you." },
+  // a cancelled date's choice page (M5-41, API checkout.dateChoice): on everywhere, as it refunds a booking already paid
+  dateChoice: { send: dateChoiceSend, title: "Choosing online is coming soon", text: "To choose a refund or another date now, call us or email {email} and we’ll arrange it." },
   contact: { send: null, title: "Our contact form is coming soon", text: "In the meantime, call us or email {email} and we’ll get back to you." },
-  quote: { send: null, title: "Online quotes are coming soon", text: "For a group or team quote now, call us or email {email} with the course, the number of people and where." },
+  // the team training enquiry (M5-29): /quote, the course page's pop-up and the home page's band.
+  quote: { send: sendEnquiry, title: "Online quotes are coming soon", text: "For a group or team quote now, call us or email {email} with the course, the number of people and where." },
   jobs: { send: null, title: "Online applications are coming soon", text: "To register your interest now, email {email} with your name, phone number and SIA licence details." },
   hseTest: { send: null, title: "Online test booking is coming soon", text: "To book your CITB HS&E test now, call us or email {email} with your preferred centre and dates." },
   licence: { send: null, title: "Online applications are coming soon", text: "For help with your licence or card now, call us or email {email}." },

@@ -3,7 +3,7 @@ import { pw, seedProvider } from "@/data/providerWorkspace";
 import { formatPrice } from "@/lib/format";
 import { SHOW_DEMO } from "@/lib/demo";
 
-// The provider workspace's DEMO records: orders, learners, bookings, refunds, reviews, leads, questions, price plans, the sample
+// The provider workspace's DEMO records: orders, learners, bookings, refunds, questions, price plans, the sample
 // cohorts they link to, and the settings that have no API yet (VAT, emails, integrations). Courses, real dates, venues, the profile,
 // logo and terms are the API's (provider.*). These records start from seedProvider() and every change is kept in this browser
 // (localStorage `rt-provider`), with an event so every open page reads again. Swap read/update for API calls as each part becomes
@@ -28,7 +28,7 @@ const emptyProvider = (now) => {
     org: { ...Object.fromEntries(Object.keys(s.org).map((k) => [k, ""])) },
     me,
     team: own ? [{ ...own, name: "", email: "" }] : [],
-    courses: [], cohorts: [], venues: [], faqs: [], packages: [], learners: [], orders: [], enrolments: [], reviews: [], leads: [], refunds: [], qa: [], notifications: [],
+    courses: [], cohorts: [], venues: [], faqs: [], packages: [], learners: [], orders: [], enrolments: [], refunds: [], qa: [], notifications: [],
   };
 };
 
@@ -172,9 +172,7 @@ function derive(s) {
     byId: { course, learner, venue, member, pack, cohort },
     cohorts, orders, enrolments,
     counts: {
-      reviews: s.reviews.filter((r) => !r.reply).length,
       unread: s.notifications.filter((n) => !n.read).length,
-      leads: s.leads.filter((l) => l.status === "new").length,
     },
   };
 }
@@ -344,30 +342,7 @@ export const bulkEnrol = (cohortId, rows) => updateProvider((s) => {
 
 export const findLearner = (s, email) => s.learners.find((l) => l.email.toLowerCase() === email.trim().toLowerCase()) || null;
 
-// A manual order. lines: [{ courseId, cohortId, plan, price, learners: [{ id } | { first, last, email, phone }] }].
-// Card and free orders are paid at once; a payment link or an offline payment stays Incomplete until it is marked paid.
-export const createOrder = ({ customer, lines, payment, receipt, joining }) => updateProvider((s) => {
-  const ref = `NF-${s.orders.reduce((m, o) => Math.max(m, Number(o.ref.replace(/\D/g, ""))), 24800) + 1}`;
-  const ensure = (p) => {
-    if (p.id) return p.id;
-    const found = findLearner(s, p.email);
-    if (found) return found.id;
-    const id = nextId("L", s.learners);
-    s.learners.push({ id, first: p.first, last: p.last, email: p.email, phone: p.phone || "", company: customer.company || "", added: Date.now() });
-    return id;
-  };
-  const builtLines = lines.map((l) => ({ courseId: l.courseId, cohortId: l.cohortId || "", plan: l.plan || "", price: payment === "free" ? 0 : Number(l.price), qty: l.learners.length, learnerIds: l.learners.map(ensure) }));
-  const status = payment === "card" || payment === "free" ? "paid" : "incomplete";
-  const notes = [];
-  if (receipt) notes.push({ at: Date.now(), who: s.me.name, text: "Receipt emailed to the customer." });
-  if (joining) notes.push({ at: Date.now(), who: s.me.name, text: "Joining instructions emailed to each learner." });
-  if (payment === "link") notes.push({ at: Date.now(), who: s.me.name, text: `Payment link sent to ${customer.email}.` });
-  s.orders.unshift({ ref, at: Date.now(), channel: "manual", bookedBy: s.me.name, card: payment === "card" ? cardEnding(ref) : "", status, payment, customer, lines: builtLines, total: builtLines.reduce((t, l) => t + l.price * l.qty, 0), refunded: 0, notes });
-  builtLines.forEach((l) => l.learnerIds.forEach((learnerId) => {
-    s.enrolments.push({ id: nextId("E", s.enrolments), orderRef: ref, cohortId: l.cohortId, courseId: l.courseId, learnerId, attended: null, result: null, certificate: null, progress: l.cohortId ? null : 0, clr: {} });
-  }));
-  return ref;
-});
+// (The demo New order's createOrder went with M5-39: a real order is placed through the API, provider.orders.create.)
 export const cancelOrder = (ref, reason) => updateProvider((s) => {
   const o = s.orders.find((x) => x.ref === ref);
   if (!o || o.status !== "incomplete") return;
@@ -451,16 +426,7 @@ export const decideRefund = (id, approve, note) => {
   if (approve && req) refundOrder(req.orderRef, req.amount, note || "Refund request approved", req.learnerId);
 };
 
-// ---- reviews, enquiries, questions -----------------------------------------------------------------------------------------
-
-export const replyReview = (id, reply) => updateProvider((s) => {
-  const r = s.reviews.find((x) => x.id === id);
-  if (r) r.reply = reply;
-});
-export const setLeadStatus = (id, status) => updateProvider((s) => {
-  const l = s.leads.find((x) => x.id === id);
-  if (l) l.status = status;
-});
+// ---- questions -----------------------------------------------------------------------------------------
 
 export const answerQuestion = (id, answer) => updateProvider((s) => {
   const q = s.qa.find((x) => x.id === id);

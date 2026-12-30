@@ -8,7 +8,10 @@ import { clientIp } from '../../lib/clientIp.mjs'
 import { db } from '../../lib/db.mjs'
 import { stripe, stripeMode } from '../../lib/stripe.mjs'
 import { afterPayment } from '../checkout/after.mjs'
-import { stripeDisputeClosed, stripeDisputeOpened, type StripeDispute } from '../admin/money.mjs'
+import { afterRefund, refundEvent } from './refunds.mjs'
+import { afterDisputeClosed, sendAdminAlerts } from '../admin/refundEmails.mjs'
+import { afterStripeDispute } from '../admin/disputeEmails.mjs'
+import { stripeDisputeClosed, stripeDisputeOpened, stripeDisputeUpdated, type StripeDispute } from '../admin/money.mjs'
 import { paymentCanceled, paymentFailed, paymentSucceeded } from '../checkout/paid.mjs'
 
 // Stripe's webhook (POST /api/stripe/webhook, mounted in index.mts outside tRPC): Stripe tells us what happened to a payment,
@@ -43,6 +46,16 @@ const HANDLERS: Partial<Record<Stripe.Event.Type, Handler>> = {
   // (architecture review M3, admin/money.mts). Stripe's own refunds aren't matched yet (Milestone 5's automatic refunds, decided 15 Dec)
   'charge.dispute.created': (tx, event) => stripeDisputeOpened(tx, event.data.object as unknown as StripeDispute),
   'charge.dispute.closed': (tx, event) => stripeDisputeClosed(tx, event.data.object as unknown as StripeDispute),
+  // a dispute's step, evidence date and fee as Stripe moves it on (M5-19): forward only, the fee from its full list of balance transactions
+  'charge.dispute.updated': (tx, event) => stripeDisputeUpdated(tx, event.data.object as unknown as StripeDispute),
+  'charge.dispute.funds_withdrawn': (tx, event) => stripeDisputeUpdated(tx, event.data.object as unknown as StripeDispute),
+  'charge.dispute.funds_reinstated': (tx, event) => stripeDisputeUpdated(tx, event.data.object as unknown as StripeDispute),
+  // a refund's progress at Stripe: ours moved forward only (refunded, or failed with Stripe's reason; the ledger never undone), the
+  // checkout's late-payment refunds left alone, one made in Stripe's dashboard logged for our team to record (M5-16, stripe/refunds.mts).
+  // Only the refund.* family: the older charge.refunded / charge.refund.updated say the same and stay switched off
+  'refund.created': refundEvent,
+  'refund.updated': refundEvent,
+  'refund.failed': refundEvent,
 }
 
 const refuse = (res: Response, status: number, why: string) => {
@@ -99,7 +112,15 @@ export async function stripeWebhook(req: Request, res: Response) {
     if (fresh && event.type.startsWith('payment_intent.')) {
       const paymentId = (event.data.object as Stripe.PaymentIntent).metadata?.payment_id
       if (paymentId && /^[0-9a-f-]{36}$/i.test(paymentId)) await afterPayment(db, paymentId)
+      // a late or stray payment's refund Stripe refused at once (OR-4): the refunds admins, once
+      if (event.type === 'payment_intent.succeeded') await sendAdminAlerts(db, { days: 1 })
     }
+    // a lost dispute that settled refunds waiting on its order (P3F-1): their emails
+    if (fresh && event.type === 'charge.dispute.closed') await afterDisputeClosed(db, (event.data.object as { id: string }).id)
+    // the dispute emails its rows' state calls for (M5-20: opened while open, closed once per outcome), whichever event came first
+    if (fresh && event.type.startsWith('charge.dispute.')) await afterStripeDispute(db, (event.data.object as { id: string }).id)
+    // a refund that has just failed: the admins who handle refunds are emailed, once (M5-17 adds the customer's emails here)
+    if (fresh && event.type.startsWith('refund.')) await afterRefund(db, event.data.object as Stripe.Refund)
     res.status(200).json({ received: true })
   } catch (error) {
     // 500: nothing was kept, so Stripe sends it again. The deepest cause (for a failed query: the database's own code and

@@ -10,16 +10,14 @@
 export const adminWork = {
   requests: {
     title: "Requests",
-    lead: "Everything visitors ask us for: \"apply for me\", training and group quotes, test bookings and contact messages.",
+    lead: "Everything visitors ask us for: \"apply for me\", training requests, test bookings and contact messages.",
     search: "Search by reference, name or email",
     tabs: { open: "Open", mine: "Assigned to me", done: "Done", all: "All" },
-    kinds: { licence: "Apply for me", training: "Training request", quote: "Group quote", inhouse: "In-house quote", test: "HS&E test booking", contact: "Contact message" },
+    kinds: { licence: "Apply for me", training: "Training request", test: "HS&E test booking", contact: "Contact message" },
     // the steps of each kind of request, in order; "cancelled" can end any of them
     steps: {
       licence: ["new", "documents", "payment", "paid", "submitted", "done"],
       training: ["new", "quoted", "accepted", "done"],
-      quote: ["new", "quoted", "accepted", "done"],
-      inhouse: ["new", "quoted", "accepted", "done"],
       test: ["new", "payment", "booked", "done"],
       contact: ["new", "replied", "done"],
     },
@@ -116,8 +114,6 @@ export const requestSeeds = [
   { ref: "LA-477290", kind: "licence", title: "Personal Licence", name: "Grace Owusu", email: "grace.owusu@example.co.uk", phone: "07700 900445", hoursAgo: 30, status: "documents", assignee: "Sara Ahmed", price: 140, details: [["Licence", "Personal Licence"], ["Council", "Leeds City Council"], ["Application", "New licence"]], docs: ["APLH certificate", "Basic DBS check (last month)", "Right to work proof", "Two passport photos"], checked: [0, 2] },
   { ref: "LA-469854", kind: "licence", title: "CSCS Blue Skilled card", name: "Kofi Mensah", email: "kofi.mensah@example.co.uk", phone: "07700 900982", hoursAgo: 75, status: "paid", assignee: "Daniel Okafor", price: 60, details: [["Card", "Skilled Worker card (blue)"], ["Application", "Renewal"]], docs: ["HS&E test pass (last 2 years)", "NVQ Level 2 certificate", "Photo ID"], checked: [0, 1, 2] },
   { ref: "TR-551203", kind: "training", title: "Forklift (counterbalance)", name: "Paul Hendry", email: "paul@hendrylogistics.example", phone: "0113 496 0123", company: "Hendry Logistics", hoursAgo: 20, status: "new", details: [["Truck", "Counterbalance"], ["Experience", "Novice"], ["People", "4"], ["Postcode", "LS10 1AB"]] },
-  { ref: "QT-310877", kind: "quote", title: "Emergency First Aid at Work", name: "Helen Price", email: "helen.price@brightcare.example", phone: "0161 496 0456", company: "BrightCare Homes", hoursAgo: 50, status: "quoted", assignee: "Sara Ahmed", amount: 1080, details: [["Course", "Emergency First Aid at Work"], ["People", "12"], ["Where", "Our site in Salford"]] },
-  { ref: "QT-309142", kind: "inhouse", title: "SIA Door Supervisor", name: "Marcus Bell", email: "marcus@nightsafe.example", phone: "020 7946 0789", company: "NightSafe Venues", hoursAgo: 6, status: "new", details: [["Course", "SIA Door Supervisor Training"], ["People", "8"], ["Dates", "Any week in November"]] },
   { ref: "HS-604551", kind: "test", title: "CITB Operatives", name: "Ryan Clarke", email: "ryan.clarke@example.co.uk", phone: "07700 900127", hoursAgo: 12, status: "new", price: 41.99, details: [["Test", "Operatives"], ["Centre", "Leeds Test Centre"], ["When", "In the next 2 weeks"]] },
   { ref: "HS-598730", kind: "test", title: "CITB Managers and Professionals", name: "Aisha Rahman", email: "aisha.rahman@example.co.uk", phone: "07700 900664", hoursAgo: 52, status: "payment", assignee: "Daniel Okafor", price: 41.99, details: [["Test", "Managers and Professionals"], ["Centre", "Manchester Test Centre"], ["When", "As soon as possible"]] },
   { ref: "RT-771204", kind: "contact", title: "Change of course date", name: "Leah Morgan", email: "leah.morgan@example.co.uk", phone: "", hoursAgo: 28, status: "new", details: [["Topic", "Change a booking"], ["Booking", "RT-118402"], ["Message", "Can I move my first aid course to next month? Something came up at work."]] },

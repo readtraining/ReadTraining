@@ -89,7 +89,13 @@ const PROVIDER_RULES = {
   'provider.learners.edit': { roles: ['owner', 'admin', 'support', 'sales'] },
   'provider.orders.view': { roles: ['owner', 'admin', 'support', 'sales', 'accounts', 'assistant'] },
   'provider.orders.create': { roles: ['owner', 'admin', 'support', 'sales'] }, // new orders and payment links
-  'provider.refunds.decide': { roles: ['owner', 'admin', 'support', 'accounts'] },
+  // a free place given by the provider (M5-37, T3): the provider gives up the whole price, so only the owner and admins
+  'provider.orders.free': { roles: ['owner', 'admin'] },
+  // a learner's refund request (M5-13): deciding it is a money decision, so the roles that see money (the user, 18 Dec: "money
+  // decisions are not for the support"); support reads the requests, without their amounts, to talk with the customer
+  // the assistant reads them too (M5-21, decided 21 Dec), never decides
+  'provider.refunds.view': { roles: ['owner', 'admin', 'support', 'accounts', 'assistant'] },
+  'provider.refunds.decide': { roles: ['owner', 'admin', 'accounts'] },
   'provider.finance.view': { roles: ['owner', 'admin', 'accounts', 'assistant'] }, // earnings, transactions, payouts, invoices
   'provider.finance.manage': { roles: ['owner', 'admin', 'accounts'] },
   'provider.leads.view': { roles: ['owner', 'admin', 'support', 'sales', 'assistant'] },
@@ -189,6 +195,9 @@ const ADMIN_RULES = {
   'admin.orders.view': { permission: 'orders.view' },
   'admin.orders.book': { permission: 'orders.book' },
   'admin.orders.bookFree': { permission: 'orders.free' },
+  // Read Training's own team training enquiries (M5-32): the switch that works with customers
+  'admin.enquiries.view': { permission: 'orders.book' },
+  'admin.enquiries.manage': { permission: 'orders.book' },
   'admin.refunds.decide': { permission: 'refunds', limited: true, notOwnRequest: true },
   'admin.wallet.credit': { permission: 'wallet', limited: true },
   'admin.disputes.manage': { permission: 'disputes' },
@@ -213,6 +222,9 @@ export type Action = ProviderAction | BusinessAction | AdminAction
 
 export const PROVIDER_ACTIONS = Object.keys(PROVIDER_RULES) as ProviderAction[]
 /** Who can teach a provider's dates: someone who can see them (all of them, or a tutor their own). Accounts and marketing can't. */
+/** Whether a provider role has an action by the table alone, whatever the provider's status (a suspended provider still reads what
+ *  its roles may read, such as an enquiry's private note). Never use it to allow a change: `can` decides those. */
+export const roleMay = (role: string, action: ProviderAction) => (PROVIDER_RULES[action].roles as readonly string[]).includes(role)
 export const canTutor = (role: string) => role === 'tutor' || (PROVIDER_RULES['provider.cohorts.view'].roles as readonly string[]).includes(role)
 export const BUSINESS_ACTIONS = Object.keys(BUSINESS_RULES) as BusinessAction[]
 export const ADMIN_ACTIONS = Object.keys(ADMIN_RULES) as AdminAction[]
@@ -273,8 +285,11 @@ const BEFORE_APPROVAL = new Set<string>([
 ])
 /** A provider our team hasn't approved yet: its application is pending, or our team asked for changes. */
 export const awaitingApproval = (organisationStatus: OrganisationStatus | string | null | undefined) => organisationStatus === 'pending' || organisationStatus === 'changes_requested'
+// views that wait for the approval too: no enquiry can reach a provider before it (stream 2 review #4, 22 Dec), so its Enquiries menu,
+// badge and page stay hidden until then
+const VIEWS_AFTER_APPROVAL = new Set<string>(['provider.leads.view'])
 export const waitsForApproval = (action: string, organisationStatus: OrganisationStatus) =>
-  action.startsWith('provider.') && awaitingApproval(organisationStatus) && !isViewAction(action) && !BEFORE_APPROVAL.has(action)
+  action.startsWith('provider.') && awaitingApproval(organisationStatus) && (!isViewAction(action) || VIEWS_AFTER_APPROVAL.has(action)) && !BEFORE_APPROVAL.has(action)
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The check. Denies anything it does not know.

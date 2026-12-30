@@ -57,6 +57,7 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
   const backTo = here && here !== "/" && !SIGN_IN_PAGES.some((p) => here === p || here.startsWith(`${p}/`) || here.startsWith(`${p}?`)) ? here : "";
   const withNext = (route) => (backTo ? `${route}?next=${encodeURIComponent(backTo)}` : route);
   const provider = switcher.entries.find((e) => e.kind === "provider");
+  const admin = switcher.entries.find((e) => e.kind === "admin");
 
   useEffect(() => {
     if (!open) return setSwitchOpen(false);
@@ -91,8 +92,9 @@ export default function HeaderAuth({ mobile = false, pathname = "" }) {
     return person ? (
       <div className="rt-hauth-mobile">
         <Link href="/account" className="text-dark-1 fw-500">My account</Link>
-        {provider && <Link href={provider.href} className="text-dark-1 fw-500 ml-30" onClick={(e) => { e.preventDefault(); switcher.go(provider); }}>Provider workspace</Link>}
-        <button type="button" className="text-dark-1 ml-30 rt-hauth__out" onClick={leave}>{account.signOut}</button>
+        {admin && <Link href={admin.href} className="text-dark-1 fw-500" onClick={(e) => { e.preventDefault(); switcher.go(admin); }}>{admin.label}</Link>}
+        {provider && <Link href={provider.href} className="text-dark-1 fw-500" onClick={(e) => { e.preventDefault(); switcher.go(provider); }}>Provider workspace</Link>}
+        <button type="button" className="text-dark-1 rt-hauth__out" onClick={leave}>{account.signOut}</button>
       </div>
     ) : (
       <div className="rt-hauth-mobile">
