@@ -52,13 +52,19 @@ const KINDS: Kind[] = ['transfer', 'recorded']
 // paid a course still running today). A self-paced place 14 days after it was bought; a "date to be arranged" booking only once it
 // is given a date that has passed (decided 10 Dec), so a provider is never paid for training not given.
 // why a booking's lines wait (M5-25 says each): an open refund request, an open dispute (a £0 one too), or a refund made in Stripe not
-// recorded yet on its payment (the impact map row, lib/unrecordedRefund.mts)
+// recorded yet on its payment (the impact map row, lib/unrecordedRefund.mts).
+// And money that changed after the period end (system review S1 and the architect's R3, the user 30 Dec): a booking with any ledger line
+// other than a payout dated after `periodEnd` (a refund, cancellation, lost dispute or credit made since, delivered course or not) waits
+// with all its lines, so a run never pays a booking's sale while what was given back on it waits for the next run; the run whose period
+// holds that line pays them together, netted. `later_day`: that line's UK day (the first, when several), null when there is none.
 const REFUND_OPEN = sql`exists (select 1 from public.refunds r where r.order_id = l.order_id and ${refundIsOpen('r')})`
 const DUE = (periodEnd: string, providerId?: string) => sql`
   select l.id, l.provider_id, l.provider_pence, o.ref, o.course_title,
     (l.order_id is not null and ${REFUND_OPEN}) refund_open,
     (l.order_id is not null and ${disputeOpenOn('l.order_id')}) dispute_open,
     (l.order_id is not null and ${unrecordedOn('l.order_id')}) unrecorded,
+    (select ((min(lx.at) at time zone 'Europe/London')::date)::text from ${ledgerEntries} lx
+      where l.order_id is not null and lx.order_id = l.order_id and lx.type <> 'payout' and lx.at >= ${endOf(periodEnd)}) later_day,
     -- the course's last day, as delivered reads it (null: a date to be arranged)
     (case when o.cohort_id is not null then (select k.ends_on from public.cohorts k where k.id = o.cohort_id and k.cancelled_at is null)
           when o.starts_on is not null then o.starts_on
@@ -80,7 +86,7 @@ const DUE = (periodEnd: string, providerId?: string) => sql`
 
 type Due = { payable: number; held: number; later: number; entries: { id: number; pence: number }[] }
 // What each provider can be paid up to `periodEnd`, by kind: payable now, held back (an open case), not delivered yet
-export type DueLine = { id: number; provider_id: string; provider_pence: number; kind: Kind; open_case: boolean; delivered: boolean; ref: string | null; course_title: string | null; refund_open: boolean; dispute_open: boolean; unrecorded: boolean; last_day: string | null }
+export type DueLine = { id: number; provider_id: string; provider_pence: number; kind: Kind; open_case: boolean; delivered: boolean; ref: string | null; course_title: string | null; refund_open: boolean; dispute_open: boolean; unrecorded: boolean; last_day: string | null; later_day: string | null }
 /** The lines of what is due up to `periodEnd` (one provider's with `providerId`): the provider's Next payout reads them (M5-25) */
 export const dueLines = (db: typeof Db | Tx, periodEnd: string, providerId?: string) => db.execute<DueLine>(DUE(periodEnd, providerId))
 export async function due(db: typeof Db | Tx, periodEnd: string, providerId?: string) {
@@ -97,7 +103,9 @@ export async function due(db: typeof Db | Tx, periodEnd: string, providerId?: st
   for (const r of rows) {
     const d = by.get(r.provider_id)?.[r.kind]
     if (!d) continue
-    if (!r.delivered) d.later += r.provider_pence
+    // a booking whose money changed after the period end waits with all its lines (S1): held back, never "not delivered yet" (R6)
+    if (r.later_day) d.held += r.provider_pence
+    else if (!r.delivered) d.later += r.provider_pence
     else if (r.open_case) d.held += r.provider_pence
     else (d.payable += r.provider_pence), d.entries.push({ id: Number(r.id), pence: r.provider_pence })
   }
