@@ -1166,6 +1166,10 @@ export const refunds = pgTable(
     backVia: text('back_via'),
     backOutsidePence: integer('back_outside_pence'),
     stripeRefundId: text('stripe_refund_id'),
+    // when a send of its card part last set off for Stripe (admin/refundSend.mts sendRefund's claim, only when it is really going to call
+    // Stripe): a refund being sent right now can't be matched to a Stripe dashboard refund (system review C6 safeguard, 30 Dec), since
+    // Stripe's list can't show a call still on its way. Never cleared: after 10 minutes it no longer counts. Null when never sent
+    sendStartedAt: timestamp('send_started_at', { withTimezone: true }),
     // when the money was back, whichever the way: Stripe confirmed (M5-16), our team marked the bank transfer paid (the activity log
     // says who), or at approval when nothing goes outside
     refundedAt: timestamp('refunded_at', { withTimezone: true }),

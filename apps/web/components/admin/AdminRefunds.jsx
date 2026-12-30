@@ -13,6 +13,7 @@ import { Said, TableSkeleton, Tabs, Empty, PageLink, Pager, Req, RowMenu, Search
 import { HowBackNote, LateRefund, OverdueTag, RefundDecision, RefundLines, RefundMoneyActions, refundPill, useMoneyRefresh } from "./moneyParts";
 import { AdminStatus } from "./AdminStatus";
 import { Confirm } from "@/components/providerWorkspace/settingsForm";
+import TextArea from "@/components/forms/TextArea";
 
 // Refunds (Part B, B4; M5-15; API admin.refunds): every refund by where it stands, in tabs with counts: to decide (oldest first),
 // with the provider (a customer's request while its provider has time to answer), being refunded, failed, done. Each row says who
@@ -154,19 +155,37 @@ function MadeInStripe({ made: m, onDone }) {
   const [open, setOpen] = useState(false);
   // the amount on each booking (M1: a refund across the payment's bookings), in pounds as typed
   const [amounts, setAmounts] = useState({});
+  // S5 (30 Dec): the refunds of ours this Stripe refund paid (ticked), and what none of the bookings can take, closed with why
+  const [ticked, setTicked] = useState([]);
+  const [closing, setClosing] = useState(false);
+  const [why, setWhy] = useState("");
   const [error, setError] = useState("");
   const c = A.refunds;
   const fill = (s, v) => Object.entries(v).reduce((t, [k, x]) => t.replaceAll(`{${k}}`, x), s);
   const toPence = (v) => (/^\d+(\.\d{1,2})?$/.test((v || "").trim()) ? Math.round(Number(v.trim()) * 100) : null);
   const target = Math.round(m.amount * 100);
+  const waiting = m.waiting ?? [];
+  // what Stripe's amount is made of, as the server adds it up: our refunds it paid (their card part), the bookings' parts, what is closed
+  const matched = waiting.filter((w) => ticked.includes(w.id)).reduce((n, w) => n + Math.round(w.amount * 100), 0);
   const entered = m.bookings.reduce((n, b) => n + (toPence(amounts[b.id]) ?? 0), 0);
-  const adds = entered === target;
+  const rest = target - matched - entered;
+  // only what none of the bookings can take, and only once every refund of ours waiting on it is ticked (the server checks both again)
+  const full = m.bookings.every((b) => (toPence(amounts[b.id]) ?? 0) >= Math.round(b.left * 100));
+  const allTicked = waiting.every((w) => w.sending || ticked.includes(w.id));
+  const mayClose = rest > 0 && full && allTicked && !waiting.some((w) => w.sending);
+  const closePence = closing && mayClose ? rest : 0;
+  const sum = matched + entered + closePence;
+  const adds = sum === target;
   const start = () => {
     setError("");
-    // one booking: all of it there; several: left for our team to share
-    setAmounts(m.bookings.length === 1 ? { [m.bookings[0].id]: (target / 100).toFixed(2) } : {});
+    setTicked([]);
+    setClosing(false);
+    setWhy("");
+    // one booking and nothing of ours waiting: all of it there; otherwise left for our team to share
+    setAmounts(m.bookings.length === 1 && !waiting.length ? { [m.bookings[0].id]: (target / 100).toFixed(2) } : {});
     setOpen(true);
   };
+  const tick = (id) => { setTicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id])); setError(""); };
   const go = async (e) => {
     e.preventDefault();
     const parts = m.bookings.filter((b) => (amounts[b.id] || "").trim()).map((b) => ({ b, pence: toPence(amounts[b.id]) }));
@@ -174,11 +193,12 @@ function MadeInStripe({ made: m, onDone }) {
     if (bad) return setError(c.amountError);
     const over = parts.find((p) => p.pence > Math.round(p.b.left * 100));
     if (over) return setError(fill(c.made.tooMuch, { left: formatPrice(over.b.left), ref: over.b.ref }));
-    if (!adds) return setError(fill(c.made.notAddUp, { amount: formatPrice(m.amount), entered: formatPrice(entered / 100) }));
+    if (closePence && why.trim().length < 10) return setError(c.made.closeReasonError);
+    if (!adds) return setError(fill(c.made.notAddUp, { amount: formatPrice(m.amount), entered: formatPrice(sum / 100) }));
     try {
-      await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })) });
+      const out = await record.mutateAsync({ stripeRefundId: m.stripeId, parts: parts.map((p) => ({ orderId: p.b.id, amountPence: p.pence })), match: ticked, ...(closePence ? { close: { pence: closePence, reason: why.trim() } } : {}) });
       setOpen(false);
-      onDone(fill(c.made.done, { refs: parts.map((p) => p.b.ref).join(", ") }));
+      onDone(out.refs.length ? fill(c.made.done, { refs: out.refs.join(", ") }) : fill(c.made.closed, { amount: formatPrice(closePence / 100) }));
       refresh().catch(() => {});
     } catch (err) {
       setError(errorText(err));
@@ -199,6 +219,21 @@ function MadeInStripe({ made: m, onDone }) {
       <Sheet open={open} onClose={() => setOpen(false)} title={c.made.title} closeLabel="Close" busy={record.isPending}
         description={fill(c.made.text, { amount: formatPrice(m.amount), payment: m.payment, id: m.stripeId })}>
         <form className="rt-q__form rt-biz__sheetform" noValidate onSubmit={go}>
+          {waiting.length > 0 && (
+            <fieldset className="rt-field">
+              <legend>{c.made.waitingLegend}</legend>
+              <small className="rt-field__hint">{c.made.waitingHint}</small>
+              {waiting.map((w) => {
+                const id = `rt-made-w-${m.stripeId}-${w.id}`;
+                return (
+                  <label key={w.id} htmlFor={id} className="rt-po__check">
+                    <input id={id} type="checkbox" className="rt-fp__check" checked={ticked.includes(w.id)} disabled={w.sending} onChange={() => tick(w.id)} />
+                    <span>{fill(w.sending ? c.made.waitingSending : c.made.waitingItem, { ref: w.ref, amount: formatPrice(w.amount) })}</span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
           {m.bookings.map((b) => {
             const id = `rt-made-${m.stripeId}-${b.id}`;
             return (
@@ -210,7 +245,30 @@ function MadeInStripe({ made: m, onDone }) {
               </div>
             );
           })}
-          <p className={`rt-adm-strong${adds ? "" : " rt-adm-muted"}`} role="status" aria-live="polite">{fill(c.made.total, { entered: formatPrice(entered / 100), amount: formatPrice(m.amount) })}</p>
+          {/* what none of the bookings can take: closed with why, only once nothing more fits and every refund of ours is ticked */}
+          {rest > 0 && (
+            <div className="rt-field">
+              <p className="rt-acc__note">{fill(c.made.rest, { amount: formatPrice(rest / 100) })}</p>
+              {mayClose ? (
+                <>
+                  <label htmlFor={`rt-made-close-${m.stripeId}`} className="rt-po__check">
+                    <input id={`rt-made-close-${m.stripeId}`} type="checkbox" className="rt-fp__check" checked={closing} onChange={(e) => { setClosing(e.target.checked); setError(""); }} />
+                    <span>{fill(c.made.closeLabel, { amount: formatPrice(rest / 100) })}</span>
+                  </label>
+                  <small className="rt-field__hint">{c.made.closeHint}</small>
+                  {closing && (
+                    <>
+                      <label htmlFor={`rt-made-why-${m.stripeId}`}>{c.made.closeReason}<Req /></label>
+                      <TextArea id={`rt-made-why-${m.stripeId}`} rows={3} maxLength={500} value={why} onChange={(e) => { setWhy(e.target.value); setError(""); }} />
+                    </>
+                  )}
+                </>
+              ) : (
+                <small className="rt-field__hint">{c.made.restHint}</small>
+              )}
+            </div>
+          )}
+          <p className={`rt-adm-strong${adds ? "" : " rt-adm-muted"}`} role="status" aria-live="polite">{fill(c.made.total, { entered: formatPrice(sum / 100), amount: formatPrice(m.amount) })}</p>
           {error && <p className="rt-q__err" role="alert"><span className="rt-sr">Error: </span>{error}</p>}
           <div className="rt-pws-set__actions">
             <button type="submit" className="button -md -purple-1 text-white" disabled={record.isPending || !adds}>{c.made.save}</button>

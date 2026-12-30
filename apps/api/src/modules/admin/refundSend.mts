@@ -71,6 +71,10 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
         where r.id = ${refundId}::uuid for update of r ${o.wait ? sql`` : sql`skip locked`}`)
       if (!r || r.back_via !== 'stripe' || !(r.amount > 0)) return null
       const sendable = (r.status === 'approved' && !r.stripe_refund_id && !r.part) || (o.again === true && r.status === 'failed')
+      // going to call Stripe (nothing below holds it back: a dispute, a dashboard refund not recorded, no Stripe payment): marked, in this
+      // same claim, so a refund on its way to Stripe can't be matched to a dashboard refund meanwhile (C6's safeguard; a held attempt never
+      // marks it, the system check's refinement)
+      if (sendable && !r.dispute && !r.unrecorded && r.intent) await tx.execute(sql`update public.refunds set send_started_at = now() where id = ${r.id}::uuid`)
       return sendable ? r : null
     })
   } catch (e) {

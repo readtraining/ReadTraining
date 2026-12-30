@@ -90,7 +90,7 @@ const ABOUT_BOOKING = [
   // Milestone 5: refunds and cancellations (J2). The refund emails are logged against the refund (target_type 'refund'), the rest
   // against the order or payment; never our internal note, a Stripe reason or who on our team did it (H1)
   'provider.refund_accepted', 'provider.refund_rejected', 'admin.refund_asked_for_customer', 'admin.refund_paid_by_transfer',
-  'admin.refund_paid_another_way', 'admin.refund_recorded', 'admin.refund_retried', 'refund.sent', 'refund.failed', 'refund.settled_by_dispute',
+  'admin.refund_paid_another_way', 'admin.refund_recorded', 'admin.refund_matched', 'admin.refund_retried', 'refund.sent', 'refund.failed', 'refund.settled_by_dispute',
   'refund.wallet_lost', 'checkout.late_refund_failed', 'admin.late_refund_paid_another_way', 'email.refund_request_received_sent',
   'email.refund_decision_sent', 'email.refund_done_sent', 'email.booking_cancelled_sent', 'email.booking_place_cancelled_sent',
   // an order taken by phone with a payment link (M5-37, M5-38): made, resent, cancelled, the learners filled in, cards refused, and
@@ -110,6 +110,7 @@ const ABOUT_ENQUIRY = ['enquiry.sent', 'admin.enquiry_passed', 'email.enquiry_re
 // new one is decided here, never missed.
 export const NOT_ABOUT_PERSON: Record<string, string> = {
   'refund.not_sent': 'our own working step: a card refund held back (an open dispute, a Stripe dashboard refund not recorded yet) or not reached (a server error); its outcome lines are listed',
+  'admin.refund_unrecorded_closed': 'our team closing a Stripe dashboard refund no booking could take (Read Training bears it); the booking’s own refund lines are listed',
   'refund.choice_blocked': 'an alert for our team: the customer’s refund choice waited for a Stripe refund to be recorded; the refund’s own lines are listed',
   'refund.paid_twice': 'an alert for our team that Stripe holds a second refund for one of ours, to sort out with Stripe',
   'refund.wallet_share_clamped': 'an alert for our team: a booking whose money figures disagree, its wallet share capped; the refund’s own lines are listed',
@@ -252,6 +253,8 @@ export function activityLine(action: string, m: Meta, identity: string, ref: str
     // its note is our team's own record, never shown
     case 'admin.refund_paid_another_way': return `Our team paid your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} back to you another way`
     case 'admin.refund_recorded': return `A refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was made to the card or account you paid with`
+    // S5: a refund of ours that a refund made in Stripe's dashboard paid: the money reached them that way
+    case 'admin.refund_matched': return `Your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was made to the card or account you paid with`
     case 'admin.refund_retried': return `Our team tried your card refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} again`
     case 'refund.sent': return `Your refund${amount(m) ? ` of ${amount(m)}` : ''} on booking${r} was sent to the card or account you paid with`
     // never Stripe's reason

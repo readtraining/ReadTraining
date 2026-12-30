@@ -97,7 +97,9 @@ export type Chooser = { kind: 'buyer' } | { kind: 'system' } | { kind: 'staff'; 
 async function refuseUnrecorded(db: typeof Db, orderId: string, by: Chooser, u: Unrecorded): Promise<never> {
   if (by.kind === 'buyer') {
     const [o] = await db.execute<{ ref: string; provider_id: string }>(sql`select ref, provider_id from public.orders where id = ${orderId}::uuid`)
-    await logActivity(db, { actorUserId: null, actorIdentity: 'system', organisationId: o?.provider_id ?? null, action: 'refund.choice_blocked', targetType: 'order', targetId: o?.ref ?? orderId, metadata: { payment: u.payment, stripe: u.stripeRefundId, by: 'customer' }, ip: null })
+    // once per booking and Stripe refund, however often they press
+    const [had] = await db.execute(sql`select 1 from public.activity_log where action = 'refund.choice_blocked' and target_id = ${o?.ref ?? orderId} and metadata->>'stripe' = ${u.stripeRefundId} limit 1`)
+    if (!had) await logActivity(db, { actorUserId: null, actorIdentity: 'system', organisationId: o?.provider_id ?? null, action: 'refund.choice_blocked', targetType: 'order', targetId: o?.ref ?? orderId, metadata: { payment: u.payment, stripe: u.stripeRefundId, by: 'customer' }, ip: null })
     throw new TRPCError({ code: 'CONFLICT', message: UNRECORDED_FOR_CUSTOMER })
   }
   throw new TRPCError({ code: 'CONFLICT', message: unrecordedWords(u) })
