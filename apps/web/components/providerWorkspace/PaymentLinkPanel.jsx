@@ -41,7 +41,8 @@ export default function PaymentLinkPanel({ waitingUntil, link, act, notYours, on
     if (editing && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) return setError(copy.badEmail);
     try {
       const r = await onResend(editing ? to : undefined);
-      setSaid(copy.resent.replace("{email}", r.email));
+      // renewed but not emailed (L2): said as a warning, so the sender copies the link themselves
+      setSaid({ text: (r.emailed === false ? copy.resentNotEmailed : copy.resent).replace("{email}", r.email), warn: r.emailed === false });
       setEditing(false);
       setEmail("");
     } catch (err) {
@@ -70,7 +71,7 @@ export default function PaymentLinkPanel({ waitingUntil, link, act, notYours, on
               <span className="rt-sr" role="status">{copied ? copy.copiedSaid : ""}</span>
             </div>
           )}
-          {said && <p className="rt-acc__notice -ok" role="status">{said}</p>}
+          {said && <p className={`rt-acc__notice ${said.warn ? "-warn" : "-ok"}`} role="status">{said.text}</p>}
           {error && <p className="rt-acc__notice -critical" role="alert">{error}</p>}
           {!editing && (
             <div className="rt-pws-link__actions">

@@ -327,6 +327,8 @@ export const pw = {
       sendTo: "Send to this email",
       badEmail: "Enter an email address, like name@example.com.",
       resent: "The link was sent again to {email}.",
+      // L2: renewed, but its email didn't go (the email service refused it)
+      resentNotEmailed: "The link is renewed, but we couldn’t email it to {email}. Copy it above and send it yourself, or press Resend again.",
       cancel: "Cancel order",
       cancelTitle: "Cancel this order?",
       cancelText: "The payment link stops working and the places are released at once. Nothing has been charged.",

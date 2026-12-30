@@ -333,7 +333,8 @@ export const resendInput = linkRefInput.extend({ email: z.string().trim().toLowe
  * has one, never the mistyped one's). Stripe's open payment is cancelled first, so the next Pay starts a fresh one and the count of
  * refused cards starts again. Only while the link is live (blocked or not: the sender may resend once the date is sorted out).
  */
-export async function resendLink(db: typeof Db, input: z.infer<typeof resendInput>, by: LinkSender): Promise<{ ok: true; email: string }> {
+// `emailed`: whether the link's email went (system review L2, 30 Dec): the link is renewed either way, and the page says when it didn't
+export async function resendLink(db: typeof Db, input: z.infer<typeof resendInput>, by: LinkSender): Promise<{ ok: true; email: string; emailed: boolean }> {
   const p = await senderLink(db, input.ref, by)
   if (p.status !== 'pending' || !p.held) throw refused(p.status === 'paid' ? 'This booking is already paid.' : 'This link has ended. Take the order again to send a new one.')
   const round = await resendsOf(db, p.ref)
@@ -371,8 +372,8 @@ export async function resendLink(db: typeof Db, input: z.infer<typeof resendInpu
     }
     await logActivity(tx, { actorUserId: by.userId, actorIdentity: by.channel === 'provider' ? 'provider' : 'admin', organisationId: by.organisationId, action: 'checkout.link_resent', targetType: 'payment', targetId: p.ref, metadata: { round: round + 1, ...(owner !== undefined ? { emailChanged: true } : {}) }, ip: by.ip })
   })
-  await sendLinkEmail(db, p.id, 'payment-link', round + 1)
-  return { ok: true, email }
+  const emailed = await sendLinkEmail(db, p.id, 'payment-link', round + 1)
+  return { ok: true, email, emailed }
 }
 
 /**
