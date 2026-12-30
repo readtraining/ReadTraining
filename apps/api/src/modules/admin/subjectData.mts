@@ -109,7 +109,8 @@ const ABOUT_ENQUIRY = ['enquiry.sent', 'admin.enquiry_passed', 'email.enquiry_re
 // provider, and emails to other people. subjectData.test.mts fails on any booking or refund action that is in none of the lists, so a
 // new one is decided here, never missed.
 export const NOT_ABOUT_PERSON: Record<string, string> = {
-  'refund.not_sent': 'our own working step: a card refund held back (an open dispute) or not reached (a server error); its outcome lines are listed',
+  'refund.not_sent': 'our own working step: a card refund held back (an open dispute, a Stripe dashboard refund not recorded yet) or not reached (a server error); its outcome lines are listed',
+  'refund.choice_blocked': 'an alert for our team: the customer’s refund choice waited for a Stripe refund to be recorded; the refund’s own lines are listed',
   'refund.paid_twice': 'an alert for our team that Stripe holds a second refund for one of ours, to sort out with Stripe',
   'refund.wallet_share_clamped': 'an alert for our team: a booking whose money figures disagree, its wallet share capped; the refund’s own lines are listed',
   'refund.event_ignored': 'a message from Stripe we did not act on',

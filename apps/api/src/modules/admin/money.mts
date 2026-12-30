@@ -29,7 +29,7 @@ import { OWN_REASON_ERROR, ownReasonOk, ownRefundRefused, soleRefundApprover } f
 import { isOpenRefund, refundIsOpen } from '../../lib/refundOpen.mjs'
 import { bankHolidays } from '../../lib/workingDays.mjs'
 import { LATE_OWED } from '../../lib/lateRefund.mjs'
-import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
+import { unrecordedFor, unrecordedFrom, unrecordedOn, unrecordedWords } from '../../lib/unrecordedRefund.mjs'
 import { recordedPart, recordedPartText } from '../../lib/recordedParts.mjs'
 import { CANCELLED_DATE_FEE } from '../../lib/cancelledDateFee.mjs'
 import { allowed, LIMITS } from '../../lib/rateLimit.mjs'
@@ -798,6 +798,9 @@ export const ordersRouter = createTRPCRouter({
         const o = await lockOrder(tx, input.orderId)
         await refuseWhileChoosing(tx, o.id)
         if (!tookMoney(o)) throw new TRPCError({ code: 'BAD_REQUEST', message: o.status === 'pending' || o.status === 'failed' ? 'This booking was never paid, so there is nothing to cancel.' : 'This booking has nothing left to cancel.' })
+        // S2: not while a refund made in Stripe's dashboard on this payment is unrecorded (the same money could go back twice)
+        const unrecorded = await unrecordedFor(tx, o.id)
+        if (unrecorded) throw new TRPCError({ code: 'BAD_REQUEST', message: unrecordedWords(unrecorded) })
         const m = await moneyOf(tx, o)
         if (m.openRefunds || m.openDisputes) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Decide the open refund request or dispute first.' })
         const amount = m.paid - m.given
@@ -1131,10 +1134,11 @@ type RefundRow = {
   requested_by_id: string | null; requested_by: string | null; recorded_by_id: string | null; recorded_by: string | null; decided_by: string | null
   provider_suspended: boolean; date_cancelled: boolean; replaced: boolean; buyer_name: string; course_title: string; provider: string; gross_pence: number; paid_pence: number
   order_status: string; given: number; open_refunds: number; open_disputes: number; extra_ref: string | null; wallet_lost: string | null; recorded_part: boolean
+  unrecorded: boolean
 }
 const REFUND_FROM = sql`${refunds} r join ${orders} o on o.id = r.order_id join ${organisations} g on g.id = o.provider_id
   left join public.cohorts k on k.id = o.cohort_id left join public.order_extras x on x.id = r.extra_id`
-const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_pence, r.reason, r.status::text status, r.kind, r.asked_by, r.created_at,
+const REFUND_BASE = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_pence, r.reason, r.status::text status, r.kind, r.asked_by, r.created_at,
   (r.created_at at time zone 'Europe/London')::date::text asked_day, r.decided_at, r.decision_note, r.provider_reply, r.provider_decided_at,
   r.back_via, r.back_outside_pence, r.failure_reason, r.refunded_at, r.stripe_refund_id,
   (r.provider_decided_at at time zone 'Europe/London')::date::text provider_decided_day, (r.decided_at at time zone 'Europe/London')::date::text decided_day,
@@ -1146,6 +1150,8 @@ const REFUND_FIELDS = sql.raw(`r.id, r.order_id, o.ref, r.amount_pence, r.asked_
   o.gross_pence, (o.gross_pence - o.discount_pence)::int paid_pence, o.status::text order_status, x.ref extra_ref,
   ${recordedPartText('r')} recorded_part,
   (select (s.metadata->>'pounds')::numeric from public.activity_log s where s.action = 'refund.wallet_lost' and s.metadata->>'refund' = r.id::text limit 1) wallet_lost`)
+// and whether a refund made in Stripe's dashboard on its payment is unrecorded (S2: an approved one waits to be sent until it is recorded)
+const REFUND_FIELDS = sql`${REFUND_BASE}, ${unrecordedOn('r.order_id')} unrecorded`
 // The tab each refund sits in, as SQL for the lists' filters and counts: the same answer as refundDecision.mts tabOf(ourDecision(…))
 // (the M5-15 checks compare the two for every row). `cut`: overdueAskedBy(today), the latest asked day already past its answer-by day.
 const tabSql = (cut: string) => sql`(case
@@ -1269,6 +1275,8 @@ async function refundOut(db: Writer, actor: Parameters<typeof soleRefundApprover
     retried: r.retried,
     // J1: Try again and Paid back another way wait while a dispute is open on the order (refundSend.mts DISPUTE_FIRST)
     disputeOpen: r.open_disputes > 0,
+    // S2: a refund made in Stripe's dashboard on its payment isn't recorded yet: an approved one isn't sent until it is
+    unrecorded: r.unrecorded,
     // J3: the wallet's share that went with the customer's closed account (pounds), or null
     walletLost: r.wallet_lost === null ? null : Number(r.wallet_lost),
   }
@@ -1415,6 +1423,12 @@ export const refundsRouter = createTRPCRouter({
             : 'This refund has already been approved or declined.')
         }
         if (d.may === 'wait') throw refuseWith(`This request is with ${f.provider} until ${dayWords(d.answerBy!)}. Our team can decide it after that, if they haven’t answered.`)
+        // S2: a refund made in Stripe's dashboard on this payment isn't recorded: approving now could give the same money back twice
+        // (Decline moves no money, so it stays allowed)
+        if (input.decision === 'approve') {
+          const u = await unrecordedFor(tx, o.id)
+          if (u) throw refuseWith(unrecordedWords(u))
+        }
         const learnerAsked = r.asked_by === 'learner'
         const note = input.note?.trim() || ''
         // a learner's request: the provider and the customer read our reason (H1), so it is a real sentence

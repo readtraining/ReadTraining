@@ -485,6 +485,7 @@ export const admin = {
       "refund.sent": "Sent a refund to Stripe",
       "refund.failed": "A refund failed at Stripe",
       "refund.not_sent": "Couldn’t send a refund to Stripe yet",
+      "refund.choice_blocked": "A customer couldn’t choose a refund online: a Stripe dashboard refund on the payment isn’t recorded",
       // Stripe's refund messages (M5-16)
       "refund.event_ignored": "A Stripe refund message needed nothing",
       "stripe.refund_unrecorded": "A refund was made in Stripe’s dashboard",
@@ -1141,11 +1142,15 @@ export const admin = {
       failed: "Approved, but Stripe didn’t take the refund ({reason}). It’s in the Failed tab: try again, or pay it back another way.",
       later: "Approved. Stripe couldn’t be reached: we’ll try again tonight, or use Try again.",
       dispute_open: "Approved. A dispute is open on this booking, so nothing is sent until it is decided.",
+      // S2: a refund made in Stripe's dashboard on the payment isn't recorded yet (the same money could go back twice)
+      unrecorded: "Approved. A refund made in Stripe’s dashboard on this payment isn’t recorded yet, so nothing is sent until it is (Made in Stripe).",
     },
+    // on the card of an approved refund held back for that reason
+    unrecordedLine: "Not sent yet: a refund made in Stripe’s dashboard on this payment isn’t recorded. Record it in Made in Stripe first.",
     // our team's buttons on the money (M5-15b)
     retry: "Try again",
     // what Try again says, from Stripe's answer (QA M15B-1): `later` when Stripe couldn't be reached or had its own error
-    retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", later: "Stripe couldn’t be reached. Try again later.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe." },
+    retryDone: { refunded: "Stripe has refunded it.", approved: "Sent to Stripe: it is processing it.", later: "Stripe couldn’t be reached. Try again later.", failed: "Stripe didn’t take it again ({reason}).", skipped: "Nothing to send: it has already gone to Stripe.", unrecorded: "Not sent: a refund made in Stripe’s dashboard on this payment isn’t recorded yet. Record it in Made in Stripe first." },
     markPaid: "Mark paid by transfer",
     // a refund held after a lost hand dispute (the user 21 Dec): sent only once our team has checked the bank's claim didn't cover it
     sendChecked: "Send it",
