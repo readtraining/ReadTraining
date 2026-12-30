@@ -148,7 +148,9 @@ export function nextPayoutFigures(x: { day: string; periodEnd: string; suspended
   // L2: a course finishing INSIDE the period (after today) isn't delivered yet, but this payout pays it once it has run (the run is
   // after the period's end): counted, and listed as such; "a later payout" is only past the period or undated
   const inside = (r: DueLine) => r.last_day !== null && r.last_day <= periodEnd
-  const soon = lines.filter((r) => !r.delivered && !r.open_case && inside(r))
+  // a booking whose money changed after the period end waits with all its lines (payouts.mts DUE, S1): never "finishing" or "later"
+  const waiting = new Set(lines.filter((r) => r.later_day && r.ref).map((r) => r.ref as string))
+  const soon = lines.filter((r) => !r.delivered && !r.open_case && !r.later_day && inside(r))
   const soonOf = (kind: string) => soon.filter((r) => r.kind === kind).reduce((n, r) => n + r.provider_pence, 0)
   let transferNow = (x.due?.transfer.payable ?? 0) + soonOf('transfer')
   let recordedNow = (x.due?.recorded.payable ?? 0) + soonOf('recorded')
@@ -180,9 +182,13 @@ export function nextPayoutFigures(x: { day: string; periodEnd: string; suspended
   }
   // bug 4: an open case holds a booking whether its course has finished or finishes inside the period; one finishing later waits
   // in a later payout either way
-  const held = byOrder(lines.filter((r) => r.open_case && (r.delivered || inside(r))), (r) => ({ reason: (r.refund_open ? 'refund_request' : r.dispute_open ? 'dispute' : 'checking') as 'refund_request' | 'dispute' | 'checking' }))
+  // S1 (R6): one changed after the period end is held back too, netted with the lines dated after it (paid together in the next
+  // payout), with the day it changed
   const inPeriod = new Set(lines.map((r) => String(r.id)))
-  const later = byOrder([...lines.filter((r) => !r.delivered && !inside(r)), ...x.everything.filter((r) => !inPeriod.has(String(r.id)))], (r) => ({ lastDay: r.last_day }))
+  type Reason = 'refund_request' | 'dispute' | 'checking' | 'changed'
+  const held = byOrder([...lines.filter((r) => r.later_day || (r.open_case && (r.delivered || inside(r)))), ...x.everything.filter((r) => !inPeriod.has(String(r.id)) && r.ref && waiting.has(r.ref))],
+    (r) => ({ reason: (r.refund_open ? 'refund_request' : r.dispute_open ? 'dispute' : r.unrecorded ? 'checking' : 'changed') as Reason, day: r.later_day }))
+  const later = byOrder([...lines.filter((r) => !r.delivered && !r.later_day && !inside(r)), ...x.everything.filter((r) => !inPeriod.has(String(r.id)) && !(r.ref && waiting.has(r.ref)))], (r) => ({ lastDay: r.last_day }))
   const finishing = byOrder(soon, (r) => ({ lastDay: r.last_day }))
   // a transfer waiting (to pay now, in this period's run, or approved) while the account can't receive one
   const transferWaiting = transferNow > 0 || unsent.some((w) => w.kind === 'transfer' && w.status !== 'held')
@@ -195,7 +201,7 @@ export function nextPayoutFigures(x: { day: string; periodEnd: string; suspended
     // waiting for the payout account (L4), shown on its own line
     accountHeldPence: suspended ? 0 : accountHeld,
     carriedPence: carried,
-    held: held.map((y) => ({ ref: y.ref, course: y.course, reason: y.reason, pence: y.pence })),
+    held: held.map((y) => ({ ref: y.ref, course: y.course, reason: y.reason, pence: y.pence, ...(y.reason === 'changed' ? { day: y.day } : {}) })),
     later: later.map((y) => ({ ref: y.ref, course: y.course, lastDay: y.lastDay, pence: y.pence })),
     // in this payout once its course has finished (L2)
     finishing: finishing.map((y) => ({ ref: y.ref, course: y.course, lastDay: y.lastDay, pence: y.pence })),

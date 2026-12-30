@@ -7,6 +7,7 @@ import { sql } from '@readtraining/db'
 import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { disputeOpenOn } from '../../lib/refundOpen.mjs'
+import { UNRECORDED_FOR_CUSTOMER, unrecordedFor, unrecordedOn, unrecordedWords, type Unrecorded } from '../../lib/unrecordedRefund.mjs'
 import { siteUrl } from '../../lib/supabase.mjs'
 import { approveRefund, lockOrder, moneyOf, cancelFreeOrder, creditCardFee } from '../admin/money.mjs'
 import { learnerOnDate } from '../../lib/bookings.mjs'
@@ -88,6 +89,23 @@ async function lockFree(db: Writer, id: string) {
 export type Chooser = { kind: 'buyer' } | { kind: 'system' } | { kind: 'staff'; userId: string; ip: string | null; mayRefund?: (pence: number) => boolean }
 
 /**
+ * S2: a refund made in Stripe's dashboard on this booking's payment isn't recorded yet, so no refund is decided on it now (the same money
+ * could go back twice). Found inside the transaction before anything is written, then said here, after it: the customer gets plain words
+ * and our team an Important alert (refund.choice_blocked, the user 30 Dec), our team its own words; the 14-day step never gets here
+ * (lapsedChoices leaves such bookings out) and, at the same moment, is refused like anyone, trying again the next night.
+ */
+async function refuseUnrecorded(db: typeof Db, orderId: string, by: Chooser, u: Unrecorded): Promise<never> {
+  if (by.kind === 'buyer') {
+    const [o] = await db.execute<{ ref: string; provider_id: string }>(sql`select ref, provider_id from public.orders where id = ${orderId}::uuid`)
+    // once per booking and Stripe refund, however often they press
+    const [had] = await db.execute(sql`select 1 from public.activity_log where action = 'refund.choice_blocked' and target_id = ${o?.ref ?? orderId} and metadata->>'stripe' = ${u.stripeRefundId} limit 1`)
+    if (!had) await logActivity(db, { actorUserId: null, actorIdentity: 'system', organisationId: o?.provider_id ?? null, action: 'refund.choice_blocked', targetType: 'order', targetId: o?.ref ?? orderId, metadata: { payment: u.payment, stripe: u.stripeRefundId, by: 'customer' }, ip: null })
+    throw new TRPCError({ code: 'CONFLICT', message: UNRECORDED_FOR_CUSTOMER })
+  }
+  throw new TRPCError({ code: 'CONFLICT', message: unrecordedWords(u) })
+}
+
+/**
  * A full refund of what is left on a booking waiting for its buyer's choice (the buyer's choice page, our team on their behalf, or
  * the 14-day step), approved by the rule (T7: outside the admins' limits, `asked_by 'system'`), through the same steps as an approved
  * refund (approveRefund: the ledger, the wallet's share, how it goes back). A £0 booking has nothing to refund: the 14-day step
@@ -95,7 +113,7 @@ export type Chooser = { kind: 'buyer' } | { kind: 'system' } | { kind: 'staff'; 
  * the same moment) is told it is already chosen.
  */
 export async function refundCancelledDate(db: typeof Db, orderId: string, by: Chooser): Promise<{ refundId: string | null; cancelled?: boolean }> {
-  const out = await db.transaction(async (tx: Tx) => {
+  const out: { refundId: string | null; cancelled?: boolean; back?: Awaited<ReturnType<typeof approveRefund>>; unrecorded?: Unrecorded } = await db.transaction(async (tx: Tx) => {
     const o = await lockOrder(tx, orderId)
     const [w] = await tx.execute<{ waiting: boolean; disputed: boolean; cohort_id: string | null }>(sql`
       select ${waitingOn('o')} waiting, ${disputeOpenOn('o.id')} disputed, o.cohort_id from public.orders o where o.id = ${o.id}::uuid`)
@@ -111,6 +129,9 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
       return { refundId: null, cancelled: true }
     }
     if (m.left <= 0) throw new TRPCError({ code: 'CONFLICT', message: 'Nothing is left to refund on this booking.' })
+    // S2: nothing written yet; said after the transaction (refuseUnrecorded)
+    const unrecorded = await unrecordedFor(tx, o.id)
+    if (unrecorded) return { refundId: null, unrecorded }
     // the card fee's payer, as it was when the date was cancelled (never today's setting: the F4-1 lesson)
     const [c] = await tx.execute<{ fee: string | null }>(sql`
       select metadata->>'fee' fee from public.activity_log where action = 'cohort.cancelled_with_bookings' and target_id = ${w.cohort_id} order by id limit 1`)
@@ -126,6 +147,7 @@ export async function refundCancelledDate(db: typeof Db, orderId: string, by: Ch
     })
     return { refundId: r.id, back }
   })
+  if (out.unrecorded) return refuseUnrecorded(db, orderId, by, out.unrecorded)
   if (!out.refundId) {
     // a free booking closed: the person who booked it is told (outside review #2)
     if (out.cancelled) {
@@ -151,30 +173,38 @@ type MoveOrder = {
   id: string; ref: string; provider_id: string; course_id: number; course_title: string; quantity: number; unit_pence: number; discount_pence: number
   gross_pence: number; method: string; status: string; fee_bps: number; commission_bps: number; buyer_name: string
   package_name: string | null; package_includes: { id: number }[] | null; cohort_id: string | null; payment_id: string | null; buyer_user_id: string | null; first_aid: boolean
+  moved_unit_pence: number | null
 }
 const MOVE_ORDER = sql`o.id, o.ref, o.provider_id, o.course_id, o.course_title, o.quantity, o.unit_pence, o.discount_pence, o.package_name, o.package_includes,
   o.gross_pence, o.method::text method, o.status::text status, o.fee_bps, o.commission_bps, o.buyer_name,
-  o.cohort_id, o.payment_id, o.buyer_user_id,
+  o.cohort_id, o.payment_id, o.buyer_user_id, o.moved_unit_pence,
   (exists (select 1 from public.order_delegates d where d.order_id = o.id and d.first_aid is not null) or exists (select 1 from public.order_extras x where x.order_id = o.id)) first_aid`
 const idsOf = (inc: { id: number }[] | null) => (inc ?? []).map((x) => x.id).sort((a, b) => a - b).join(',')
 
 export type MoveOption = { cohortId: string; startsOn: string; endsOn: string; method: string; sessions: unknown; venue: { name: string; city: string | null } | null; unitPence: number; refundPence: number }
 
-// What a move compares and refunds (review of M5-42, #1 and #2): never the order's original price alone, which ignores what was given
-// back since (a second cancelled date, a part refund) and is £0 for a free place taken by hand.
-//   - which dates: the new date's LIST price for its package against the list price, now, of the date the booking is on (the one just
-//     cancelled), so a booking already moved once is compared with where it is, and a free booking has dates to move to;
+// What a move compares and refunds (review of M5-42, #1 and #2; system review S4, 30 Dec). Never the order's original price alone, which
+// ignores what was given back since (a second cancelled date, a part refund) and is £0 for a free place taken by hand.
+//   - which dates, and the gap a cheaper one refunds: the price a place of the date the booking is on, as it was when the booking got
+//     there (`listUnit`), never a price changed since (S4: paid £100, the date lowered to £60, then cancelled, must still compare with
+//     £100). It is the moved-to date's price at the move once moved (`moved_unit_pence`, the architect's R4); otherwise, for a booking
+//     priced by the checkout's quote (it has a payment and paid more than £0: online, payment links, the provider's New order), the price
+//     it was bought at (`unit_pence`); and for a free place or a price our team typed (no payment, or £0), the list price now, as decided
+//     on 22 Dec (the user's answer 4, 30 Dec);
 //   - the refund for a cheaper one: the least of what is left on it, what the buyer still holds (paid less given back) less the new
-//     date's cost to them (its places and the order's first aid, in the share they paid), and the list difference in that share. So a
-//     free booking gets £0, a part-refunded one nothing extra, and a price our team typed above the list never refunds the gap.
+//     date's cost to them (its places and the order's first aid, in the share they paid), and that gap in that share. So a free booking
+//     gets £0, a part-refunded one nothing extra, and a price our team typed above the list never refunds the gap.
 type MoveMoney = { stillPaid: number; left: number; ratio: number; extras: number; listUnit: number }
 async function moveMoney(db: Writer, o: MoveOrder): Promise<MoveMoney> {
   const m = await moneyOf(db, o)
   const ratio = o.gross_pence > 0 ? Math.max(0, o.gross_pence - o.discount_pence) / o.gross_pence : 0
   const [x] = await db.execute<{ pence: number }>(sql`select coalesce(sum(price_pence), 0)::int pence from public.order_extras where order_id = ${o.id}::uuid and refunded_at is null`)
-  // the list price, now, of the date it is on, by its package (the order's own price when that can't be read)
+  // the price it is compared with (above): moved before, the price at that move; bought through the quote, the price paid; otherwise the
+  // list price now of the date it is on, by its package (the order's own price when that can't be read)
   let listUnit = o.unit_pence
-  if (o.cohort_id) {
+  if (o.moved_unit_pence !== null) listUnit = o.moved_unit_pence
+  else if (o.payment_id && o.unit_pence > 0) listUnit = o.unit_pence
+  else if (o.cohort_id) {
     const data = await loadQuote(db, [{ cohortId: o.cohort_id, quantity: o.quantity, ...(o.package_name ? { package: o.package_name } : {}) }])
     const d = data.dates.get(o.cohort_id)
     if (d) {
@@ -240,9 +270,15 @@ export async function moveCancelledDate(db: typeof Db, orderId: string, toCohort
     if (!k || k.course_id !== o.course_id) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose one of this course’s dates.' })
     const [opt] = await optionsFor(tx, o, k.id)
     if (!opt) throw new TRPCError({ code: 'CONFLICT', message: 'That date can’t take this booking now (it may have filled up or changed). Choose another date.' })
+    // S2: a move that refunds a difference waits while a refund made in Stripe's dashboard on this payment is unrecorded (nothing written
+    // yet; said after the transaction); a move at the same price refunds nothing, so it goes ahead
+    if (opt.refundPence > 0) {
+      const unrecorded = await unrecordedFor(tx, o.id)
+      if (unrecorded) return { unrecorded }
+    }
     const from = o.cohort_id
     await tx.execute(sql`update public.orders set cohort_id = ${k.id}::uuid, starts_on = ${k.starts_on}::date,
-      date_seen = ${JSON.stringify({ sessions: k.sessions, venueId: k.venue_id })}::jsonb, updated_at = now() where id = ${o.id}::uuid`)
+      date_seen = ${JSON.stringify({ sessions: k.sessions, venueId: k.venue_id })}::jsonb, moved_unit_pence = ${opt.unitPence}, updated_at = now() where id = ${o.id}::uuid`)
     let refundId: string | null = null
     let back: Awaited<ReturnType<typeof approveRefund>> | null = null
     const amount = opt.refundPence
@@ -272,6 +308,7 @@ export async function moveCancelledDate(db: typeof Db, orderId: string, toCohort
     await addNotice(tx, await providerRecipients(tx, o.provider_id, 'provider.orders.view'), { kind: 'provider.booking', title: `${g?.name ?? 'Your provider account'}: booking ${o.ref} for ${o.course_title} moved to ${on}, after its date was cancelled`, link: `/provider/orders/${o.ref}` })
     return { refundId, back, startsOn: k.starts_on, paymentId: o.payment_id }
   })
+  if ('unrecorded' in out) return refuseUnrecorded(db, orderId, by, out.unrecorded!)
   // the buyer's "your booking has moved" email (M5-43), once per move: first, so its "we're refunding you the difference" comes before
   // the refund's own emails (outside review #4, #14)
   const { afterOrderMoved } = await import('./dateEmails.mjs')
@@ -289,6 +326,8 @@ export async function moveCancelledDate(db: typeof Db, orderId: string, toCohort
 export const lapsedChoices = (db: Writer, limit = 200) => db.execute<{ id: string; ref: string; deadline: string }>(sql`
   select o.id, o.ref, ${choiceDeadline('o')}::text deadline from public.orders o
   where ${waitingOn('o')} and ${choiceDeadline('o')} < ${ukToday()}::date and not ${disputeOpenOn('o.id')}
+    -- S2: a refund made in Stripe's dashboard on the payment, unrecorded: skipped until our team records it
+    and not ${unrecordedOn('o.id')}
   order by o.created_at, o.id limit ${limit}`)
 
 /** Refunds (or, for a £0 booking, cancels) each booking whose choice lapsed. Once per booking (the order's lock); a missed night catches up. */

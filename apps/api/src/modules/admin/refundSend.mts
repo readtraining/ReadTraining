@@ -7,8 +7,10 @@ import { logActivity } from '../../lib/activity.mjs'
 import type { db as Db } from '../../lib/db.mjs'
 import { disputeOpenOn, openDisputeOf } from '../../lib/refundOpen.mjs'
 import { recordedPart } from '../../lib/recordedParts.mjs'
+import { unrecordedFrom } from '../../lib/unrecordedRefund.mjs'
 import { requireStripe } from '../../lib/stripe.mjs'
-import { createStripeRefund, errorKind, findStripeRefund, outcomeOf, refundKey, type RefundApi } from '../../lib/stripeRefund.mjs'
+import { errorKind } from '../../lib/stripeErrors.mjs'
+import { createStripeRefund, findStripeRefund, outcomeOf, refundKey, type RefundApi } from '../../lib/stripeRefund.mjs'
 import { adminProcedure, createTRPCRouter } from '../../trpc/trpc.mjs'
 import { afterPayment } from '../checkout/after.mjs'
 import { afterRefundChange } from './refundEmails.mjs'
@@ -43,7 +45,7 @@ export async function saveStripeOutcome(conn: Conn, refundId: string, expected: 
 export const SERVER_LOG = sql.raw(`(select max(s.id)::text from public.activity_log s where s.action = 'refund.not_sent' and s.metadata->>'server' = 'true'
   and s.metadata->>'refund' = r.id::text and s.id > coalesce((select max(f.id) from public.activity_log f where f.action = 'refund.failed' and f.metadata->>'refund' = r.id::text), 0))`)
 
-type Claimed = { id: string; status: string; kind: string; amount: number; stripe_refund_id: string | null; ref: string; provider_id: string; intent: string | null; refusal_log: string | null; server_log: string | null }
+type Claimed = { id: string; status: string; kind: string; amount: number; stripe_refund_id: string | null; ref: string; provider_id: string; intent: string | null; refusal_log: string | null; server_log: string | null; unrecorded: string | null }
 export type SendResult = { status: 'refunded' | 'approved' | 'failed' | 'skipped'; reason: string | null }
 
 /** Sends one approved refund's card part to Stripe (`again`: our team's Try again, which may also take a failed row). `wait`: an
@@ -61,12 +63,18 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
           ${SERVER_LOG} server_log,
           -- a dispute open on the order, by hand or from Stripe (J1)
           ${openDisputeOf('r.order_id')} dispute,
+          -- a refund made in Stripe's dashboard on this payment, not recorded yet (S2): its Stripe id, or null
+          (select ur.target_id from ${unrecordedFrom('ur')} and ur.metadata->>'payment' = p.ref order by ur.id limit 1) unrecorded,
           -- a second or later part of a recorded Stripe dashboard refund (M1): its money moved in that one refund, so never sent itself
           ${recordedPart('r')} part
         from public.refunds r join public.orders o on o.id = r.order_id left join public.payments p on p.id = o.payment_id
         where r.id = ${refundId}::uuid for update of r ${o.wait ? sql`` : sql`skip locked`}`)
       if (!r || r.back_via !== 'stripe' || !(r.amount > 0)) return null
       const sendable = (r.status === 'approved' && !r.stripe_refund_id && !r.part) || (o.again === true && r.status === 'failed')
+      // going to call Stripe (nothing below holds it back: a dispute, a dashboard refund not recorded, no Stripe payment): marked, in this
+      // same claim, so a refund on its way to Stripe can't be matched to a dashboard refund meanwhile (C6's safeguard; a held attempt never
+      // marks it, the system check's refinement)
+      if (sendable && !r.dispute && !r.unrecorded && r.intent) await tx.execute(sql`update public.refunds set send_started_at = now() where id = ${r.id}::uuid`)
       return sendable ? r : null
     })
   } catch (e) {
@@ -81,6 +89,14 @@ export async function sendRefund(conn: Conn, refundId: string, o: { api?: Refund
     const [noted] = await conn.execute(sql`select 1 from public.activity_log where action = 'refund.not_sent' and metadata->>'refund' = ${row.id} and metadata->>'dispute' = ${row.dispute} limit 1`)
     if (!noted) await logActivity(conn, { ...SYSTEM, organisationId: row.provider_id, action: 'refund.not_sent', targetType: 'order', targetId: row.ref, metadata: { refund: row.id, pounds: (row.amount / 100).toFixed(2), reason: 'dispute_open', dispute: row.dispute } })
     return { status: 'approved', reason: 'dispute_open' }
+  }
+  // S2, the backstop: a refund made in Stripe's dashboard on this payment arrived after our approval and isn't recorded yet. Stripe still
+  // holds what is left, so sending now could refund the same money twice: it stays approved until our team records it (Made in Stripe),
+  // noted once per Stripe refund; the nightly retry sends it after that
+  if (row.unrecorded) {
+    const [noted] = await conn.execute(sql`select 1 from public.activity_log where action = 'refund.not_sent' and metadata->>'refund' = ${row.id} and metadata->>'stripe' = ${row.unrecorded} limit 1`)
+    if (!noted) await logActivity(conn, { ...SYSTEM, organisationId: row.provider_id, action: 'refund.not_sent', targetType: 'order', targetId: row.ref, metadata: { refund: row.id, pounds: (row.amount / 100).toFixed(2), reason: 'unrecorded', stripe: row.unrecorded } })
+    return { status: 'approved', reason: 'unrecorded' }
   }
   const log = (action: string, metadata: Record<string, unknown>) =>
     logActivity(conn, { ...SYSTEM, ...(o.by ? { actorUserId: o.by, actorIdentity: 'admin' as const } : {}), organisationId: row.provider_id, action, targetType: 'order', targetId: row.ref, metadata: { refund: row.id, pounds: (row.amount / 100).toFixed(2), ...metadata } })

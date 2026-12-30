@@ -1012,6 +1012,9 @@ export const orders = pgTable(
     // its date's days, times and venue as the buyer saw them at Pay (F2, 16 Dec 2026): a payment arriving after its hold is booked only
     // onto the same ones (checkout/paid.mts); null for self-paced, a date to be arranged, a staff booking or an order made before it
     dateSeen: jsonb('date_seen').$type<{ sessions: { date: string; end: string; from: string; to: string }[]; venueId: string | null }>(),
+    // the price a place of the date it was moved to, as it was at the move (system review S4, the architect's R4, 30 Dec): a later move of
+    // the same booking compares with this, never a price changed since (checkout/dateChoice.mts moveMoney); null when never moved
+    movedUnitPence: integer('moved_unit_pence'),
     buyerPhone: text('buyer_phone'),
     billingLine1: text('billing_line1'),
     billingCity: text('billing_city'),
@@ -1163,6 +1166,10 @@ export const refunds = pgTable(
     backVia: text('back_via'),
     backOutsidePence: integer('back_outside_pence'),
     stripeRefundId: text('stripe_refund_id'),
+    // when a send of its card part last set off for Stripe (admin/refundSend.mts sendRefund's claim, only when it is really going to call
+    // Stripe): a refund being sent right now can't be matched to a Stripe dashboard refund (system review C6 safeguard, 30 Dec), since
+    // Stripe's list can't show a call still on its way. Never cleared: after 10 minutes it no longer counts. Null when never sent
+    sendStartedAt: timestamp('send_started_at', { withTimezone: true }),
     // when the money was back, whichever the way: Stripe confirmed (M5-16), our team marked the bank transfer paid (the activity log
     // says who), or at approval when nothing goes outside
     refundedAt: timestamp('refunded_at', { withTimezone: true }),

@@ -73,17 +73,3 @@ export function refundKey(refundId: string, last: { stripeRefundId: string | nul
   if (last.stripeRefundId) return `refund-${refundId}-after-${last.stripeRefundId}`
   return `refund-${refundId}-again-${last.refusalLogId ?? 'first'}`
 }
-
-/** A Stripe error, sorted: `later` (Stripe couldn't be reached, was busy, or our key can't refund yet: the row waits for a retry) or
- *  `refused` (Stripe answered no to this refund, or our key was reused with other details: trying again won't change it, so the row
- *  fails with Stripe's words for a person to look at). */
-export function errorKind(e: unknown): { kind: 'later' | 'refused'; reason: string; server: boolean } {
-  const err = e as { type?: string; code?: string; message?: string; statusCode?: number }
-  const reason = (err?.code || err?.message || 'unknown').slice(0, 300)
-  // an idempotency error (our key reused with other details) never fixes itself, so it is refused for a person to look at, not retried
-  // every night (architecture review Z2)
-  const later = !err?.type || ['StripeConnectionError', 'StripeAPIError', 'StripeRateLimitError', 'StripeAuthenticationError', 'StripePermissionError'].includes(err.type) || (err.statusCode ?? 0) >= 500
-  // `server`: Stripe answered with its own error (5xx), which it keeps for this key; a connection error had no answer, so the key stays
-  const server = (err?.statusCode ?? 0) >= 500 || err?.type === 'StripeAPIError'
-  return { kind: later ? 'later' : 'refused', reason, server }
-}

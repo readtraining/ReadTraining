@@ -13,6 +13,7 @@ import { bps, defaultCommission, percent } from './commission.mjs'
 import { orderBy, paging, total, window } from '../../lib/paging.mjs'
 import { adminProcedure, createTRPCRouter, refuse } from '../../trpc/trpc.mjs'
 import { accountStateNow } from '../provider/payouts.mjs'
+import { PROVIDER_SUSPENDED } from './payouts.mjs'
 
 // Providers and approvals (Part B, B1): the real provider accounts. Every admin can see them; deciding on an application
 // (approve, ask for changes, reject) needs the "approve" switch and is never done by the admin who opened that provider
@@ -194,6 +195,18 @@ export const providersRouter = createTRPCRouter({
         const [locked] = await tx.execute<{ status: Status }>(sql`select status from public.organisations where id = ${o.id}::uuid for update`)
         if (!locked || !rule.from.includes(locked.status)) throw statusConflict(locked?.status ?? o.status, rule.to)
         await tx.execute(sql`update ${organisations} set status = ${rule.to}, status_note = ${rule.message ? message : null}, status_changed_at = now(), updated_at = now() where id = ${o.id}::uuid`)
+        // suspending holds its payouts already made (system review S7): drafted or approved, never one being sent with Stripe (its money may
+        // be on its way: its send finishes, or finds no transfer and holds itself, payouts.mts C3). Locked after the provider, as every
+        // payout step reads the provider only after the payout's lock, so the two never wait crosswise. Approval is kept: released after a
+        // reinstatement, an approved one goes back to approved (the user, 30 Dec)
+        if (rule.to === 'suspended') {
+          const held = await tx.execute<{ id: string; ref: string }>(sql`
+            select id, ref from public.payouts where provider_id = ${o.id}::uuid and status in ('draft', 'approved') and sending_at is null order by id for update`)
+          for (const w of held) {
+            await tx.execute(sql`update public.payouts set status = 'held', hold_reason = ${PROVIDER_SUSPENDED} where id = ${w.id}::uuid`)
+            await logActivity(tx, { actorUserId: ctx.user.id, actorIdentity: 'admin', organisationId: o.id, action: 'admin.payout_held', targetType: 'payout', targetId: w.ref, metadata: { reason: PROVIDER_SUSPENDED, suspended: true }, ip: ctx.ip })
+          }
+        }
         await logActivity(tx, {
           actorUserId: ctx.user.id,
           actorIdentity: 'admin',

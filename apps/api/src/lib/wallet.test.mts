@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { howBackOf, walletShareOf } from './wallet.mjs'
+import { howBackOf, walletShare, walletShareOf } from './wallet.mjs'
 
 // M4-44 (audit Q5): a refund or cancellation of an order paid from the wallet puts the wallet's share back in it
 
@@ -32,6 +32,52 @@ test('never more than is still out, and nothing when nothing came from the walle
 test('a cancellation of what is left returns the rest of the wallet part', () => {
   // £40 paid (£25 wallet); £10 refunded before (£6.25 back to the wallet); the rest cancelled
   assert.equal(walletShareOf(2500, 625, 4000, 1000, 3000), 1875)
+})
+
+// System review S6 (30 Dec): the card part keeps its own "left", so card + wallet never get back more than was paid
+test('a lost dispute is card money: the refunds after it come from the wallet (£100 = £40 wallet + £60 card)', () => {
+  // £60 dispute lost (given 60, wallet 0 back), then two £20 refunds: all wallet, never £8 then £32
+  const first = walletShareOf(4000, 0, 10000, 6000, 2000)
+  const second = walletShareOf(4000, first, 10000, 8000, 2000)
+  assert.equal(first, 2000)
+  assert.equal(second, 2000)
+  // card 60 + wallet 40: £100 back on £100
+  assert.equal(6000 + first + second, 10000)
+})
+
+test('never more than the amount, even as the last piece', () => {
+  for (const [w, r, p, g, a] of [[4000, 0, 10000, 6000, 2000], [4000, 2000, 10000, 8000, 2000], [333, 222, 1000, 666, 334], [5000, 0, 5000, 4000, 1000]])
+    assert.ok(walletShareOf(w, r, p, g, a) <= a, `${[w, r, p, g, a]}`)
+})
+
+test('without a dispute the share is unchanged: £100 (£40 wallet), £50 then £50', () => {
+  const first = walletShareOf(4000, 0, 10000, 0, 5000)
+  assert.equal(first, 2000)
+  assert.equal(walletShareOf(4000, first, 10000, 5000, 5000), 2000)
+})
+
+test('the card all disputed, then the rest cancelled: all of it is wallet', () => {
+  assert.equal(walletShareOf(4000, 0, 10000, 6000, 4000), 4000)
+})
+
+test('three refunds with rounding (R5): wallet 333 in all, card 667, each share no more than its refund', () => {
+  let returned = 0
+  let given = 0
+  const shares = [333, 333, 334].map((a) => {
+    const w = walletShareOf(333, returned, 1000, given, a)
+    assert.ok(w <= a)
+    returned += w
+    given += a
+    return w
+  })
+  assert.equal(shares.reduce((n, x) => n + x, 0), 333)
+  assert.equal(1000 - 333, 667)
+})
+
+test('figures that cannot all be true (R5): the upper bound wins and it says it clamped', () => {
+  // given 0 although 900 came back: the card "has" £10 left, so the lower bound (£5) passes the £1 still out
+  assert.deepEqual(walletShare(1000, 900, 2000, 0, 1500), { pence: 100, clamped: true })
+  assert.deepEqual(walletShare(3000, 0, 6000, 0, 2000), { pence: 1000, clamped: false })
 })
 
 // Launch fix #1: what a refund or cancellation tells our team to pay back, and where (recording it moves no money, plan M13)

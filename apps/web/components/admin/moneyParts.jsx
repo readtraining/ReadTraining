@@ -72,6 +72,7 @@ export function sentSaid(res, kind, plain) {
   if (!s || s.status === "skipped") return steps;
   if (s.status === "failed") return fill(c.sent.failed, { reason: reasonWords(s.reason) });
   if (s.status === "approved" && s.reason === "dispute_open") return c.sent.dispute_open;
+  if (s.status === "approved" && s.reason === "unrecorded") return c.sent.unrecorded;
   if (s.status === "approved" && s.reason) return c.sent.later;
   return fill(s.status === "refunded" ? c.sent.refunded : c.sent.pending, { steps });
 }
@@ -107,7 +108,7 @@ export function RefundMoneyActions({ refund: r, onDone }) {
     try {
       const out = await retry.mutateAsync({ id: r.id, checked: true });
       setAsk(null);
-      const said = out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
+      const said = out.status === "approved" && out.reason === "unrecorded" ? c.retryDone.unrecorded : out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
       onDone(fill(said, { reason: reasonWords(out.reason) }));
       refresh().catch(() => {});
     } catch (err) { setAsk(null); fail(err); }
@@ -117,7 +118,7 @@ export function RefundMoneyActions({ refund: r, onDone }) {
     try {
       const out = await retry.mutateAsync({ id: r.id });
       // worded from the answer, as sentSaid is: "approved" with a reason means Stripe wasn't reached (or had its own error), not processing
-      const said = out.status === "approved" && out.reason === "dispute_open" ? c.disputeFirst : out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
+      const said = out.status === "approved" && out.reason === "dispute_open" ? c.disputeFirst : out.status === "approved" && out.reason === "unrecorded" ? c.retryDone.unrecorded : out.status === "approved" && out.reason ? c.retryDone.later : c.retryDone[out.status] || c.retryDone.approved;
       onDone(fill(said, { reason: reasonWords(out.reason) }));
       refresh().catch(() => {});
     } catch (err) { fail(err); }
@@ -202,6 +203,8 @@ export function RefundLines({ refund: r, when = true }) {
       {r.may === "wait" && <small className="rt-adm-refund__line">{fill(c.waiting, { provider: r.provider, date: day(r.answerBy) })}</small>}
       {r.may === "instead" && <small className="rt-adm-refund__line rt-adm-refund__flag">{fill(c.instead[r.why], { provider: r.provider, date: r.answerBy ? day(r.answerBy) : "" })}</small>}
       {r.saved && r.status === "approved" && <small className="rt-adm-refund__line">{fill(c.savedWay[r.saved.via], { amount: pounds(r.saved.outsidePence) })}</small>}
+      {/* S2: an approved card refund held back while a refund made in Stripe's dashboard on its payment isn't recorded */}
+      {r.unrecorded && r.status === "approved" && r.saved?.via === "stripe" && <small className="rt-adm-refund__line rt-adm-refund__flag">{c.unrecordedLine}</small>}
       {r.failureReason && <small className="rt-adm-refund__line">{fill(c.failedWhy, { reason: reasonWords(r.failureReason) })}</small>}
       {r.walletLost !== null && r.walletLost !== undefined && <small className="rt-adm-refund__line">{fill(c.walletLost, { amount: formatPrice(r.walletLost) })}</small>}
       {r.decidedBy && <small className="rt-adm-refund__line">{fill(c.decidedBy, { status: c.statuses[r.state] || c.statuses[r.status], name: r.decidedBy })}{r.decisionNote ? `: ${r.decisionNote}` : ""}</small>}

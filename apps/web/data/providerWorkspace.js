@@ -327,6 +327,8 @@ export const pw = {
       sendTo: "Send to this email",
       badEmail: "Enter an email address, like name@example.com.",
       resent: "The link was sent again to {email}.",
+      // L2: renewed, but its email didn't go (the email service refused it)
+      resentNotEmailed: "The link is renewed, but we couldn’t email it to {email}. Copy it above and send it yourself, or press Resend again.",
       cancel: "Cancel order",
       cancelTitle: "Cancel this order?",
       cancelText: "The payment link stops working and the places are released at once. Nothing has been charged.",
@@ -452,7 +454,8 @@ export const pw = {
     preparingAmount: "An earlier payout of {amount} is ready to send. We'll email you when it's sent.",
     heldPayout: { account: "A payout is held until your Stripe account can receive payouts.", suspended: "Payouts are held while your account is suspended.", checking: "A payout is held while ReadTraining checks it." },
     heldTitle: "Held back",
-    heldReasons: { refund_request: "A refund request is open", dispute: "The payment is disputed", checking: "Being checked by ReadTraining" },
+    // changed: money given back on it after this payout's period ended (a refund, say): it goes into the next payout with that, netted
+    heldReasons: { refund_request: "A refund request is open", dispute: "The payment is disputed", checking: "Being checked by ReadTraining", changed: "Given back on {date}, so it is paid together with that in the next payout" },
     laterTitle: "In a later payout",
     // a booking whose lines net to nothing or less (its sale paid out before, a refund since): never a bare minus
     refundedNothing: "Refunded: nothing to pay",

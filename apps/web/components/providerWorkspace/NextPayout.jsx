@@ -11,7 +11,7 @@ import { pence } from "./ProviderOrders";
 
 // The next payout (M5-25; API provider.money.next): how much, on which day, and why, from the server's figures (the run's own rule for
 // this provider). `compact`: the Dashboard's one-line card with a link to Payouts; otherwise the top of the Payouts page with every
-// reason: held back (an open request, a dispute, a refund being checked), in a later payout (with the course's last day), carried,
+// reason: held back (an open request, a dispute, a refund being checked, money given back since the period ended), in a later payout (with the course's last day), carried,
 // earlier payouts being prepared, held payouts, the payout account. For the finance roles only (the caller checks).
 const copy = pw.nextPayout;
 const day = (ymd) => formatOrderDay(`${ymd}T12:00:00Z`);
@@ -48,7 +48,7 @@ export default function NextPayout({ compact = false }) {
           <h3 className="rt-adm-strong rt-np__h">{copy.heldTitle}</h3>
           <ul className="rt-adm-list">
             {n.held.map((x) => (
-              <li key={x.ref}><div><Link href={link(`/provider/orders/${encodeURIComponent(x.ref)}`)} className="rt-adm-strong">{x.ref}</Link> {x.course}<small>{copy.heldReasons[x.reason]}</small></div><div className="rt-adm-list__side">{money(x.pence)}</div></li>
+              <li key={x.ref}><div><Link href={link(`/provider/orders/${encodeURIComponent(x.ref)}`)} className="rt-adm-strong">{x.ref}</Link> {x.course}<small>{x.reason === "changed" && x.day ? copy.heldReasons.changed.replace("{date}", day(x.day)) : copy.heldReasons[x.reason]}</small></div><div className="rt-adm-list__side">{money(x.pence)}</div></li>
             ))}
           </ul>
         </>
